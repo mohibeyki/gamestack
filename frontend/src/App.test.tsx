@@ -35,16 +35,15 @@ afterEach(() => {
 });
 
 describe('Gamestack workspace', () => {
-  it('renders verified cards and opens the detail editor without interfering with DLC controls', async () => {
+  it('shows status tabs with counts and opens a game without touching the DLC list', async () => {
     render(<App />);
-    expect(await screen.findByText('Cyberpunk 2077')).toBeTruthy();
-    expect(screen.getByText('Owned')).toBeTruthy();
-    expect(screen.getByText('Phantom Liberty')).toBeTruthy();
-    expect(screen.getByText('4/5')).toBeTruthy();
-    expect(screen.getByText('1 title')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^All\s*1$/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Owned\s*1$/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Wishlist\s*0$/ })).toBeTruthy();
+    expect(screen.getByText('1 game across 2 statuses')).toBeTruthy();
     expect(screen.getByLabelText('Your rating: 4 out of 5')).toBeTruthy();
     expect(screen.getByText('2.0h played')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Drag Cyberpunk 2077' })).toBeTruthy();
 
     fireEvent.click(screen.getByText('1 DLC / expansions'));
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
@@ -52,35 +51,37 @@ describe('Gamestack workspace', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
   });
 
-  it('filters from the board toolbar and restores cards when cleared', async () => {
+  it('filters by search text, updates tab counts, and restores the grid when cleared', async () => {
     render(<App />);
-    await screen.findByText('Cyberpunk 2077');
+    await screen.findByRole('button', { name: 'Cyberpunk 2077' });
     fireEvent.change(screen.getByRole('textbox', { name: 'Find a game' }), { target: { value: 'missing' } });
-    expect(screen.queryByText('Cyberpunk 2077')).toBeNull();
-    expect(screen.getByRole('status', { name: 'Search results' }).textContent).toContain('0 matching games');
+    expect(screen.queryByRole('button', { name: 'Cyberpunk 2077' })).toBeNull();
+    expect(screen.getByText('No games match')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Owned\s*0$/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(screen.getByText('Cyberpunk 2077')).toBeTruthy();
-    expect(screen.queryByRole('status', { name: 'Search results' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Owned\s*1$/ })).toBeTruthy();
   });
 
-  it('adds from a column with that column selected rather than the default wishlist', async () => {
+  it('adds from the selected status rather than the default wishlist', async () => {
     render(<App />);
-    await screen.findByText('Cyberpunk 2077');
-    fireEvent.click(screen.getByRole('button', { name: 'Add game to Owned' }));
+    await screen.findByRole('button', { name: 'Cyberpunk 2077' });
+    fireEvent.click(screen.getByRole('tab', { name: /^Owned/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Add game/ }));
     expect((screen.getByRole('combobox', { name: 'Put new game in' }) as HTMLSelectElement).value).toBe('1');
   });
 
   it('navigates to connections and displays real overview data', async () => {
     render(<App />);
-    await screen.findByText('Cyberpunk 2077');
-    expect(screen.getByRole('link', { name: 'Board' }).getAttribute('aria-current')).toBe('page');
+    await screen.findByRole('button', { name: 'Cyberpunk 2077' });
+    expect(screen.getByRole('link', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(screen.getByRole('link', { name: 'Sync' }));
     expect(await screen.findByRole('heading', { name: 'Connections' })).toBeTruthy();
     await waitFor(() => expect(screen.getByLabelText('Sync overview').textContent).toContain('Steam entries1'));
     expect(screen.getByRole('link', { name: 'Sync' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getAllByText('Connected')).toHaveLength(2);
-    fireEvent.click(screen.getByRole('link', { name: 'Board' }));
-    expect(await screen.findByText('Cyberpunk 2077')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Library' }));
+    expect(await screen.findByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();
   });
 
   it('resumes tracking a sync that was already running when the page loaded', async () => {
