@@ -24,24 +24,52 @@ export type Column = { id: number; name: string; position: number; cards: Card[]
 export type Board = { columns: Column[] };
 export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: Record<string, number>; error_message?: string | null };
 export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean } };
-export type Me = { name: string; multi_user: boolean };
+export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 
-export const SESSION_EXPIRED = 'Your session has expired or the sign-in proxy is not responding. Reload the page to sign in again.';
+// The chosen profile lives in sessionStorage, so every new browser session starts at the picker.
+// localStorage only remembers the last one used, to highlight it there.
+const PROFILE_KEY = 'gamestack.profile';
+const LAST_KEY = 'gamestack.lastProfile';
+export const PROFILE_REQUIRED_EVENT = 'gamestack:profile-required';
+export const PROFILE_REQUIRED = 'Choose a profile to continue.';
+export const UNREACHABLE = 'Could not reach Gamestack. Check your connection and try again.';
+
+function store(kind: 'session' | 'local'): Storage | null {
+  try { return kind === 'session' ? window.sessionStorage : window.localStorage; } catch { return null; }
+}
+export function getProfileId(): number | null {
+  const value = Number(store('session')?.getItem(PROFILE_KEY));
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+export function getLastProfileId(): number | null {
+  const value = Number(store('local')?.getItem(LAST_KEY));
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+export function setProfileId(id: number): void {
+  try { store('session')?.setItem(PROFILE_KEY, String(id)); store('local')?.setItem(LAST_KEY, String(id)); } catch { /* storage blocked */ }
+}
+export function clearProfile(): void {
+  try { store('session')?.removeItem(PROFILE_KEY); } catch { /* storage blocked */ }
+}
 
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const profile = getProfileId();
   let response: Response;
   try {
     response = await fetch(url, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', ...(profile ? { 'X-Gamestack-Profile': String(profile) } : {}), ...(init?.headers ?? {}) },
     });
   } catch {
-    // An expired proxy session typically redirects the request to an identity provider, which the browser
-    // reports as a bare network failure rather than an HTTP status.
-    throw new Error(SESSION_EXPIRED);
+    throw new Error(UNREACHABLE);
   }
-  if (response.status === 401) throw new Error(SESSION_EXPIRED);
+  if (response.status === 401) {
+    // The chosen profile is missing or was deleted (maybe from another device): go back to the picker.
+    clearProfile();
+    window.dispatchEvent(new Event(PROFILE_REQUIRED_EVENT));
+    throw new Error(PROFILE_REQUIRED);
+  }
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {
@@ -55,7 +83,10 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  me: () => request<Me>('/api/v1/me'),
+  profiles: () => request<{ profiles: Profile[] }>('/api/v1/profiles'),
+  createProfile: (name: string) => request<Profile>('/api/v1/profiles', { method: 'POST', body: JSON.stringify({ name }) }),
+  renameProfile: (id: number, name: string) => request<Profile>(`/api/v1/profiles/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  deleteProfile: (id: number) => request<void>(`/api/v1/profiles/${id}`, { method: 'DELETE' }),
   board: () => request<Board>('/api/v1/board'),
   createColumn: (name: string) => request<{ id: number; name: string; position: number }>('/api/v1/columns', { method: 'POST', body: JSON.stringify({ name }) }),
   renameColumn: (id: number, name: string) => request(`/api/v1/columns/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),

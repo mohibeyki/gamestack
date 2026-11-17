@@ -1,0 +1,24 @@
+.profile-gate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; min-height: 100vh; padding: 48px 24px; text-align: center; }
+.profile-gate h1 { margin: 0; font-size: 32px; font-weight: 600; letter-spacing: -.5px; }
+.profile-hint { margin: -8px 0 0; color: var(--muted); font-size: 14px; }
+.profile-gate .brand-mark { width: 52px; height: 52px; }
+.profile-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; max-width: 880px; margin: 8px 0; padding: 0; list-style: none; }
+.profile-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; width: 132px; padding: 0; border: 0; background: none; color: #c6cede; }
+.profile-pick { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; padding: 6px; border: 2px solid transparent; border-radius: 16px; background: none; }
+.profile-pick:hover:not(:disabled), .profile-pick:focus-visible { border-color: #ffffff30; color: #fff; }
+.profile-pick:disabled, .is-managing .profile-avatar { opacity: .6; cursor: default; }
+.profile-avatar { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 22px; background: hsl(var(--hue, 262) 42% 36%); color: hsl(var(--hue, 262) 80% 92%); font-size: 40px; font-weight: 600; box-shadow: 0 8px 28px #0006; }
+.profile-avatar-add { background: #ffffff0a; border: 1px dashed #ffffff30; color: #aeb6c9; box-shadow: none; }
+.profile-add:hover .profile-avatar-add { border-color: #ffffff60; color: #fff; }
+.profile-add { cursor: pointer; }
+.profile-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.profile-manage { display: flex; gap: 8px; }
+.profile-manage .button { min-height: 34px; padding: 8px 12px; }
+.profile-form { display: flex; flex-direction: column; gap: 10px; width: 200px; padding: 14px; border: 1px solid #ffffff16; border-radius: 14px; background: #1a1f2b; text-align: left; font-size: 12px; }
+.profile-form label { display: flex; flex-direction: column; gap: 8px; color: #aeb6c9; }
+.profile-form input { padding: 10px; border: 1px solid #ffffff12; border-radius: 9px; background: #111620; color: #e5eaf5; outline: 0; }
+.profile-form-actions { display: flex; gap: 8px; }
+.profile-form-actions .button { min-height: 34px; padding: 6px 10px; }
+.profile-manage-toggle { margin-top: 8px; }
+.profile-switch { width: 100%; border: 0; background: none; text-align: left; }
+.profile-switch:hover { color: #fff; }

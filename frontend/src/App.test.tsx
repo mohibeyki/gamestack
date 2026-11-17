@@ -13,9 +13,10 @@ const board = { columns: [{
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
+  window.sessionStorage.setItem('gamestack.profile', '1');
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const responses: Record<string, unknown> = {
-      '/api/v1/me': { name: 'local', multi_user: false },
+      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': board,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true } },
       '/api/v1/sync/runs': { runs: [] },
@@ -29,10 +30,11 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
-describe('Backlogg workspace', () => {
+describe('Gamestack workspace', () => {
   it('renders verified cards and opens the detail editor without interfering with DLC controls', async () => {
     render(<App />);
     expect(await screen.findByText('Cyberpunk 2077')).toBeTruthy();

@@ -3,8 +3,9 @@ import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams
 import { DndContext, DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Check, ChevronRight, Clock3, Columns3, Cable, ShieldCheck, Gamepad2, GripVertical, Layers, LoaderCircle, Plus, RefreshCw, Search, Settings2, Star, X } from 'lucide-react';
-import { api, Board, Card, Column, GameSummary, IntegrationStatuses, Me, SyncRun, UnmatchedSteamItem } from './api';
+import { Check, ChevronRight, Clock3, Columns3, Cable, ShieldCheck, Gamepad2, GripVertical, Layers, LoaderCircle, Plus, RefreshCw, Repeat2, Search, Settings2, Star, X } from 'lucide-react';
+import { api, Board, Card, Column, GameSummary, IntegrationStatuses, SyncRun, UnmatchedSteamItem } from './api';
+import { ProfileGate, useProfile } from './profiles';
 import './style.css';
 import './cards.css';
 import { BoardColumnView, ColumnNameEditor } from './BoardColumn';
@@ -342,26 +343,29 @@ function SyncRunRow({ run }: { run: SyncRun }) {
 
 function Navigation() {
   const location = useLocation().pathname;
-  const [me, setMe] = useState<Me | null>(null);
-  useEffect(() => { api.me().then(setMe).catch(() => undefined); }, []);
+  const { profile, switchProfile } = useProfile();
   return <>
     <header className="app-header">
-      <Link to="/" className="brand"><span className="brand-mark"><Gamepad2 size={22} /></span><span>backlogg<span className="brand-caption">A home for your games</span></span></Link>
+      <Link to="/" className="brand"><span className="brand-mark"><Gamepad2 size={22} /></span><span>gamestack<span className="brand-caption">A home for your games</span></span></Link>
       <div className="nav-label">WORKSPACE</div>
       <nav aria-label="Main navigation">
         <Link className={location === '/' ? 'active' : ''} aria-current={location === '/' ? 'page' : undefined} to="/"><Columns3 size={18} />Board</Link>
         <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} />Sync</Link>
       </nav>
-      <div className="sidebar-bottom"><div className="sidebar-note"><Gamepad2 size={22} /><p>More playing.<br /><strong>Less keeping track.</strong></p></div><span className="local-badge" title={me?.multi_user ? `Signed in by your proxy as ${me.name}` : undefined}><span /> <b className="badge-name">{me?.multi_user ? me.name : 'Local workspace'}</b><ShieldCheck size={14} /></span></div>
+      <div className="sidebar-bottom"><div className="sidebar-note"><Gamepad2 size={22} /><p>More playing.<br /><strong>Less keeping track.</strong></p></div><button className="local-badge profile-switch" onClick={switchProfile} title="Switch profile" aria-label={`Playing as ${profile.name}. Switch profile`}><span /> <b className="badge-name">{profile.name}</b><Repeat2 size={14} /></button></div>
     </header>
-    <div className="workspace-bar"><div><span>Workspace</span><ChevronRight size={14} /><strong>{location.startsWith('/sync') ? 'Connections' : location.startsWith('/games/') ? 'Game details' : 'Game board'}</strong></div><span className="workspace-private"><ShieldCheck size={14} /> {me?.multi_user ? 'Your own private board' : 'Personal & private'}</span></div>
+    <div className="workspace-bar"><div><span>Workspace</span><ChevronRight size={14} /><strong>{location.startsWith('/sync') ? 'Connections' : location.startsWith('/games/') ? 'Game details' : 'Game board'}</strong></div><span className="workspace-private"><ShieldCheck size={14} /> {profile.name}’s board</span></div>
   </>;
 }
 
 function NotFound() { return <div className="page-loading"><h1>Page not found</h1><Link to="/">Back to board</Link></div>; }
 
 export default function App() {
-  return <BrowserRouter><Navigation /><Routes><Route path="/" element={<BoardPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} /><Route path="*" element={<NotFound />} /></Routes><footer className="app-footer">Backlogg · your private game library</footer></BrowserRouter>;
+  return <ProfileGate><Workspace /></ProfileGate>;
+}
+
+function Workspace() {
+  return <BrowserRouter><Navigation /><Routes><Route path="/" element={<BoardPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} /><Route path="*" element={<NotFound />} /></Routes><footer className="app-footer">Gamestack · your private game library</footer></BrowserRouter>;
 }
 
 function DetailRoute() {
