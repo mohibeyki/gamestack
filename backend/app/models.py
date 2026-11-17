@@ -1,0 +1,129 @@
+from datetime import date, datetime, timezone
+from typing import Any
+
+from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    """A person vouched for by the identity header (or the single default user)."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(255), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class IGDBGame(Base):
+    __tablename__ = "igdb_games"
+
+    igdb_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(500), index=True)
+    slug: Mapped[str | None] = mapped_column(String(500), index=True)
+    cover_url: Mapped[str | None] = mapped_column(Text)
+    aggregated_rating: Mapped[float | None] = mapped_column(Float)
+    release_date: Mapped[date | None] = mapped_column(Date)
+    raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GameRelationship(Base):
+    __tablename__ = "game_relationships"
+    __table_args__ = (UniqueConstraint("parent_igdb_id", "child_igdb_id", "kind", name="uq_game_relationship"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    parent_igdb_id: Mapped[int] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="CASCADE"), index=True)
+    child_igdb_id: Mapped[int] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(40), default="dlc")
+
+
+class BoardColumn(Base):
+    __tablename__ = "board_columns"
+    __table_args__ = (UniqueConstraint("user_id", "position", name="uq_board_column_user_position"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    position: Mapped[int] = mapped_column(Integer, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    cards: Mapped[list["BoardCard"]] = relationship(
+        back_populates="column", cascade="all, delete-orphan", order_by="BoardCard.position"
+    )
+
+
+class BoardCard(Base):
+    __tablename__ = "board_cards"
+    __table_args__ = (
+        UniqueConstraint("user_id", "igdb_id", name="uq_board_card_user_game"),
+        Index("ix_board_cards_column_position", "column_id", "position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    igdb_id: Mapped[int] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="CASCADE"), index=True)
+    column_id: Mapped[int] = mapped_column(ForeignKey("board_columns.id", ondelete="RESTRICT"), index=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    user_rating: Mapped[int | None] = mapped_column(Integer)
+    finish_date: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    game: Mapped[IGDBGame] = relationship()
+    column: Mapped[BoardColumn] = relationship(back_populates="cards")
+
+
+class SteamLibraryItem(Base):
+    __tablename__ = "steam_library_items"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    source_title: Mapped[str] = mapped_column(String(500), index=True)
+    app_type: Mapped[str] = mapped_column(String(30), default="game", index=True)
+    igdb_id: Mapped[int | None] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="SET NULL"), index=True)
+    match_method: Mapped[str | None] = mapped_column(String(30))
+    playtime_forever: Mapped[int | None] = mapped_column(Integer)
+    playtime_2weeks: Mapped[int | None] = mapped_column(Integer)
+    last_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SyncRun(Base):
+    __tablename__ = "sync_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    platform: Mapped[str] = mapped_column(String(40), index=True)
+    status: Mapped[str] = mapped_column(String(30), default="queued", index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    error_message: Mapped[str | None] = mapped_column(Text)
+
+
+class IntegrationCredential(Base):
+    __tablename__ = "integration_credentials"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    platform: Mapped[str] = mapped_column(String(40), primary_key=True)
+    encrypted_payload: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class IGDBQueryCache(Base):
+    __tablename__ = "igdb_query_cache"
+
+    cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    query_text: Mapped[str] = mapped_column(Text)
+    raw_data: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
