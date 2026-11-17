@@ -1,6 +1,6 @@
-# Backlogg
+# Gamestack
 
-A private game-library board for one person or a small trusted group (multi-user through your own proxy; the app has no login). Games are canonical IGDB records (IGDB ID is the primary key), shown once on a customizable kanban board. Steam source data lives separately in `steam_library_items`; matching and DLC relationships link back to IGDB.
+A private game-library board. Games are canonical IGDB records (IGDB ID is the primary key), shown once on a customizable kanban board. Steam source data lives separately in `steam_library_items`; matching and DLC relationships link back to IGDB. Several people can share one install: there is no login, you pick a profile ("Who's playing?") on startup and each profile has its own board, library and connections.
 
 ## Run with Docker Compose
 
@@ -9,9 +9,9 @@ cp .env.example .env     # set APP_ENCRYPTION_KEY (command inside); optionally I
 docker compose up --build -d
 ```
 
-Open <http://127.0.0.1:8080>. The port is published on localhost only and data lives in the `backlogg-data` volume. Back up the volume **and** `.env` together: `.env` holds the key that decrypts stored credentials.
+Open <http://127.0.0.1:8080>. The port is published on localhost only and data lives in the `gamestack-data` volume. Back up the volume **and** `.env` together: `.env` holds the key that decrypts stored credentials.
 
-Backlogg is private by design and has **no login**. To share it with other people, put an authenticating proxy in front of it and run in multi-user mode, where each identity gets its own board, Steam library and credentials. Kubernetes manifests, a PostgreSQL option and the proxy setup are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Never publish the container port directly.
+Gamestack is private by design and has **no login**: open it and pick (or create) a profile. Kubernetes manifests, a PostgreSQL option and how profiles work are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Keep it on a private network.
 
 ## Local development
 
@@ -47,13 +47,13 @@ Backend tests use temporary SQLite databases and mocked platform services; they 
 - Press **Sync Steam now** to fetch the library. Confident IGDB links are automatic; unmatched titles can be searched and manually linked. Use “Not a game / hide” to keep an irrelevant source record stored but out of the matching queue.
 - Steam data is stored locally, including available playtime and last-played fields. Normal board views use SQLite rather than querying Steam/IGDB.
 - A complete Steam response removes app rows no longer owned. Unmatched source rows disappear; verified IGDB games/cards remain without their Steam association. Failed or partial syncs do not remove old rows.
-- Multi-user (optional): see Security below and docs/DEPLOYMENT.md.
+- Profiles: pick "Who's playing?" on startup; add, rename or delete profiles from the picker.
 - No legacy `games.csv` migration is performed. A fresh install starts empty until the user adds games or runs a store sync; the current local database has already been populated from the live Steam sync. Legacy files remain untouched.
 
 ## Security / privacy
 
-- No authentication in the app. Single-user mode (default) has one owner; multi-user mode (`USER_HEADER`) trusts an identity header set by your proxy. Read "Protect the identity header" in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): use network isolation and/or `TRUSTED_PROXY_SECRET`, or anyone who can reach the app can impersonate anyone.
-- Every board/card/column/sync/credential query is scoped to the requesting user; another user's ids return 404.
+- No authentication, by design. A profile separates one person's board, library and connections from another's, but it is **not** a security boundary: anyone who can reach the app can open any profile. Run it on localhost, a home network, a VPN/tailnet or an internal cluster, never on the open internet. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Every board/card/column/sync/credential query is scoped to the chosen profile; ids from another profile return 404.
 - API keys and account identifiers are stored encrypted at rest with Fernet using `APP_ENCRYPTION_KEY`. Keep `.env` private and backed up.
 - Steam syncing requires a SteamID64, a Steam Web API key (can be provided once for the whole instance) and publicly visible Steam game details. IGDB credentials are a Twitch Client ID and Client Secret.
 - Steam's owned-games API does not reliably enumerate DLC ownership. DLC nested under a game is an IGDB catalog relationship, not proof of Steam ownership.

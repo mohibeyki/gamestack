@@ -1,13 +1,13 @@
-# Backlogg — Product & Implementation Plan
+# Gamestack — Product & Implementation Plan
 
 **Status:** MVP implemented locally; backend, frontend, API credentials, and live Steam/IGDB flow validated. Docker image execution remains unverified because the Docker daemon is unavailable in this environment.  
 **Purpose:** Product and implementation plan for a Trello-like game-library web app with a React frontend, backend, Steam sync, and IGDB-backed identity.  
 **Updated:** 2026-09-28
 
-### Update 2026-11-17: multi-user and deployment
+### Update 2026-11-17: profiles and deployment
 
-- Scope widened from localhost-only to a private, self-hosted multi-user app **without in-app authentication**. Identity comes from a proxy-set header (`USER_HEADER`), optionally guarded by `TRUSTED_PROXY_SECRET`; see `docs/DEPLOYMENT.md`. The localhost-only statements below describe the original MVP.
-- Per-user: columns, cards, Steam items, sync runs, credentials. Shared: IGDB catalog, relationships, query cache. Migration `0004_multi_user` assigns existing data to `DEFAULT_USER`.
+- Renamed to **Gamestack**. Scope widened from localhost-only to a private, self-hosted app shared through **profiles** with no login: a "Who's playing?" picker on startup (chosen profile kept per browser session, sent as `X-Gamestack-Profile`). Profiles are not a security boundary; see `docs/DEPLOYMENT.md`. The localhost-only statements below describe the original MVP.
+- Per-profile: columns, cards, Steam items, sync runs, credentials. Shared: IGDB catalog, relationships, query cache. Migration `0004_profiles` moves existing data into one profile named "Me".
 - Added Compose (optional PostgreSQL profile), non-root image, Kubernetes kustomize base + Postgres overlay, CI workflow.
 
 ### Implementation validation snapshot
