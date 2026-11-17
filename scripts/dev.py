@@ -49,7 +49,7 @@ def supervise(commands):
             print(f"Starting {name}…", flush=True)
             children.append(subprocess.Popen(command, cwd=cwd, start_new_session=True))
         print(
-            "\nBacklogg → http://localhost:5173\nAPI → http://127.0.0.1:8000\nCtrl-C stops both servers.\n", flush=True
+            "\nGamestack → http://localhost:5173\nAPI → http://127.0.0.1:8000\nCtrl-C stops both servers.\n", flush=True
         )
         while not stopping:
             for (name, _, _), child in zip(commands, children):

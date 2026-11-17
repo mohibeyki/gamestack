@@ -1,27 +1,26 @@
-# Backlogg: one container (API + UI) with SQLite on a named volume. Reads settings from .env.
+# Gamestack: one container (API + UI) with SQLite on a named volume. Reads settings from .env.
 #
 #   docker compose up --build -d                        # single user, http://127.0.0.1:8080
 #   docker compose --profile postgres up --build -d     # PostgreSQL instead of SQLite (see below)
 #
-# By default the port is published on 127.0.0.1 only. Backlogg has no login of its own: to share it
-# with other people put an authenticating reverse proxy in front (docs/DEPLOYMENT.md) and set
-# USER_HEADER / TRUSTED_PROXY_SECRET in .env. Never publish the container port to the internet directly.
+# The port is published on 127.0.0.1 only. Gamestack has no login (you pick a profile on startup), so keep
+# it on a private network or VPN; change GAMESTACK_BIND only if you understand who can then reach it.
 services:
-  backlogg:
+  gamestack:
     build: .
-    image: backlogg:local
+    image: gamestack:local
     restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment:
       # Overridable from .env / the shell; the defaults give a working single-user install.
-      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/backlogg.db}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/gamestack.db}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
     ports:
-      - "${BACKLOGG_BIND:-127.0.0.1}:${BACKLOGG_PORT:-8080}:8000"
+      - "${GAMESTACK_BIND:-127.0.0.1}:${GAMESTACK_PORT:-8080}:8000"
     volumes:
-      - backlogg-data:/app/data
+      - gamestack-data:/app/data
     read_only: true
     tmpfs:
       - /tmp
@@ -30,23 +29,23 @@ services:
       - no-new-privileges:true
 
   # Optional: `docker compose --profile postgres up`, then set in .env:
-  #   DATABASE_URL=postgresql+psycopg://backlogg:${POSTGRES_PASSWORD}@postgres:5432/backlogg
+  #   DATABASE_URL=postgresql+psycopg://gamestack:${POSTGRES_PASSWORD}@postgres:5432/gamestack
   postgres:
     profiles: [postgres]
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: backlogg
-      POSTGRES_DB: backlogg
+      POSTGRES_USER: gamestack
+      POSTGRES_DB: gamestack
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}  # must be set in .env; the image refuses to start with an empty one
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U backlogg -d backlogg"]
+      test: ["CMD-SHELL", "pg_isready -U gamestack -d gamestack"]
       interval: 10s
       timeout: 5s
       retries: 5
 
 volumes:
-  backlogg-data:
+  gamestack-data:
   postgres-data:

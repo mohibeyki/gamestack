@@ -25,4 +25,4 @@ jobs:
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t backlogg:ci .
+      - run: docker build -t gamestack:ci .

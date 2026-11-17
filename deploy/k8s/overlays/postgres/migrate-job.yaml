@@ -1,9 +1,9 @@
 # Run migrations once per release, before (re)starting the replicas. Re-create it on each upgrade:
-#   kubectl delete job backlogg-migrate --ignore-not-found && kubectl apply -k deploy/k8s/overlays/postgres
+#   kubectl delete job gamestack-migrate --ignore-not-found && kubectl apply -k deploy/k8s/overlays/postgres
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: backlogg-migrate
+  name: gamestack-migrate
 spec:
   backoffLimit: 2
   ttlSecondsAfterFinished: 3600
@@ -14,11 +14,10 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: migrate
-          image: backlogg
+          image: gamestack
           command: ["python", "-m", "app.migrate"]
           envFrom:
-            - configMapRef: {name: backlogg-config}
-            - secretRef: {name: backlogg-secrets}
+            - secretRef: {name: gamestack-secrets}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

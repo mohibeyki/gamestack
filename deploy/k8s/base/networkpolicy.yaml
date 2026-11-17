@@ -1,12 +1,13 @@
-# Only the ingress controller may reach Backlogg. Without this (or TRUSTED_PROXY_SECRET), any pod in
-# the cluster could send a forged identity header. Adjust the namespace label to your ingress controller.
+# Gamestack has no login, so anything that can reach the pod can use every profile. Only the ingress
+# controller may reach it; adjust the namespace label to your controller (or remove the ingress and use
+# `kubectl port-forward` / a VPN for private access).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: backlogg-ingress-only
+  name: gamestack-ingress-only
 spec:
   podSelector:
-    matchLabels: {app.kubernetes.io/name: backlogg}
+    matchLabels: {app.kubernetes.io/name: gamestack}
   policyTypes: [Ingress]
   ingress:
     - from:

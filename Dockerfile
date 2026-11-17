@@ -21,11 +21,11 @@ FROM python:3.12-slim AS app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    DATABASE_URL=sqlite:////app/data/backlogg.db \
+    DATABASE_URL=sqlite:////app/data/gamestack.db \
     FRONTEND_DIST=/app/frontend/dist
-RUN groupadd --system --gid 10001 backlogg \
- && useradd --system --uid 10001 --gid backlogg --home-dir /app --shell /usr/sbin/nologin backlogg \
- && mkdir -p /app/data && chown backlogg:backlogg /app/data
+RUN groupadd --system --gid 10001 gamestack \
+ && useradd --system --uid 10001 --gid gamestack --home-dir /app --shell /usr/sbin/nologin gamestack \
+ && mkdir -p /app/data && chown gamestack:gamestack /app/data
 COPY --from=python-deps /opt/venv /opt/venv
 WORKDIR /app/backend
 COPY backend/alembic.ini ./
@@ -33,7 +33,7 @@ COPY backend/alembic ./alembic
 COPY backend/app ./app
 COPY deploy/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --from=frontend-build /src/frontend/dist /app/frontend/dist
-USER backlogg
+USER gamestack
 VOLUME ["/app/data"]
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
