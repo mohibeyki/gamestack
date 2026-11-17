@@ -1,0 +1,96 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import App from './App';
+
+const board = { columns: [{
+  id: 1, name: 'Owned', position: 1024, cards: [{
+    id: 10, igdb_id: 1877, position: 1024, notes: '', user_rating: 4, finish_date: null,
+    game: { igdb_id: 1877, name: 'Cyberpunk 2077', slug: 'cyberpunk-2077', cover_url: null, aggregated_rating: 87, release_date: '2020-12-10' },
+    stores: [{ platform: 'Steam', app_id: '1091500', title: 'Cyberpunk 2077', playtime_forever: 120, last_played_at: null }],
+    dlc: [{ igdb_id: 17000, name: 'Phantom Liberty', cover_url: null }],
+  }],
+}, { id: 2, name: 'Wishlist', position: 2048, cards: [] }] };
+
+beforeEach(() => {
+  window.history.replaceState({}, '', '/');
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const responses: Record<string, unknown> = {
+      '/api/v1/me': { name: 'local', multi_user: false },
+      '/api/v1/board': board,
+      '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true } },
+      '/api/v1/sync/runs': { runs: [] },
+      '/api/v1/sync/steam/unmatched': { items: [] },
+      '/api/v1/sync/steam/items': { items: [{ app_id: '1091500', title: 'Cyberpunk 2077' }] },
+    };
+    if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
+    return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe('Backlogg workspace', () => {
+  it('renders verified cards and opens the detail editor without interfering with DLC controls', async () => {
+    render(<App />);
+    expect(await screen.findByText('Cyberpunk 2077')).toBeTruthy();
+    expect(screen.getByText('Owned')).toBeTruthy();
+    expect(screen.getByText('Phantom Liberty')).toBeTruthy();
+    expect(screen.getByText('4/5')).toBeTruthy();
+    expect(screen.getByText('1 title')).toBeTruthy();
+    expect(screen.getByLabelText('Your rating: 4 out of 5')).toBeTruthy();
+    expect(screen.getByText('2.0h played')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Drag Cyberpunk 2077' })).toBeTruthy();
+
+    fireEvent.click(screen.getByText('1 DLC / expansions'));
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cyberpunk 2077' }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+  });
+
+  it('filters from the board toolbar and restores cards when cleared', async () => {
+    render(<App />);
+    await screen.findByText('Cyberpunk 2077');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Find a game' }), { target: { value: 'missing' } });
+    expect(screen.queryByText('Cyberpunk 2077')).toBeNull();
+    expect(screen.getByRole('status', { name: 'Search results' }).textContent).toContain('0 matching games');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(screen.getByText('Cyberpunk 2077')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Search results' })).toBeNull();
+  });
+
+  it('adds from a column with that column selected rather than the default wishlist', async () => {
+    render(<App />);
+    await screen.findByText('Cyberpunk 2077');
+    fireEvent.click(screen.getByRole('button', { name: 'Add game to Owned' }));
+    expect((screen.getByRole('combobox', { name: 'Put new game in' }) as HTMLSelectElement).value).toBe('1');
+  });
+
+  it('navigates to connections and displays real overview data', async () => {
+    render(<App />);
+    await screen.findByText('Cyberpunk 2077');
+    expect(screen.getByRole('link', { name: 'Board' }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('link', { name: 'Sync' }));
+    expect(await screen.findByRole('heading', { name: 'Connections' })).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText('Sync overview').textContent).toContain('Steam entries1'));
+    expect(screen.getByRole('link', { name: 'Sync' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getAllByText('Connected')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('link', { name: 'Board' }));
+    expect(await screen.findByText('Cyberpunk 2077')).toBeTruthy();
+  });
+
+  it('resumes tracking a sync that was already running when the page loaded', async () => {
+    const run = { id: 7, platform: 'steam', status: 'running', started_at: '2026-11-17T10:00:00Z', finished_at: null, summary: {}, error_message: null };
+    const base = (fetch as unknown as { getMockImplementation: () => (url: string) => Promise<Response> }).getMockImplementation();
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/v1/sync/runs') return new Response(JSON.stringify({ runs: [run] }), { status: 200 });
+      if (url === '/api/v1/sync/runs/7') return new Response(JSON.stringify(run), { status: 200 });
+      return base(url);
+    }));
+    window.history.replaceState({}, '', '/sync');
+    render(<App />);
+    expect(await screen.findByRole('button', { name: /Syncing/ })).toBeTruthy();
+  });
+});

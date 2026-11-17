@@ -1,0 +1,208 @@
+/* Board cards: full-bleed artwork, quiet chrome, and a clear reading order. */
+.game-card {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr);
+  align-items: stretch;
+  min-height: 150px;
+  padding: 0;
+  gap: 0;
+  isolation: isolate;
+  overflow: hidden;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(125deg, #242b3a, #1c222e 75%);
+  box-shadow: 0 0 0 1px #ffffff0c, 0 4px 12px #07091025;
+  transition: box-shadow 180ms ease, background 180ms ease;
+}
+
+.game-card:hover,
+.game-card:focus-within {
+  transform: none;
+  background: linear-gradient(125deg, #2b3243, #232938 75%);
+  box-shadow: 0 0 0 1px #aa99ef66, 0 8px 22px #07091045;
+}
+
+.game-card.is-dragging {
+  box-shadow: 0 0 0 1px #b6a7ff;
+}
+
+.card-art {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: #262c3b;
+}
+
+.card-art > .cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+  object-position: center;
+}
+
+.card-art > .cover-placeholder {
+  background: radial-gradient(ellipse at top left, #414261, #222838 80%);
+  color: #9f9abf;
+}
+
+.card-art > .cover-placeholder svg {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.25;
+}
+
+.game-card .card-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 15px 14px 12px;
+}
+
+.card-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 14px;
+  padding-right: 16px;
+  color: #a0a9bd;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: .35px;
+}
+
+.card-heading {
+  margin: 8px 0 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: -.2px;
+}
+
+.card-open {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #f0f1f7;
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+}
+
+.card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.card-playtime,
+.card-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-playtime {
+  color: #aeb8cb;
+}
+
+.card-playtime.is-unplayed {
+  color: #838ea3;
+}
+
+.card-rating {
+  color: #e8c888;
+  font-weight: 600;
+}
+
+.game-card .drag-handle {
+  top: 10px;
+  right: 7px;
+  background: transparent;
+  color: #a6aec1;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.game-card:hover .drag-handle,
+.game-card:focus-within .drag-handle {
+  opacity: 1;
+}
+
+.game-card .drag-handle:hover {
+  background: #ffffff0a;
+  color: #e0d8ff;
+}
+
+.card-expansions {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #ffffff0a;
+  color: #a8a2c3;
+  font-size: 10px;
+}
+
+.card-expansions summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.card-expansions summary::-webkit-details-marker {
+  display: none;
+}
+
+.card-expansions summary:hover {
+  color: #d1c7f7;
+}
+
+.expansion-chevron {
+  margin-left: auto;
+  transition: transform 150ms ease;
+}
+
+.card-expansions[open] .expansion-chevron {
+  transform: rotate(90deg);
+}
+
+.card-expansions ul {
+  padding: 0 0 0 16px;
+  margin: 9px 0 0;
+  color: #a5aec0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.card-expansions li + li {
+  margin-top: 4px;
+}
+
+.game-card button:focus-visible,
+.card-expansions summary:focus-visible {
+  outline: 2px solid #b5a3ff;
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-card,
+  .game-card .drag-handle,
+  .expansion-chevron {
+    transition: none !important;
+  }
+}
