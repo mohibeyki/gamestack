@@ -11,13 +11,15 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class User(Base):
-    """A person vouched for by the identity header (or the single default user)."""
+class Profile(Base):
+    """A named workspace (board, Steam library, credentials). Chosen at startup; not a login."""
 
-    __tablename__ = "users"
+    __tablename__ = "profiles"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    external_id: Mapped[str] = mapped_column(String(255), unique=True)
+    name: Mapped[str] = mapped_column(String(40))
+    # Case-folded name, unique so "Sam" and "sam" cannot both exist.
+    name_key: Mapped[str] = mapped_column(String(40), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -46,10 +48,10 @@ class GameRelationship(Base):
 
 class BoardColumn(Base):
     __tablename__ = "board_columns"
-    __table_args__ = (UniqueConstraint("user_id", "position", name="uq_board_column_user_position"),)
+    __table_args__ = (UniqueConstraint("profile_id", "position", name="uq_board_column_profile_position"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(100))
     position: Mapped[int] = mapped_column(Integer, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -61,12 +63,12 @@ class BoardColumn(Base):
 class BoardCard(Base):
     __tablename__ = "board_cards"
     __table_args__ = (
-        UniqueConstraint("user_id", "igdb_id", name="uq_board_card_user_game"),
+        UniqueConstraint("profile_id", "igdb_id", name="uq_board_card_profile_game"),
         Index("ix_board_cards_column_position", "column_id", "position"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
     igdb_id: Mapped[int] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="CASCADE"), index=True)
     column_id: Mapped[int] = mapped_column(ForeignKey("board_columns.id", ondelete="RESTRICT"), index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
@@ -83,7 +85,7 @@ class BoardCard(Base):
 class SteamLibraryItem(Base):
     __tablename__ = "steam_library_items"
 
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
     app_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     source_title: Mapped[str] = mapped_column(String(500), index=True)
     app_type: Mapped[str] = mapped_column(String(30), default="game", index=True)
@@ -102,7 +104,7 @@ class SyncRun(Base):
     __tablename__ = "sync_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), index=True)
     platform: Mapped[str] = mapped_column(String(40), index=True)
     status: Mapped[str] = mapped_column(String(30), default="queued", index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -114,7 +116,7 @@ class SyncRun(Base):
 class IntegrationCredential(Base):
     __tablename__ = "integration_credentials"
 
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
     platform: Mapped[str] = mapped_column(String(40), primary_key=True)
     encrypted_payload: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

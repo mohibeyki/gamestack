@@ -44,8 +44,8 @@ def _steam_get(path: str, params: dict[str, Any]) -> dict[str, Any]:
         raise SteamError("Steam Web API returned invalid JSON") from exc
 
 
-def test_connection(db: Session, user_id: int) -> dict[str, Any]:
-    creds = credentials_for(db, user_id, "steam")
+def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
+    creds = credentials_for(db, profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
         raise SteamError("Steam API key and SteamID are required")
     body = _steam_get(
@@ -104,7 +104,7 @@ def _initial_app_type(title: str) -> str:
     return "other" if any(re.search(pattern, name) for pattern in technical) else "game"
 
 
-def _store_source_rows(db: Session, user_id: int, apps: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     now = utcnow()
     current: dict[str, dict[str, Any]] = {}
     for app in apps:
@@ -113,9 +113,11 @@ def _store_source_rows(db: Session, user_id: int, apps: list[dict[str, Any]]) ->
             continue
         name = str(app.get("name") or f"Steam App {app_id}").strip()
         current[app_id] = app
-        row = db.get(SteamLibraryItem, (user_id, app_id))
+        row = db.get(SteamLibraryItem, (profile_id, app_id))
         if row is None:
-            row = SteamLibraryItem(user_id=user_id, app_id=app_id, source_title=name, raw_data=app, first_seen_at=now)
+            row = SteamLibraryItem(
+                profile_id=profile_id, app_id=app_id, source_title=name, raw_data=app, first_seen_at=now
+            )
             db.add(row)
         row.source_title = name
         if row.igdb_id is None:
@@ -130,24 +132,24 @@ def _store_source_rows(db: Session, user_id: int, apps: list[dict[str, Any]]) ->
     return current
 
 
-def _match_exact_title(db: Session, user_id: int, row: SteamLibraryItem) -> IGDBGame | None:
+def _match_exact_title(db: Session, profile_id: int, row: SteamLibraryItem) -> IGDBGame | None:
     if not row.source_title:
         return None
-    results = search_games(db, user_id, row.source_title, limit=10)
+    results = search_games(db, profile_id, row.source_title, limit=10)
     wanted = normalized_title(row.source_title)
     exact = [item for item in results if item.get("id") and normalized_title(str(item.get("name", ""))) == wanted]
     unique = {int(item["id"]): item for item in exact}
     if len(unique) != 1:
         return None
-    return add_game_by_id(db, user_id, next(iter(unique)))
+    return add_game_by_id(db, profile_id, next(iter(unique)))
 
 
-def _attach_game(db: Session, user_id: int, row: SteamLibraryItem, game: IGDBGame, match_method: str) -> None:
+def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDBGame, match_method: str) -> None:
     row.igdb_id = game.igdb_id
     row.match_method = match_method
     row.app_type = "dlc" if is_dlc(game) else "game"
     # Steam-owned games land in Owned. An existing card keeps the user's placement.
-    ensure_card(db, user_id, game, default_column="owned")
+    ensure_card(db, profile_id, game, default_column="owned")
     link_dlc_parent(db, game)
 
 
@@ -155,7 +157,7 @@ def run_sync(db: Session, run_id: int) -> None:
     run = db.get(SyncRun, run_id)
     if not run:
         return
-    user_id = run.user_id
+    profile_id = run.profile_id
     run.status = "running"
     run.started_at = utcnow()
     db.commit()
@@ -169,18 +171,18 @@ def run_sync(db: Session, run_id: int) -> None:
         "removed": 0,
     }
     try:
-        creds = credentials_for(db, user_id, "steam")
+        creds = credentials_for(db, profile_id, "steam")
         if not creds.get("api_key") or not creds.get("steam_id"):
             raise SteamError("Steam credentials are not configured")
         apps, reported_count = _fetch_owned(creds)
         # Only reconcile deletions once the complete response has been validated.
-        current = _store_source_rows(db, user_id, apps)
+        current = _store_source_rows(db, profile_id, apps)
         counts["steam_items"] = len(current)
         db.commit()
 
         existing_rows = {
             row.app_id: row
-            for row in db.scalars(select(SteamLibraryItem).where(SteamLibraryItem.user_id == user_id)).all()
+            for row in db.scalars(select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id)).all()
         }
         app_ids = list(current)
         counts["already_matched"] = sum(
@@ -193,16 +195,16 @@ def run_sync(db: Session, run_id: int) -> None:
             and existing_rows[app_id].igdb_id is None
             and existing_rows[app_id].app_type != "other"
         ]
-        direct = steam_external_game_map(db, user_id, pending_ids) if pending_ids else {}
+        direct = steam_external_game_map(db, profile_id, pending_ids) if pending_ids else {}
         all_igdb_ids = sorted(set(direct.values()))
-        records = get_games_by_ids(db, user_id, all_igdb_ids) if all_igdb_ids else []
+        records = get_games_by_ids(db, profile_id, all_igdb_ids) if all_igdb_ids else []
         saved = upsert_igdb_games(db, records) if records else []
         models_by_id = {item.igdb_id: item for item in saved}
         for app_id, igdb_id in direct.items():
             row = existing_rows.get(app_id)
             game = models_by_id.get(igdb_id)
             if row and game:
-                _attach_game(db, user_id, row, game, "steam_app_id")
+                _attach_game(db, profile_id, row, game, "steam_app_id")
                 counts["matched_by_app_id"] += 1
         db.commit()
 
@@ -212,13 +214,13 @@ def run_sync(db: Session, run_id: int) -> None:
             if not row or row.igdb_id or row.app_type == "other":
                 continue
             try:
-                game = _match_exact_title(db, user_id, row)
+                game = _match_exact_title(db, profile_id, row)
             except IGDBError:
                 # Keep the source row for a future retry; don't invalidate an otherwise successful Steam fetch.
                 counts["igdb_lookup_errors"] += 1
                 continue
             if game:
-                _attach_game(db, user_id, row, game, "exact_title")
+                _attach_game(db, profile_id, row, game, "exact_title")
                 counts["matched_by_title"] += 1
             else:
                 counts["unmatched"] += 1
@@ -233,7 +235,7 @@ def run_sync(db: Session, run_id: int) -> None:
         counts["unmatched"] = len(
             db.scalars(
                 select(SteamLibraryItem.app_id).where(
-                    SteamLibraryItem.user_id == user_id,
+                    SteamLibraryItem.profile_id == profile_id,
                     SteamLibraryItem.igdb_id.is_(None),
                     SteamLibraryItem.app_type.in_(["game", "dlc"]),
                 )
@@ -242,7 +244,7 @@ def run_sync(db: Session, run_id: int) -> None:
         counts["other_items"] = len(
             db.scalars(
                 select(SteamLibraryItem.app_id).where(
-                    SteamLibraryItem.user_id == user_id, SteamLibraryItem.app_type == "other"
+                    SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.app_type == "other"
                 )
             ).all()
         )

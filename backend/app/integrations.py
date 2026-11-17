@@ -10,19 +10,19 @@ from .security import decrypt_secret, encrypt_secret
 PLATFORMS = {"igdb", "steam"}
 
 
-def _stored(db: Session, user_id: int, platform: str) -> dict[str, str]:
-    row = db.get(IntegrationCredential, (user_id, platform))
+def _stored(db: Session, profile_id: int, platform: str) -> dict[str, str]:
+    row = db.get(IntegrationCredential, (profile_id, platform))
     return json.loads(decrypt_secret(row.encrypted_payload)) if row else {}
 
 
-def credentials_for(db: Session, user_id: int, platform: str) -> dict[str, str]:
-    """A user's own credentials, falling back to the instance-wide ones from the environment.
+def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, str]:
+    """A profile's own credentials, falling back to the instance-wide ones from the environment.
 
-    The IGDB app credentials and the Steam Web API key can be shared by everyone on the instance.
-    A SteamID identifies a person, so the environment value is only used in single-user mode.
+    The IGDB app credentials and the Steam Web API key can be shared by every profile. A SteamID is
+    personal, so it is only ever stored per profile.
     """
     settings = get_settings()
-    stored = _stored(db, user_id, platform)
+    stored = _stored(db, profile_id, platform)
     if platform == "igdb":
         return {
             "client_id": stored.get("client_id") or settings.igdb_client_id,
@@ -31,27 +31,27 @@ def credentials_for(db: Session, user_id: int, platform: str) -> dict[str, str]:
     if platform == "steam":
         return {
             "api_key": stored.get("api_key") or settings.steam_api_key,
-            "steam_id": stored.get("steam_id") or ("" if settings.multi_user else settings.steam_id),
+            "steam_id": stored.get("steam_id", ""),
         }
     raise ValueError("Unknown integration")
 
 
-def save_credentials(db: Session, user_id: int, platform: str, values: dict[str, str]) -> None:
+def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, str]) -> None:
     if platform not in PLATFORMS:
         raise ValueError("Unknown integration")
-    row = db.get(IntegrationCredential, (user_id, platform))
+    row = db.get(IntegrationCredential, (profile_id, platform))
     payload = encrypt_secret(json.dumps(values))
     if row:
         row.encrypted_payload = payload
     else:
-        db.add(IntegrationCredential(user_id=user_id, platform=platform, encrypted_payload=payload))
+        db.add(IntegrationCredential(profile_id=profile_id, platform=platform, encrypted_payload=payload))
     db.commit()
 
 
-def integration_status(db: Session, user_id: int) -> dict[str, dict[str, Any]]:
+def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]]:
     settings = get_settings()
-    igdb = credentials_for(db, user_id, "igdb")
-    steam = credentials_for(db, user_id, "steam")
+    igdb = credentials_for(db, profile_id, "igdb")
+    steam = credentials_for(db, profile_id, "steam")
     steam_id = steam.get("steam_id", "")
     return {
         "igdb": {

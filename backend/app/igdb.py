@@ -44,8 +44,8 @@ GAME_FIELDS = (
 )
 
 
-def _token(db: Session, user_id: int) -> tuple[str, str]:
-    cfg = credentials_for(db, user_id, "igdb")
+def _token(db: Session, profile_id: int) -> tuple[str, str]:
+    cfg = credentials_for(db, profile_id, "igdb")
     client_id, secret = cfg["client_id"], cfg["client_secret"]
     if not client_id or not secret:
         raise IGDBError("IGDB credentials are not configured. Add them in the Sync tab.")
@@ -81,7 +81,7 @@ def _token(db: Session, user_id: int) -> tuple[str, str]:
     return client_id, token
 
 
-def _request(db: Session, user_id: int, query: str, endpoint: str = "games") -> list[dict[str, Any]]:
+def _request(db: Session, profile_id: int, query: str, endpoint: str = "games") -> list[dict[str, Any]]:
     settings = get_settings()
     key = hashlib.sha256(f"{endpoint}\0{query}".encode()).hexdigest()
     cached = db.get(IGDBQueryCache, key)
@@ -89,7 +89,7 @@ def _request(db: Session, user_id: int, query: str, endpoint: str = "games") -> 
         age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
         if age < settings.igdb_cache_ttl_hours * 3600:
             return cached.raw_data
-    client_id, token = _token(db, user_id)
+    client_id, token = _token(db, profile_id)
     last_status = None
     for attempt in range(4):
         _throttle()
@@ -136,25 +136,25 @@ def _request(db: Session, user_id: int, query: str, endpoint: str = "games") -> 
     raise IGDBError(f"IGDB request failed after retries (HTTP {last_status})")
 
 
-def test_connection(db: Session, user_id: int) -> int:
-    creds = credentials_for(db, user_id, "igdb")
+def test_connection(db: Session, profile_id: int) -> int:
+    creds = credentials_for(db, profile_id, "igdb")
     if not creds.get("client_id") or not creds.get("client_secret"):
         raise IGDBError("IGDB credentials are not configured")
     with _token_lock:
         _token_cache.pop(creds["client_id"], None)
-    _token(db, user_id)  # Force a fresh Twitch credential validation.
-    return len(_request(db, user_id, "fields id; where id = 1; limit 1;"))
+    _token(db, profile_id)  # Force a fresh Twitch credential validation.
+    return len(_request(db, profile_id, "fields id; where id = 1; limit 1;"))
 
 
-def search_games(db: Session, user_id: int, title: str, limit: int = 12) -> list[dict[str, Any]]:
+def search_games(db: Session, profile_id: int, title: str, limit: int = 12) -> list[dict[str, Any]]:
     escaped = title.replace("\\", "\\\\").replace('"', '\\"').strip()
     if not escaped:
         return []
     query = f'search "{escaped}"; fields {GAME_FIELDS}; limit {max(1, min(limit, 25))};'
-    return _request(db, user_id, query)
+    return _request(db, profile_id, query)
 
 
-def get_games_by_ids(db: Session, user_id: int, ids: list[int]) -> list[dict[str, Any]]:
+def get_games_by_ids(db: Session, profile_id: int, ids: list[int]) -> list[dict[str, Any]]:
     ids = sorted(set(int(x) for x in ids if int(x) > 0))
     if not ids:
         return []
@@ -163,7 +163,7 @@ def get_games_by_ids(db: Session, user_id: int, ids: list[int]) -> list[dict[str
     for start in range(0, len(ids), 200):
         batch = ids[start : start + 200]
         query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
-        result.extend(_request(db, user_id, query))
+        result.extend(_request(db, profile_id, query))
     # Fetch related DLC/expansions in batches so their IGDB payloads and hierarchy
     # are available locally too. Do not repeatedly fetch records already stored.
     present = {int(item["id"]) for item in result if item.get("id")}
@@ -187,18 +187,18 @@ def get_games_by_ids(db: Session, user_id: int, ids: list[int]) -> list[dict[str
     for start in range(0, len(missing), 200):
         batch = missing[start : start + 200]
         query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
-        result.extend(_request(db, user_id, query))
+        result.extend(_request(db, profile_id, query))
     return result
 
 
-def steam_external_game_map(db: Session, user_id: int, app_ids: list[str]) -> dict[str, int]:
+def steam_external_game_map(db: Session, profile_id: int, app_ids: list[str]) -> dict[str, int]:
     candidates: dict[str, set[int]] = {}
     # Group conditions into batches to avoid one IGDB request per Steam title.
     for start in range(0, len(app_ids), 40):
         batch = app_ids[start : start + 40]
         escaped = ",".join(f'"{appid}"' for appid in batch)
         query = f"fields uid,game,external_game_source; where uid = ({escaped}) & external_game_source = 1; limit 500;"
-        for external in _request(db, user_id, query, endpoint="external_games"):
+        for external in _request(db, profile_id, query, endpoint="external_games"):
             uid, game = external.get("uid"), external.get("game")
             if uid is not None and game:
                 candidates.setdefault(str(uid), set()).add(int(game))
@@ -311,11 +311,11 @@ def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBG
     return saved
 
 
-def add_game_by_id(db: Session, user_id: int, igdb_id: int) -> IGDBGame:
+def add_game_by_id(db: Session, profile_id: int, igdb_id: int) -> IGDBGame:
     existing = db.get(IGDBGame, igdb_id)
     if existing:
         return existing
-    records = get_games_by_ids(db, user_id, [igdb_id])
+    records = get_games_by_ids(db, profile_id, [igdb_id])
     if records:
         upsert_igdb_games(db, records)
     game = db.get(IGDBGame, igdb_id)

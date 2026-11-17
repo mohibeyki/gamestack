@@ -1,4 +1,4 @@
-"""Initial Backlogg schema (frozen: the single-user MVP schema, written out explicitly)."""
+"""Initial Gamestack schema (frozen: the single-user MVP schema, written out explicitly)."""
 
 import sqlalchemy as sa
 
