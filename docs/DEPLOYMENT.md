@@ -6,7 +6,7 @@ Gamestack is built for **private** deployments: your machine, a home server, a V
 
 * A profile is a name that owns a library, ratings and notes, a Steam library, sync history and any saved connection credentials. IGDB metadata (the game catalog) is shared by everyone.
 * On a fresh install there are no profiles; the first screen asks you to create one. Profiles can be added, renamed and deleted from the picker ("Manage profiles"). Deleting a profile deletes everything it owns.
-* The browser remembers the choice for the session only (sessionStorage) and sends it as the `X-Gamestack-Profile` header; closing the browser or choosing "Switch profile" returns to the picker. The last profile used is highlighted.
+* The browser remembers the choice (localStorage) and sends it as the `X-Gamestack-Profile` header, so it opens straight into that profile next time. Choosing "Switch profile" (the profile button in the sidebar) returns to the picker, where the last profile used is highlighted. Each browser or device remembers its own choice.
 * **Profiles are not a security boundary.** Anyone who can reach the app can open any profile (and see its notes and Steam ID). That is the intended trade-off for a private deployment. If you need to keep people out, restrict network access in front of the app (VPN/tailnet, firewall, a basic-auth or IP-allowlist proxy). Never publish it to the open internet as-is.
 
 ## Configuration

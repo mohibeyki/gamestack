@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, UNREACHABLE, getProfileId, request, setProfileId } from './api';
 
-beforeEach(() => window.sessionStorage.clear());
+beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('request', () => {

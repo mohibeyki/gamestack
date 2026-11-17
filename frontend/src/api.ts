@@ -27,30 +27,30 @@ export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolea
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 
-// The chosen profile lives in sessionStorage, so every new browser session starts at the picker.
-// localStorage only remembers the last one used, to highlight it there.
+// The chosen profile is remembered in localStorage, so the app opens straight into it. "Switch profile"
+// forgets it (back to the picker); the last one used is still kept to highlight it there.
 const PROFILE_KEY = 'gamestack.profile';
 const LAST_KEY = 'gamestack.lastProfile';
 export const PROFILE_REQUIRED_EVENT = 'gamestack:profile-required';
 export const PROFILE_REQUIRED = 'Choose a profile to continue.';
 export const UNREACHABLE = 'Could not reach Gamestack. Check your connection and try again.';
 
-function store(kind: 'session' | 'local'): Storage | null {
-  try { return kind === 'session' ? window.sessionStorage : window.localStorage; } catch { return null; }
+function store(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
 }
 export function getProfileId(): number | null {
-  const value = Number(store('session')?.getItem(PROFILE_KEY));
+  const value = Number(store()?.getItem(PROFILE_KEY));
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 export function getLastProfileId(): number | null {
-  const value = Number(store('local')?.getItem(LAST_KEY));
+  const value = Number(store()?.getItem(LAST_KEY));
   return Number.isInteger(value) && value > 0 ? value : null;
 }
 export function setProfileId(id: number): void {
-  try { store('session')?.setItem(PROFILE_KEY, String(id)); store('local')?.setItem(LAST_KEY, String(id)); } catch { /* storage blocked */ }
+  try { store()?.setItem(PROFILE_KEY, String(id)); store()?.setItem(LAST_KEY, String(id)); } catch { /* storage blocked */ }
 }
 export function clearProfile(): void {
-  try { store('session')?.removeItem(PROFILE_KEY); } catch { /* storage blocked */ }
+  try { store()?.removeItem(PROFILE_KEY); } catch { /* storage blocked */ }
 }
 
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {

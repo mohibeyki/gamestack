@@ -14,7 +14,7 @@ let calls: { url: string; init?: RequestInit }[];
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
-  window.sessionStorage.setItem('gamestack.profile', '1');
+  window.localStorage.setItem('gamestack.profile', '1');
   calls = [];
   columns = [
     { id: 1, name: 'Playing', position: 1, cards: [card(1, 'Hades', { stores: steam(600) })] },
@@ -27,7 +27,7 @@ beforeEach(() => {
     return new Response('{}', { status: 200 });
   }));
 });
-afterEach(() => { cleanup(); window.sessionStorage.clear(); window.localStorage.clear(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); window.localStorage.clear(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
 describe('Library', () => {
   it('shows one status at a time and pages long lists', async () => {

@@ -8,7 +8,6 @@ let profiles: { id: number; name: string }[];
 let calls: { url: string; method: string; profile: string | null }[];
 
 beforeEach(() => {
-  window.sessionStorage.clear();
   window.localStorage.clear();
   profiles = [{ id: 1, name: 'Sam' }, { id: 2, name: 'Alex' }];
   calls = [];
@@ -34,20 +33,20 @@ describe('profile picker', () => {
     expect(screen.queryByText(/Hello/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Play as Alex' }));
     expect(await screen.findByText('Hello Alex')).toBeTruthy();
-    expect(window.sessionStorage.getItem('gamestack.profile')).toBe('2');
+    expect(window.localStorage.getItem('gamestack.profile')).toBe('2');
   });
 
-  it('skips the picker on reload within the same session, and goes back via switch profile', async () => {
-    window.sessionStorage.setItem('gamestack.profile', '1');
+  it('opens straight into the remembered profile, and goes back to the picker via switch profile', async () => {
+    window.localStorage.setItem('gamestack.profile', '1');
     render(<ProfileGate><Inside /></ProfileGate>);
     expect(await screen.findByText('Hello Sam')).toBeTruthy();
     fireEvent.click(screen.getByText('switch'));
     expect(await screen.findByRole('heading', { name: 'Who’s playing?' })).toBeTruthy();
-    expect(window.sessionStorage.getItem('gamestack.profile')).toBeNull();
+    expect(window.localStorage.getItem('gamestack.profile')).toBeNull();
   });
 
   it('falls back to the picker when the remembered profile no longer exists', async () => {
-    window.sessionStorage.setItem('gamestack.profile', '99');
+    window.localStorage.setItem('gamestack.profile', '99');
     render(<ProfileGate><Inside /></ProfileGate>);
     expect(await screen.findByRole('heading', { name: 'Who’s playing?' })).toBeTruthy();
   });

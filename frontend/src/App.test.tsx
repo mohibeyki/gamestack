@@ -13,7 +13,7 @@ const board = { columns: [{
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
-  window.sessionStorage.setItem('gamestack.profile', '1');
+  window.localStorage.setItem('gamestack.profile', '1');
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const responses: Record<string, unknown> = {
       '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
@@ -30,7 +30,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.unstubAllGlobals();
 });
 

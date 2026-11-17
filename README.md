@@ -1,6 +1,6 @@
 # Gamestack
 
-A private game-library board. Games are canonical IGDB records (IGDB ID is the primary key), shown once in a searchable cover-grid library organised by status. Steam source data lives separately in `steam_library_items`; matching and DLC relationships link back to IGDB. Several people can share one install: there is no login, you pick a profile ("Who's playing?") on startup and each profile has its own library and connections.
+A private game-library board. Games are canonical IGDB records (IGDB ID is the primary key), shown once in a searchable cover-grid library organised by status. Steam source data lives separately in `steam_library_items`; matching and DLC relationships link back to IGDB. Several people can share one install: there is no login, you pick a profile ("Who's playing?") the first time and the browser remembers it and each profile has its own library and connections.
 
 ## Run with Docker Compose
 
@@ -48,7 +48,7 @@ Backend tests use temporary SQLite databases and mocked platform services; they 
 - Press **Sync Steam now** to fetch the library. Confident IGDB links are automatic; unmatched titles can be searched and manually linked. Use “Not a game / hide” to keep an irrelevant source record stored but out of the matching queue.
 - Steam data is stored locally, including available playtime and last-played fields. Normal library views use SQLite rather than querying Steam/IGDB.
 - A complete Steam response removes app rows no longer owned. Unmatched source rows disappear; verified IGDB games/cards remain without their Steam association. Failed or partial syncs do not remove old rows.
-- Profiles: pick "Who's playing?" on startup; add, rename or delete profiles from the picker.
+- Profiles: pick "Who's playing?" once and this browser opens straight into it next time; click your profile at the bottom of the sidebar to switch. Add, rename or delete profiles from the picker.
 - No legacy `games.csv` migration is performed. A fresh install starts empty until the user adds games or runs a store sync; the current local database has already been populated from the live Steam sync. Legacy files remain untouched.
 
 ## Security / privacy

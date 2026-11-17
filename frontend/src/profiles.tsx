@@ -11,7 +11,7 @@ export function useProfile() {
   return value;
 }
 
-/** Shows "Who's playing?" until a profile is chosen for this browser session, then renders the app. */
+/** Shows "Who's playing?" until a profile is chosen on this browser, then renders the app. The choice is remembered. */
 export function ProfileGate({ children }: { children: ReactNode }) {
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [currentId, setCurrentId] = useState<number | null>(() => getProfileId());
