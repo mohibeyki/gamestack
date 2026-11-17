@@ -1,0 +1,93 @@
+"""Board logic shared by the API and the store-sync code. Every function is scoped to one user."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .models import BoardCard, BoardColumn, GameRelationship, IGDBGame
+
+DEFAULT_COLUMNS = ["Wishlist", "Owned", "Playlist", "Finished", "Completed", "Gave up", "Not gonna bother"]
+# IGDB categories 1, 2 and 4 describe DLC / expansion content.
+DLC_CATEGORIES = {1, 2, 4}
+
+
+def seed_user_board(db: Session, user_id: int) -> None:
+    db.add_all(
+        [BoardColumn(user_id=user_id, name=name, position=(i + 1) * 1024) for i, name in enumerate(DEFAULT_COLUMNS)]
+    )
+
+
+def is_dlc(game: IGDBGame) -> bool:
+    try:
+        category = int(game.raw_data.get("game_type", game.raw_data.get("category", 0)))
+    except (TypeError, ValueError):
+        category = 0
+    return category in DLC_CATEGORIES
+
+
+def column_by_name(db: Session, user_id: int, name: str) -> BoardColumn | None:
+    return db.scalar(
+        select(BoardColumn)
+        .where(BoardColumn.user_id == user_id, BoardColumn.name.ilike(name))
+        .order_by(BoardColumn.position)
+    )
+
+
+def first_column(db: Session, user_id: int) -> BoardColumn | None:
+    return db.scalar(select(BoardColumn).where(BoardColumn.user_id == user_id).order_by(BoardColumn.position))
+
+
+def ensure_card(
+    db: Session, user_id: int, game: IGDBGame, column_id: int | None = None, default_column: str = "wishlist"
+) -> BoardCard | None:
+    """Return the user's card for a game, creating it if needed. DLC never gets a card of its own.
+
+    An existing card is never moved, so syncs cannot reset a user's placement or personal fields.
+    """
+    column: BoardColumn | None = None
+    if column_id is not None:
+        column = db.get(BoardColumn, column_id)
+        if not column or column.user_id != user_id:
+            raise HTTPException(status_code=400, detail="Choose a valid board column")
+    if is_dlc(game):
+        return None
+    card = db.scalar(select(BoardCard).where(BoardCard.user_id == user_id, BoardCard.igdb_id == game.igdb_id))
+    if card:
+        return card
+    if column is None:
+        column = column_by_name(db, user_id, default_column) or first_column(db, user_id)
+        if not column:
+            column = BoardColumn(user_id=user_id, name=default_column.capitalize(), position=1024)
+            db.add(column)
+            db.flush()
+    last = db.scalar(
+        select(BoardCard.position)
+        .where(BoardCard.user_id == user_id, BoardCard.column_id == column.id)
+        .order_by(BoardCard.position.desc())
+        .limit(1)
+    )
+    card = BoardCard(user_id=user_id, igdb_id=game.igdb_id, column_id=column.id, position=(last or 0) + 1024)
+    db.add(card)
+    db.flush()  # Make the card visible to later duplicate lookups in the same transaction.
+    return card
+
+
+def link_dlc_parent(db: Session, game: IGDBGame) -> None:
+    """Record parent -> DLC when IGDB says the game is a child of a game we already store."""
+    parent: Any = game.raw_data.get("parent_game")
+    if isinstance(parent, dict):
+        parent = parent.get("id")
+    if not parent or not db.get(IGDBGame, int(parent)):
+        return
+    parent_id = int(parent)
+    exists = db.scalar(
+        select(GameRelationship.id).where(
+            GameRelationship.parent_igdb_id == parent_id, GameRelationship.child_igdb_id == game.igdb_id
+        )
+    )
+    if not exists:
+        db.add(GameRelationship(parent_igdb_id=parent_id, child_igdb_id=game.igdb_id, kind="dlc"))

@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+import hashlib
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from .config import get_settings
+from .integrations import credentials_for
+from .models import GameRelationship, IGDBGame, IGDBQueryCache, utcnow
+
+
+class IGDBError(RuntimeError):
+    pass
+
+
+_token_cache: dict[str, tuple[str, float]] = {}
+_token_lock = threading.Lock()
+# IGDB allows 4 requests/second per client; all users of an instance may share one client.
+_MIN_INTERVAL = 0.27
+_throttle_lock = threading.Lock()
+_last_call = 0.0
+
+
+def _throttle() -> None:
+    global _last_call
+    with _throttle_lock:
+        wait = _MIN_INTERVAL - (time.monotonic() - _last_call)
+        if wait > 0:
+            time.sleep(wait)
+        _last_call = time.monotonic()
+
+
+GAME_FIELDS = (
+    "*,cover.*,genres.*,platforms.*,release_dates.*,involved_companies.company.*,"
+    "parent_game,dlcs,expansions,standalone_expansions"
+)
+
+
+def _token(db: Session, user_id: int) -> tuple[str, str]:
+    cfg = credentials_for(db, user_id, "igdb")
+    client_id, secret = cfg["client_id"], cfg["client_secret"]
+    if not client_id or not secret:
+        raise IGDBError("IGDB credentials are not configured. Add them in the Sync tab.")
+    with _token_lock:
+        cached = _token_cache.get(client_id)
+    now = time.monotonic()
+    if cached and cached[1] > now + 60:
+        return client_id, cached[0]
+    settings = get_settings()
+    try:
+        response = httpx.post(
+            settings.twitch_token_url,
+            data={
+                "client_id": client_id,
+                "client_secret": secret,
+                "grant_type": "client_credentials",
+            },
+            timeout=20,
+        )
+    except httpx.HTTPError as exc:
+        raise IGDBError("Could not reach Twitch authentication service") from exc
+    if response.status_code != 200:
+        raise IGDBError(f"Twitch authentication failed (HTTP {response.status_code})")
+    try:
+        body = response.json()
+    except ValueError as exc:
+        raise IGDBError("Twitch authentication returned invalid JSON") from exc
+    token = body.get("access_token")
+    if not token:
+        raise IGDBError("Twitch authentication response did not include a token")
+    with _token_lock:
+        _token_cache[client_id] = (token, now + max(60, int(body.get("expires_in", 3600))))
+    return client_id, token
+
+
+def _request(db: Session, user_id: int, query: str, endpoint: str = "games") -> list[dict[str, Any]]:
+    settings = get_settings()
+    key = hashlib.sha256(f"{endpoint}\0{query}".encode()).hexdigest()
+    cached = db.get(IGDBQueryCache, key)
+    if cached:
+        age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
+        if age < settings.igdb_cache_ttl_hours * 3600:
+            return cached.raw_data
+    client_id, token = _token(db, user_id)
+    last_status = None
+    for attempt in range(4):
+        _throttle()
+        try:
+            response = httpx.post(
+                f"{settings.igdb_base_url}/{endpoint}",
+                content=query,
+                headers={"Client-ID": client_id, "Authorization": f"Bearer {token}", "Content-Type": "text/plain"},
+                timeout=30,
+            )
+        except httpx.HTTPError as exc:
+            if attempt == 3:
+                raise IGDBError("IGDB request failed after retries") from exc
+            time.sleep(min(2**attempt, 8))
+            continue
+        last_status = response.status_code
+        if response.status_code == 429 or response.status_code >= 500:
+            if attempt == 3:
+                break
+            time.sleep(min(2**attempt, 8))
+            continue
+        if response.status_code != 200:
+            # Do not include provider response bodies; they can echo sensitive data.
+            raise IGDBError(f"IGDB returned HTTP {response.status_code}")
+        try:
+            data = response.json()
+        except ValueError as exc:
+            raise IGDBError("IGDB returned invalid JSON") from exc
+        if not isinstance(data, list):
+            raise IGDBError("IGDB returned an unexpected response")
+        existing = db.get(IGDBQueryCache, key)
+        if existing:
+            existing.raw_data = data
+            existing.query_text = query
+            existing.fetched_at = utcnow()
+        else:
+            db.add(IGDBQueryCache(cache_key=key, query_text=query, raw_data=data, fetched_at=utcnow()))
+        try:
+            db.commit()
+        except IntegrityError:
+            # Another user cached the same query a moment ago. The result is the same; just use it.
+            db.rollback()
+        return data
+    raise IGDBError(f"IGDB request failed after retries (HTTP {last_status})")
+
+
+def test_connection(db: Session, user_id: int) -> int:
+    creds = credentials_for(db, user_id, "igdb")
+    if not creds.get("client_id") or not creds.get("client_secret"):
+        raise IGDBError("IGDB credentials are not configured")
+    with _token_lock:
+        _token_cache.pop(creds["client_id"], None)
+    _token(db, user_id)  # Force a fresh Twitch credential validation.
+    return len(_request(db, user_id, "fields id; where id = 1; limit 1;"))
+
+
+def search_games(db: Session, user_id: int, title: str, limit: int = 12) -> list[dict[str, Any]]:
+    escaped = title.replace("\\", "\\\\").replace('"', '\\"').strip()
+    if not escaped:
+        return []
+    query = f'search "{escaped}"; fields {GAME_FIELDS}; limit {max(1, min(limit, 25))};'
+    return _request(db, user_id, query)
+
+
+def get_games_by_ids(db: Session, user_id: int, ids: list[int]) -> list[dict[str, Any]]:
+    ids = sorted(set(int(x) for x in ids if int(x) > 0))
+    if not ids:
+        return []
+    # IGDB caps query complexity; split large Steam libraries into safe batches.
+    result: list[dict[str, Any]] = []
+    for start in range(0, len(ids), 200):
+        batch = ids[start : start + 200]
+        query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
+        result.extend(_request(db, user_id, query))
+    # Fetch related DLC/expansions in batches so their IGDB payloads and hierarchy
+    # are available locally too. Do not repeatedly fetch records already stored.
+    present = {int(item["id"]) for item in result if item.get("id")}
+    related_ids: set[int] = set()
+    for item in result:
+        for field in ("dlcs", "expansions", "standalone_expansions", "parent_game"):
+            values = item.get(field) or []
+            if not isinstance(values, list):
+                values = [values]
+            for value in values:
+                if isinstance(value, dict):
+                    value = value.get("id")
+                if value:
+                    related_ids.add(int(value))
+    already_stored = (
+        set(db.scalars(select(IGDBGame.igdb_id).where(IGDBGame.igdb_id.in_(related_ids))).all())
+        if related_ids
+        else set()
+    )
+    missing = sorted(related_ids - present - already_stored)
+    for start in range(0, len(missing), 200):
+        batch = missing[start : start + 200]
+        query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
+        result.extend(_request(db, user_id, query))
+    return result
+
+
+def steam_external_game_map(db: Session, user_id: int, app_ids: list[str]) -> dict[str, int]:
+    candidates: dict[str, set[int]] = {}
+    # Group conditions into batches to avoid one IGDB request per Steam title.
+    for start in range(0, len(app_ids), 40):
+        batch = app_ids[start : start + 40]
+        escaped = ",".join(f'"{appid}"' for appid in batch)
+        query = f"fields uid,game,external_game_source; where uid = ({escaped}) & external_game_source = 1; limit 500;"
+        for external in _request(db, user_id, query, endpoint="external_games"):
+            uid, game = external.get("uid"), external.get("game")
+            if uid is not None and game:
+                candidates.setdefault(str(uid), set()).add(int(game))
+    # If IGDB has multiple Steam mappings for an app ID, force manual resolution.
+    return {uid: next(iter(ids)) for uid, ids in candidates.items() if len(ids) == 1}
+
+
+def normalized_title(title: str) -> str:
+    text = title.casefold()
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def _as_date(value: Any):
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(value, timezone.utc).date()
+        except (ValueError, OSError, OverflowError):
+            return None
+    return None
+
+
+def upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBGame]:
+    """Save IGDB records into the shared catalog, tolerating another user inserting the same game at once."""
+    try:
+        return _upsert_igdb_games(db, records)
+    except IntegrityError:
+        db.rollback()  # the rows we lost the race for now exist, so a second pass updates instead of inserting
+        return _upsert_igdb_games(db, records)
+
+
+def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBGame]:
+    saved: list[IGDBGame] = []
+    by_id: dict[int, IGDBGame] = {}
+    for record in records:
+        if not record.get("id") or not record.get("name"):
+            continue
+        igdb_id = int(record["id"])
+        cover = record.get("cover") or {}
+        cover_url = cover.get("url") if isinstance(cover, dict) else None
+        if cover_url and cover_url.startswith("//"):
+            cover_url = "https:" + cover_url
+        release_dates = record.get("release_dates") or []
+        release_date = None
+        if isinstance(release_dates, list):
+            timestamps = [_as_date(x.get("date")) for x in release_dates if isinstance(x, dict) and x.get("date")]
+            release_date = min((x for x in timestamps if x), default=None)
+        game = db.get(IGDBGame, igdb_id)
+        if game is None:
+            game = IGDBGame(igdb_id=igdb_id, name=record["name"])
+            db.add(game)
+        game.name = str(record["name"])
+        game.slug = record.get("slug")
+        game.cover_url = cover_url
+        game.aggregated_rating = record.get("aggregated_rating")
+        game.release_date = release_date
+        game.raw_data = record
+        game.fetched_at = utcnow()
+        by_id[igdb_id] = game
+        saved.append(game)
+    db.flush()
+
+    # Persist known parent/child relationships in the shared IGDB catalog. Only look at the ids that
+    # these records mention, so the cost does not grow with the size of the whole catalog.
+    def _ref(value: Any) -> int | None:
+        if isinstance(value, dict):
+            value = value.get("id")
+        try:
+            return int(value) if value else None
+        except (TypeError, ValueError):
+            return None
+
+    record_ids = {int(r["id"]) for r in records if r.get("id")}
+    mentioned = set(record_ids)
+    for record in records:
+        for field in ("dlcs", "expansions", "standalone_expansions"):
+            values = record.get(field) or []
+            mentioned.update(x for x in map(_ref, values if isinstance(values, list) else [values]) if x)
+        parent = _ref(record.get("parent_game"))
+        if parent:
+            mentioned.add(parent)
+    known_ids = set(db.scalars(select(IGDBGame.igdb_id).where(IGDBGame.igdb_id.in_(mentioned))).all())
+    relationship_keys = {
+        (r.parent_igdb_id, r.child_igdb_id, r.kind)
+        for r in db.scalars(
+            select(GameRelationship).where(
+                GameRelationship.parent_igdb_id.in_(mentioned) | GameRelationship.child_igdb_id.in_(mentioned)
+            )
+        ).all()
+    }
+
+    def _relate(parent_id: int, child_id: int) -> None:
+        relation = (parent_id, child_id, "dlc")
+        if parent_id in known_ids and child_id in known_ids and relation not in relationship_keys:
+            db.add(GameRelationship(parent_igdb_id=parent_id, child_igdb_id=child_id, kind="dlc"))
+            relationship_keys.add(relation)
+
+    for record in records:
+        if not record.get("id"):
+            continue
+        record_id = int(record["id"])
+        for field in ("dlcs", "expansions", "standalone_expansions"):
+            values = record.get(field) or []
+            for child in map(_ref, values if isinstance(values, list) else [values]):
+                if child:
+                    _relate(record_id, child)
+        parent = _ref(record.get("parent_game"))
+        if parent:
+            _relate(parent, record_id)
+    db.commit()
+    return saved
+
+
+def add_game_by_id(db: Session, user_id: int, igdb_id: int) -> IGDBGame:
+    existing = db.get(IGDBGame, igdb_id)
+    if existing:
+        return existing
+    records = get_games_by_ids(db, user_id, [igdb_id])
+    if records:
+        upsert_igdb_games(db, records)
+    game = db.get(IGDBGame, igdb_id)
+    if not game:
+        raise IGDBError(f"No IGDB game found with ID {igdb_id}")
+    return game

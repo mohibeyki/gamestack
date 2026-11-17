@@ -1,0 +1,88 @@
+from datetime import date, datetime
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class ColumnCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class ColumnUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class ColumnReorder(BaseModel):
+    column_ids: list[int]
+
+
+class CardMove(BaseModel):
+    target_column_id: int
+    before_card_id: int | None = None
+
+
+class CardUpdate(BaseModel):
+    notes: str | None = Field(default=None, max_length=20000)
+    user_rating: int | None = Field(default=None, ge=1, le=5)
+    finish_date: date | None = None
+
+
+class AddIGDBGame(BaseModel):
+    igdb_id: int = Field(gt=0)
+    column_id: int | None = None
+
+
+class ManualMatch(BaseModel):
+    igdb_id: int = Field(gt=0)
+
+
+class SteamItemClassification(BaseModel):
+    app_type: str
+
+    @field_validator("app_type")
+    @classmethod
+    def supported_type(cls, value: str) -> str:
+        value = value.strip().lower()
+        if value not in {"game", "dlc", "other"}:
+            raise ValueError("app_type must be game, dlc, or other")
+        return value
+
+
+class IGDBCredentials(BaseModel):
+    client_id: str | None = Field(default=None, max_length=200)
+    client_secret: str | None = Field(default=None, max_length=500)
+
+
+class SteamCredentials(BaseModel):
+    api_key: str | None = Field(default=None, max_length=200)
+    steam_id: str | None = Field(default=None, max_length=32)
+
+    @field_validator("steam_id")
+    @classmethod
+    def valid_steam_id(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return value
+        value = value.strip()
+        if not value.isdigit() or len(value) != 17:
+            raise ValueError("SteamID64 must be a 17-digit number")
+        return value
+
+
+class IntegrationStatus(BaseModel):
+    configured: bool
+    steam_id_hint: str | None = None
+
+
+class TestSteamResult(BaseModel):
+    connected: bool
+    persona_name: str
+
+
+class SyncRunOut(BaseModel):
+    id: int
+    platform: str
+    status: str
+    started_at: datetime
+    finished_at: datetime | None
+    summary: dict[str, Any]
+    error_message: str | None
