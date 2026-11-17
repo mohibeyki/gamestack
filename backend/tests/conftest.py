@@ -1,0 +1,38 @@
+"""Isolate the suite from the developer's real database, credentials and identity settings.
+
+This must run before `app` is imported, because the engine and settings are built at import time.
+"""
+
+import os
+import tempfile
+
+from cryptography.fernet import Fernet
+
+_tmp = tempfile.mkdtemp(prefix="backlogg-tests-")
+os.environ.update(
+    {
+        "DATABASE_URL": f"sqlite:///{_tmp}/app.db",
+        "FRONTEND_DIST": f"{_tmp}/no-frontend",
+        "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+        "IGDB_CLIENT_ID": "",
+        "IGDB_CLIENT_SECRET": "",
+        "STEAM_API_KEY": "",
+        "STEAM_ID": "",
+        "USER_HEADER": "",
+        "TRUSTED_PROXY_SECRET": "",
+        "ALLOWED_USERS": "",
+        "DEFAULT_USER": "local",
+        "CORS_ORIGINS": "http://localhost:5173",
+    }
+)
+
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _app_schema():
+    from app.database import Base
+    from app.database import engine as app_engine
+
+    Base.metadata.create_all(app_engine)
+    yield
