@@ -1,0 +1,31 @@
+# Environment / secrets
+.env
+
+# Obsidian workspace state
+.obsidian/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.direnv/
+backend/.venv/
+backend/.pytest_cache/
+backend/.ruff_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Local database and app state
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# API caches
+.cache/
+
+Games
+*.tsbuildinfo
