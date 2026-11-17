@@ -8,7 +8,7 @@ from app import steam
 from app.database import Base, get_db
 from app.database import engine as app_engine
 from app.main import app
-from app.models import BoardCard, BoardColumn, IGDBGame, SteamLibraryItem, SyncRun, User
+from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
 from app.security import decrypt_secret, encrypt_secret
 
 
@@ -35,14 +35,15 @@ def client(session_factory):
     app.dependency_overrides.clear()
 
 
-def seed_board(factory):
+def seed_board(factory, client):
     with factory() as db:
-        user = db.scalar(select(User).where(User.external_id == "local")) or User(external_id="local")
+        user = Profile(name="Me", name_key="me")
         db.add(user)
         db.flush()
-        wishlist = BoardColumn(user_id=user.id, name="Wishlist", position=1024)
-        owned = BoardColumn(user_id=user.id, name="Owned", position=2048)
-        completed = BoardColumn(user_id=user.id, name="Completed", position=3072)
+        client.headers["X-Gamestack-Profile"] = str(user.id)
+        wishlist = BoardColumn(profile_id=user.id, name="Wishlist", position=1024)
+        owned = BoardColumn(profile_id=user.id, name="Owned", position=2048)
+        completed = BoardColumn(profile_id=user.id, name="Completed", position=3072)
         db.add_all([wishlist, owned, completed])
         db.flush()
         first = IGDBGame(igdb_id=101, name="Alpha", slug="alpha", raw_data={})
@@ -52,9 +53,9 @@ def seed_board(factory):
         db.flush()
         db.add_all(
             [
-                BoardCard(user_id=user.id, igdb_id=101, column_id=wishlist.id, position=1024),
-                BoardCard(user_id=user.id, igdb_id=102, column_id=wishlist.id, position=2048),
-                BoardCard(user_id=user.id, igdb_id=103, column_id=owned.id, position=1024),
+                BoardCard(profile_id=user.id, igdb_id=101, column_id=wishlist.id, position=1024),
+                BoardCard(profile_id=user.id, igdb_id=102, column_id=wishlist.id, position=2048),
+                BoardCard(profile_id=user.id, igdb_id=103, column_id=owned.id, position=1024),
             ]
         )
         db.commit()
@@ -62,7 +63,7 @@ def seed_board(factory):
 
 
 def test_board_returns_ordered_columns_and_compact_cards(client, session_factory):
-    wishlist_id, _, _ = seed_board(session_factory)
+    wishlist_id, _, _ = seed_board(session_factory, client)
     response = client.get("/api/v1/board")
     assert response.status_code == 200
     board = response.json()
@@ -72,7 +73,7 @@ def test_board_returns_ordered_columns_and_compact_cards(client, session_factory
 
 
 def test_card_move_persists_order_and_column(client, session_factory):
-    wishlist_id, owned_id, _ = seed_board(session_factory)
+    wishlist_id, owned_id, _ = seed_board(session_factory, client)
     with session_factory() as db:
         alpha = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101))
         gamma = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 103))
@@ -89,7 +90,7 @@ def test_card_move_persists_order_and_column(client, session_factory):
 
 
 def test_custom_column_order_and_card_fields(client, session_factory):
-    wishlist_id, owned_id, completed_id = seed_board(session_factory)
+    wishlist_id, owned_id, completed_id = seed_board(session_factory, client)
     response = client.put("/api/v1/columns/order", json={"column_ids": [completed_id, wishlist_id, owned_id]})
     assert response.status_code == 200
     board = client.get("/api/v1/board").json()
@@ -110,13 +111,13 @@ def test_custom_column_order_and_card_fields(client, session_factory):
 
 
 def test_dlc_is_returned_nested_under_parent_card(client, session_factory):
-    _, owned_id, _ = seed_board(session_factory)
+    _, owned_id, _ = seed_board(session_factory, client)
     with session_factory() as db:
         parent = IGDBGame(igdb_id=300, name="Parent game", raw_data={})
         dlc = IGDBGame(igdb_id=301, name="Expansion", raw_data={"game_type": 1})
         db.add_all([parent, dlc])
         db.flush()
-        db.add(BoardCard(user_id=db.scalar(select(User.id)), igdb_id=300, column_id=owned_id, position=2048))
+        db.add(BoardCard(profile_id=db.scalar(select(Profile.id)), igdb_id=300, column_id=owned_id, position=2048))
         from app.models import GameRelationship
 
         db.add(GameRelationship(parent_igdb_id=300, child_igdb_id=301, kind="dlc"))
@@ -140,28 +141,32 @@ def test_credentials_are_encrypted_and_round_trip():
 
 def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(session_factory, monkeypatch):
     with session_factory() as db:
-        user = User(external_id="local")
+        user = Profile(name="Me", name_key="me")
         db.add(user)
         db.flush()
         uid = user.id
-        owned = BoardColumn(user_id=uid, name="Owned", position=1024)
+        owned = BoardColumn(profile_id=uid, name="Owned", position=1024)
         db.add(owned)
         db.flush()
         old_game = IGDBGame(igdb_id=700, name="Retained IGDB game", raw_data={"game_type": 0})
         db.add(old_game)
         db.flush()
-        db.add(BoardCard(user_id=uid, igdb_id=700, column_id=owned.id, position=1024))
+        db.add(BoardCard(profile_id=uid, igdb_id=700, column_id=owned.id, position=1024))
         db.add_all(
             [
                 SteamLibraryItem(
-                    user_id=uid, app_id="old-matched", source_title="Retained IGDB game", igdb_id=700, raw_data={}
+                    profile_id=uid, app_id="old-matched", source_title="Retained IGDB game", igdb_id=700, raw_data={}
                 ),
                 SteamLibraryItem(
-                    user_id=uid, app_id="old-unmatched", source_title="Unmatched and removed", igdb_id=None, raw_data={}
+                    profile_id=uid,
+                    app_id="old-unmatched",
+                    source_title="Unmatched and removed",
+                    igdb_id=None,
+                    raw_data={},
                 ),
             ]
         )
-        run = SyncRun(user_id=uid, platform="steam", status="queued", summary={})
+        run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
         db.add(run)
         db.commit()
         run_id = run.id
@@ -198,12 +203,12 @@ def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(sessio
 
 def test_failed_sync_does_not_remove_existing_rows(session_factory, monkeypatch):
     with session_factory() as db:
-        user = User(external_id="local")
+        user = Profile(name="Me", name_key="me")
         db.add(user)
         db.flush()
         uid = user.id
-        item = SteamLibraryItem(user_id=uid, app_id="keep-me", source_title="Keep me", raw_data={})
-        run = SyncRun(user_id=uid, platform="steam", status="queued", summary={})
+        item = SteamLibraryItem(profile_id=uid, app_id="keep-me", source_title="Keep me", raw_data={})
+        run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
         db.add_all([item, run])
         db.commit()
         run_id = run.id

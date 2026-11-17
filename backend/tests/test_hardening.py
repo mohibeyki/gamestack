@@ -11,9 +11,9 @@ from sqlalchemy.pool import StaticPool
 from app import igdb, main
 from app.config import get_settings
 from app.database import Base, get_db
-from app.models import BoardCard, IGDBGame, IGDBQueryCache, SteamLibraryItem, User, utcnow
+from app.models import BoardCard, IGDBGame, IGDBQueryCache, Profile, SteamLibraryItem, utcnow
 
-H = {"X-Forwarded-User": "alice@example.com"}
+H: dict[str, str] = {}
 
 
 @pytest.fixture
@@ -37,30 +37,22 @@ def settings_env(monkeypatch):
 
 
 @pytest.fixture
-def client(factory, settings_env):
-    settings_env(user_header="X-Forwarded-User")
-
+def client(factory):
     def override():
         with factory() as db:
             yield db
 
     main.app.dependency_overrides[get_db] = override
     with TestClient(main.app) as c:
+        pid = c.post("/api/v1/profiles", json={"name": "Alice"}).json()["id"]
+        H["X-Gamestack-Profile"] = str(pid)
         yield c
+    H.clear()
     main.app.dependency_overrides.clear()
 
 
 def columns(client):
     return {c["name"]: c["id"] for c in client.get("/api/v1/board", headers=H).json()["columns"]}
-
-
-def test_origin_guard_accepts_the_proxys_forwarded_host(client):
-    public = {**H, "Origin": "https://backlogg.example.com"}
-    assert client.post("/api/v1/columns", json={"name": "a"}, headers=public).status_code == 403
-    forwarded = {**public, "X-Forwarded-Host": "backlogg.example.com"}
-    assert client.post("/api/v1/columns", json={"name": "a"}, headers=forwarded).status_code == 201
-    other = {**public, "X-Forwarded-Host": "evil.example"}
-    assert client.post("/api/v1/columns", json={"name": "b"}, headers=other).status_code == 403
 
 
 def test_missing_encryption_key_is_a_clear_error_not_a_500(client, settings_env):
@@ -105,11 +97,11 @@ def test_add_game_and_manual_match_use_the_right_columns(client, factory, monkey
     dlc = client.post("/api/v1/games", json={"igdb_id": 9}, headers=H)
     assert dlc.json() == {**dlc.json(), "card_id": None, "is_dlc": True}
     with factory() as db:
-        uid = db.scalar(select(User.id))
+        uid = db.scalar(select(Profile.id))
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 5))
         assert card.column_id == ids["Wishlist"]  # new games default to Wishlist
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 9)) is None
-        db.add(SteamLibraryItem(user_id=uid, app_id="77", source_title="Seven", raw_data={}))
+        db.add(SteamLibraryItem(profile_id=uid, app_id="77", source_title="Seven", raw_data={}))
         db.commit()
     matched = client.post("/api/v1/sync/steam/items/77/match", json={"igdb_id": 7}, headers=H)
     assert matched.status_code == 200

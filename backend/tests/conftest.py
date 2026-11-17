@@ -8,7 +8,7 @@ import tempfile
 
 from cryptography.fernet import Fernet
 
-_tmp = tempfile.mkdtemp(prefix="backlogg-tests-")
+_tmp = tempfile.mkdtemp(prefix="gamestack-tests-")
 os.environ.update(
     {
         "DATABASE_URL": f"sqlite:///{_tmp}/app.db",
@@ -17,11 +17,6 @@ os.environ.update(
         "IGDB_CLIENT_ID": "",
         "IGDB_CLIENT_SECRET": "",
         "STEAM_API_KEY": "",
-        "STEAM_ID": "",
-        "USER_HEADER": "",
-        "TRUSTED_PROXY_SECRET": "",
-        "ALLOWED_USERS": "",
-        "DEFAULT_USER": "local",
         "CORS_ORIGINS": "http://localhost:5173",
     }
 )
