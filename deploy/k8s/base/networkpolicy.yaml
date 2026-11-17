@@ -1,0 +1,17 @@
+# Only the ingress controller may reach Backlogg. Without this (or TRUSTED_PROXY_SECRET), any pod in
+# the cluster could send a forged identity header. Adjust the namespace label to your ingress controller.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backlogg-ingress-only
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: backlogg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - {protocol: TCP, port: 8000}

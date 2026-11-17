@@ -1,0 +1,28 @@
+# Example only (ingress-nginx + oauth2-proxy). Backlogg trusts whatever identity header reaches it, so the
+# proxy must (1) authenticate the browser and (2) OVERWRITE the identity header and add the shared secret.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: backlogg
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: "https://oauth2.example.com/oauth2/auth"
+    nginx.ingress.kubernetes.io/auth-signin: "https://oauth2.example.com/oauth2/start?rd=$scheme://$host$escaped_request_uri"
+    # Copies the verified identity from the auth response onto the upstream request, replacing any
+    # value the client sent. USER_HEADER must name this header.
+    nginx.ingress.kubernetes.io/auth-response-headers: "X-Auth-Request-Email"
+    # Needs allow-snippet-annotations; alternatively rely on the NetworkPolicy alone.
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      proxy_set_header X-Backlogg-Proxy-Secret "REPLACE_WITH_TRUSTED_PROXY_SECRET";
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [backlogg.example.com]
+      secretName: backlogg-tls
+  rules:
+    - host: backlogg.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: backlogg, port: {name: http}}

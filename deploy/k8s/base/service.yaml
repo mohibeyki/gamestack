@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: backlogg
+spec:
+  type: ClusterIP # never LoadBalancer/NodePort: only your authenticating proxy should reach it
+  selector: {app.kubernetes.io/name: backlogg}
+  ports:
+    - {name: http, port: 80, targetPort: http}

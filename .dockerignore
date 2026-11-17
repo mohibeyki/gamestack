@@ -1,0 +1,30 @@
+# Anything not needed to build the image stays out of the build context (and out of the image).
+.git
+.github
+.env
+.env.*
+!.env.example
+.envrc
+.venv
+.direnv
+.pi
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+node_modules
+frontend/node_modules
+frontend/dist
+frontend/coverage
+backend/tests
+frontend/src/**/*.test.tsx
+data
+.cache
+# legacy Obsidian-era files
+Games
+Games.base
+games.csv
+games.py
+Templates
+webapp-brainstorm.html
+review.md
