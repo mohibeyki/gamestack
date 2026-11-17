@@ -1,6 +1,6 @@
 # Gamestack
 
-A private game-library board. Games are canonical IGDB records (IGDB ID is the primary key), shown once on a customizable kanban board. Steam source data lives separately in `steam_library_items`; matching and DLC relationships link back to IGDB. Several people can share one install: there is no login, you pick a profile ("Who's playing?") on startup and each profile has its own board, library and connections.
+A private game-library board. Games are canonical IGDB records (IGDB ID is the primary key), shown once in a searchable cover-grid library organised by status. Steam source data lives separately in `steam_library_items`; matching and DLC relationships link back to IGDB. Several people can share one install: there is no login, you pick a profile ("Who's playing?") on startup and each profile has its own library and connections.
 
 ## Run with Docker Compose
 
@@ -38,22 +38,23 @@ Backend tests use temporary SQLite databases and mocked platform services; they 
 
 ## MVP behavior
 
-- One Trello-style board; columns and their order are customizable, as is card order within each column.
-- Preliminary columns are seeded as Wishlist, Owned, Playlist, Finished, Completed, Gave up, and Not gonna bother. Use each column’s ••• options to rename inline, move left/right, or delete an empty column. Add new columns inline at the end of the board.
-- Equal-height columns scroll independently. Each has a fixed Add game action that selects that column, and search displays visible/total counts without hiding the actual column total.
+- The library is a cover grid with one tab per status, plus an All tab. Each tab shows its count; search and filters update those counts so you can see where a match lives.
+- Seeded statuses are Wishlist, Owned, Playlist, Finished, Completed, Gave up, and Not gonna bother. Use the settings button beside the tabs to rename, reorder, add or delete (empty) statuses.
+- Search by title, filter (Unplayed, Steam, Rated, Has DLC), sort (your order, title, most or recently played, release, your rating), and switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser.
+- Move a game with the Move button on its cover, or drag it onto a status tab. Add game selects the status you are viewing.
 - Add games by IGDB title search or IGDB ID. A unique board card is created only for an IGDB-verified game. Steam sync adds matched main games to Owned; DLC is nested beneath its parent game.
 - Your personal rating is 1–5 stars; IGDB's separate aggregate score remains on its provider scale.
 - The Sync tab has credential popups for IGDB and Steam. Secrets are encrypted in SQLite, masked in the UI, and never returned to the browser.
 - Press **Sync Steam now** to fetch the library. Confident IGDB links are automatic; unmatched titles can be searched and manually linked. Use “Not a game / hide” to keep an irrelevant source record stored but out of the matching queue.
-- Steam data is stored locally, including available playtime and last-played fields. Normal board views use SQLite rather than querying Steam/IGDB.
+- Steam data is stored locally, including available playtime and last-played fields. Normal library views use SQLite rather than querying Steam/IGDB.
 - A complete Steam response removes app rows no longer owned. Unmatched source rows disappear; verified IGDB games/cards remain without their Steam association. Failed or partial syncs do not remove old rows.
 - Profiles: pick "Who's playing?" on startup; add, rename or delete profiles from the picker.
 - No legacy `games.csv` migration is performed. A fresh install starts empty until the user adds games or runs a store sync; the current local database has already been populated from the live Steam sync. Legacy files remain untouched.
 
 ## Security / privacy
 
-- No authentication, by design. A profile separates one person's board, library and connections from another's, but it is **not** a security boundary: anyone who can reach the app can open any profile. Run it on localhost, a home network, a VPN/tailnet or an internal cluster, never on the open internet. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-- Every board/card/column/sync/credential query is scoped to the chosen profile; ids from another profile return 404.
+- No authentication, by design. A profile separates one person's library and connections from another's, but it is **not** a security boundary: anyone who can reach the app can open any profile. Run it on localhost, a home network, a VPN/tailnet or an internal cluster, never on the open internet. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- Every library/card/status/sync/credential query is scoped to the chosen profile; ids from another profile return 404.
 - API keys and account identifiers are stored encrypted at rest with Fernet using `APP_ENCRYPTION_KEY`. Keep `.env` private and backed up.
 - Steam syncing requires a SteamID64, a Steam Web API key (can be provided once for the whole instance) and publicly visible Steam game details. IGDB credentials are a Twitch Client ID and Client Secret.
 - Steam's owned-games API does not reliably enumerate DLC ownership. DLC nested under a game is an IGDB catalog relationship, not proof of Steam ownership.

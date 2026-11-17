@@ -4,7 +4,7 @@ Gamestack is built for **private** deployments: your machine, a home server, a V
 
 ## Profiles
 
-* A profile is a name that owns a board, ratings and notes, a Steam library, sync history and any saved connection credentials. IGDB metadata (the game catalog) is shared by everyone.
+* A profile is a name that owns a library, ratings and notes, a Steam library, sync history and any saved connection credentials. IGDB metadata (the game catalog) is shared by everyone.
 * On a fresh install there are no profiles; the first screen asks you to create one. Profiles can be added, renamed and deleted from the picker ("Manage profiles"). Deleting a profile deletes everything it owns.
 * The browser remembers the choice for the session only (sessionStorage) and sends it as the `X-Gamestack-Profile` header; closing the browser or choosing "Switch profile" returns to the picker. The last profile used is highlighted.
 * **Profiles are not a security boundary.** Anyone who can reach the app can open any profile (and see its notes and Steam ID). That is the intended trade-off for a private deployment. If you need to keep people out, restrict network access in front of the app (VPN/tailnet, firewall, a basic-auth or IP-allowlist proxy). Never publish it to the open internet as-is.
@@ -51,7 +51,7 @@ kubectl -n gamestack apply -k deploy/k8s/base
 
 ## Upgrading from the single-user version
 
-The first start after upgrading migrates the existing database in place, with no data lost: everything that was there (board, cards, Steam library, sync history, saved credentials) becomes one profile named **Me**, which you can rename in the picker. A database with no data gets no profile. Take a copy of `data/` first; the migration cannot be downgraded. The default database file is now `data/gamestack.db`; if you have an older `data/backlogg.db`, rename it before starting.
+The first start after upgrading migrates the existing database in place, with no data lost: everything that was there (statuses, cards, Steam library, sync history, saved credentials) becomes one profile named **Me**, which you can rename in the picker. A database with no data gets no profile. Take a copy of `data/` first; the migration cannot be downgraded. The default database file is now `data/gamestack.db`; if you have an older `data/backlogg.db`, rename it before starting.
 
 To move a local database into the Compose volume: `docker compose run --rm --no-deps -v "$PWD/data:/old:ro" --entrypoint cp gamestack /old/gamestack.db /app/data/gamestack.db`.
 
