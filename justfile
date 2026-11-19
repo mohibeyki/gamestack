@@ -24,6 +24,10 @@ backend: migrate
 frontend:
     cd frontend && corepack pnpm dev
 
+# Check the PlayStation integration against Sony with your NPSSO (nothing is stored). Add --save DIR for samples.
+psn-probe *args:
+    cd backend && ../.venv/bin/python -m app.psn_probe {{args}}
+
 # Run checks without starting dev servers or contacting providers.
 check:
     .venv/bin/python -m unittest discover -s scripts/tests
