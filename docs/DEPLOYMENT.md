@@ -24,7 +24,9 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 
 A SteamID64 is personal and is never shared between profiles; credentials are stored per profile.
 
-**PlayStation.** There is nothing to configure on the server (optional overrides: `PSN_AUTH_URL`, `PSN_API_URL`, `PSN_PROFILE_URL`). Each profile connects its own account in the Sync tab by pasting an NPSSO token (sign in at playstation.com, then open https://ca.account.sony.com/api/v1/ssocookie). The NPSSO is used once and discarded; only the access and refresh tokens are stored, encrypted with `APP_ENCRYPTION_KEY`. Losing or changing that key means reconnecting. This relies on Sony's unofficial API, which can change or break without notice. Refresh tokens expire after about two months; when sync reports the sign-in has expired, reconnect with a fresh NPSSO.
+**PlayStation.** There is nothing to configure on the server (optional overrides: `PSN_AUTH_URL`, `PSN_API_URL`, `PSN_PROFILE_URL`, `PSN_GRAPHQL_URL`). Each profile connects its own account in the Sync tab by pasting an NPSSO token (sign in at playstation.com, then open https://ca.account.sony.com/api/v1/ssocookie). The NPSSO is used once and discarded; only the access and refresh tokens are stored, encrypted with `APP_ENCRYPTION_KEY`. Losing or changing that key means reconnecting. This relies on Sony's unofficial API, which can change or break without notice. Refresh tokens expire after about two months; when sync reports the sign-in has expired, reconnect with a fresh NPSSO. The covers shown for unmatched PSN titles load from `image.api.playstation.com`, which the Content-Security-Policy allows.
+
+To diagnose PSN problems, run the probe inside the container: `python -m app.psn_probe --verbose` (it asks for an NPSSO, or reads `$PSN_NPSSO`). It signs in, calls each endpoint and prints counts and a sample, never tokens. `--save DIR` writes the responses with account ids removed; review them before sharing.
 
 ## Docker / Compose
 
