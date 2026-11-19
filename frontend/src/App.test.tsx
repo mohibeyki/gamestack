@@ -18,10 +18,12 @@ beforeEach(() => {
     const responses: Record<string, unknown> = {
       '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': board,
-      '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true } },
+      '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/runs': { runs: [] },
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/steam/items': { items: [{ app_id: '1091500', title: 'Cyberpunk 2077' }] },
+      '/api/v1/sync/psn/unmatched': { items: [] },
+      '/api/v1/sync/psn/items': { items: [] },
     };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -77,7 +79,7 @@ describe('Gamestack workspace', () => {
     expect(screen.getByRole('link', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(screen.getByRole('link', { name: 'Sync' }));
     expect(await screen.findByRole('heading', { name: 'Connections' })).toBeTruthy();
-    await waitFor(() => expect(screen.getByLabelText('Sync overview').textContent).toContain('Steam entries1'));
+    await waitFor(() => expect(screen.getByLabelText('Sync overview').textContent).toContain('Library entries1'));
     expect(screen.getByRole('link', { name: 'Sync' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getAllByText('Connected')).toHaveLength(2);
     fireEvent.click(screen.getByRole('link', { name: 'Library' }));

@@ -9,7 +9,7 @@ const ALL = 'all';
 const PAGE_SIZE = 60;
 
 type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating';
-type FilterKey = 'unplayed' | 'steam' | 'rated' | 'dlc';
+type FilterKey = 'unplayed' | 'steam' | 'psn' | 'rated' | 'dlc';
 const SORTS: { key: SortKey; label: string }[] = [
   { key: 'manual', label: 'My order' },
   { key: 'title', label: 'Title A–Z' },
@@ -20,12 +20,19 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[] = [
   { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 },
-  { key: 'steam', label: 'Steam', test: card => card.stores.length > 0 },
+  { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
+  { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
   { key: 'rated', label: 'Rated', test: card => card.user_rating != null },
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
 ];
 
 type Entry = { card: Card; column: Column };
+
+export function storeLabel(card: Card): string {
+  const steam = card.stores.some(store => store.platform === 'Steam');
+  const psn = card.stores.some(store => store.platform === 'PlayStation');
+  return steam && psn ? 'Steam + PS' : psn ? 'PlayStation' : steam ? 'Steam' : card.stores.length > 0 ? 'Store' : 'Library';
+}
 
 export function hoursPlayed(card: Card): number {
   return card.stores.reduce((sum, item) => sum + (item.playtime_forever ?? 0), 0) / 60;
@@ -84,7 +91,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
     <div className="tile-body">
       <div className="tile-name" title={card.game.name}>{card.game.name}</div>
       {!compact && <div className="tile-meta">
-        <span>{card.stores.length > 0 ? 'Steam' : 'Library'}{year ? ` · ${year}` : ''}</span>
+        <span>{storeLabel(card)}{year ? ` · ${year}` : ''}</span>
         <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours > 0 ? `${formatHours(hours)} played` : card.stores.length > 0 ? 'Unplayed' : '—'}</span>
       </div>}
       {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}

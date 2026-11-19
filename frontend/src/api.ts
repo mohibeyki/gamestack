@@ -23,9 +23,10 @@ export type Card = {
 export type Column = { id: number; name: string; position: number; cards: Card[] };
 export type Board = { columns: Column[] };
 export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: Record<string, number>; error_message?: string | null };
-export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean } };
+export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null } };
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
+export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null };
 
 // The chosen profile is remembered in localStorage, so the app opens straight into it. "Switch profile"
 // forgets it (back to the picker); the last one used is still kept to highlight it there.
@@ -109,4 +110,12 @@ export const api = {
   matchSteam: (app_id: string, igdb_id: number) => request(`/api/v1/sync/steam/items/${encodeURIComponent(app_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
   classifySteam: (app_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/steam/items/${encodeURIComponent(app_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
   steamItems: () => request<{ items: UnmatchedSteamItem[] }>('/api/v1/sync/steam/items'),
+  savePSN: (npsso: string) => request<{ configured: boolean; online_id: string | null }>('/api/v1/integrations/psn', { method: 'PUT', body: JSON.stringify({ npsso }) }),
+  testPSN: () => request<{ connected: boolean; online_id: string | null }>('/api/v1/integrations/psn/test', { method: 'POST' }),
+  disconnectPSN: () => request<void>('/api/v1/integrations/psn', { method: 'DELETE' }),
+  startPSNSync: () => request<{ id: number; status: string }>('/api/v1/sync/psn', { method: 'POST' }),
+  psnItems: () => request<{ items: PSNItem[] }>('/api/v1/sync/psn/items'),
+  psnUnmatched: () => request<{ items: PSNItem[] }>('/api/v1/sync/psn/unmatched'),
+  matchPSN: (title_id: string, igdb_id: number) => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
+  classifyPSN: (title_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
 };
