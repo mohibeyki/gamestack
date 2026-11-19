@@ -1,7 +1,8 @@
 import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import { ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, X } from 'lucide-react';
-import { api, Board, Card, Column } from './api';
+import { ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { api, Board, Card, Column, IntegrationStatuses } from './api';
 import { AddGameModal, GameDetail } from './game';
 import './library.css';
 
@@ -11,7 +12,7 @@ const SYNC_POLL_MS = 4000;
 const STORE_NAMES: Record<string, string> = { steam: 'Steam', psn: 'PlayStation' };
 
 type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating';
-type FilterKey = 'unplayed' | 'steam' | 'psn' | 'rated' | 'dlc';
+type FilterKey = 'unplayed' | 'steam' | 'psn' | 'platinum' | 'rated' | 'dlc';
 const SORTS: { key: SortKey; label: string }[] = [
   { key: 'manual', label: 'My order' },
   { key: 'title', label: 'Title A–Z' },
@@ -24,11 +25,33 @@ const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[
   { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 },
   { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
   { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
+  { key: 'platinum', label: 'Platinum', test: card => psnStores(card).some(store => store.platinum) },
   { key: 'rated', label: 'Rated', test: card => card.user_rating != null },
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
 ];
 
 type Entry = { card: Card; column: Column };
+const REAUTH_DAYS = 7;
+
+function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
+function trophyProgress(card: Card): number | null {
+  const values = psnStores(card).map(store => store.trophy_progress).filter((value): value is number => value != null);
+  return values.length ? Math.max(...values) : null;
+}
+// The IGDB cover when there is one, else the PlayStation artwork (used as is: it is not an IGDB thumbnail URL).
+function coverOf(card: Card): string | undefined {
+  return card.game.cover_url?.replace(/t_thumb/, 't_cover_big') ?? psnStores(card).find(store => store.image_url)?.image_url ?? undefined;
+}
+
+// Why the PlayStation sign-in needs attention, or null when it is fine (or was never connected).
+export function reconnectNotice(psn: IntegrationStatuses['psn'] | undefined, now = Date.now()): string | null {
+  if (!psn) return null;
+  if (psn.needs_reconnect) return 'Your PlayStation sign-in has expired.';
+  if (!psn.configured || !psn.expires_at) return null;
+  const days = Math.ceil((Date.parse(psn.expires_at) - now) / 86400000);
+  if (Number.isNaN(days) || days > REAUTH_DAYS) return null;
+  return days <= 0 ? 'Your PlayStation sign-in has expired.' : `Your PlayStation sign-in expires in ${days} day${days === 1 ? '' : 's'}.`;
+}
 
 export function storeLabel(card: Card): string {
   const steam = card.stores.some(store => store.platform === 'Steam');
@@ -75,7 +98,10 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
   const { card, column } = entry;
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: `card-${card.id}` });
   const hours = hoursPlayed(card);
-  const cover = card.game.cover_url?.replace(/t_thumb/, 't_cover_big');
+  const cover = coverOf(card);
+  const platinum = psnStores(card).some(store => store.platinum);
+  const psPlus = psnStores(card).some(store => store.ps_plus);
+  const trophies = trophyProgress(card);
   const hue = hueOf(card.game.name);
   const year = card.game.release_date?.slice(0, 4);
   return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''}`}>
@@ -83,6 +109,10 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
+      {(platinum || psPlus) && <span className="tile-badges">
+        {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="sr-only">Platinum trophy</span></span>}
+        {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
+      </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}
       {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}><Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
       <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" />Move</button>
@@ -93,7 +123,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
     <div className="tile-body">
       <div className="tile-name" title={card.game.name}>{card.game.name}</div>
       {!compact && <div className="tile-meta">
-        <span>{storeLabel(card)}{year ? ` · ${year}` : ''}</span>
+        <span>{trophies != null ? <><Trophy size={11} aria-label="Trophy progress" />{trophies}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>
         <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours > 0 ? `${formatHours(hours)} played` : card.stores.length > 0 ? 'Unplayed' : '—'}</span>
       </div>}
       {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}
@@ -195,6 +225,14 @@ export default function LibraryPage() {
     return () => { stopped = true; window.clearTimeout(timer); };
   }, [refresh]);
 
+  // A PlayStation sign-in that is about to expire (or already has) is worth a nudge; the notice is optional.
+  const [psnNotice, setPsnNotice] = useState<string | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    api.integrations().then(status => { if (!stopped) setPsnNotice(reconnectNotice(status?.psn)); }).catch(() => undefined);
+    return () => { stopped = true; };
+  }, []);
+
   useEffect(() => {
     if (menuFor == null) return;
     const close = (event: Event) => {
@@ -288,6 +326,7 @@ export default function LibraryPage() {
         <span className="result-count" role="status" aria-label="Results">{list.length === 0 ? '' : `Showing ${visible.length} of ${list.length}`}</span>
       </div>
 
+      {psnNotice && <div className="notice notice-warning" role="status"><span>{psnNotice} <Link to="/sync">Reconnect</Link></span><button onClick={() => setPsnNotice(null)} aria-label="Dismiss reconnect notice"><X size={16} /></button></div>}
       {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}
 
       <div ref={gridRef} className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>

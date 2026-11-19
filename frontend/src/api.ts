@@ -8,7 +8,11 @@ export type GameSummary = {
 };
 
 export type DLC = GameSummary;
-export type SteamSource = { platform: string; app_id: string; title: string; playtime_forever?: number | null; last_played_at?: string | null };
+export type SteamSource = {
+  platform: string; app_id: string; title: string; playtime_forever?: number | null; last_played_at?: string | null;
+  // PlayStation entries only
+  platforms?: string[]; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean; ps_plus?: boolean; owned?: boolean; last_trophy_at?: string | null;
+};
 export type Card = {
   id: number;
   igdb_id: number;
@@ -22,11 +26,12 @@ export type Card = {
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
 export type Board = { columns: Column[] };
-export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: Record<string, number>; error_message?: string | null };
-export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null } };
+export type SkippedSource = { source: string; error: string };
+export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
+export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean } };
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
-export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null };
+export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
 
 // The chosen profile is remembered in localStorage, so the app opens straight into it. "Switch profile"
 // forgets it (back to the picker); the last one used is still kept to highlight it there.
@@ -117,5 +122,6 @@ export const api = {
   psnItems: () => request<{ items: PSNItem[] }>('/api/v1/sync/psn/items'),
   psnUnmatched: () => request<{ items: PSNItem[] }>('/api/v1/sync/psn/unmatched'),
   matchPSN: (title_id: string, igdb_id: number) => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
+  psnCandidates: (title_id: string) => request<{ candidates: GameSummary[] }>(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/candidates`),
   classifyPSN: (title_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
 };
