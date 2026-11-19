@@ -67,6 +67,7 @@
 .is-compact .tile-name { font-size: 12.5px; }
 .is-compact .tile-status { font-size: 10px; padding: 2px 6px; }
 .is-compact .tile-badges { top: 30px; }
+.is-compact .tile-badge-text { display: none; }
 .tile-ghost { padding: 10px 14px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 12px 30px #000a; cursor: grabbing; }
 
 .load-more { display: flex; justify-content: center; margin-top: 32px; }

@@ -123,9 +123,11 @@ describe('library store labels', () => {
     window.history.replaceState({}, '', '/');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Returnal' }));
-    expect(screen.getByText(/PlayStation · x · PS4, PS5 · 1\.0 hours · Owned · PS Plus · Played/)).toBeTruthy();
-    expect(screen.getByText('100% trophies')).toBeTruthy();
-    expect(document.querySelector('.store-trophy.is-platinum')?.textContent).toBe('Platinum');
+    const row = document.querySelector('.store-row') as HTMLElement;
+    expect(row.textContent).toContain('as “x”'); // the store title differs from the IGDB name
+    expect(row.textContent).toContain('PS4, PS5 · 1.0 h played');
+    expect([...row.querySelectorAll('.pill')].map(pill => pill.textContent)).toEqual(['Owned', 'PS Plus', '100%', 'Platinum']);
+    expect(document.querySelector('.pill-platinum')?.textContent).toBe('Platinum');
   });
 });
 

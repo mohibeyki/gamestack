@@ -110,7 +110,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
       {(platinum || psPlus) && <span className="tile-badges">
-        {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="sr-only">Platinum trophy</span></span>}
+        {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">Platinum</span></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
       </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}

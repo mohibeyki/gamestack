@@ -7,13 +7,19 @@ export function Cover({ game, small = false }: { game: GameSummary; small?: bool
   return src ? <img className={small ? 'cover cover-small' : 'cover'} src={src} alt="" loading="lazy" /> : <div className={small ? 'cover cover-small cover-placeholder' : 'cover cover-placeholder'}><Gamepad2 /></div>;
 }
 
-function StoreLine({ item }: { item: SteamSource }) {
-  const hours = item.playtime_forever != null ? ` · ${(item.playtime_forever / 60).toFixed(1)} hours` : '';
-  if (item.platform !== 'PlayStation') return <p>{item.platform} · {item.title}{hours}</p>;
-  const tags = [item.owned && 'Owned', item.ps_plus && 'PS Plus', (item.playtime_forever ?? 0) > 0 && 'Played'].filter(Boolean).join(' · ');
-  return <p className="store-line">PlayStation · {item.title}{item.platforms?.length ? ` · ${item.platforms.join(', ')}` : ''}{hours}{tags ? ` · ${tags}` : ''}
-    {item.trophy_progress != null && <span className="store-trophy"><Trophy size={13} aria-hidden="true" />{item.trophy_progress}% trophies</span>}
-    {item.platinum && <span className="store-trophy is-platinum"><Trophy size={13} aria-hidden="true" />Platinum</span>}</p>;
+function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) {
+  const minutes = item.playtime_forever ?? 0;
+  const psn = item.platform === 'PlayStation';
+  const facts = [psn && item.platforms?.length ? item.platforms.join(', ') : '', minutes > 0 ? `${(minutes / 60).toFixed(1)} h played` : item.playtime_forever === 0 ? 'Not played yet' : ''].filter(Boolean);
+  return <div className="store-row">
+    <div className="store-row-main"><strong>{item.platform}</strong>{item.title && item.title !== gameName && <small>as “{item.title}”</small>}<span>{facts.join(' · ')}</span></div>
+    {psn && <div className="store-tags">
+      {item.owned && <span className="pill">Owned</span>}
+      {item.ps_plus && <span className="pill">PS Plus</span>}
+      {item.trophy_progress != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />{item.trophy_progress}%</span>}
+      {item.platinum && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />Platinum</span>}
+    </div>}
+  </div>;
 }
 
 export function GameDetail({ card, onClose, onSaved }: { card: Card; onClose: () => void; onSaved: () => Promise<void> }) {
@@ -31,7 +37,7 @@ export function GameDetail({ card, onClose, onSaved }: { card: Card; onClose: ()
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal detail-modal">
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="detail-header"><Cover game={card.game} /><div><div className="eyebrow">IGDB #{card.igdb_id}</div><h2>{card.game.name}</h2>{card.game.release_date && <p>{card.game.release_date}</p>}</div></div>
-    {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>{card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} />)}</div>}
+    {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>{card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="field-label"><span>Your rating · 1–5 stars</span><div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">{[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}><Star size={22} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div></div>
     <label className="field-label">Finish date<input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} /></label>
