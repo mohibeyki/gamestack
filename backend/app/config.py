@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     # Unofficial PlayStation Network endpoints.
     psn_auth_url: str = "https://ca.account.sony.com"
     psn_api_url: str = "https://m.np.playstation.com"
+    psn_graphql_url: str = "https://web.np.playstation.com"
     psn_profile_url: str = "https://us-prof.np.community.playstation.net"
     igdb_cache_ttl_hours: int = 168
     # Requests for a profile start a background sync of each connected store last synced longer ago than

@@ -1,7 +1,20 @@
 from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -117,6 +130,12 @@ class PSNLibraryItem(Base):
     first_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     image_url: Mapped[str | None] = mapped_column(String(1000))
+    # Which PlayStation lists the game was seen in: purchased, played, trophies (comma-separated).
+    sources: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    ps_plus: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    trophy_progress: Mapped[int | None] = mapped_column(Integer)
+    platinum: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    last_trophy_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

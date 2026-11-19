@@ -146,11 +146,25 @@ def test_connection(db: Session, profile_id: int) -> int:
     return len(_request(db, profile_id, "fields id; where id = 1; limit 1;"))
 
 
-def search_games(db: Session, profile_id: int, title: str, limit: int = 12) -> list[dict[str, Any]]:
+# IGDB platform ids for PlayStation consoles.
+PLATFORM_IDS = {"PS3": 9, "Vita": 46, "PS4": 48, "PS5": 167}
+
+
+def search_games(
+    db: Session,
+    profile_id: int,
+    title: str,
+    limit: int = 12,
+    *,
+    platforms: list[int] | None = None,
+    with_alternative_names: bool = False,
+) -> list[dict[str, Any]]:
     escaped = title.replace("\\", "\\\\").replace('"', '\\"').strip()
     if not escaped:
         return []
-    query = f'search "{escaped}"; fields {GAME_FIELDS}; limit {max(1, min(limit, 25))};'
+    fields = GAME_FIELDS + (",alternative_names.name" if with_alternative_names else "")
+    where = f" where platforms = ({','.join(str(int(p)) for p in sorted(set(platforms)))});" if platforms else ""
+    query = f'search "{escaped}"; fields {fields};{where} limit {max(1, min(limit, 25))};'
     return _request(db, profile_id, query)
 
 
@@ -191,18 +205,31 @@ def get_games_by_ids(db: Session, profile_id: int, ids: list[int]) -> list[dict[
     return result
 
 
+# IGDB external_game_source ids.
+EXTERNAL_STEAM = 1
+EXTERNAL_PLAYSTATION_STORE_US = 36
+
+
 def steam_external_game_map(db: Session, profile_id: int, app_ids: list[str]) -> dict[str, int]:
+    return external_game_map(db, profile_id, app_ids, EXTERNAL_STEAM)
+
+
+def external_game_map(db: Session, profile_id: int, uids: list[str], source: int) -> dict[str, int]:
+    """Store ids (uids) that IGDB maps to exactly one game, for one external source."""
     candidates: dict[str, set[int]] = {}
-    # Group conditions into batches to avoid one IGDB request per Steam title.
-    for start in range(0, len(app_ids), 40):
-        batch = app_ids[start : start + 40]
-        escaped = ",".join(f'"{appid}"' for appid in batch)
-        query = f"fields uid,game,external_game_source; where uid = ({escaped}) & external_game_source = 1; limit 500;"
+    # Group conditions into batches to avoid one IGDB request per title.
+    for start in range(0, len(uids), 40):
+        batch = uids[start : start + 40]
+        escaped = ",".join('"' + uid.replace("\\", "").replace('"', "") + '"' for uid in batch)
+        query = (
+            f"fields uid,game,external_game_source; where uid = ({escaped}) & external_game_source = {int(source)};"
+            " limit 500;"
+        )
         for external in _request(db, profile_id, query, endpoint="external_games"):
             uid, game = external.get("uid"), external.get("game")
             if uid is not None and game:
                 candidates.setdefault(str(uid), set()).add(int(game))
-    # If IGDB has multiple Steam mappings for an app ID, force manual resolution.
+    # If IGDB has multiple mappings for a store id, force manual resolution.
     return {uid: next(iter(ids)) for uid, ids in candidates.items() if len(ids) == 1}
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -20,7 +21,15 @@ from sqlalchemy.orm import Session
 
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
-from .igdb import IGDBError
+from .igdb import (
+    EXTERNAL_PLAYSTATION_STORE_US,
+    PLATFORM_IDS,
+    IGDBError,
+    add_game_by_id,
+    external_game_map,
+    normalized_title,
+    search_games,
+)
 from .integrations import credentials_for, psn_status, save_credentials
 from .models import IGDBGame, PSNLibraryItem, SyncRun, utcnow
 from .steam import match_exact_title
@@ -211,14 +220,20 @@ def _access_token(db: Session, profile_id: int) -> str:
     expires = _parse_time(creds.get("access_expires_at"))
     if creds.get("access_token") and expires and expires - REFRESH_MARGIN > utcnow():
         return creds["access_token"]
-    body = _token_request(
-        {
-            "refresh_token": creds["refresh_token"],
-            "grant_type": "refresh_token",
-            "scope": SCOPE,
-            "token_format": "jwt",
-        }
-    )
+    try:
+        body = _token_request(
+            {
+                "refresh_token": creds["refresh_token"],
+                "grant_type": "refresh_token",
+                "scope": SCOPE,
+                "token_format": "jwt",
+            }
+        )
+    except PSNError as exc:
+        if str(exc) == EXPIRED:
+            # Remember it, so the UI asks to reconnect and the daily auto-sync stops trying.
+            save_credentials(db, profile_id, "psn", {**creds, "needs_reconnect": True})
+        raise
     payload = _token_payload(body, creds.get("online_id"))
     save_credentials(db, profile_id, "psn", payload)
     return payload["access_token"]
@@ -234,11 +249,57 @@ def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------------
-# library
+# library: three PlayStation lists, merged into one item per game
+#
+#   purchased  web GraphQL getPurchasedGameList: PS4/PS5 games the account owns, PS Plus games flagged
+#   played     gamelist v2: PS4/PS5 games that have been launched, with playtime
+#   trophies   trophy titles: PS3/Vita/PS4/PS5, with completion; linked to games by title id or name
+#
+# Played is the backbone. Purchased and trophies are optional: if one fails, the sync still completes,
+# the failure is reported in the run summary, and nothing that only that list knew about is removed.
+
+PURCHASED_HASH = "827a423f6a8ddca4107ac01395af2ec0eafd8396fc7fa204aaf9b7ed2eefa168"
+PURCHASED_PAGE = 100
+TROPHY_PAGE = 800
+LINK_BATCH = 5  # the trophy API takes at most five title ids per request
+MAX_LINK_REQUESTS = 40  # per sync; the rest are linked on later syncs or by name
+RETRIES = 3
+SOURCES = ("purchased", "played", "trophies")
+_sleep = time.sleep  # replaced in tests
 
 
-def _fetch_titles(token: str) -> tuple[list[dict[str, Any]], int]:
-    settings = get_settings()
+def _platform(value: Any) -> str | None:
+    text = str(value or "").strip().upper()
+    return {"PS3": "PS3", "PS4": "PS4", "PS5": "PS5", "PSVITA": "Vita", "VITA": "Vita"}.get(text)
+
+
+def _get_json(url: str, token: str, params: dict[str, Any], what: str) -> Any:
+    """GET with a bearer token, backing off on rate limits and server errors."""
+    for attempt in range(RETRIES + 1):
+        response = _request("GET", url, params=params, headers={"Authorization": f"Bearer {token}"})
+        if response.status_code == 429 or response.status_code >= 500:
+            if attempt == RETRIES:
+                raise PSNError(f"PlayStation is busy (HTTP {response.status_code}) while reading the {what}")
+            try:
+                wait = float(response.headers.get("retry-after", ""))
+            except ValueError:
+                wait = 2.0**attempt
+            _sleep(max(0.5, min(wait, 30.0)))
+            continue
+        if response.status_code == 401:
+            raise PSNError(EXPIRED)
+        if response.status_code != 200:
+            raise PSNError(f"PlayStation returned HTTP {response.status_code} for the {what}")
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise PSNError(f"PlayStation returned invalid JSON for the {what}") from exc
+    raise PSNError(f"PlayStation could not be read ({what})")  # pragma: no cover
+
+
+def fetch_played(token: str) -> list[dict[str, Any]]:
+    """Every played PS4/PS5 title. Raises PSNError unless the list is complete."""
+    url = f"{get_settings().psn_api_url}/api/gamelist/v2/users/me/titles"
     titles: list[dict[str, Any]] = []
     total: int | None = None
     offset: int | None = 0
@@ -247,20 +308,7 @@ def _fetch_titles(token: str) -> tuple[list[dict[str, Any]], int]:
         if offset is None or offset in seen:
             break
         seen.add(offset)
-        response = _request(
-            "GET",
-            f"{settings.psn_api_url}/api/gamelist/v2/users/me/titles",
-            params={"categories": CATEGORIES, "limit": PAGE_SIZE, "offset": offset},
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        if response.status_code == 401:
-            raise PSNError(EXPIRED)
-        if response.status_code != 200:
-            raise PSNError(f"PlayStation returned HTTP {response.status_code}")
-        try:
-            body = response.json()
-        except ValueError as exc:
-            raise PSNError("PlayStation returned invalid JSON") from exc
+        body = _get_json(url, token, {"categories": CATEGORIES, "limit": PAGE_SIZE, "offset": offset}, "game list")
         page = body.get("titles") if isinstance(body, dict) else None
         if not isinstance(page, list):
             raise PSNError("PlayStation returned no complete game list; existing data was left unchanged")
@@ -273,37 +321,143 @@ def _fetch_titles(token: str) -> tuple[list[dict[str, Any]], int]:
         offset = int(next_offset) if isinstance(next_offset, int) else None
     if offset is not None or total is None or total != len(titles):
         raise PSNError("PlayStation returned a partial library; existing data was left unchanged")
-    return titles, total
+    return titles
 
 
-def merge_titles(titles: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Collapse titles into one entry per game concept (so PS4 and PS5 versions are one item)."""
+def fetch_purchased(token: str) -> list[dict[str, Any]]:
+    """Owned PS4/PS5 games, including claimed PS Plus games (unofficial web GraphQL query)."""
+    url = f"{get_settings().psn_graphql_url}/api/graphql/v1/op"
+    extensions = json.dumps({"persistedQuery": {"version": 1, "sha256Hash": PURCHASED_HASH}})
+    games: list[dict[str, Any]] = []
+    for page_number in range(MAX_PAGES):
+        variables = {
+            "isActive": True,
+            "platform": ["ps4", "ps5"],
+            "size": PURCHASED_PAGE,
+            "start": page_number * PURCHASED_PAGE,
+            "sortBy": "ACTIVE_DATE",
+            "sortDirection": "asc",
+        }
+        body = _get_json(
+            url,
+            token,
+            {"operationName": "getPurchasedGameList", "variables": json.dumps(variables), "extensions": extensions},
+            "purchased games",
+        )
+        retrieved = ((body or {}).get("data") or {}).get("purchasedTitlesRetrieve") if isinstance(body, dict) else None
+        page = retrieved.get("games") if isinstance(retrieved, dict) else None
+        if not isinstance(page, list):
+            raise PSNError("PlayStation's purchased-games list is unavailable (Sony may have changed it)")
+        games.extend(item for item in page if isinstance(item, dict))
+        if len(page) < PURCHASED_PAGE:
+            return games
+    raise PSNError("PlayStation's purchased-games list did not end; it was skipped")
+
+
+def fetch_trophy_titles(token: str) -> list[dict[str, Any]]:
+    """Every trophy list on the account (PS3, Vita, PS4, PS5). Raises PSNError unless complete."""
+    url = f"{get_settings().psn_api_url}/api/trophy/v1/users/me/trophyTitles"
+    titles: list[dict[str, Any]] = []
+    total: int | None = None
+    offset = 0
+    for _ in range(MAX_PAGES):
+        body = _get_json(url, token, {"limit": TROPHY_PAGE, "offset": offset}, "trophy list")
+        page = body.get("trophyTitles") if isinstance(body, dict) else None
+        if not isinstance(page, list):
+            raise PSNError("PlayStation returned no trophy list")
+        titles.extend(item for item in page if isinstance(item, dict))
+        try:
+            total = int(body.get("totalItemCount", len(titles)))
+        except (TypeError, ValueError):
+            total = len(titles)
+        next_offset = body.get("nextOffset")
+        if not isinstance(next_offset, int) or next_offset <= offset or not page:
+            break
+        offset = next_offset
+    if total is None or len(titles) < total:
+        raise PSNError("PlayStation returned a partial trophy list")
+    return titles
+
+
+def fetch_trophy_links(token: str, title_ids: list[str]) -> dict[str, list[str]]:
+    """Map game title ids (CUSA…/PPSA…) to their trophy list ids (NPWR…). Unknown ids map to []."""
+    url = f"{get_settings().psn_api_url}/api/trophy/v1/users/me/titles/trophyTitles"
+    links: dict[str, list[str]] = {}
+    for start in range(0, min(len(title_ids), LINK_BATCH * MAX_LINK_REQUESTS), LINK_BATCH):
+        batch = title_ids[start : start + LINK_BATCH]
+        body = _get_json(url, token, {"npTitleIds": ",".join(batch)}, "trophy links")
+        for title_id in batch:
+            links.setdefault(title_id, [])
+        for entry in (body.get("titles") if isinstance(body, dict) else None) or []:
+            if not isinstance(entry, dict) or not entry.get("npTitleId"):
+                continue
+            ids = [
+                str(t["npCommunicationId"])
+                for t in entry.get("trophyTitles") or []
+                if isinstance(t, dict) and t.get("npCommunicationId")
+            ]
+            links[str(entry["npTitleId"])] = ids
+    return links
+
+
+def _new_entry(title: str) -> dict[str, Any]:
+    return {
+        "title": title,
+        "platforms": set(),
+        "playtime": 0,
+        "play_count": 0,
+        "first": None,
+        "last": None,
+        "image_url": None,
+        "titles": [],
+        "title_ids": set(),
+        "product_ids": set(),
+        "sources": set(),
+        "memberships": set(),
+        "trophies": [],
+    }
+
+
+def _concept_key(concept_id: Any, title_id: Any) -> str:
+    concept_id = str(concept_id or "").strip()
+    return f"concept:{concept_id}" if concept_id and concept_id != "None" else str(title_id or "").strip()
+
+
+def merge_titles(
+    titles: list[dict[str, Any]], purchased: list[dict[str, Any]] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Collapse played (and purchased) titles into one entry per game concept (PS4 + PS5 = one item)."""
     merged: dict[str, dict[str, Any]] = {}
+    for item in purchased or []:
+        title_id = str(item.get("titleId") or "").strip()
+        key = _concept_key(item.get("conceptId"), title_id)
+        if not key:
+            continue
+        entry = merged.setdefault(key, _new_entry(str(item.get("name") or title_id).strip()))
+        entry["sources"].add("purchased")
+        entry["memberships"].add(str(item.get("membership") or "NONE").upper())
+        if platform := _platform(item.get("platform")):
+            entry["platforms"].add(platform)
+        if title_id:
+            entry["title_ids"].add(title_id)
+        if item.get("productId"):
+            entry["product_ids"].add(str(item["productId"]))
+        image = item.get("image") if isinstance(item.get("image"), dict) else {}
+        entry["image_url"] = entry["image_url"] or image.get("url")
     for item in titles:
         concept = item.get("concept") if isinstance(item.get("concept"), dict) else {}
-        concept_id = concept.get("id")
         raw_id = str(item.get("titleId") or "").strip()
-        key = f"concept:{concept_id}" if concept_id else raw_id
+        key = _concept_key(concept.get("id"), raw_id)
         if not key:
             continue
         name = str(concept.get("name") or item.get("name") or item.get("localizedName") or raw_id).strip()
+        entry = merged.setdefault(key, _new_entry(name))
+        entry["sources"].add("played")
         first, last = _parse_time(item.get("firstPlayedDateTime")), _parse_time(item.get("lastPlayedDateTime"))
-        platform = PLATFORM_BY_CATEGORY.get(str(item.get("category") or ""))
-        entry = merged.setdefault(
-            key,
-            {
-                "title": name,
-                "platforms": set(),
-                "playtime": 0,
-                "play_count": 0,
-                "first": None,
-                "last": None,
-                "image_url": None,
-                "titles": [],
-            },
-        )
-        if platform:
+        if platform := PLATFORM_BY_CATEGORY.get(str(item.get("category") or "")):
             entry["platforms"].add(platform)
+        if raw_id:
+            entry["title_ids"].add(raw_id)
         entry["playtime"] += parse_duration_minutes(item.get("playDuration"))
         try:
             entry["play_count"] += int(item.get("playCount") or 0)
@@ -320,34 +474,254 @@ def merge_titles(titles: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return merged
 
 
-def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]]) -> None:
+def attach_trophies(
+    merged: dict[str, dict[str, Any]], trophy_titles: list[dict[str, Any]], links: dict[str, list[str]]
+) -> int:
+    """Attach trophy lists to games: by title-id link, else by unique matching name, else as their own item.
+
+    Returns how many trophy lists were attached to an existing game.
+    """
+    by_trophy_id: dict[str, str] = {}
+    for key, entry in merged.items():
+        for title_id in entry["title_ids"]:
+            for np_id in links.get(title_id, []):
+                by_trophy_id.setdefault(np_id, key)
+    by_name: dict[str, list[str]] = {}
+    for key, entry in merged.items():
+        by_name.setdefault(normalized_title(clean_title(entry["title"])), []).append(key)
+    attached = 0
+    for trophy in trophy_titles:
+        np_id = str(trophy.get("npCommunicationId") or "").strip()
+        if not np_id:
+            continue
+        name = str(trophy.get("trophyTitleName") or np_id).strip()
+        key = by_trophy_id.get(np_id)
+        if key is None:
+            same_name = by_name.get(normalized_title(clean_title(name)), [])
+            key = same_name[0] if len(same_name) == 1 else None
+        if key is None:
+            key = f"trophy:{np_id}"
+            merged.setdefault(key, _new_entry(name))
+            merged[key]["image_url"] = merged[key]["image_url"] or trophy.get("trophyTitleIconUrl")
+        else:
+            attached += 1
+        entry = merged[key]
+        entry["sources"].add("trophies")
+        for part in str(trophy.get("trophyTitlePlatform") or "").split(","):
+            if platform := _platform(part):
+                entry["platforms"].add(platform)
+        entry["trophies"].append(trophy)
+    return attached
+
+
+def _trophy_summary(trophies: list[dict[str, Any]]) -> dict[str, Any]:
+    progress = 0
+    platinum = False
+    last = None
+    for trophy in trophies:
+        try:
+            progress = max(progress, int(trophy.get("progress") or 0))
+        except (TypeError, ValueError):
+            pass
+        earned = trophy.get("earnedTrophies") if isinstance(trophy.get("earnedTrophies"), dict) else {}
+        try:
+            platinum = platinum or int(earned.get("platinum") or 0) > 0
+        except (TypeError, ValueError):
+            pass
+        when = _parse_time(trophy.get("lastUpdatedDateTime"))
+        if when and (last is None or when > last):
+            last = when
+    return {"progress": min(progress, 100), "platinum": platinum, "last": last}
+
+
+def _sources_of(row: PSNLibraryItem) -> set[str]:
+    return {part for part in (row.sources or "").split(",") if part} or {"played"}
+
+
+def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]], failed: set[str]) -> None:
+    """Write merged entries. Fields that come from a list which failed this run keep their old values."""
     now = utcnow()
     for key, entry in merged.items():
         row = db.get(PSNLibraryItem, (profile_id, key))
+        previous: set[str] = set()
         if row is None:
             row = PSNLibraryItem(
-                profile_id=profile_id, title_id=key, source_title=entry["title"], app_type="game", first_seen_at=now
+                profile_id=profile_id,
+                title_id=key,
+                source_title=entry["title"][:500],
+                app_type="game",
+                first_seen_at=now,
             )
             db.add(row)
+        else:
+            previous = _sources_of(row)
+        sources = entry["sources"] | (previous & failed)
+        raw = dict(row.raw_data or {})
         row.source_title = entry["title"][:500]
-        row.platforms = ",".join(sorted(entry["platforms"]))
-        row.playtime_forever = entry["playtime"]
-        row.play_count = entry["play_count"]
-        row.first_played_at = entry["first"]
-        row.last_played_at = entry["last"]
-        row.image_url = (entry["image_url"] or None) and str(entry["image_url"])[:1000]
-        row.raw_data = {"titles": entry["titles"]}
+        row.sources = ",".join(s for s in SOURCES if s in sources)
+        known_platforms = {p for p in (row.platforms or "").split(",") if p} if previous & failed else set()
+        row.platforms = ",".join(sorted(entry["platforms"] | known_platforms))
+        if "played" not in failed:
+            played = "played" in entry["sources"]  # trophy-only and bought-but-never-played items have no playtime
+            row.playtime_forever = entry["playtime"] if played else None
+            row.play_count = entry["play_count"] if played else None
+            row.first_played_at = entry["first"]
+            row.last_played_at = entry["last"]
+            raw["titles"] = entry["titles"]
+        if "purchased" not in failed:
+            memberships = entry["memberships"]
+            row.ps_plus = bool(memberships) and memberships <= {"PS_PLUS"}
+            raw["product_ids"] = sorted(entry["product_ids"])
+        if "trophies" not in failed:
+            summary = _trophy_summary(entry["trophies"])
+            row.trophy_progress = summary["progress"] if entry["trophies"] else None
+            row.platinum = summary["platinum"]
+            row.last_trophy_at = summary["last"]
+            raw["trophy_ids"] = sorted(str(t.get("npCommunicationId")) for t in entry["trophies"])
+        raw["title_ids"] = sorted(entry["title_ids"] | set(raw.get("title_ids") or []))
+        row.image_url = (entry["image_url"] or row.image_url or None) and str(entry["image_url"] or row.image_url)[
+            :1000
+        ]
+        row.raw_data = raw
         row.last_seen_at = now
     db.flush()
+
+
+# ---------------------------------------------------------------------------------------------------
+# matching
+
+_EDITION = re.compile(
+    r"\s*(?:[-–—:]\s*)?\(?(?:standard|digital|deluxe|digital deluxe|ultimate|complete|gold|premium|definitive|"
+    r"game of the year|goty|launch|special|collector'?s|anniversary|enhanced|ps[45])\s+edition\)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def title_variants(title: str) -> list[str]:
+    """The cleaned title, then the same without a trailing edition name ("… Deluxe Edition")."""
+    cleaned = clean_title(title)
+    variants = [cleaned]
+    stripped = _EDITION.sub("", cleaned).strip()
+    if stripped and stripped != cleaned:
+        variants.append(stripped)
+    return variants
+
+
+def _igdb_platforms(row: PSNLibraryItem) -> list[int]:
+    ids = [PLATFORM_IDS[p] for p in (row.platforms or "").split(",") if p in PLATFORM_IDS]
+    return ids or [PLATFORM_IDS["PS4"], PLATFORM_IDS["PS5"]]
+
+
+def _names(record: dict[str, Any]) -> set[str]:
+    names = {normalized_title(str(record.get("name") or ""))}
+    for alt in record.get("alternative_names") or []:
+        if isinstance(alt, dict) and alt.get("name"):
+            names.add(normalized_title(str(alt["name"])))
+    return names - {""}
+
+
+def match_by_title(db: Session, profile_id: int, row: PSNLibraryItem) -> tuple[IGDBGame | None, str]:
+    """Search IGDB on the row's PlayStation platforms (names and alternative names), then without the
+    platform filter; try the title without an edition suffix too. Only a single exact hit counts."""
+    for variant in title_variants(row.source_title):
+        wanted = normalized_title(variant)
+        if not wanted:
+            continue
+        results = search_games(
+            db, profile_id, variant, limit=10, platforms=_igdb_platforms(row), with_alternative_names=True
+        )
+        hits = {int(r["id"]) for r in results if r.get("id") and wanted in _names(r)}
+        if len(hits) == 1:
+            return add_game_by_id(db, profile_id, next(iter(hits))), "platform_search"
+        game = match_exact_title(db, profile_id, variant)
+        if game:
+            return game, "exact_title"
+    return None, ""
+
+
+def suggestions(db: Session, profile_id: int, row: PSNLibraryItem, limit: int = 6) -> list[dict[str, Any]]:
+    """IGDB candidates for manual matching, exact name matches first. Not saved to the catalog."""
+    variant = title_variants(row.source_title)[0]
+    results = search_games(
+        db, profile_id, variant, limit=12, platforms=_igdb_platforms(row), with_alternative_names=True
+    )
+    if not results:
+        results = search_games(db, profile_id, variant, limit=12, with_alternative_names=True)
+    wanted = normalized_title(variant)
+    results = sorted(results, key=lambda r: wanted not in _names(r))
+    out: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for record in results:
+        if not record.get("id") or not record.get("name") or int(record["id"]) in seen:
+            continue
+        seen.add(int(record["id"]))
+        cover = record.get("cover") if isinstance(record.get("cover"), dict) else {}
+        url = cover.get("url")
+        released = record.get("first_release_date")
+        out.append(
+            {
+                "igdb_id": int(record["id"]),
+                "name": str(record["name"]),
+                "slug": record.get("slug"),
+                "cover_url": ("https:" + url) if isinstance(url, str) and url.startswith("//") else url,
+                "aggregated_rating": record.get("aggregated_rating"),
+                "release_date": datetime.fromtimestamp(released, timezone.utc).date().isoformat()
+                if isinstance(released, (int, float))
+                else None,
+            }
+        )
+        if len(out) == limit:
+            break
+    return out
 
 
 def _attach_game(db: Session, profile_id: int, row: PSNLibraryItem, game: IGDBGame, match_method: str) -> None:
     row.igdb_id = game.igdb_id
     row.match_method = match_method
     row.app_type = "dlc" if is_dlc(game) else "game"
-    # PlayStation-owned games land in Owned. An existing card keeps the user's placement.
-    ensure_card(db, profile_id, game, default_column="owned")
+    # A new card goes to Completed when the trophies say so, otherwise Owned. Existing cards stay put.
+    finished = row.platinum or (row.trophy_progress or 0) >= 100
+    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned")
     link_dlc_parent(db, game)
+
+
+def _match_rows(db: Session, profile_id: int, rows: list[PSNLibraryItem], counts: dict[str, int]) -> None:
+    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
+    # 1. PlayStation Store product ids that IGDB knows.
+    product_ids = sorted({pid for row in pending for pid in (row.raw_data or {}).get("product_ids") or []})
+    store_map: dict[str, int] = {}
+    if product_ids:
+        try:
+            store_map = external_game_map(db, profile_id, product_ids, EXTERNAL_PLAYSTATION_STORE_US)
+        except IGDBError:
+            counts["igdb_lookup_errors"] += 1
+    for row in pending:
+        ids = {store_map[pid] for pid in (row.raw_data or {}).get("product_ids") or [] if pid in store_map}
+        if len(ids) != 1:
+            continue
+        try:
+            _attach_game(db, profile_id, row, add_game_by_id(db, profile_id, next(iter(ids))), "store_id")
+            counts["matched_by_store_id"] += 1
+            db.commit()
+        except IGDBError:
+            counts["igdb_lookup_errors"] += 1
+    # 2. Titles.
+    for row in pending:
+        if row.igdb_id is not None:
+            continue
+        try:
+            game, method = match_by_title(db, profile_id, row)
+        except IGDBError:
+            counts["igdb_lookup_errors"] += 1
+            continue
+        if game:
+            _attach_game(db, profile_id, row, game, method)
+            counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
+            db.commit()
+
+
+# ---------------------------------------------------------------------------------------------------
+# sync
 
 
 def run_sync(db: Session, run_id: int) -> None:
@@ -358,54 +732,93 @@ def run_sync(db: Session, run_id: int) -> None:
     run.status = "running"
     run.started_at = utcnow()
     db.commit()
-    counts = {
+    counts: dict[str, Any] = {
         "psn_items": 0,
+        "purchased_items": 0,
+        "played_items": 0,
+        "trophy_titles": 0,
+        "linked_trophies": 0,
         "already_matched": 0,
+        "matched_by_store_id": 0,
+        "matched_by_platform_search": 0,
         "matched_by_title": 0,
         "igdb_lookup_errors": 0,
         "unmatched": 0,
         "removed": 0,
     }
+    skipped: list[dict[str, str]] = []
     try:
         token = _access_token(db, profile_id)
-        titles, reported_count = _fetch_titles(token)
-        merged = merge_titles(titles)
-        # Only reconcile deletions once the complete response has been validated.
-        _store_rows(db, profile_id, merged)
-        counts["psn_items"] = len(merged)
-        db.commit()
+        failed: set[str] = set()
+        errors: list[PSNError] = []
 
+        def optional(source: str, fetch):
+            try:
+                return fetch()
+            except PSNError as exc:
+                if str(exc) == EXPIRED:
+                    raise
+                failed.add(source)
+                errors.append(exc)
+                skipped.append({"source": source, "error": str(exc)})
+                logger.warning("PSN %s list skipped: %s", source, exc)
+                return []
+
+        played = optional("played", lambda: fetch_played(token))
+        purchased = optional("purchased", lambda: fetch_purchased(token))
+        trophies = optional("trophies", lambda: fetch_trophy_titles(token))
+        if failed >= set(SOURCES):
+            raise errors[0]
+        counts.update(played_items=len(played), purchased_items=len(purchased), trophy_titles=len(trophies))
+
+        merged = merge_titles(played, purchased)
         existing = {
             row.title_id: row
             for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
         }
-        counts["already_matched"] = sum(1 for key in merged if existing[key].igdb_id is not None)
-        for key in merged:
-            row = existing[key]
-            if row.igdb_id or row.app_type == "other":
-                continue
-            try:
-                game = match_exact_title(db, profile_id, clean_title(row.source_title))
-            except IGDBError:
-                counts["igdb_lookup_errors"] += 1
-                continue
-            if game:
-                _attach_game(db, profile_id, row, game, "exact_title")
-                counts["matched_by_title"] += 1
-            db.commit()
+        if trophies:
+            # Title id -> trophy list links are cached on the rows; only ask Sony about new title ids.
+            known: dict[str, list[str]] = {}
+            for row in existing.values():
+                known.update((row.raw_data or {}).get("trophy_links") or {})
+            unknown = sorted({tid for entry in merged.values() for tid in entry["title_ids"]} - set(known))
+            fresh = optional("trophy_links", lambda: fetch_trophy_links(token, unknown)) if unknown else {}
+            failed.discard("trophy_links")
+            links = {**known, **(fresh or {})}
+            counts["linked_trophies"] = attach_trophies(merged, trophies, links)
+            for entry in merged.values():
+                entry["trophy_links"] = {tid: links[tid] for tid in entry["title_ids"] if tid in links}
 
-        # Remove only items absent from a complete response. A verified IGDB game/card survives.
-        for key, row in existing.items():
-            if key not in merged:
+        # Only reconcile once every list that answered has been validated.
+        _store_rows(db, profile_id, merged, failed)
+        for key, entry in merged.items():
+            if entry.get("trophy_links"):
+                row = db.get(PSNLibraryItem, (profile_id, key))
+                row.raw_data = {**(row.raw_data or {}), "trophy_links": entry["trophy_links"]}
+        counts["psn_items"] = len(merged)
+        db.commit()
+
+        rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
+        current = [row for row in rows if row.title_id in merged]
+        counts["already_matched"] = sum(1 for row in current if row.igdb_id is not None)
+        _match_rows(db, profile_id, current, counts)
+
+        # Remove items that every list which answered no longer has. An item known only from a list that
+        # failed this time stays. A verified IGDB game/card always survives.
+        for row in rows:
+            if row.title_id not in merged and not (_sources_of(row) & failed):
                 db.delete(row)
                 counts["removed"] += 1
         db.commit()
-        unmatched = select(PSNLibraryItem.title_id).where(
-            PSNLibraryItem.profile_id == profile_id,
-            PSNLibraryItem.igdb_id.is_(None),
-            PSNLibraryItem.app_type.in_(["game", "dlc"]),
+        counts["unmatched"] = len(
+            db.scalars(
+                select(PSNLibraryItem.title_id).where(
+                    PSNLibraryItem.profile_id == profile_id,
+                    PSNLibraryItem.igdb_id.is_(None),
+                    PSNLibraryItem.app_type.in_(["game", "dlc"]),
+                )
+            ).all()
         )
-        counts["unmatched"] = len(db.scalars(unmatched).all())
         counts["other_items"] = len(
             db.scalars(
                 select(PSNLibraryItem.title_id).where(
@@ -414,7 +827,7 @@ def run_sync(db: Session, run_id: int) -> None:
             ).all()
         )
         run.status = "completed"
-        run.summary = {**counts, "psn_reported_count": reported_count}
+        run.summary = {**counts, "psn_reported_count": counts["played_items"], "skipped_sources": skipped}
         run.finished_at = utcnow()
         db.commit()
     except Exception as exc:
@@ -426,6 +839,6 @@ def run_sync(db: Session, run_id: int) -> None:
             run.error_message = (
                 str(exc) if isinstance(exc, (IGDBError, PSNError)) else "Sync failed unexpectedly; check server logs."
             )
-            run.summary = counts
+            run.summary = {**counts, "skipped_sources": skipped}
             run.finished_at = utcnow()
             db.commit()

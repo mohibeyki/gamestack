@@ -56,10 +56,14 @@ def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
             configured = (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
         except ValueError:
             configured = False
+    # Sony rejected the stored sign-in on refresh, or it ran out: the user has to paste a new NPSSO.
+    needs_reconnect = bool(creds.get("refresh_token")) and (bool(creds.get("needs_reconnect")) or not configured)
+    configured = configured and not needs_reconnect
     return {
         "configured": configured,
         "online_id": creds.get("online_id") or None,
         "expires_at": expires if configured else None,
+        "needs_reconnect": needs_reconnect,
     }
 
 

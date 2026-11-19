@@ -61,6 +61,12 @@ class FakePSN:
         self.reject_npsso = False
         self.refresh_status = 200
         self.token_n = 0
+        self.purchased: list[dict] = []
+        self.purchased_status = 200
+        self.trophies: list[dict] = []
+        self.trophy_status = 200
+        self.links: dict[str, list[str]] = {}
+        self.statuses: list[int] = []  # forced statuses for the next gamelist calls (rate-limit tests)
 
     def __call__(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -85,7 +91,31 @@ class FakePSN:
             )
         if "profile2" in url:
             return httpx.Response(200, json={"profile": {"onlineId": "PlayerOne"}}, request=req)
+        if url.endswith("/graphql/v1/op"):
+            if self.purchased_status != 200:
+                return httpx.Response(self.purchased_status, request=req)
+            variables = json.loads(kw["params"]["variables"])
+            start, size = variables["start"], variables["size"]
+            page = self.purchased[start : start + size]
+            return httpx.Response(200, json={"data": {"purchasedTitlesRetrieve": {"games": page}}}, request=req)
+        if url.endswith("/titles/trophyTitles"):
+            ids = kw["params"]["npTitleIds"].split(",")
+            assert len(ids) <= psn.LINK_BATCH
+            titles = [
+                {"npTitleId": tid, "trophyTitles": [{"npCommunicationId": np} for np in self.links[tid]]}
+                for tid in ids
+                if tid in self.links
+            ]
+            return httpx.Response(200, json={"titles": titles}, request=req)
+        if url.endswith("/trophyTitles"):
+            if self.trophy_status != 200:
+                return httpx.Response(self.trophy_status, request=req)
+            return httpx.Response(
+                200, json={"trophyTitles": self.trophies, "totalItemCount": len(self.trophies)}, request=req
+            )
         if "gamelist" in url:
+            if self.statuses:
+                return httpx.Response(self.statuses.pop(0), headers={"retry-after": "1"}, request=req)
             offset = int(kw["params"]["offset"])
             page = self.titles[offset : offset + self.page_size]
             nxt = offset + self.page_size if offset + self.page_size < len(self.titles) else None
@@ -123,11 +153,21 @@ def connect(client, headers):
     return response
 
 
-def fake_igdb(monkeypatch, games: dict[str, int]):
-    """Replace IGDB title search: name -> igdb_id, with add_game_by_id creating the row."""
-    monkeypatch.setattr(
-        steam, "search_games", lambda db, pid, t, limit=10: [{"id": i, "name": n} for n, i in games.items()]
-    )
+def fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] | None = None, alt=None, searches=None):
+    """Replace IGDB: title search returns `games` (name -> igdb_id) with optional alternative names, the
+    PlayStation Store id lookup returns `store`, and add_game_by_id creates the row."""
+
+    def search(db, pid, t, limit=10, **kw):
+        if searches is not None:
+            searches.append((t, kw.get("platforms")))
+        return [
+            {"id": i, "name": n, "alternative_names": [{"name": a} for a in (alt or {}).get(n, [])]}
+            for n, i in games.items()
+        ]
+
+    monkeypatch.setattr(steam, "search_games", search)
+    monkeypatch.setattr(psn, "search_games", search)
+    monkeypatch.setattr(psn, "external_game_map", lambda db, pid, uids, source: dict(store or {}))
 
     def add(db, pid, igdb_id):
         game = db.get(IGDBGame, igdb_id)
@@ -138,6 +178,7 @@ def fake_igdb(monkeypatch, games: dict[str, int]):
         return game
 
     monkeypatch.setattr(steam, "add_game_by_id", add)
+    monkeypatch.setattr(psn, "add_game_by_id", add)
 
 
 def run_sync(client, factory, headers):
@@ -234,6 +275,7 @@ def test_test_endpoint_and_disconnect(client, fake):
         "configured": False,
         "online_id": None,
         "expires_at": None,
+        "needs_reconnect": False,
     }
     assert client.post("/api/v1/sync/psn", headers=h).status_code == 409
 
@@ -310,10 +352,27 @@ def test_sync_merges_ps4_and_ps5_by_concept_and_sums_playtime(client, factory, f
         "platforms",
         "playtime_forever",
         "last_played_at",
+        "sources",
+        "ps_plus",
+        "image_url",
+        "trophy_progress",
+        "platinum",
     }
+    assert items[0]["sources"] == ["played"]
     unmatched = client.get("/api/v1/sync/psn/unmatched", headers=h).json()["items"]
     assert [i["title"] for i in unmatched] == ["Cool Game", "Solo PS4"]
-    assert set(unmatched[0]) == {"title_id", "title", "app_type", "platforms", "playtime_forever"}
+    assert set(unmatched[0]) == {
+        "title_id",
+        "title",
+        "app_type",
+        "platforms",
+        "playtime_forever",
+        "sources",
+        "ps_plus",
+        "image_url",
+        "trophy_progress",
+        "platinum",
+    }
     assert unmatched[0]["platforms"] == ["PS4", "PS5"]
     assert unmatched[1]["platforms"] == ["PS4"]
 
@@ -325,7 +384,7 @@ def test_cleaned_exact_title_match_creates_an_owned_card_and_board_stores(client
     fake.titles = [title("CUSA2", "Horizon Zero Dawn™ PS4", "ps4_game", "PT3H", concept=5)]
     status, summary, error = run_sync(client, factory, h)
     assert status == "completed", error
-    assert summary["matched_by_title"] == 1 and summary["unmatched"] == 0 and summary["other_items"] == 0
+    assert summary["matched_by_platform_search"] == 1 and summary["unmatched"] == 0 and summary["other_items"] == 0
     board = client.get("/api/v1/board", headers=h).json()
     owned = next(c for c in board["columns"] if c["name"] == "Owned")
     assert [c["igdb_id"] for c in owned["cards"]] == [900]
@@ -336,15 +395,22 @@ def test_cleaned_exact_title_match_creates_an_owned_card_and_board_stores(client
             "title": "Horizon Zero Dawn™ PS4",
             "playtime_forever": 180,
             "last_played_at": "2024-02-01T10:00:00",
+            "platforms": ["PS4"],
+            "image_url": "https://img/CUSA2.png",
+            "trophy_progress": None,
+            "platinum": False,
+            "ps_plus": False,
+            "owned": False,
+            "last_trophy_at": None,
         }
     ]
     detail = client.get("/api/v1/games/900", headers=h).json()
     assert detail["stores"][0]["platform"] == "PlayStation"
     with factory() as db:
-        assert db.get(PSNLibraryItem, (pid, "concept:5")).match_method == "exact_title"
+        assert db.get(PSNLibraryItem, (pid, "concept:5")).match_method == "platform_search"
     # A second sync counts it as already matched and does not search again.
     status, summary, _ = run_sync(client, factory, h)
-    assert summary["already_matched"] == 1 and summary["matched_by_title"] == 0
+    assert summary["already_matched"] == 1 and summary["matched_by_platform_search"] == 0
 
 
 def test_igdb_errors_are_counted_and_sync_continues(client, factory, fake, monkeypatch):
@@ -355,12 +421,14 @@ def test_igdb_errors_are_counted_and_sync_continues(client, factory, fake, monke
         raise steam.IGDBError("IGDB down")
 
     monkeypatch.setattr(steam, "search_games", boom)
+    monkeypatch.setattr(psn, "search_games", boom)
+    monkeypatch.setattr(psn, "external_game_map", lambda *a: {})
     fake.titles = [title("CUSA3", "Whatever", "ps4_game", "PT1H")]
     status, summary, _ = run_sync(client, factory, h)
     assert status == "completed" and summary["igdb_lookup_errors"] == 1 and summary["unmatched"] == 1
 
 
-def test_partial_library_aborts_without_deleting(client, factory, fake, monkeypatch):
+def test_partial_played_list_is_skipped_without_deleting(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
     connect(client, h)
     fake_igdb(monkeypatch, {})
@@ -370,8 +438,10 @@ def test_partial_library_aborts_without_deleting(client, factory, fake, monkeypa
     fake.titles = [title("CUSA4", "New", "ps4_game", "PT1H")]
     fake.total = 5
     status, summary, error = run_sync(client, factory, h)
-    assert status == "failed"
-    assert error == "PlayStation returned a partial library; existing data was left unchanged"
+    assert status == "completed", error
+    assert summary["skipped_sources"] == [
+        {"source": "played", "error": "PlayStation returned a partial library; existing data was left unchanged"}
+    ]
     with factory() as db:
         assert db.get(PSNLibraryItem, (pid, "concept:1")) is not None
         assert db.get(PSNLibraryItem, (pid, "CUSA4")) is None
@@ -404,7 +474,7 @@ def test_pagination_and_removal_of_absent_rows_keeps_the_card(client, factory, f
 def test_unexpected_errors_do_not_leak_details(client, factory, fake, monkeypatch):
     _, h = new_profile(client)
     connect(client, h)
-    monkeypatch.setattr(psn, "_fetch_titles", lambda token: 1 / 0)
+    monkeypatch.setattr(psn, "fetch_played", lambda token: 1 / 0)
     status, _, error = run_sync(client, factory, h)
     assert status == "failed" and error == "Sync failed unexpectedly; check server logs."
 

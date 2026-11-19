@@ -106,7 +106,9 @@ _SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' https://images.igdb.com data:; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; "
+        "img-src 'self' https://images.igdb.com https://image.api.playstation.com https://*.playstation.net data:; "
+        "style-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
 }
@@ -161,17 +163,42 @@ def _store_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, A
     return out
 
 
+def _psn_sources(item: PSNLibraryItem) -> list[str]:
+    return [part for part in (item.sources or "").split(",") if part] or ["played"]
+
+
 def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
-    out = {
+    return {
         "platform": "PlayStation",
         "app_id": item.title_id,
         "title": item.source_title,
         "playtime_forever": item.playtime_forever,
         "last_played_at": item.last_played_at.isoformat() if item.last_played_at else None,
+        "platforms": _platform_list(item.platforms),
+        "image_url": item.image_url,
+        "trophy_progress": item.trophy_progress,
+        "platinum": bool(item.platinum),
+        "ps_plus": bool(item.ps_plus),
+        "owned": "purchased" in _psn_sources(item),
+        "last_trophy_at": item.last_trophy_at.isoformat() if item.last_trophy_at else None,
     }
-    if detailed:
-        out["platforms"] = _platform_list(item.platforms)
-    return out
+
+
+def _psn_item_out(row: PSNLibraryItem) -> dict[str, Any]:
+    return {
+        "title_id": row.title_id,
+        "title": row.source_title,
+        "app_type": row.app_type,
+        "igdb_id": row.igdb_id,
+        "platforms": _platform_list(row.platforms),
+        "playtime_forever": row.playtime_forever,
+        "last_played_at": row.last_played_at.isoformat() if row.last_played_at else None,
+        "sources": _psn_sources(row),
+        "ps_plus": bool(row.ps_plus),
+        "image_url": row.image_url,
+        "trophy_progress": row.trophy_progress,
+        "platinum": bool(row.platinum),
+    }
 
 
 def _stores_by_game(db: Session, profile_id: int) -> dict[int, list[dict[str, Any]]]:
@@ -820,20 +847,7 @@ def psn_items(profile: Profile = Depends(active_profile), db: Session = Depends(
     rows = db.scalars(
         select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile.id).order_by(PSNLibraryItem.source_title)
     ).all()
-    return {
-        "items": [
-            {
-                "title_id": row.title_id,
-                "title": row.source_title,
-                "app_type": row.app_type,
-                "igdb_id": row.igdb_id,
-                "platforms": _platform_list(row.platforms),
-                "playtime_forever": row.playtime_forever,
-                "last_played_at": row.last_played_at.isoformat() if row.last_played_at else None,
-            }
-            for row in rows
-        ]
-    }
+    return {"items": [_psn_item_out(row) for row in rows]}
 
 
 @app.get("/api/v1/sync/psn/unmatched")
@@ -847,21 +861,23 @@ def unmatched_psn(profile: Profile = Depends(active_profile), db: Session = Depe
         )
         .order_by(PSNLibraryItem.source_title)
     ).all()
-    return {
-        "items": [
-            {
-                "title_id": row.title_id,
-                "title": row.source_title,
-                "app_type": row.app_type,
-                "platforms": _platform_list(row.platforms),
-                "playtime_forever": row.playtime_forever,
-            }
-            for row in rows
-        ]
-    }
+    keys = ("title_id", "title", "app_type", "platforms", "playtime_forever", "sources", "ps_plus", "image_url")
+    extra = ("trophy_progress", "platinum")
+    return {"items": [{k: v for k, v in _psn_item_out(row).items() if k in keys + extra} for row in rows]}
 
 
 # title_id looks like "concept:123", so these take the rest of the path (the client may also percent-encode it).
+@app.get("/api/v1/sync/psn/items/{title_id:path}/candidates")
+def psn_candidates(title_id: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    row = db.get(PSNLibraryItem, (profile.id, title_id))
+    if not row:
+        raise HTTPException(404, "PlayStation library item not found")
+    try:
+        return {"candidates": psn.suggestions(db, profile.id, row)}
+    except IGDBError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
 @app.patch("/api/v1/sync/psn/items/{title_id:path}/classification")
 def classify_psn_item(
     title_id: str,
