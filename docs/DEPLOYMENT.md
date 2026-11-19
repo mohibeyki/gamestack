@@ -20,6 +20,7 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 | `DATABASE_URL` | SQLite file by default; PostgreSQL via `postgresql+psycopg://…`. |
 | `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). |
 | `ENABLE_DOCS` | `true` serves `/docs` and `/openapi.json` (off by default). |
+| `AUTO_SYNC_HOURS` | Any request for a profile starts a background sync of each connected store (Steam, PlayStation) whose last sync started longer ago than this; default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once a day, not on every request. |
 
 A SteamID64 is personal and is never shared between profiles; credentials are stored per profile.
 
