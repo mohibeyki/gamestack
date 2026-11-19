@@ -23,6 +23,8 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 
 A SteamID64 is personal and is never shared between profiles; credentials are stored per profile.
 
+**PlayStation.** There is nothing to configure on the server (optional overrides: `PSN_AUTH_URL`, `PSN_API_URL`, `PSN_PROFILE_URL`). Each profile connects its own account in the Sync tab by pasting an NPSSO token (sign in at playstation.com, then open https://ca.account.sony.com/api/v1/ssocookie). The NPSSO is used once and discarded; only the access and refresh tokens are stored, encrypted with `APP_ENCRYPTION_KEY`. Losing or changing that key means reconnecting. This relies on Sony's unofficial API, which can change or break without notice. Refresh tokens expire after about two months; when sync reports the sign-in has expired, reconnect with a fresh NPSSO.
+
 ## Docker / Compose
 
 ```sh
