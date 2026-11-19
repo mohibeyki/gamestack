@@ -7,6 +7,8 @@ import './library.css';
 
 const ALL = 'all';
 const PAGE_SIZE = 60;
+const SYNC_POLL_MS = 4000;
+const STORE_NAMES: Record<string, string> = { steam: 'Steam', psn: 'PlayStation' };
 
 type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating';
 type FilterKey = 'unplayed' | 'steam' | 'psn' | 'rated' | 'dlc';
@@ -172,6 +174,27 @@ export default function LibraryPage() {
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
+  // Opening the app can start a background store sync (the server does it once a day). While one runs,
+  // show it and reload the library when it finishes so new playtime and games appear.
+  const [syncing, setSyncing] = useState<string[]>([]);
+  useEffect(() => {
+    let stopped = false;
+    let timer: number | undefined;
+    let sawActive = false;
+    const check = async () => {
+      try {
+        const { runs } = await api.syncRuns();
+        if (stopped) return;
+        const active = (runs ?? []).filter(run => run.status === 'queued' || run.status === 'running');
+        setSyncing([...new Set(active.map(run => STORE_NAMES[run.platform] ?? run.platform))]);
+        if (active.length) { sawActive = true; timer = window.setTimeout(() => void check(), SYNC_POLL_MS); }
+        else if (sawActive) { sawActive = false; void refresh(); }
+      } catch { /* the indicator is optional */ }
+    };
+    void check();
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [refresh]);
+
   useEffect(() => {
     if (menuFor == null) return;
     const close = (event: Event) => {
@@ -238,7 +261,7 @@ export default function LibraryPage() {
   const heading = activeColumn?.name ?? 'All games';
   return <main className="page library-page">
     <div className="library-head">
-      <div><h1>Library</h1><p className="subheading">{total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}</p></div>
+      <div><h1>Library</h1><p className="subheading">{total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status"><LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {syncing.join(' and ')}…</span>}</p></div>
       <div className="page-actions"><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
     </div>
 

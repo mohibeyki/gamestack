@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import type { Card, Column } from './api';
 
@@ -10,12 +10,14 @@ const steam = (minutes: number) => [{ platform: 'Steam', app_id: 'x', title: 'x'
 
 let columns: Column[];
 let calls: { url: string; init?: RequestInit }[];
+let runReplies: { platform: string; status: string }[][];
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
   window.localStorage.setItem('gamestack.profile', '1');
   calls = [];
+  runReplies = [];
   columns = [
     { id: 1, name: 'Playing', position: 1, cards: [card(1, 'Hades', { stores: steam(600) })] },
     { id: 2, name: 'Owned', position: 2, cards: [card(2, 'Celeste', { stores: steam(0) }), card(3, 'Zelda'), ...Array.from({ length: 70 }, (_, i) => card(100 + i, `Filler ${String(i).padStart(2, '0')}`))] },
@@ -23,6 +25,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
     if (url === '/api/v1/profiles') return new Response(JSON.stringify({ profiles: [{ id: 1, name: 'Sam' }] }), { status: 200 });
+    if (url === '/api/v1/sync/runs') return new Response(JSON.stringify({ runs: (runReplies.shift() ?? []).map((run, i) => ({ id: i + 1, started_at: '2026-11-18T08:00:00Z', summary: {}, ...run })) }), { status: 200 });
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns }), { status: 200 });
     return new Response('{}', { status: 200 });
   }));
@@ -102,5 +105,23 @@ describe('Library', () => {
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Status name' }), { target: { value: 'Dropped' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.some(call => call.url === '/api/v1/columns' && call.init?.method === 'POST')).toBe(true));
+  });
+
+  it('shows a background store sync and reloads the library when it finishes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      runReplies = [[{ platform: 'steam', status: 'running' }], [{ platform: 'steam', status: 'completed' }]];
+      render(<App />);
+      expect(await screen.findByText('Updating from Steam…')).toBeTruthy();
+      const boardLoads = () => calls.filter(call => call.url === '/api/v1/board').length;
+      const before = boardLoads();
+      columns[0].cards.push(card(9, 'Fresh From Steam'));
+      await act(async () => { vi.advanceTimersByTime(4000); });
+      expect(await screen.findByRole('button', { name: 'Fresh From Steam' })).toBeTruthy();
+      expect(boardLoads()).toBe(before + 1);
+      expect(screen.queryByText('Updating from Steam…')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

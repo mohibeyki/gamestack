@@ -2,6 +2,8 @@
 .library-page { max-width: 1760px; }
 .library-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 22px; }
 
+.sync-pill { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; padding: 3px 10px; border-radius: 99px; background: #8f82ff1c; color: #cfc8ff; font-size: 12px; font-weight: 550; vertical-align: middle; }
+
 .tabs-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .tabs { display: flex; flex: 1; min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
