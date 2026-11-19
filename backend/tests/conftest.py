@@ -18,6 +18,8 @@ os.environ.update(
         "IGDB_CLIENT_SECRET": "",
         "STEAM_API_KEY": "",
         "CORS_ORIGINS": "http://localhost:5173",
+        # Automatic syncing is exercised explicitly in test_auto_sync.py.
+        "AUTO_SYNC_HOURS": "0",
     }
 )
 

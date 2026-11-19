@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -227,6 +229,69 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------------
+# automatic sync: any request for a profile refreshes stores whose last sync is older than AUTO_SYNC_HOURS
+
+AUTO_SYNC_CHECK_EVERY = 300  # seconds; how often one process looks at the database for a given profile
+_auto_sync_checked: dict[int, float] = {}
+_auto_sync_lock = threading.Lock()
+AUTO_SYNC_PLATFORMS = (("steam", "Steam"), ("psn", "PlayStation"))
+
+
+def _due_for_check(profile_id: int) -> bool:
+    now = time.monotonic()
+    with _auto_sync_lock:
+        last = _auto_sync_checked.get(profile_id)
+        if last is not None and now - last < AUTO_SYNC_CHECK_EVERY:
+            return False
+        _auto_sync_checked[profile_id] = now
+        return True
+
+
+def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> list[str]:
+    """Queue a sync for each connected store whose last sync started more than AUTO_SYNC_HOURS ago.
+
+    Failed runs count too, so a broken connection is retried once a day rather than on every request.
+    Returns the platforms that were queued. Never raises: this must not break the request it rides on.
+    """
+    hours = get_settings().auto_sync_hours
+    if hours <= 0 or not _due_for_check(profile.id):
+        return []
+    queued: list[str] = []
+    try:
+        status = integration_status(db, profile.id)
+        if not status["igdb"]["configured"]:
+            return []  # without IGDB every sync would fail at the matching step
+        cutoff = utcnow() - timedelta(hours=hours)
+        for platform, label in AUTO_SYNC_PLATFORMS:
+            if not status[platform]["configured"]:
+                continue
+            last = db.scalar(
+                select(func.max(SyncRun.started_at)).where(
+                    SyncRun.profile_id == profile.id, SyncRun.platform == platform
+                )
+            )
+            if last is not None and _aware(last) > cutoff:
+                continue
+            try:
+                _start_sync(background_tasks, profile, db, platform, label, True, "")
+                queued.append(platform)
+            except HTTPException:
+                pass  # one is already running
+    except Exception:
+        db.rollback()
+        logger.exception("Automatic sync check failed for profile %s", profile.id)
+    return queued
+
+
+def active_profile(
+    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+) -> Profile:
+    """The chosen profile, plus a cheap check that kicks off any overdue store syncs in the background."""
+    maybe_auto_sync(background_tasks, profile, db)
+    return profile
+
+
+# ---------------------------------------------------------------------------------------------------
 # health (open, so orchestrator probes work)
 
 
@@ -249,7 +314,7 @@ def ready(db: Session = Depends(get_db)):
 
 
 @app.get("/api/v1/board")
-def get_board(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     columns = db.scalars(
         select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
     ).all()
@@ -303,7 +368,7 @@ def get_board(profile: Profile = Depends(current_profile), db: Session = Depends
 
 
 @app.post("/api/v1/columns", status_code=201)
-def create_column(payload: ColumnCreate, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def create_column(payload: ColumnCreate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     name = payload.name.strip()
     if not name:
         raise HTTPException(400, "Column name cannot be empty")
@@ -316,7 +381,7 @@ def create_column(payload: ColumnCreate, profile: Profile = Depends(current_prof
 
 @app.patch("/api/v1/columns/{column_id}")
 def update_column(
-    column_id: int, payload: ColumnUpdate, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    column_id: int, payload: ColumnUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     column = _owned_or_404(db, BoardColumn, column_id, profile, "Column")
     name = payload.name.strip()
@@ -328,7 +393,7 @@ def update_column(
 
 
 @app.delete("/api/v1/columns/{column_id}", status_code=204)
-def delete_column(column_id: int, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def delete_column(column_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     column = _owned_or_404(db, BoardColumn, column_id, profile, "Column")
     if (db.scalar(select(func.count(BoardColumn.id)).where(BoardColumn.profile_id == profile.id)) or 0) < 2:
         raise HTTPException(409, "The board must keep at least one column")
@@ -339,7 +404,7 @@ def delete_column(column_id: int, profile: Profile = Depends(current_profile), d
 
 
 @app.put("/api/v1/columns/order")
-def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     columns = db.scalars(
         select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position)
     ).all()
@@ -358,7 +423,7 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(current_p
 
 @app.patch("/api/v1/cards/{card_id}/move")
 def move_card(
-    card_id: int, payload: CardMove, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    card_id: int, payload: CardMove, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
     target = _owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
@@ -391,7 +456,7 @@ def move_card(
 
 @app.patch("/api/v1/cards/{card_id}")
 def update_card(
-    card_id: int, payload: CardUpdate, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    card_id: int, payload: CardUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
     for field in payload.model_fields_set:
@@ -410,7 +475,7 @@ def update_card(
 @app.get("/api/v1/igdb/search")
 def igdb_search(
     q: str = Query(min_length=1, max_length=200),
-    profile: Profile = Depends(current_profile),
+    profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
     try:
@@ -438,7 +503,7 @@ def igdb_search(
 
 
 @app.post("/api/v1/games", status_code=201)
-def add_game(payload: AddIGDBGame, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     try:
         game = add_game_by_id(db, profile.id, payload.igdb_id)
     except IGDBError as exc:
@@ -449,7 +514,7 @@ def add_game(payload: AddIGDBGame, profile: Profile = Depends(current_profile), 
 
 
 @app.get("/api/v1/games/{igdb_id}")
-def get_game_detail(igdb_id: int, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     game = db.get(IGDBGame, igdb_id)
     if not game:
         raise HTTPException(404, "IGDB game not found; add it through IGDB search or ID first")
@@ -481,14 +546,14 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(current_profile), d
 
 
 @app.get("/api/v1/integrations")
-def get_integrations(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def get_integrations(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     # Presence and masked ids only; a secret is never returned.
     return integration_status(db, profile.id)
 
 
 @app.put("/api/v1/integrations/igdb")
 def set_igdb_credentials(
-    payload: IGDBCredentials, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    payload: IGDBCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     existing = credentials_for(db, profile.id, "igdb")
     client_id = (payload.client_id or "").strip() or existing.get("client_id", "")
@@ -500,7 +565,7 @@ def set_igdb_credentials(
 
 
 @app.post("/api/v1/integrations/igdb/test")
-def test_igdb(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def test_igdb(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     try:
         count = test_igdb_connection(db, profile.id)
     except IGDBError as exc:
@@ -510,7 +575,7 @@ def test_igdb(profile: Profile = Depends(current_profile), db: Session = Depends
 
 @app.put("/api/v1/integrations/steam")
 def set_steam_credentials(
-    payload: SteamCredentials, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    payload: SteamCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     existing = credentials_for(db, profile.id, "steam")
     api_key = payload.api_key or existing.get("api_key", "")
@@ -530,7 +595,7 @@ def set_steam_credentials(
 
 
 @app.post("/api/v1/integrations/steam/test")
-def test_steam(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def test_steam(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     try:
         return test_steam_connection(db, profile.id)
     except SteamError as exc:
@@ -539,7 +604,7 @@ def test_steam(profile: Profile = Depends(current_profile), db: Session = Depend
 
 @app.put("/api/v1/integrations/psn")
 def set_psn_credentials(
-    payload: PSNCredentials, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    payload: PSNCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     try:
         npsso = psn.parse_npsso(payload.npsso)
@@ -552,7 +617,7 @@ def set_psn_credentials(
 
 
 @app.post("/api/v1/integrations/psn/test")
-def test_psn(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def test_psn(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     if not integration_status(db, profile.id)["psn"]["configured"]:
         raise HTTPException(409, "Connect PlayStation first")
     try:
@@ -562,7 +627,7 @@ def test_psn(profile: Profile = Depends(current_profile), db: Session = Depends(
 
 
 @app.delete("/api/v1/integrations/psn", status_code=204)
-def disconnect_psn(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def disconnect_psn(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     delete_credentials(db, profile.id, "psn")
 
 
@@ -650,7 +715,7 @@ def start_psn_sync(
 @app.get("/api/v1/sync/runs")
 def list_sync_runs(
     limit: int = Query(default=20, ge=1, le=100),
-    profile: Profile = Depends(current_profile),
+    profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
     runs = db.scalars(
@@ -660,12 +725,12 @@ def list_sync_runs(
 
 
 @app.get("/api/v1/sync/runs/{run_id}")
-def get_sync_run(run_id: int, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def get_sync_run(run_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     return _run_out(_owned_or_404(db, SyncRun, run_id, profile, "Sync run"))
 
 
 @app.get("/api/v1/sync/steam/items")
-def steam_items(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def steam_items(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(SteamLibraryItem)
         .where(SteamLibraryItem.profile_id == profile.id)
@@ -687,7 +752,7 @@ def steam_items(profile: Profile = Depends(current_profile), db: Session = Depen
 
 
 @app.get("/api/v1/sync/steam/unmatched")
-def unmatched_steam(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def unmatched_steam(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(SteamLibraryItem)
         .where(
@@ -714,7 +779,7 @@ def unmatched_steam(profile: Profile = Depends(current_profile), db: Session = D
 def classify_steam_item(
     app_id: str,
     payload: SteamItemClassification,
-    profile: Profile = Depends(current_profile),
+    profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
     row = db.get(SteamLibraryItem, (profile.id, app_id))
@@ -742,7 +807,7 @@ def _manual_match(db: Session, profile: Profile, row: SteamLibraryItem | PSNLibr
 
 @app.post("/api/v1/sync/steam/items/{app_id}/match")
 def match_steam_item(
-    app_id: str, payload: ManualMatch, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    app_id: str, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     row = db.get(SteamLibraryItem, (profile.id, app_id))
     if not row:
@@ -751,7 +816,7 @@ def match_steam_item(
 
 
 @app.get("/api/v1/sync/psn/items")
-def psn_items(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def psn_items(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile.id).order_by(PSNLibraryItem.source_title)
     ).all()
@@ -772,7 +837,7 @@ def psn_items(profile: Profile = Depends(current_profile), db: Session = Depends
 
 
 @app.get("/api/v1/sync/psn/unmatched")
-def unmatched_psn(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def unmatched_psn(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     rows = db.scalars(
         select(PSNLibraryItem)
         .where(
@@ -801,7 +866,7 @@ def unmatched_psn(profile: Profile = Depends(current_profile), db: Session = Dep
 def classify_psn_item(
     title_id: str,
     payload: SteamItemClassification,
-    profile: Profile = Depends(current_profile),
+    profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
     row = db.get(PSNLibraryItem, (profile.id, title_id))
@@ -814,7 +879,7 @@ def classify_psn_item(
 
 @app.post("/api/v1/sync/psn/items/{title_id:path}/match")
 def match_psn_item(
-    title_id: str, payload: ManualMatch, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+    title_id: str, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
     row = db.get(PSNLibraryItem, (profile.id, title_id))
     if not row:
@@ -823,7 +888,7 @@ def match_psn_item(
 
 
 @app.get("/api/v1/stats")
-def stats(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     counts = dict(
         db.execute(
             select(BoardCard.column_id, func.count(BoardCard.id))

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     psn_api_url: str = "https://m.np.playstation.com"
     psn_profile_url: str = "https://us-prof.np.community.playstation.net"
     igdb_cache_ttl_hours: int = 168
+    # Requests for a profile start a background sync of each connected store last synced longer ago than
+    # this. 0 turns automatic syncing off.
+    auto_sync_hours: int = 24
     cors_origins: str = "http://localhost:5173"
     # Interactive API docs (/docs, /openapi.json) are off unless asked for.
     enable_docs: bool = False

@@ -1,0 +1,172 @@
+from datetime import timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app import main
+from app.config import get_settings
+from app.database import Base, get_db
+from app.integrations import save_credentials
+from app.models import SyncRun, utcnow
+
+HEADER = "X-Gamestack-Profile"
+
+
+@pytest.fixture
+def factory():
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    engine.dispose()
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """Record queued sync runs instead of running them (no network)."""
+    runs: list[int] = []
+    monkeypatch.setattr(main, "_run_sync_task", runs.append)
+    return runs
+
+
+@pytest.fixture
+def client(factory, monkeypatch, started):
+    monkeypatch.setenv("AUTO_SYNC_HOURS", "24")
+    get_settings.cache_clear()
+    main._auto_sync_checked.clear()
+
+    def override():
+        with factory() as db:
+            yield db
+
+    main.app.dependency_overrides[get_db] = override
+    with TestClient(main.app) as c:
+        yield c
+    main.app.dependency_overrides.clear()
+    get_settings.cache_clear()
+
+
+def connect(factory, profile_id, *, steam=True, igdb=True):
+    with factory() as db:
+        if igdb:
+            save_credentials(db, profile_id, "igdb", {"client_id": "id", "client_secret": "secret"})
+        if steam:
+            save_credentials(db, profile_id, "steam", {"api_key": "key", "steam_id": "7" * 17})
+
+
+def new_profile(client, factory, name="Alice", **kw):
+    pid = client.post("/api/v1/profiles", json={"name": name}).json()["id"]
+    connect(factory, pid, **kw)
+    return pid, {HEADER: str(pid)}
+
+
+def add_run(factory, pid, *, hours_ago, status="completed", platform="steam"):
+    with factory() as db:
+        db.add(
+            SyncRun(
+                profile_id=pid,
+                platform=platform,
+                status=status,
+                summary={},
+                started_at=utcnow() - timedelta(hours=hours_ago),
+            )
+        )
+        db.commit()
+
+
+def runs(factory, pid):
+    with factory() as db:
+        return db.scalars(select(SyncRun).where(SyncRun.profile_id == pid).order_by(SyncRun.id)).all()
+
+
+def test_opening_the_app_starts_a_first_sync_when_none_exists(client, factory, started):
+    pid, h = new_profile(client, factory)
+    assert client.get("/api/v1/board", headers=h).status_code == 200
+    assert [(r.platform, r.status) for r in runs(factory, pid)] == [("steam", "queued")]
+    assert started == [runs(factory, pid)[0].id]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_a_recent_sync_is_left_alone(client, factory, started, status):
+    pid, h = new_profile(client, factory)
+    add_run(factory, pid, hours_ago=3, status=status)
+    client.get("/api/v1/board", headers=h)
+    assert len(runs(factory, pid)) == 1 and started == []
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_a_sync_older_than_a_day_is_refreshed(client, factory, started, status):
+    pid, h = new_profile(client, factory)
+    add_run(factory, pid, hours_ago=25, status=status)
+    client.get("/api/v1/integrations", headers=h)
+    assert [r.status for r in runs(factory, pid)] == [status, "queued"]
+    assert len(started) == 1
+
+
+def test_nothing_starts_without_a_connected_store_or_igdb(client, factory, started):
+    _, h = new_profile(client, factory, "NoSteam", steam=False)
+    client.get("/api/v1/board", headers=h)
+    _, h2 = new_profile(client, factory, "NoIGDB", igdb=False)
+    client.get("/api/v1/board", headers=h2)
+    assert started == []
+
+
+def test_a_running_sync_is_not_duplicated(client, factory, started):
+    pid, h = new_profile(client, factory)
+    add_run(factory, pid, hours_ago=25)
+    add_run(factory, pid, hours_ago=0.1, status="running")
+    main._auto_sync_checked.clear()
+    client.get("/api/v1/board", headers=h)
+    assert started == []
+
+
+def test_the_database_is_checked_at_most_every_few_minutes(client, factory, started):
+    pid, h = new_profile(client, factory)
+    add_run(factory, pid, hours_ago=3)
+    client.get("/api/v1/board", headers=h)
+    with factory() as db:  # the last sync becomes stale right after the check
+        db.get(SyncRun, runs(factory, pid)[0].id).started_at = utcnow() - timedelta(hours=30)
+        db.commit()
+    client.get("/api/v1/board", headers=h)
+    assert started == []
+    main._auto_sync_checked.clear()
+    client.get("/api/v1/board", headers=h)
+    assert len(started) == 1
+
+
+def test_zero_hours_turns_it_off(client, factory, started, monkeypatch):
+    monkeypatch.setenv("AUTO_SYNC_HOURS", "0")
+    get_settings.cache_clear()
+    _, h = new_profile(client, factory)
+    client.get("/api/v1/board", headers=h)
+    assert started == []
+
+
+def test_profiles_are_checked_separately(client, factory, started):
+    a, ha = new_profile(client, factory, "A")
+    b, hb = new_profile(client, factory, "B")
+    add_run(factory, b, hours_ago=1)
+    client.get("/api/v1/board", headers=ha)
+    client.get("/api/v1/board", headers=hb)
+    assert [r.platform for r in runs(factory, a)] == ["steam"]
+    assert len(runs(factory, b)) == 1
+
+
+def test_manual_sync_is_not_blocked_by_the_automatic_check(client, factory, started):
+    pid, h = new_profile(client, factory)
+    response = client.post("/api/v1/sync/steam", headers=h)
+    assert response.status_code == 202
+    assert len(runs(factory, pid)) == 1
+
+
+def test_a_broken_check_never_breaks_the_request(client, factory, started, monkeypatch):
+    _, h = new_profile(client, factory)
+
+    def boom(*_args, **_kw):
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(main, "integration_status", boom)
+    main._auto_sync_checked.clear()
+    assert client.get("/api/v1/board", headers=h).status_code == 200
