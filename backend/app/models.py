@@ -100,6 +100,29 @@ class SteamLibraryItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class PSNLibraryItem(Base):
+    """One row per PlayStation game concept, so the PS4 and PS5 versions of a game are a single item."""
+
+    __tablename__ = "psn_library_items"
+
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    title_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_title: Mapped[str] = mapped_column(String(500), index=True)
+    platforms: Mapped[str] = mapped_column(String(40), default="")
+    app_type: Mapped[str] = mapped_column(String(30), default="game", index=True)
+    igdb_id: Mapped[int | None] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="SET NULL"), index=True)
+    match_method: Mapped[str | None] = mapped_column(String(30))
+    playtime_forever: Mapped[int | None] = mapped_column(Integer)
+    play_count: Mapped[int | None] = mapped_column(Integer)
+    first_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    image_url: Mapped[str | None] = mapped_column(String(1000))
+    raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class SyncRun(Base):
     __tablename__ = "sync_runs"
 

@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     igdb_base_url: str = "https://api.igdb.com/v4"
     twitch_token_url: str = "https://id.twitch.tv/oauth2/token"
     steam_api_url: str = "https://api.steampowered.com"
+    # Unofficial PlayStation Network endpoints.
+    psn_auth_url: str = "https://ca.account.sony.com"
+    psn_api_url: str = "https://m.np.playstation.com"
+    psn_profile_url: str = "https://us-prof.np.community.playstation.net"
     igdb_cache_ttl_hours: int = 168
     cors_origins: str = "http://localhost:5173"
     # Interactive API docs (/docs, /openapi.json) are off unless asked for.

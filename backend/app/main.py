@@ -12,13 +12,24 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, defer, joinedload
 
+from . import psn
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .database import SessionLocal, get_db, is_sqlite
 from .igdb import IGDBError, add_game_by_id, search_games
 from .igdb import test_connection as test_igdb_connection
-from .integrations import credentials_for, integration_status, save_credentials
-from .models import BoardCard, BoardColumn, GameRelationship, IGDBGame, Profile, SteamLibraryItem, SyncRun, utcnow
+from .integrations import credentials_for, delete_credentials, integration_status, save_credentials
+from .models import (
+    BoardCard,
+    BoardColumn,
+    GameRelationship,
+    IGDBGame,
+    Profile,
+    PSNLibraryItem,
+    SteamLibraryItem,
+    SyncRun,
+    utcnow,
+)
 from .profiles import PROFILE_HEADER, current_profile
 from .profiles import router as profiles_router
 from .schemas import (
@@ -30,6 +41,7 @@ from .schemas import (
     ColumnUpdate,
     IGDBCredentials,
     ManualMatch,
+    PSNCredentials,
     SteamCredentials,
     SteamItemClassification,
 )
@@ -147,6 +159,37 @@ def _store_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, A
     return out
 
 
+def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
+    out = {
+        "platform": "PlayStation",
+        "app_id": item.title_id,
+        "title": item.source_title,
+        "playtime_forever": item.playtime_forever,
+        "last_played_at": item.last_played_at.isoformat() if item.last_played_at else None,
+    }
+    if detailed:
+        out["platforms"] = _platform_list(item.platforms)
+    return out
+
+
+def _stores_by_game(db: Session, profile_id: int) -> dict[int, list[dict[str, Any]]]:
+    """Every matched Steam and PlayStation item of the profile, grouped by IGDB id (one query per table)."""
+    stores: dict[int, list[dict[str, Any]]] = {}
+    for item in db.scalars(
+        select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.igdb_id.is_not(None))
+    ):
+        stores.setdefault(item.igdb_id, []).append(_store_out(item))
+    for item in db.scalars(
+        select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id, PSNLibraryItem.igdb_id.is_not(None))
+    ):
+        stores.setdefault(item.igdb_id, []).append(_psn_store_out(item))
+    return stores
+
+
+def _platform_list(value: str | None) -> list[str]:
+    return [part for part in (value or "").split(",") if part]
+
+
 def _card_fields(card: BoardCard) -> dict[str, Any]:
     return {
         "notes": card.notes,
@@ -167,7 +210,8 @@ def _reindex(db: Session, profile_id: int, column_id: int) -> None:
 
 def _run_sync_task(run_id: int) -> None:
     with SessionLocal() as db:
-        run_sync(db, run_id)
+        run = db.get(SyncRun, run_id)
+        (psn.run_sync if run and run.platform == "psn" else run_sync)(db, run_id)
 
 
 def _run_out(run: SyncRun) -> dict[str, Any]:
@@ -215,11 +259,7 @@ def get_board(profile: Profile = Depends(current_profile), db: Session = Depends
         .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
         .order_by(BoardCard.column_id, BoardCard.position, BoardCard.id)
     ).all()
-    steam_by_game: dict[int, list[SteamLibraryItem]] = {}
-    for item in db.scalars(
-        select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile.id, SteamLibraryItem.igdb_id.is_not(None))
-    ):
-        steam_by_game.setdefault(item.igdb_id, []).append(item)
+    stores_by_game = _stores_by_game(db, profile.id)
     card_game_ids = {card.igdb_id for card in cards}
     dlc_by_parent: dict[int, list[int]] = {}
     if card_game_ids:
@@ -250,7 +290,7 @@ def get_board(profile: Profile = Depends(current_profile), db: Session = Depends
                 "position": card.position,
                 **_card_fields(card),
                 "game": _game_summary(game),
-                "stores": [_store_out(s) for s in steam_by_game.get(game.igdb_id, [])],
+                "stores": stores_by_game.get(game.igdb_id, []),
                 "dlc": [_game_summary(dlc_games[i]) for i in dlc_by_parent.get(game.igdb_id, []) if i in dlc_games],
             }
         )
@@ -414,8 +454,11 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(current_profile), d
     if not game:
         raise HTTPException(404, "IGDB game not found; add it through IGDB search or ID first")
     card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.igdb_id == igdb_id))
-    sources = db.scalars(
+    steam_sources = db.scalars(
         select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile.id, SteamLibraryItem.igdb_id == igdb_id)
+    ).all()
+    psn_sources = db.scalars(
+        select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile.id, PSNLibraryItem.igdb_id == igdb_id)
     ).all()
     dlc_games = db.scalars(
         select(IGDBGame)
@@ -427,7 +470,8 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(current_profile), d
         "game": _game_summary(game),
         "igdb_data": game.raw_data,
         "card": {"id": card.id, **_card_fields(card), "column_id": card.column_id} if card else None,
-        "stores": [_store_out(item, detailed=True) for item in sources],
+        "stores": [_store_out(item, detailed=True) for item in steam_sources]
+        + [_psn_store_out(item, detailed=True) for item in psn_sources],
         "dlc": [_game_summary(item) for item in dlc_games],
     }
 
@@ -493,17 +537,53 @@ def test_steam(profile: Profile = Depends(current_profile), db: Session = Depend
         raise HTTPException(502, str(exc)) from exc
 
 
-# ---------------------------------------------------------------------------------------------------
-# Steam sync
-
-
-@app.post("/api/v1/sync/steam", status_code=202)
-def start_steam_sync(
-    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+@app.put("/api/v1/integrations/psn")
+def set_psn_credentials(
+    payload: PSNCredentials, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
 ):
+    try:
+        npsso = psn.parse_npsso(payload.npsso)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        return psn.connect(db, profile.id, npsso)
+    except psn.PSNError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.post("/api/v1/integrations/psn/test")
+def test_psn(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    if not integration_status(db, profile.id)["psn"]["configured"]:
+        raise HTTPException(409, "Connect PlayStation first")
+    try:
+        return psn.test_connection(db, profile.id)
+    except psn.PSNError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.delete("/api/v1/integrations/psn", status_code=204)
+def disconnect_psn(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    delete_credentials(db, profile.id, "psn")
+
+
+# ---------------------------------------------------------------------------------------------------
+# sync
+
+
+def _start_sync(
+    background_tasks: BackgroundTasks,
+    profile: Profile,
+    db: Session,
+    platform: str,
+    label: str,
+    configured: bool,
+    not_configured_message: str,
+) -> dict[str, Any]:
+    """Queue a sync for one platform, refusing a second one while another is active (stale runs are failed)."""
+    active_states = ["queued", "running"]
     active = db.scalars(
         select(SyncRun).where(
-            SyncRun.profile_id == profile.id, SyncRun.platform == "steam", SyncRun.status.in_(["queued", "running"])
+            SyncRun.profile_id == profile.id, SyncRun.platform == platform, SyncRun.status.in_(active_states)
         )
     ).all()
     now = utcnow()
@@ -512,28 +592,59 @@ def start_steam_sync(
             old.status, old.finished_at = "failed", now
             old.error_message = "Timed out; the sync process most likely stopped"
     db.commit()
-    if any(run.status in ("queued", "running") for run in active):
-        raise HTTPException(409, "A Steam sync is already in progress")
-    if not integration_status(db, profile.id)["steam"]["configured"]:
-        raise HTTPException(409, "Configure Steam in the Sync tab before syncing")
-    run = SyncRun(profile_id=profile.id, platform="steam", status="queued", summary={})
+    busy = f"A {label} sync is already in progress"
+    if any(run.status in active_states for run in active):
+        raise HTTPException(409, busy)
+    if not configured:
+        raise HTTPException(409, not_configured_message)
+    run = SyncRun(profile_id=profile.id, platform=platform, status="queued", summary={})
     db.add(run)
     db.commit()
     # Two simultaneous requests can both pass the check above; the one with the higher id backs off.
     earlier = db.scalar(
         select(SyncRun.id).where(
             SyncRun.profile_id == profile.id,
-            SyncRun.platform == "steam",
-            SyncRun.status.in_(["queued", "running"]),
+            SyncRun.platform == platform,
+            SyncRun.status.in_(active_states),
             SyncRun.id < run.id,
         )
     )
     if earlier:
         db.delete(run)
         db.commit()
-        raise HTTPException(409, "A Steam sync is already in progress")
+        raise HTTPException(409, busy)
     background_tasks.add_task(_run_sync_task, run.id)
     return {"id": run.id, "status": run.status}
+
+
+@app.post("/api/v1/sync/steam", status_code=202)
+def start_steam_sync(
+    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+):
+    return _start_sync(
+        background_tasks,
+        profile,
+        db,
+        "steam",
+        "Steam",
+        integration_status(db, profile.id)["steam"]["configured"],
+        "Configure Steam in the Sync tab before syncing",
+    )
+
+
+@app.post("/api/v1/sync/psn", status_code=202)
+def start_psn_sync(
+    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+):
+    return _start_sync(
+        background_tasks,
+        profile,
+        db,
+        "psn",
+        "PlayStation",
+        integration_status(db, profile.id)["psn"]["configured"],
+        "Connect PlayStation in the Sync tab before syncing",
+    )
 
 
 @app.get("/api/v1/sync/runs")
@@ -614,6 +725,21 @@ def classify_steam_item(
     return {"app_id": row.app_id, "app_type": row.app_type}
 
 
+def _manual_match(db: Session, profile: Profile, row: SteamLibraryItem | PSNLibraryItem, igdb_id: int):
+    try:
+        game = add_game_by_id(db, profile.id, igdb_id)
+    except IGDBError as exc:
+        raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
+    row.igdb_id = game.igdb_id
+    row.match_method = "manual"
+    row.app_type = "dlc" if is_dlc(game) else "game"
+    # Owned games default to Owned; an existing card keeps its placement. DLC nests under its base game.
+    ensure_card(db, profile.id, game, default_column="owned")
+    link_dlc_parent(db, game)
+    db.commit()
+    return {"matched": True, "game": _game_summary(game)}
+
+
 @app.post("/api/v1/sync/steam/items/{app_id}/match")
 def match_steam_item(
     app_id: str, payload: ManualMatch, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
@@ -621,18 +747,79 @@ def match_steam_item(
     row = db.get(SteamLibraryItem, (profile.id, app_id))
     if not row:
         raise HTTPException(404, "Steam library item not found")
-    try:
-        game = add_game_by_id(db, profile.id, payload.igdb_id)
-    except IGDBError as exc:
-        raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
-    row.igdb_id = game.igdb_id
-    row.match_method = "manual"
-    row.app_type = "dlc" if is_dlc(game) else "game"
-    # Steam-owned games default to Owned; an existing card keeps its placement. DLC nests under its base game.
-    ensure_card(db, profile.id, game, default_column="owned")
-    link_dlc_parent(db, game)
+    return _manual_match(db, profile, row, payload.igdb_id)
+
+
+@app.get("/api/v1/sync/psn/items")
+def psn_items(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile.id).order_by(PSNLibraryItem.source_title)
+    ).all()
+    return {
+        "items": [
+            {
+                "title_id": row.title_id,
+                "title": row.source_title,
+                "app_type": row.app_type,
+                "igdb_id": row.igdb_id,
+                "platforms": _platform_list(row.platforms),
+                "playtime_forever": row.playtime_forever,
+                "last_played_at": row.last_played_at.isoformat() if row.last_played_at else None,
+            }
+            for row in rows
+        ]
+    }
+
+
+@app.get("/api/v1/sync/psn/unmatched")
+def unmatched_psn(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(PSNLibraryItem)
+        .where(
+            PSNLibraryItem.profile_id == profile.id,
+            PSNLibraryItem.igdb_id.is_(None),
+            PSNLibraryItem.app_type.in_(["game", "dlc"]),
+        )
+        .order_by(PSNLibraryItem.source_title)
+    ).all()
+    return {
+        "items": [
+            {
+                "title_id": row.title_id,
+                "title": row.source_title,
+                "app_type": row.app_type,
+                "platforms": _platform_list(row.platforms),
+                "playtime_forever": row.playtime_forever,
+            }
+            for row in rows
+        ]
+    }
+
+
+# title_id looks like "concept:123", so these take the rest of the path (the client may also percent-encode it).
+@app.patch("/api/v1/sync/psn/items/{title_id:path}/classification")
+def classify_psn_item(
+    title_id: str,
+    payload: SteamItemClassification,
+    profile: Profile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    row = db.get(PSNLibraryItem, (profile.id, title_id))
+    if not row:
+        raise HTTPException(404, "PlayStation library item not found")
+    row.app_type = payload.app_type
     db.commit()
-    return {"matched": True, "game": _game_summary(game)}
+    return {"title_id": row.title_id, "app_type": row.app_type}
+
+
+@app.post("/api/v1/sync/psn/items/{title_id:path}/match")
+def match_psn_item(
+    title_id: str, payload: ManualMatch, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+):
+    row = db.get(PSNLibraryItem, (profile.id, title_id))
+    if not row:
+        raise HTTPException(404, "PlayStation library item not found")
+    return _manual_match(db, profile, row, payload.igdb_id)
 
 
 @app.get("/api/v1/stats")

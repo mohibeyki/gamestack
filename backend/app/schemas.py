@@ -68,6 +68,10 @@ class SteamCredentials(BaseModel):
         return value
 
 
+class PSNCredentials(BaseModel):
+    npsso: str = Field(max_length=4000)
+
+
 class IntegrationStatus(BaseModel):
     configured: bool
     steam_id_hint: str | None = None

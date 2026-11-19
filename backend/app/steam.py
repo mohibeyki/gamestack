@@ -132,16 +132,21 @@ def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]])
     return current
 
 
-def _match_exact_title(db: Session, profile_id: int, row: SteamLibraryItem) -> IGDBGame | None:
-    if not row.source_title:
+def match_exact_title(db: Session, profile_id: int, title: str) -> IGDBGame | None:
+    """The single IGDB game whose normalized name equals the title's, or None when there are none or several."""
+    if not title:
         return None
-    results = search_games(db, profile_id, row.source_title, limit=10)
-    wanted = normalized_title(row.source_title)
+    results = search_games(db, profile_id, title, limit=10)
+    wanted = normalized_title(title)
     exact = [item for item in results if item.get("id") and normalized_title(str(item.get("name", ""))) == wanted]
     unique = {int(item["id"]): item for item in exact}
     if len(unique) != 1:
         return None
     return add_game_by_id(db, profile_id, next(iter(unique)))
+
+
+def _match_exact_title(db: Session, profile_id: int, row: SteamLibraryItem) -> IGDBGame | None:
+    return match_exact_title(db, profile_id, row.source_title)
 
 
 def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDBGame, match_method: str) -> None:

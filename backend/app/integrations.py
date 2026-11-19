@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -7,7 +8,7 @@ from .config import get_settings
 from .models import IntegrationCredential
 from .security import decrypt_secret, encrypt_secret
 
-PLATFORMS = {"igdb", "steam"}
+PLATFORMS = {"igdb", "steam", "psn"}
 
 
 def _stored(db: Session, profile_id: int, platform: str) -> dict[str, str]:
@@ -33,10 +34,36 @@ def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, st
             "api_key": stored.get("api_key") or settings.steam_api_key,
             "steam_id": stored.get("steam_id", ""),
         }
+    if platform == "psn":
+        # Personal, so never read from the environment. Holds tokens only, never the NPSSO.
+        return stored
     raise ValueError("Unknown integration")
 
 
-def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, str]) -> None:
+def delete_credentials(db: Session, profile_id: int, platform: str) -> None:
+    row = db.get(IntegrationCredential, (profile_id, platform))
+    if row:
+        db.delete(row)
+        db.commit()
+
+
+def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
+    expires = creds.get("refresh_expires_at")
+    configured = False
+    if creds.get("refresh_token") and expires:
+        try:
+            parsed = datetime.fromisoformat(str(expires))
+            configured = (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
+        except ValueError:
+            configured = False
+    return {
+        "configured": configured,
+        "online_id": creds.get("online_id") or None,
+        "expires_at": expires if configured else None,
+    }
+
+
+def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any]) -> None:
     if platform not in PLATFORMS:
         raise ValueError("Unknown integration")
     row = db.get(IntegrationCredential, (profile_id, platform))
@@ -54,6 +81,7 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
     steam = credentials_for(db, profile_id, "steam")
     steam_id = steam.get("steam_id", "")
     return {
+        "psn": psn_status(credentials_for(db, profile_id, "psn")),
         "igdb": {
             "configured": bool(igdb.get("client_id") and igdb.get("client_secret")),
             "shared": bool(settings.igdb_client_id and settings.igdb_client_secret),
