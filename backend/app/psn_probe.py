@@ -68,6 +68,9 @@ def _trace_requests() -> None:
         response = original(method, url, **kwargs)
         parts = urlparse(url)
         print(f"        {method} {parts.netloc}{parts.path} -> HTTP {response.status_code}")
+        if response.status_code >= 400 and response.text.strip():
+            # Sony's error text says why a request was refused; it carries no tokens.
+            print(f"          {' '.join(response.text.split())[:400]}")
         return response
 
     psn._request = traced

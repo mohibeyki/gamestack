@@ -167,6 +167,11 @@ def _psn_sources(item: PSNLibraryItem) -> list[str]:
     return [part for part in (item.sources or "").split(",") if part] or ["played"]
 
 
+def _psn_owned(item: PSNLibraryItem) -> bool:
+    """Bought, per the purchased list or the played list's "how it was obtained" field."""
+    return "purchased" in _psn_sources(item) or bool((item.raw_data or {}).get("owned"))
+
+
 def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
     return {
         "platform": "PlayStation",
@@ -179,7 +184,7 @@ def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str,
         "trophy_progress": item.trophy_progress,
         "platinum": bool(item.platinum),
         "ps_plus": bool(item.ps_plus),
-        "owned": "purchased" in _psn_sources(item),
+        "owned": _psn_owned(item),
         "last_trophy_at": item.last_trophy_at.isoformat() if item.last_trophy_at else None,
     }
 
@@ -194,6 +199,7 @@ def _psn_item_out(row: PSNLibraryItem) -> dict[str, Any]:
         "playtime_forever": row.playtime_forever,
         "last_played_at": row.last_played_at.isoformat() if row.last_played_at else None,
         "sources": _psn_sources(row),
+        "owned": _psn_owned(row),
         "ps_plus": bool(row.ps_plus),
         "image_url": row.image_url,
         "trophy_progress": row.trophy_progress,

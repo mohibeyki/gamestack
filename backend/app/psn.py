@@ -259,7 +259,7 @@ def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
 # the failure is reported in the run summary, and nothing that only that list knew about is removed.
 
 PURCHASED_HASH = "827a423f6a8ddca4107ac01395af2ec0eafd8396fc7fa204aaf9b7ed2eefa168"
-PURCHASED_PAGE = 100
+PURCHASED_PAGE = 24  # what library.playstation.com asks for; larger pages are rejected with HTTP 400
 TROPHY_PAGE = 800
 LINK_BATCH = 5  # the trophy API takes at most five title ids per request
 MAX_LINK_REQUESTS = 40  # per sync; the rest are linked on later syncs or by name
@@ -273,10 +273,10 @@ def _platform(value: Any) -> str | None:
     return {"PS3": "PS3", "PS4": "PS4", "PS5": "PS5", "PSVITA": "Vita", "VITA": "Vita"}.get(text)
 
 
-def _get_json(url: str, token: str, params: dict[str, Any], what: str) -> Any:
+def _get_json(url: str, token: str, params: dict[str, Any], what: str, headers: dict[str, str] | None = None) -> Any:
     """GET with a bearer token, backing off on rate limits and server errors."""
     for attempt in range(RETRIES + 1):
-        response = _request("GET", url, params=params, headers={"Authorization": f"Bearer {token}"})
+        response = _request("GET", url, params=params, headers={"Authorization": f"Bearer {token}", **(headers or {})})
         if response.status_code == 429 or response.status_code >= 500:
             if attempt == RETRIES:
                 raise PSNError(f"PlayStation is busy (HTTP {response.status_code}) while reading the {what}")
@@ -343,6 +343,7 @@ def fetch_purchased(token: str) -> list[dict[str, Any]]:
             token,
             {"operationName": "getPurchasedGameList", "variables": json.dumps(variables), "extensions": extensions},
             "purchased games",
+            headers={"Content-Type": "application/json"},
         )
         retrieved = ((body or {}).get("data") or {}).get("purchasedTitlesRetrieve") if isinstance(body, dict) else None
         page = retrieved.get("games") if isinstance(retrieved, dict) else None
@@ -414,6 +415,7 @@ def _new_entry(title: str) -> dict[str, Any]:
         "product_ids": set(),
         "sources": set(),
         "memberships": set(),
+        "owned": False,
         "trophies": [],
     }
 
@@ -435,6 +437,7 @@ def merge_titles(
             continue
         entry = merged.setdefault(key, _new_entry(str(item.get("name") or title_id).strip()))
         entry["sources"].add("purchased")
+        entry["owned"] = True
         entry["memberships"].add(str(item.get("membership") or "NONE").upper())
         if platform := _platform(item.get("platform")):
             entry["platforms"].add(platform)
@@ -453,6 +456,14 @@ def merge_titles(
         name = str(concept.get("name") or item.get("name") or item.get("localizedName") or raw_id).strip()
         entry = merged.setdefault(key, _new_entry(name))
         entry["sources"].add("played")
+        # The played list says how the game was obtained, so ownership and PS Plus are known even
+        # when the purchased list is unavailable. "other" covers trials, demos and free-to-play titles.
+        service = str(item.get("service") or "").lower()
+        if service.startswith("none"):
+            entry["owned"] = True
+            entry["memberships"].add("NONE")
+        elif service.startswith("ps_plus"):
+            entry["memberships"].add("PS_PLUS")
         first, last = _parse_time(item.get("firstPlayedDateTime")), _parse_time(item.get("lastPlayedDateTime"))
         if platform := PLATFORM_BY_CATEGORY.get(str(item.get("category") or "")):
             entry["platforms"].add(platform)
@@ -568,9 +579,12 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
             row.first_played_at = entry["first"]
             row.last_played_at = entry["last"]
             raw["titles"] = entry["titles"]
-        if "purchased" not in failed:
-            memberships = entry["memberships"]
+        memberships = entry["memberships"]
+        if memberships or not failed & {"purchased", "played"}:
             row.ps_plus = bool(memberships) and memberships <= {"PS_PLUS"}
+        if entry["owned"] or not failed & {"purchased", "played"}:
+            raw["owned"] = entry["owned"]
+        if "purchased" not in failed:
             raw["product_ids"] = sorted(entry["product_ids"])
         if "trophies" not in failed:
             summary = _trophy_summary(entry["trophies"])

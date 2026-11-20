@@ -353,6 +353,7 @@ def test_sync_merges_ps4_and_ps5_by_concept_and_sums_playtime(client, factory, f
         "playtime_forever",
         "last_played_at",
         "sources",
+        "owned",
         "ps_plus",
         "image_url",
         "trophy_progress",

@@ -1,6 +1,7 @@
 # ruff: noqa: F811  (pytest fixtures shared from test_psn are re-declared as test arguments)
 """PlayStation sync phases 2-5: purchased games, trophies, better matching, suggestions, reconnect, backoff."""
 
+import json
 import sqlite3
 import subprocess
 import sys
@@ -266,6 +267,7 @@ def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatc
     fake.purchased = [bought("CUSA1", "Probe Game", 1)]
     fake.trophies = [{**trophy("NPWR1_00", "Probe Game", progress=50), "accountId": "123"}]
     fake.links = {"CUSA1": ["NPWR1_00"]}
+    monkeypatch.setattr(psn, "_request", psn._request)  # --verbose wraps it; restore it for later tests
     assert psn_probe.main(["--save", str(tmp_path), "--verbose"]) == 0
     out = capsys.readouterr().out
     assert "All steps passed." in out and "1 games after merging; 1 trophy lists attached" in out
@@ -276,3 +278,37 @@ def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatc
     monkeypatch.setattr(psn, "_sleep", lambda s: None)
     assert psn_probe.main([]) == 1
     assert "FAIL  purchased games" in capsys.readouterr().out
+
+
+def test_purchased_request_matches_the_web_library(client, factory, fake, monkeypatch):
+    """Sony rejects larger pages with HTTP 400; ask exactly like library.playstation.com does."""
+    pid, h = new_profile(client)
+    connect(client, h)
+    fake_igdb(monkeypatch, {})
+    fake.purchased = [bought(f"PPSA{i}", f"Game {i}", 100 + i) for i in range(30)]
+    run_sync(client, factory, h)
+    calls = [kw for method, url, kw in fake.calls if url.endswith("/graphql/v1/op")]
+    sizes = [json.loads(kw["params"]["variables"])["size"] for kw in calls]
+    assert sizes == [24, 24]  # 30 games: one full page, then a short one
+    assert all(kw["headers"]["Content-Type"] == "application/json" for kw in calls)
+    with factory() as db:
+        assert len(db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == pid)).all()) == 30
+
+
+def test_played_service_gives_ownership_and_ps_plus_when_purchased_list_fails(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    connect(client, h)
+    fake_igdb(monkeypatch, {})
+    fake.purchased_status = 400
+    fake.titles = [
+        {**title("PPSA1", "Bought Game", "ps5_native_game", "PT5H", concept=1), "service": "none(purchased)"},
+        {**title("PPSA2", "Plus Game", "ps5_native_game", "PT2H", concept=2), "service": "ps_plus"},
+        {**title("PPSA3", "Free Game", "ps5_native_game", "PT1H", concept=3), "service": "other"},
+    ]
+    status, summary, _ = run_sync(client, factory, h)
+    assert status == "completed"
+    assert [s["source"] for s in summary["skipped_sources"]] == ["purchased"]
+    items = {i["title"]: i for i in client.get("/api/v1/sync/psn/items", headers=h).json()["items"]}
+    assert (items["Bought Game"]["owned"], items["Bought Game"]["ps_plus"]) == (True, False)
+    assert (items["Plus Game"]["owned"], items["Plus Game"]["ps_plus"]) == (False, True)
+    assert (items["Free Game"]["owned"], items["Free Game"]["ps_plus"]) == (False, False)
