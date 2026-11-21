@@ -20,11 +20,8 @@ backend/tests
 frontend/src/**/*.test.tsx
 data
 .cache
-# legacy Obsidian-era files
+# local files that are not part of the app
 Games
-Games.base
 games.csv
-games.py
-Templates
-webapp-brainstorm.html
-review.md
+.obsidian
+.pi

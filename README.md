@@ -1,30 +1,69 @@
 # Gamestack
 
-A private game-library board. Games are canonical IGDB records (IGDB ID is the primary key), shown once in a searchable cover-grid library organised by status. Steam source data lives separately in `steam_library_items`; matching and DLC relationships link back to IGDB. Several people can share one install: there is no login, you pick a profile ("Who's playing?") the first time and the browser remembers it and each profile has its own library and connections.
+A self-hosted game library. Every game is an [IGDB](https://www.igdb.com) record, shown once in a cover grid organised by status (Wishlist, Owned, Playlist, Finished, Completed, …). Steam and PlayStation libraries sync in, with playtime and trophies, and are matched to IGDB automatically.
+
+Several people can share one install. There is no login: the first screen asks "Who's playing?", the browser remembers your profile, and each profile has its own library and store connections. Keep it on a private network (see [Security](#security)).
 
 ## Run with Docker Compose
 
 ```sh
-cp .env.example .env     # set APP_ENCRYPTION_KEY (command inside); optionally IGDB/Steam credentials
+cp .env.example .env     # set APP_ENCRYPTION_KEY (the command is in the file); optionally IGDB/Steam credentials
 docker compose up --build -d
 ```
 
-Open <http://127.0.0.1:8080>. The port is published on localhost only and data lives in the `gamestack-data` volume. Back up the volume **and** `.env` together: `.env` holds the key that decrypts stored credentials.
+Open <http://127.0.0.1:8080>. The port is published on localhost only, and data lives in the `gamestack-data` volume. Back up the volume **and** `.env` together: `.env` holds the key that decrypts saved credentials.
 
-Gamestack is private by design and has **no login**: open it and pick (or create) a profile. Kubernetes manifests, a PostgreSQL option and how profiles work are in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Keep it on a private network.
+Configuration, Kubernetes manifests, PostgreSQL and backups are covered in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Features
+
+### Library
+
+- A cover grid with one tab per status plus All. Each tab shows its count, and search and filters update the counts so you can see where a match lives.
+- Statuses start as Wishlist, Owned, Playlist, Finished, Completed, Gave up and Not gonna bother. The settings button beside the tabs renames, reorders, adds and deletes (empty) statuses.
+- Search by title; filter by Unplayed, Steam, PlayStation, Platinum, Rated or Has DLC; sort by your order, title, most or recently played, release date or your rating; switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser.
+- Move a game with the Move button on its cover, or drag it onto a status tab.
+- Open a game for its store details (platforms, playtime, ownership, PS Plus, trophy progress), DLC, your 1–5 star rating, finish date and notes. IGDB's aggregate score stays on its own scale.
+- Add games by IGDB title search or IGDB ID; Add game puts the game in the status you are viewing. DLC is stored under its main game rather than as its own card.
+
+### Steam
+
+Connect on the Sync page with a SteamID64 (your game details must be public) and a Steam Web API key, which can be set once for the whole install. A sync stores owned games with playtime and last played, matches them to IGDB by Steam app ID or exact title, and adds matched games to Owned. Titles it cannot match are listed under **Unmatched titles**, where you search IGDB and link them, or hide them with "Not a game / hide".
+
+A complete Steam response removes games you no longer own from the stored list; a game already in your library keeps its card. A failed or partial sync removes nothing. Steam's API does not reliably report DLC ownership: DLC shown under a game comes from IGDB's catalog, not from Steam.
+
+### PlayStation
+
+Connect on the Sync page with an NPSSO token: sign in at playstation.com, open <https://ca.account.sony.com/api/v1/ssocookie> and paste the `npsso` value (or the whole JSON). The NPSSO is exchanged once and never stored; only the resulting tokens are kept, encrypted. The sign-in lasts about two months, after which the library shows a banner with a Reconnect link.
+
+A sync combines three lists into one entry per game:
+
+- **Purchased games** (PS4/PS5). PS Plus monthly games are added with a "PS Plus" label once you have played them or earned a trophy; unplayed claims stay out of the library until you start them.
+- **Played games** (PS4/PS5) with playtime. The PS4 and PS5 versions of a game are merged, with playtime summed.
+- **Trophy lists** for every console, including PS3 and Vita. Trophy progress shows on each cover and a platinum earns a badge. A newly matched game with a platinum (or 100%) goes to Completed instead of Owned.
+
+Matching tries PlayStation Store IDs known to IGDB, then an IGDB search limited to PlayStation platforms (including alternative names, with edition suffixes such as "Deluxe Edition" removed), then an exact title. Apps, demos, betas and themes are recognised and left out. Anything left is listed under **Unmatched titles** with suggested IGDB matches. If one of the three lists fails, the other two still sync and the sync history says which list was skipped.
+
+This uses Sony's unofficial API, which can change without notice. `just psn-probe --verbose` signs in with your NPSSO, checks each endpoint and prints what it found, without storing anything or printing tokens (`--save DIR` also writes the responses with account IDs removed).
+
+### Automatic sync
+
+Opening the app syncs, in the background, each connected store whose last sync is more than 24 hours old. The library shows "Updating from Steam…" while it runs and reloads when it finishes. `AUTO_SYNC_HOURS` changes the interval; `0` turns it off. Library views read the local database and never wait on Steam, PlayStation or IGDB.
+
+### Profiles
+
+Pick a profile once and the browser opens straight into it next time; click your profile at the bottom of the sidebar to switch. Profiles are added, renamed and deleted from the picker. IGDB metadata is shared by everyone; libraries, ratings, notes, store data, sync history and credentials belong to one profile.
 
 ## Local development
 
-Requires `just`, Python 3, `uv`, and Node/Corepack. From the project root:
+Requires `just`, Python 3, `uv` and Node with Corepack. From the project root:
 
 ```sh
-just setup  # first time, or after dependencies change (installs backend/requirements-dev.txt)
+just setup  # first time, or after dependencies change
 just dev
 ```
 
-No direnv activation is required by these commands. `just dev` applies migrations and runs both servers under a terminal-owned supervisor (not a daemon). Press `Ctrl-C` to stop both, including reload workers. If either server fails, the other is stopped too. Open <http://localhost:5173>; Vite proxies `/api` to `127.0.0.1:8000`. Ports must be free; Vite will not silently select a different port.
-
-For separate terminals, use `just backend` and `just frontend`. Run `just --list` for available commands. The launcher uses Python rather than the unsupported `just --parallel` flag.
+`just dev` applies migrations and runs the backend and frontend together in the foreground; `Ctrl-C` stops both, and if either fails the other is stopped too. Open <http://localhost:5173>; Vite proxies `/api` to `127.0.0.1:8000`. Both ports must be free. For separate terminals use `just backend` and `just frontend`; `just --list` shows every command.
 
 ## Tests and checks
 
@@ -32,34 +71,11 @@ For separate terminals, use `just backend` and `just frontend`. Run `just --list
 just check
 ```
 
-Includes launcher lifecycle tests with mocked processes, backend tests, frontend tests, and a production build. It does not start dev servers.
+Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked IGDB, Steam and PlayStation services.
 
-Backend tests use temporary SQLite databases and mocked platform services; they do not need credentials. The frontend production build runs TypeScript checking.
+## Security
 
-## MVP behavior
-
-- The library is a cover grid with one tab per status, plus an All tab. Each tab shows its count; search and filters update those counts so you can see where a match lives.
-- Seeded statuses are Wishlist, Owned, Playlist, Finished, Completed, Gave up, and Not gonna bother. Use the settings button beside the tabs to rename, reorder, add or delete (empty) statuses.
-- Search by title, filter (Unplayed, Steam, Rated, Has DLC), sort (your order, title, most or recently played, release, your rating), and switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser.
-- Move a game with the Move button on its cover, or drag it onto a status tab. Add game selects the status you are viewing.
-- Add games by IGDB title search or IGDB ID. A unique board card is created only for an IGDB-verified game. Steam sync adds matched main games to Owned; DLC is nested beneath its parent game.
-- Your personal rating is 1–5 stars; IGDB's separate aggregate score remains on its provider scale.
-- The Sync tab has credential popups for IGDB and Steam. Secrets are encrypted in SQLite, masked in the UI, and never returned to the browser.
-- Press **Sync Steam now** to fetch the library. Confident IGDB links are automatic; unmatched titles can be searched and manually linked. Use “Not a game / hide” to keep an irrelevant source record stored but out of the matching queue.
-- **PlayStation sync** (Sync tab, Connect PlayStation): imports three lists from PSN and merges them into one item per game: games you own (PS Plus monthly games you have played, or earned trophies in, are added with a "PS Plus" label; unplayed claims stay out of the library until you start them), games you have played on PS4/PS5 with playtime, and your trophy list, which also covers PS3 and Vita. Trophy progress shows on each cover, and a platinum earns a badge; a newly matched game with a platinum (or 100%) lands in Completed instead of Owned. Matching tries, in order: PlayStation Store IDs linked in IGDB, an IGDB search limited to PlayStation platforms (including alternative names, with edition suffixes such as "Deluxe Edition" stripped), then an exact title. Apps, demos, betas and themes (Spotify, "FIFA 16 DEMO", …) are recognised and left out. Anything left is listed under Unmatched titles with suggested IGDB matches to pick from. If one list fails (Sony changes these APIs without notice) the others still sync, and the run notes which list was skipped.
-
-  To connect, sign in at playstation.com in your browser, then open https://ca.account.sony.com/api/v1/ssocookie and paste the `npsso` value (or the whole JSON) into the connect dialog. The NPSSO is exchanged once and never stored; only the resulting access/refresh tokens are kept, encrypted. The sign-in expires after roughly two months; the library then shows a banner with a Reconnect link. To check that your account works with the unofficial API before syncing, run `just psn-probe --verbose` (add `--save DIR` to write scrubbed sample responses).
-- Steam data is stored locally, including available playtime and last-played fields. Normal library views use SQLite rather than querying Steam/IGDB.
-- Automatic sync: when you open the app, any connected store (Steam, PlayStation) last synced more than 24 hours ago is synced again in the background. The library shows "Updating from Steam…" while it runs and reloads when it finishes. Set `AUTO_SYNC_HOURS` to change the interval, or `0` to turn it off.
-- A complete Steam response removes app rows no longer owned. Unmatched source rows disappear; verified IGDB games/cards remain without their Steam association. Failed or partial syncs do not remove old rows.
-- Profiles: pick "Who's playing?" once and this browser opens straight into it next time; click your profile at the bottom of the sidebar to switch. Add, rename or delete profiles from the picker.
-- No legacy `games.csv` migration is performed. A fresh install starts empty until the user adds games or runs a store sync; the current local database has already been populated from the live Steam sync. Legacy files remain untouched.
-
-## Security / privacy
-
-- No authentication, by design. A profile separates one person's library and connections from another's, but it is **not** a security boundary: anyone who can reach the app can open any profile. Run it on localhost, a home network, a VPN/tailnet or an internal cluster, never on the open internet. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
-- Every library/card/status/sync/credential query is scoped to the chosen profile; ids from another profile return 404.
-- API keys and account identifiers are stored encrypted at rest with Fernet using `APP_ENCRYPTION_KEY`. Keep `.env` private and backed up.
-- Steam syncing requires a SteamID64, a Steam Web API key (can be provided once for the whole instance) and publicly visible Steam game details. IGDB credentials are a Twitch Client ID and Client Secret.
-- Steam's owned-games API does not reliably enumerate DLC ownership. DLC nested under a game is an IGDB catalog relationship, not proof of Steam ownership.
-- IGDB and store data/image retention must follow the providers' terms. Review them before sharing the app with other people.
+- **No authentication, by design.** A profile separates one person's library from another's, but it is **not** a security boundary: anyone who can reach the app can open any profile. Run it on localhost, a home network, a VPN/tailnet or an internal cluster, never on the open internet.
+- Every library, card, status, sync and credential query is scoped to the chosen profile; IDs from another profile return 404.
+- API keys, account identifiers and PlayStation tokens are encrypted at rest (Fernet) with `APP_ENCRYPTION_KEY`, masked in the UI and never returned to the browser.
+- IGDB credentials are a Twitch Client ID and Client Secret. IGDB, Steam and PlayStation data and images are subject to the providers' terms; review them before sharing an install with other people.

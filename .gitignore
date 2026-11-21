@@ -1,8 +1,11 @@
 # Environment / secrets
 .env
 
-# Obsidian workspace state
+# Local files that are not part of the app
 .obsidian/
+Games
+.pi/
+games.csv
 
 # Python
 __pycache__/
@@ -27,5 +30,4 @@ data/
 # API caches
 .cache/
 
-Games
 *.tsbuildinfo

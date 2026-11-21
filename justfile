@@ -5,7 +5,7 @@ default:
 # Install local dependencies (requires uv, Node/Corepack).
 setup:
     test -x .venv/bin/python || uv venv .venv
-    uv pip install --python .venv/bin/python -r requirements.txt -r backend/requirements-dev.txt
+    uv pip install --python .venv/bin/python -r backend/requirements-dev.txt
     cd frontend && corepack pnpm install --frozen-lockfile
 
 # Migrate and supervise both dev servers. Ctrl-C stops both, including reload workers.
