@@ -312,3 +312,68 @@ def test_played_service_gives_ownership_and_ps_plus_when_purchased_list_fails(cl
     assert (items["Bought Game"]["owned"], items["Bought Game"]["ps_plus"]) == (True, False)
     assert (items["Plus Game"]["owned"], items["Plus Game"]["ps_plus"]) == (False, True)
     assert (items["Free Game"]["owned"], items["Free Game"]["ps_plus"]) == (False, False)
+
+
+def test_purchases_without_concept_join_their_played_and_same_named_entries():
+    played = [
+        {
+            **title("PPSA10", "Overlap Game", "ps5_native_game", "PT3H", concept=500),
+            "concept": {"id": 500, "name": "Overlap Game", "titleIds": ["PPSA10", "CUSA10"]},
+        }
+    ]
+    purchased = [
+        bought("CUSA10", "Overlap Game", None, platform="PS4"),  # joined via the concept's title ids
+        bought("CUSA20", "Twin Game™", None, platform="PS4"),  # PS4 + PS5 copies of one purchase
+        bought("PPSA20", "Twin Game", None, platform="PS5"),
+        bought("CUSA30", "Overlap Game", None, platform="PS4"),  # another edition: joins by name
+    ]
+    merged = psn.merge_titles(played, purchased)
+    assert sorted(merged) == ["CUSA20", "concept:500"]
+    overlap = merged["concept:500"]
+    assert overlap["sources"] == {"played", "purchased"} and overlap["playtime"] == 180
+    assert overlap["title_ids"] == {"PPSA10", "CUSA10", "CUSA30"}
+    assert merged["CUSA20"]["platforms"] == {"PS4", "PS5"}
+
+
+def test_non_games_are_stored_as_other_and_never_matched(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    connect(client, h)
+    searches: list = []
+    fake_igdb(monkeypatch, {"Real Game": 7}, searches=searches)
+    fake.purchased = [
+        bought("CUSA1", "Spotify", None),
+        bought("CUSA2", "FIFA 16 DEMO", None),
+        bought("CUSA3", "STAR WARS™ Battlefront™ Beta", None),
+        bought("CUSA4", "Real Game", None),
+        bought("CUSA5", "Demon's Souls", None),  # "demo" only as a whole word
+    ]
+    status, summary, _ = run_sync(client, factory, h)
+    assert status == "completed" and summary["other_items"] == 3
+    with factory() as db:
+        kinds = {r.source_title: r.app_type for r in db.scalars(select(PSNLibraryItem)).all()}
+    assert kinds["Spotify"] == kinds["FIFA 16 DEMO"] == kinds["STAR WARS™ Battlefront™ Beta"] == "other"
+    assert kinds["Real Game"] == kinds["Demon's Souls"] == "game"
+    unmatched = [i["title"] for i in client.get("/api/v1/sync/psn/unmatched", headers=h).json()["items"]]
+    assert unmatched == ["Demon's Souls"]
+
+
+def test_unplayed_ps_plus_games_stay_out_of_the_library(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    connect(client, h)
+    fake_igdb(monkeypatch, {"Claimed Only": 1, "Claimed And Played": 2, "Claimed With Trophies": 3})
+    fake.purchased = [
+        bought("CUSA1", "Claimed Only", None, membership="PS_PLUS"),
+        bought("CUSA2", "Claimed And Played", 22, membership="PS_PLUS"),
+        bought("CUSA3", "Claimed With Trophies", None, membership="PS_PLUS"),
+        bought("CUSA4", "Claimed Unmatched", None, membership="PS_PLUS"),
+    ]
+    fake.titles = [title("CUSA2", "Claimed And Played", "ps4_game", "PT2H", concept=22)]
+    fake.trophies = [trophy("NPWR3_00", "Claimed With Trophies", progress=10)]
+    fake.links = {"CUSA3": ["NPWR3_00"]}
+    status, summary, _ = run_sync(client, factory, h)
+    assert status == "completed"
+    assert summary["ps_plus_unplayed"] == 2 and summary["unmatched"] == 0
+    with factory() as db:
+        cards = {c.igdb_id for c in db.scalars(select(BoardCard).where(BoardCard.profile_id == pid)).all()}
+    assert cards == {2, 3}
+    assert client.get("/api/v1/sync/psn/unmatched", headers=h).json()["items"] == []

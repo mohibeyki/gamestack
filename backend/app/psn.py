@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from .board import ensure_card, is_dlc, link_dlc_parent
@@ -416,6 +416,7 @@ def _new_entry(title: str) -> dict[str, Any]:
         "sources": set(),
         "memberships": set(),
         "owned": False,
+        "categories": set(),
         "trophies": [],
     }
 
@@ -430,9 +431,12 @@ def merge_titles(
 ) -> dict[str, dict[str, Any]]:
     """Collapse played (and purchased) titles into one entry per game concept (PS4 + PS5 = one item)."""
     merged: dict[str, dict[str, Any]] = {}
+    by_title: dict[str, str] = {}  # title id -> key of the entry holding it
     for item in purchased or []:
         title_id = str(item.get("titleId") or "").strip()
-        key = _concept_key(item.get("conceptId"), title_id)
+        # The purchased list usually has no concept id, so it is keyed by title id until a played title
+        # (which has one) or a same-named purchase claims it below.
+        key = by_title.get(title_id) or _concept_key(item.get("conceptId"), title_id)
         if not key:
             continue
         entry = merged.setdefault(key, _new_entry(str(item.get("name") or title_id).strip()))
@@ -443,6 +447,7 @@ def merge_titles(
             entry["platforms"].add(platform)
         if title_id:
             entry["title_ids"].add(title_id)
+            by_title[title_id] = key
         if item.get("productId"):
             entry["product_ids"].add(str(item["productId"]))
         image = item.get("image") if isinstance(item.get("image"), dict) else {}
@@ -454,8 +459,17 @@ def merge_titles(
         if not key:
             continue
         name = str(concept.get("name") or item.get("name") or item.get("localizedName") or raw_id).strip()
+        ids = {raw_id} | {str(t).strip() for t in concept.get("titleIds") or [] if str(t).strip()}
+        ids.discard("")
+        for other in {by_title[t] for t in ids if t in by_title and by_title[t] != key}:
+            if other in merged:  # a purchase of this game, keyed by title id: fold it into the concept
+                _absorb(merged.setdefault(key, _new_entry(name)), merged.pop(other))
         entry = merged.setdefault(key, _new_entry(name))
+        for t in entry["title_ids"] | ids:
+            by_title[t] = key
         entry["sources"].add("played")
+        if item.get("category"):
+            entry["categories"].add(str(item["category"]))
         # The played list says how the game was obtained, so ownership and PS Plus are known even
         # when the purchased list is unavailable. "other" covers trials, demos and free-to-play titles.
         service = str(item.get("service") or "").lower()
@@ -482,7 +496,139 @@ def merge_titles(
         entry["titles"].append(
             {k: item.get(k) for k in ("titleId", "name", "category", "service", "playCount", "playDuration")}
         )
+    _fold_by_name(merged)
     return merged
+
+
+def _absorb(target: dict[str, Any], source: dict[str, Any]) -> None:
+    """Merge one entry into another (the same game seen under two keys)."""
+    for field in ("platforms", "title_ids", "product_ids", "sources", "memberships", "categories"):
+        target[field] |= source[field]
+    target["titles"] += source["titles"]
+    target["trophies"] += source["trophies"]
+    target["playtime"] += source["playtime"]
+    target["play_count"] += source["play_count"]
+    target["owned"] = target["owned"] or source["owned"]
+    target["image_url"] = target["image_url"] or source["image_url"]
+    if source["first"] and (target["first"] is None or source["first"] < target["first"]):
+        target["first"] = source["first"]
+    if source["last"] and (target["last"] is None or source["last"] > target["last"]):
+        target["last"] = source["last"]
+
+
+def _fold_by_name(merged: dict[str, dict[str, Any]]) -> None:
+    """Purchases still keyed by title id (no concept, never played) join a same-named entry.
+
+    That covers the PS4 and PS5 versions of one purchase, and a PS4 purchase played as its PS5 version.
+    A name shared by several concept entries is ambiguous, so those purchases are left alone.
+    """
+    concepts: dict[str, list[str]] = {}
+    for key, entry in merged.items():
+        if key.startswith("concept:"):
+            concepts.setdefault(normalized_title(clean_title(entry["title"])), []).append(key)
+    loose: dict[str, str] = {}
+    for key in [k for k in merged if not k.startswith(("concept:", "trophy:"))]:
+        name = normalized_title(clean_title(merged[key]["title"]))
+        if not name:
+            continue
+        targets = concepts.get(name, [])
+        target = targets[0] if len(targets) == 1 else loose.setdefault(name, key) if not targets else None
+        if target and target != key:
+            _absorb(merged[target], merged.pop(key))
+
+
+_NON_GAME_WORDS = re.compile(
+    r"\b(demo|beta|trial version|free trial|trial|test server|stage server|public test|playtest|benchmark|"
+    r"dynamic theme|theme|avatars?|soundtrack|season pass)\b",
+    re.IGNORECASE,
+)
+_APPS = {
+    "spotify",
+    "netflix",
+    "youtube",
+    "youtube tv",
+    "twitch",
+    "plex",
+    "hulu",
+    "disney+",
+    "disney plus",
+    "prime video",
+    "amazon prime video",
+    "amazon video",
+    "crunchyroll",
+    "funimation",
+    "apple tv",
+    "apple tv+",
+    "max",
+    "hbo max",
+    "hbo now",
+    "peacock",
+    "paramount+",
+    "dazn",
+    "media player",
+    "sharefactory",
+    "playstation vue",
+    "playstation video",
+    "playstation music",
+    "vudu",
+    "tubi",
+    "pluto tv",
+    "bbc iplayer",
+    "now",
+    "now tv",
+    "sky go",
+    "britbox",
+    "mubi",
+    "discovery+",
+    "espn",
+    "nba app",
+    "nfl sunday ticket",
+    "ufc",
+    "wwe network",
+    "iheartradio",
+    "pandora",
+    "tidal",
+    "deezer",
+    "vimeo",
+    "dailymotion",
+    "rakuten tv",
+    "itvx",
+    "all 4",
+    "channel 4",
+    "my5",
+    "stan",
+    "crave",
+    "starz",
+    "showtime",
+    "mlb.tv",
+    "f1 tv",
+}
+
+
+def looks_like_non_game(entry: dict[str, Any]) -> bool:
+    """Apps, demos, betas and themes: stored, but not matched or listed as unmatched games."""
+    if any("app" in c or "nongame" in c or "media" in c for c in entry.get("categories") or ()):
+        return True
+    name = clean_title(entry["title"])
+    return name.lower() in _APPS or bool(_NON_GAME_WORDS.search(name))
+
+
+def unplayed_ps_plus(row: PSNLibraryItem) -> bool:
+    """A claimed PS Plus game with no playtime and no earned trophies: kept, but out of the library."""
+    return bool(row.ps_plus) and not (row.playtime_forever or 0) > 0 and not (row.trophy_progress or 0) > 0
+
+
+def listed_unmatched() -> Any:
+    """SQL filter for rows shown as unmatched games (the counterpart of unplayed_ps_plus)."""
+    return and_(
+        PSNLibraryItem.igdb_id.is_(None),
+        PSNLibraryItem.app_type.in_(["game", "dlc"]),
+        or_(
+            func.coalesce(PSNLibraryItem.ps_plus, False).is_(False),
+            func.coalesce(PSNLibraryItem.playtime_forever, 0) > 0,
+            func.coalesce(PSNLibraryItem.trophy_progress, 0) > 0,
+        ),
+    )
 
 
 def attach_trophies(
@@ -560,7 +706,7 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
                 profile_id=profile_id,
                 title_id=key,
                 source_title=entry["title"][:500],
-                app_type="game",
+                app_type="other" if looks_like_non_game(entry) else "game",
                 first_seen_at=now,
             )
             db.add(row)
@@ -700,7 +846,8 @@ def _attach_game(db: Session, profile_id: int, row: PSNLibraryItem, game: IGDBGa
 
 
 def _match_rows(db: Session, profile_id: int, rows: list[PSNLibraryItem], counts: dict[str, int]) -> None:
-    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
+    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other" and not unplayed_ps_plus(row)]
+    counts["ps_plus_unplayed"] = sum(1 for row in rows if row.igdb_id is None and unplayed_ps_plus(row))
     # 1. PlayStation Store product ids that IGDB knows.
     product_ids = sorted({pid for row in pending for pid in (row.raw_data or {}).get("product_ids") or []})
     store_map: dict[str, int] = {}
@@ -758,6 +905,7 @@ def run_sync(db: Session, run_id: int) -> None:
         "matched_by_title": 0,
         "igdb_lookup_errors": 0,
         "unmatched": 0,
+        "ps_plus_unplayed": 0,
         "removed": 0,
     }
     skipped: list[dict[str, str]] = []
@@ -826,11 +974,7 @@ def run_sync(db: Session, run_id: int) -> None:
         db.commit()
         counts["unmatched"] = len(
             db.scalars(
-                select(PSNLibraryItem.title_id).where(
-                    PSNLibraryItem.profile_id == profile_id,
-                    PSNLibraryItem.igdb_id.is_(None),
-                    PSNLibraryItem.app_type.in_(["game", "dlc"]),
-                )
+                select(PSNLibraryItem.title_id).where(PSNLibraryItem.profile_id == profile_id, listed_unmatched())
             ).all()
         )
         counts["other_items"] = len(

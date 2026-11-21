@@ -862,8 +862,7 @@ def unmatched_psn(profile: Profile = Depends(active_profile), db: Session = Depe
         select(PSNLibraryItem)
         .where(
             PSNLibraryItem.profile_id == profile.id,
-            PSNLibraryItem.igdb_id.is_(None),
-            PSNLibraryItem.app_type.in_(["game", "dlc"]),
+            psn.listed_unmatched(),
         )
         .order_by(PSNLibraryItem.source_title)
     ).all()
