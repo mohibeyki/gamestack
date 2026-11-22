@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import time
@@ -10,7 +11,7 @@ from typing import Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, defer, joinedload
 
@@ -18,6 +19,7 @@ from . import psn
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .database import SessionLocal, get_db, is_sqlite
+from .export import build_export, export_csv, filename_for
 from .igdb import IGDBError, add_game_by_id, search_games
 from .igdb import test_connection as test_igdb_connection
 from .integrations import credentials_for, delete_credentials, integration_status, save_credentials
@@ -1003,6 +1005,33 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             for total, name, card, image in top[:10]
         ],
     }
+
+
+# ---------------------------------------------------------------------------------------------------
+# export
+
+
+def _download(content: str, media_type: str, filename: str) -> Response:
+    return Response(
+        content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/v1/export.json")
+def export_json(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    """The profile's library as a versioned JSON document. Library data only; never credentials."""
+    document = build_export(db, profile)
+    return _download(
+        json.dumps(document, indent=2, ensure_ascii=False) + "\n", "application/json", filename_for(profile, "json")
+    )
+
+
+@app.get("/api/v1/export.csv")
+def export_library_csv(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    """One row per game; `just import-csv` reads it back (igdb_id and status columns)."""
+    return _download(export_csv(build_export(db, profile)), "text/csv; charset=utf-8", filename_for(profile, "csv"))
 
 
 # ---------------------------------------------------------------------------------------------------

@@ -103,3 +103,33 @@ def test_csv_without_igdb_id_column(tmp_path):
     bad.write_text("title\nX\n")
     with pytest.raises(import_csv.CSVImportError, match="igdb_id"):
         import_csv.read_rows(bad)
+
+
+def test_per_row_status_column_when_no_status_given(setup, tmp_path):
+    factory, _, _ = setup
+    path = tmp_path / "export.csv"
+    path.write_text("igdb_id,title,status\n1,Alpha,owned\n2,Beta,Playlist\n,No Id,Nowhere\n")
+    with factory() as db:
+        profile = import_csv.find_profile(db, "me")
+        summary = import_csv.import_rows(db, profile, None, import_csv.read_rows(path))
+    assert len(summary.added) == 2 and summary.skipped == ["No Id: no IGDB id"]
+    with factory() as db:
+        placed = {c.igdb_id: c.column.name for c in db.scalars(select(BoardCard))}
+    assert placed == {1: "Owned", 2: "Playlist"}
+
+
+def test_unknown_or_missing_status_is_an_error_before_anything_is_added(setup, tmp_path, capsys):
+    factory, _, calls = setup
+    bad = tmp_path / "bad.csv"
+    bad.write_text("igdb_id,title,status\n1,Alpha,Owned\n2,Beta,Nope\n3,Gamma,\n")
+    with factory() as db:
+        profile = import_csv.find_profile(db, "me")
+        with pytest.raises(import_csv.CSVImportError, match="'Nope', \\(empty\\)"):
+            import_csv.import_rows(db, profile, None, import_csv.read_rows(bad))
+        assert db.scalar(select(func.count()).select_from(BoardCard)) == 0
+    assert calls == []
+    plain = tmp_path / "plain.csv"
+    plain.write_text("igdb_id,title\n1,Alpha\n")
+    with factory() as db:
+        with pytest.raises(import_csv.CSVImportError, match="no status column"):
+            import_csv.import_rows(db, db.get(Profile, 1), None, import_csv.read_rows(plain))

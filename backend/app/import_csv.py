@@ -1,11 +1,14 @@
 """One-off import of a CSV of games (with an igdb_id column) into a profile's library.
 
-    cd backend && ../.venv/bin/python -m app.import_csv PATH --profile NAME --status STATUS [--dry-run]
+    cd backend && ../.venv/bin/python -m app.import_csv PATH --profile NAME [--status STATUS] [--dry-run]
 
 Each row is added by IGDB ID the same way the app does it (metadata is fetched and cached from IGDB, so
 the profile needs IGDB credentials). Games already in the profile's library are left where they are, and
 rows without an igdb_id are skipped, so running it twice adds nothing the second time. --dry-run reports
 what would happen without writing or contacting IGDB.
+
+Without --status, each row goes to the status named in its `status` column (as in a Gamestack CSV export);
+an unknown or empty status is an error reported before anything is added.
 """
 
 from __future__ import annotations
@@ -68,12 +71,43 @@ def find_status(db: Session, profile: Profile, name: str) -> BoardColumn:
     )
 
 
-def import_rows(
-    db: Session, profile: Profile, column: BoardColumn, rows: list[dict[str, str]], dry_run: bool = False
-) -> Summary:
-    summary = Summary()
-    seen: set[int] = set()
+def row_columns(db: Session, profile: Profile, rows: list[dict[str, str]]) -> list[BoardColumn | None]:
+    """The status of every row from its `status` column. Raises, listing them all, if any is unknown or empty."""
+    columns = {
+        c.name.casefold(): c
+        for c in db.scalars(
+            select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position)
+        )
+    }
+    if rows and "status" not in rows[0]:
+        raise CSVImportError("The CSV has no status column; pass --status to choose where the games go")
+    resolved: list[BoardColumn | None] = []
+    bad: list[str] = []
     for row in rows:
+        if not (row.get("igdb_id") or "").strip():
+            resolved.append(None)  # skipped later, whatever its status
+            continue
+        name = (row.get("status") or "").strip()
+        column = columns.get(name.casefold())
+        if column is None:
+            bad.append(repr(name) if name else "(empty)")
+        resolved.append(column)
+    if bad:
+        raise CSVImportError(
+            f"Profile {profile.name!r} has no status named {', '.join(dict.fromkeys(bad))}. "
+            f"Statuses: {', '.join(c.name for c in columns.values())}. Pass --status to use one for every row"
+        )
+    return resolved
+
+
+def import_rows(
+    db: Session, profile: Profile, column: BoardColumn | None, rows: list[dict[str, str]], dry_run: bool = False
+) -> Summary:
+    """Add rows to `column`, or to each row's own `status` column when `column` is None."""
+    summary = Summary()
+    row_targets = [column] * len(rows) if column else row_columns(db, profile, rows)
+    seen: set[int] = set()
+    for row, target in zip(rows, row_targets, strict=True):
         title = (row.get("title") or "").strip() or "(untitled)"
         raw_id = (row.get("igdb_id") or "").strip()
         if not raw_id:
@@ -100,7 +134,7 @@ def import_rows(
             if is_dlc(game):
                 summary.skipped.append(f"{label}: DLC, which has no card of its own")
                 continue
-            ensure_card(db, profile.id, game, column.id)
+            ensure_card(db, profile.id, game, target.id)
             db.commit()
         except IGDBError as exc:
             db.rollback()
@@ -114,9 +148,10 @@ def import_rows(
     return summary
 
 
-def _report(summary: Summary, column: BoardColumn, dry_run: bool) -> None:
+def _report(summary: Summary, column: BoardColumn | None, dry_run: bool) -> None:
+    where = f" to {column.name}" if column else ""
     sections = [
-        (f"{'Would add' if dry_run else 'Added'} to {column.name}", summary.added),
+        (f"{'Would add' if dry_run else 'Added'}{where}", summary.added),
         ("Already in library (left where they are)", summary.existing),
         ("Skipped", summary.skipped),
         ("Failed", summary.failed),
@@ -136,7 +171,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Import games from a CSV with an igdb_id column into a profile.")
     parser.add_argument("path", type=Path, help="CSV file; needs an igdb_id column (title is used in messages)")
     parser.add_argument("--profile", required=True, help="profile name")
-    parser.add_argument("--status", required=True, help="status (board column) to add the games to")
+    parser.add_argument(
+        "--status", help="status (board column) to add every game to; default: each row's own `status` column"
+    )
     parser.add_argument("--dry-run", action="store_true", help="report what would happen without writing")
     args = parser.parse_args(argv)
 
@@ -144,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         rows = read_rows(args.path)
         with SessionLocal() as db:
             profile = find_profile(db, args.profile)
-            column = find_status(db, profile, args.status)
+            column = find_status(db, profile, args.status) if args.status else None
             summary = import_rows(db, profile, column, rows, args.dry_run)
     except CSVImportError as exc:
         print(f"Error: {exc}", file=sys.stderr)
