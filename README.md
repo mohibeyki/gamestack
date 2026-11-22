@@ -1,6 +1,6 @@
 # Gamestack
 
-A self-hosted game library. Every game is an [IGDB](https://www.igdb.com) record, shown once in a cover grid organised by status (Wishlist, Owned, Playlist, Finished, Completed, …). Steam and PlayStation libraries sync in, with playtime, trophies and achievements, and are matched to IGDB automatically.
+A self-hosted game library. Every game is an [IGDB](https://www.igdb.com) record, shown once in a cover grid organised by status (Wishlist, Owned, Playlist, Finished, Completed, …). Steam, PlayStation and GOG libraries sync in (with playtime, trophies and achievements where the store has them) and are matched to IGDB automatically.
 
 Several people can share one install. There is no login: the first screen asks "Who's playing?", the browser remembers your profile, and each profile has its own library and store connections. Keep it on a private network (see [Security](#security)).
 
@@ -21,9 +21,9 @@ Configuration, Kubernetes manifests, PostgreSQL and backups are covered in [docs
 
 - A cover grid with one tab per status plus All. Each tab shows its count, and search and filters update the counts so you can see where a match lives.
 - Statuses start as Wishlist, Owned, Playlist, Finished, Completed, Gave up and Not gonna bother. The settings button beside the tabs renames, reorders, adds and deletes (empty) statuses.
-- Search by title; filter by Unplayed, Steam, PlayStation, Platinum / 100%, Rated or Has DLC; sort by your order, title, most or recently played, release date or your rating; switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser.
+- Search by title; filter by Unplayed, Steam, PlayStation, GOG, Platinum / 100%, Rated or Has DLC; sort by your order, title, most or recently played, release date or your rating; switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser.
 - Move a game with the Move button on its cover, or drag it onto a status tab.
-- Open a game for its store details (platforms, playtime, ownership, PS Plus, trophy and achievement progress), DLC, your 1–5 star rating, finish date and notes. IGDB's aggregate score stays on its own scale.
+- Open a game for its store details (stores, platforms, playtime, ownership, PS Plus, trophy and achievement progress), DLC, your 1–5 star rating, finish date and notes. IGDB's aggregate score stays on its own scale.
 - Add games by IGDB title search or IGDB ID; Add game puts the game in the status you are viewing. DLC is stored under its main game rather than as its own card.
 
 ### Steam
@@ -48,9 +48,19 @@ Matching tries PlayStation Store IDs known to IGDB, then an IGDB search limited 
 
 This uses Sony's unofficial API, which can change without notice. `just psn-probe --verbose` signs in with your NPSSO, checks each endpoint and prints what it found, without storing anything or printing tokens (`--save DIR` also writes the responses with account IDs removed).
 
+### GOG
+
+Connect on the Sync page with a code from GOG's own sign-in: open the **GOG sign-in page** link in the connect dialog (<https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2>), log in, and paste the address of the blank page you land on (or just the value after `code=`). The code is exchanged once and never stored; only the resulting tokens are kept, encrypted, and refreshed automatically. If GOG ever rejects a refresh, the library shows a banner with a Reconnect link and automatic syncs stop until you connect again.
+
+A sync lists the games the account owns, with their titles, and skips anything GOG does not flag as a game (movies, soundtracks and other extras). Matching tries GOG product IDs known to IGDB, then an exact title (with edition suffixes such as "Game of the Year Edition" removed); matched games are added to Owned, and anything else is listed under **Unmatched titles** like Steam and PlayStation items. Only ownership and titles sync: GOG's playtime needs one request per game and there are no achievements, so GOG games show no hours or progress, and the Stats page counts them per store but not in playtime.
+
+A complete GOG response removes games you no longer own from the stored list; a game already in your library keeps its card. A failed or partial sync removes nothing.
+
+This uses GOG's unofficial Galaxy sign-in and endpoints, the same ones community tools such as lgogdownloader, Heroic and gogdl use. GOG does not document or support them and can change them without notice. The sign-in client ID and secret in the code are the public values those tools share, not a secret of this project.
+
 ### Automatic sync
 
-Opening the app syncs, in the background, each connected store whose last sync is more than 24 hours old. The library shows "Updating from Steam…" while it runs and reloads when it finishes. `AUTO_SYNC_HOURS` changes the interval; `0` turns it off. Library views read the local database and never wait on Steam, PlayStation or IGDB.
+Opening the app syncs, in the background, each connected store whose last sync is more than 24 hours old. The library shows "Updating from Steam…" while it runs and reloads when it finishes. `AUTO_SYNC_HOURS` changes the interval; `0` turns it off. Library views read the local database and never wait on Steam, PlayStation, GOG or IGDB.
 
 ### Profiles
 
@@ -58,11 +68,11 @@ Pick a profile once and the browser opens straight into it next time; click your
 
 ### Stats
 
-The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, average rating, games per status (using your own status names), playtime by store, your 1–5 star ratings, games finished per year and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam or PlayStation. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
+The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, average rating, games per status (using your own status names), playtime by store, your 1–5 star ratings, games finished per year games per store (a game owned on two stores counts for both) and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam, PlayStation or GOG. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
 
 ### Exporting your library
 
-**Export library** at the bottom of the Sync page downloads the current profile's library as `gamestack-<profile>-<date>.json` or `.csv`. The JSON is a versioned document (`"format": "gamestack-export"`, `"version": 1`) with your statuses in order and, for each game, its title, release date, cover, status, position, rating, finish date, notes, date added, Steam and PlayStation progress and DLC. The CSV has one row per game. Connections, API keys, tokens and account IDs are never included. It is a portable copy of your library, not a full backup: IGDB metadata, sync history and credentials are not in it (back up the volume for those).
+**Export library** at the bottom of the Sync page downloads the current profile's library as `gamestack-<profile>-<date>.json` or `.csv`. The JSON is a versioned document (`"format": "gamestack-export"`, `"version": 1`) with your statuses in order and, for each game, its title, release date, cover, status, position, rating, finish date, notes, date added, Steam, PlayStation and GOG store data (GOG product IDs and titles) and DLC. The CSV has one row per game. Connections, API keys, tokens and account IDs are never included. It is a portable copy of your library, not a full backup: IGDB metadata, sync history and credentials are not in it (back up the volume for those).
 
 A CSV export can be restored into another profile with `just import-csv gamestack-sam-2026-01-01.csv --profile NAME`: with no `--status`, each game goes to the status named in its `status` column (statuses must already exist in that profile; an unknown one stops the import before anything is added). Only the games and their statuses and order come back; ratings, notes, finish dates and store progress do not, and store progress returns with the next sync.
 
@@ -87,11 +97,11 @@ just dev
 just check
 ```
 
-Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked IGDB, Steam and PlayStation services.
+Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked IGDB, Steam, PlayStation and GOG services.
 
 ## Security
 
 - **No authentication, by design.** A profile separates one person's library from another's, but it is **not** a security boundary: anyone who can reach the app can open any profile. Run it on localhost, a home network, a VPN/tailnet or an internal cluster, never on the open internet.
 - Every library, card, status, sync and credential query is scoped to the chosen profile; IDs from another profile return 404.
-- API keys, account identifiers and PlayStation tokens are encrypted at rest (Fernet) with `APP_ENCRYPTION_KEY`, masked in the UI and never returned to the browser.
-- IGDB credentials are a Twitch Client ID and Client Secret. IGDB, Steam and PlayStation data and images are subject to the providers' terms; review them before sharing an install with other people.
+- API keys, account identifiers and PlayStation and GOG tokens are encrypted at rest (Fernet) with `APP_ENCRYPTION_KEY`, masked in the UI and never returned to the browser.
+- IGDB credentials are a Twitch Client ID and Client Secret. IGDB, Steam, PlayStation and GOG data and images are subject to the providers' terms; review them before sharing an install with other people.
