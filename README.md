@@ -1,6 +1,6 @@
 # Gamestack
 
-A self-hosted game library. Every game is an [IGDB](https://www.igdb.com) record, shown once in a cover grid organised by status (Wishlist, Owned, Playlist, Finished, Completed, …). Steam and PlayStation libraries sync in, with playtime and trophies, and are matched to IGDB automatically.
+A self-hosted game library. Every game is an [IGDB](https://www.igdb.com) record, shown once in a cover grid organised by status (Wishlist, Owned, Playlist, Finished, Completed, …). Steam and PlayStation libraries sync in, with playtime, trophies and achievements, and are matched to IGDB automatically.
 
 Several people can share one install. There is no login: the first screen asks "Who's playing?", the browser remembers your profile, and each profile has its own library and store connections. Keep it on a private network (see [Security](#security)).
 
@@ -21,14 +21,16 @@ Configuration, Kubernetes manifests, PostgreSQL and backups are covered in [docs
 
 - A cover grid with one tab per status plus All. Each tab shows its count, and search and filters update the counts so you can see where a match lives.
 - Statuses start as Wishlist, Owned, Playlist, Finished, Completed, Gave up and Not gonna bother. The settings button beside the tabs renames, reorders, adds and deletes (empty) statuses.
-- Search by title; filter by Unplayed, Steam, PlayStation, Platinum, Rated or Has DLC; sort by your order, title, most or recently played, release date or your rating; switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser.
+- Search by title; filter by Unplayed, Steam, PlayStation, Platinum / 100%, Rated or Has DLC; sort by your order, title, most or recently played, release date or your rating; switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser.
 - Move a game with the Move button on its cover, or drag it onto a status tab.
-- Open a game for its store details (platforms, playtime, ownership, PS Plus, trophy progress), DLC, your 1–5 star rating, finish date and notes. IGDB's aggregate score stays on its own scale.
+- Open a game for its store details (platforms, playtime, ownership, PS Plus, trophy and achievement progress), DLC, your 1–5 star rating, finish date and notes. IGDB's aggregate score stays on its own scale.
 - Add games by IGDB title search or IGDB ID; Add game puts the game in the status you are viewing. DLC is stored under its main game rather than as its own card.
 
 ### Steam
 
 Connect on the Sync page with a SteamID64 (your game details must be public) and a Steam Web API key, which can be set once for the whole install. A sync stores owned games with playtime and last played, matches them to IGDB by Steam app ID or exact title, and adds matched games to Owned. Titles it cannot match are listed under **Unmatched titles**, where you search IGDB and link them, or hide them with "Not a game / hide".
+
+Achievement progress (earned of total) is fetched for each game you have played and shows on its cover, like PlayStation trophies; a game with every achievement gets a "100%" badge, is included in the Platinum / 100% filter, and a newly matched one goes to Completed instead of Owned. To keep requests bounded, a game is only checked again when its playtime has changed, and at most 750 games are checked per sync (the rest follow on the next one). Games without achievements are simply shown without progress. If Steam reports your achievement data as private, or keeps failing, the rest of the sync still completes and the sync history says achievements were skipped; set your game details to public and sync again.
 
 A complete Steam response removes games you no longer own from the stored list; a game already in your library keeps its card. A failed or partial sync removes nothing. Steam's API does not reliably report DLC ownership: DLC shown under a game comes from IGDB's catalog, not from Steam.
 
