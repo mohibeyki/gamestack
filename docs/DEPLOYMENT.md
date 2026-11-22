@@ -39,6 +39,7 @@ docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-
 * PostgreSQL: set `POSTGRES_PASSWORD` and `DATABASE_URL=postgresql+psycopg://gamestack:<pw>@postgres:5432/gamestack` in `.env`, then `docker compose --profile postgres up -d`.
 * The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. Migrations run automatically at start (`RUN_MIGRATIONS=false` to disable).
 * Back up the volume: `docker run --rm -v gamestack_gamestack-data:/d -v "$PWD":/b alpine tar czf /b/gamestack-data.tgz -C /d .` (the volume name is prefixed by your Compose project name).
+* **Export library** (Sync page) downloads one profile's library as JSON or CSV. It complements the volume backup and does not replace it: it holds games, statuses, ratings, notes and store progress, but not IGDB metadata, sync history, saved connections or `.env`. It never includes credentials, so it is safe to keep alongside other files, though it does contain your notes.
 
 ## Kubernetes
 
