@@ -7,6 +7,7 @@ import { formatPlaytime } from './stats';
 const stats: Stats = {
   game_count: 12,
   column_counts: [{ id: 1, name: 'Backlog', count: 9 }, { id: 2, name: 'Done & dusted', count: 3 }],
+  store_counts: { steam: 7, playstation: 4, gog: 2 },
   playtime: { total_minutes: 4500, steam_minutes: 3000, playstation_minutes: 1500, played_games: 5 },
   finished_count: 3,
   perfect_count: 2,
@@ -15,6 +16,7 @@ const stats: Stats = {
   top_played: [{ igdb_id: 7, name: 'Hades', cover_url: null, minutes: 3000 }],
 };
 const empty: Stats = {
+  store_counts: { steam: 0, playstation: 0, gog: 0 },
   game_count: 0, column_counts: [{ id: 1, name: 'Wishlist', count: 0 }],
   playtime: { total_minutes: 0, steam_minutes: 0, playstation_minutes: 0, played_games: 0 },
   finished_count: 0, perfect_count: 0,
@@ -57,6 +59,9 @@ describe('Stats page', () => {
     const statuses = within(screen.getByLabelText('Games per status'));
     expect(statuses.getByText('Done & dusted')).toBeTruthy();
     expect(within(screen.getByLabelText('Playtime by store')).getByText('50 h')).toBeTruthy();
+    const perStore = within(screen.getByLabelText('Games per store'));
+    expect(perStore.getByText('GOG')).toBeTruthy();
+    expect(within(perStore.getByText('GOG').closest('li') as HTMLElement).getByText('2')).toBeTruthy();
     expect(within(screen.getByLabelText('Rating distribution')).getAllByRole('listitem')).toHaveLength(5);
     expect(within(screen.getByLabelText('Finished per year')).getByText('2023')).toBeTruthy();
     expect(screen.getByText('8 unrated')).toBeTruthy();

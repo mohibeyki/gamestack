@@ -30,11 +30,12 @@ export type Column = { id: number; name: string; position: number; cards: Card[]
 export type Board = { columns: Column[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
-export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean } };
+export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean } };
 export type Stats = {
   game_count: number;
   column_counts: { id: number; name: string; count: number }[];
   playtime: { total_minutes: number; steam_minutes: number; playstation_minutes: number; played_games: number };
+  store_counts: { steam: number; playstation: number; gog: number };
   finished_count: number;
   perfect_count: number;
   ratings: { average: number | null; rated: number; unrated: number; distribution: { stars: number; count: number }[] };
@@ -43,6 +44,7 @@ export type Stats = {
 };
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
+export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
 
 // The chosen profile is remembered in localStorage, so the app opens straight into it. "Switch profile"
@@ -164,5 +166,13 @@ export const api = {
   psnUnmatched: () => request<{ items: PSNItem[] }>('/api/v1/sync/psn/unmatched'),
   matchPSN: (title_id: string, igdb_id: number) => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
   psnCandidates: (title_id: string) => request<{ candidates: GameSummary[] }>(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/candidates`),
+  saveGOG: (code: string) => request<{ configured: boolean; username: string | null }>('/api/v1/integrations/gog', { method: 'PUT', body: JSON.stringify({ code }) }),
+  testGOG: () => request<{ connected: boolean; username: string | null }>('/api/v1/integrations/gog/test', { method: 'POST' }),
+  disconnectGOG: () => request<void>('/api/v1/integrations/gog', { method: 'DELETE' }),
+  startGOGSync: () => request<{ id: number; status: string }>('/api/v1/sync/gog', { method: 'POST' }),
+  gogItems: () => request<{ items: GOGItem[] }>('/api/v1/sync/gog/items'),
+  gogUnmatched: () => request<{ items: GOGItem[] }>('/api/v1/sync/gog/unmatched'),
+  matchGOG: (product_id: string, igdb_id: number) => request(`/api/v1/sync/gog/items/${encodeURIComponent(product_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
+  classifyGOG: (product_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/gog/items/${encodeURIComponent(product_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
   classifyPSN: (title_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
 };

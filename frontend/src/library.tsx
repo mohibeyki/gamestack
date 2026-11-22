@@ -9,10 +9,10 @@ import './library.css';
 const ALL = 'all';
 const PAGE_SIZE = 60;
 const SYNC_POLL_MS = 4000;
-const STORE_NAMES: Record<string, string> = { steam: 'Steam', psn: 'PlayStation' };
+const STORE_NAMES: Record<string, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG' };
 
 type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating';
-type FilterKey = 'unplayed' | 'steam' | 'psn' | 'platinum' | 'rated' | 'dlc';
+type FilterKey = 'unplayed' | 'steam' | 'psn' | 'gog' | 'platinum' | 'rated' | 'dlc';
 const SORTS: { key: SortKey; label: string }[] = [
   { key: 'manual', label: 'My order' },
   { key: 'title', label: 'Title A–Z' },
@@ -25,6 +25,7 @@ const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[
   { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 },
   { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
   { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
+  { key: 'gog', label: 'GOG', test: card => card.stores.some(store => store.platform === 'GOG') },
   { key: 'platinum', label: 'Platinum / 100%', test: card => isCompleted(card) },
   { key: 'rated', label: 'Rated', test: card => card.user_rating != null },
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
@@ -40,9 +41,9 @@ function trophyProgress(card: Card): number | null {
   const values = card.stores.map(store => store.trophy_progress).filter((value): value is number => value != null);
   return values.length ? Math.max(...values) : null;
 }
-// The IGDB cover when there is one, else the PlayStation artwork (used as is: it is not an IGDB thumbnail URL).
+// The IGDB cover when there is one, else a store's artwork (PlayStation or GOG; used as is: it is not an IGDB thumbnail URL).
 function coverOf(card: Card): string | undefined {
-  return card.game.cover_url?.replace(/t_thumb/, 't_cover_big') ?? psnStores(card).find(store => store.image_url)?.image_url ?? undefined;
+  return card.game.cover_url?.replace(/t_thumb/, 't_cover_big') ?? card.stores.find(store => store.image_url)?.image_url ?? undefined;
 }
 
 // Why the PlayStation sign-in needs attention, or null when it is fine (or was never connected).
@@ -55,10 +56,16 @@ export function reconnectNotice(psn: IntegrationStatuses['psn'] | undefined, now
   return days <= 0 ? 'Your PlayStation sign-in has expired.' : `Your PlayStation sign-in expires in ${days} day${days === 1 ? '' : 's'}.`;
 }
 
+// Why the GOG sign-in needs attention. GOG sign-ins have no known expiry, so only a rejected refresh counts.
+export function gogReconnectNotice(gog: { needs_reconnect?: boolean } | undefined): string | null {
+  return gog?.needs_reconnect ? 'Your GOG sign-in has expired.' : null;
+}
+
 export function storeLabel(card: Card): string {
-  const steam = card.stores.some(store => store.platform === 'Steam');
-  const psn = card.stores.some(store => store.platform === 'PlayStation');
-  return steam && psn ? 'Steam + PS' : psn ? 'PlayStation' : steam ? 'Steam' : card.stores.length > 0 ? 'Store' : 'Library';
+  const has = (platform: string) => card.stores.some(store => store.platform === platform);
+  const names = [has('Steam') && 'Steam', has('PlayStation') && 'PlayStation', has('GOG') && 'GOG'].filter((name): name is string => !!name);
+  if (names.length > 1) return names.map(name => name === 'PlayStation' ? 'PS' : name).join(' + ');
+  return names[0] ?? (card.stores.length > 0 ? 'Store' : 'Library');
 }
 
 export function hoursPlayed(card: Card): number {
@@ -231,9 +238,10 @@ export default function LibraryPage() {
 
   // A PlayStation sign-in that is about to expire (or already has) is worth a nudge; the notice is optional.
   const [psnNotice, setPsnNotice] = useState<string | null>(null);
+  const [gogNotice, setGogNotice] = useState<string | null>(null);
   useEffect(() => {
     let stopped = false;
-    api.integrations().then(status => { if (!stopped) setPsnNotice(reconnectNotice(status?.psn)); }).catch(() => undefined);
+    api.integrations().then(status => { if (!stopped) { setPsnNotice(reconnectNotice(status?.psn)); setGogNotice(gogReconnectNotice(status?.gog)); } }).catch(() => undefined);
     return () => { stopped = true; };
   }, []);
 
@@ -331,6 +339,7 @@ export default function LibraryPage() {
       </div>
 
       {psnNotice && <div className="notice notice-warning" role="status"><span>{psnNotice} <Link to="/sync">Reconnect</Link></span><button onClick={() => setPsnNotice(null)} aria-label="Dismiss reconnect notice"><X size={16} /></button></div>}
+      {gogNotice && <div className="notice notice-warning" role="status"><span>{gogNotice} <Link to="/sync">Reconnect</Link></span><button onClick={() => setGogNotice(null)} aria-label="Dismiss GOG reconnect notice"><X size={16} /></button></div>}
       {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}
 
       <div ref={gridRef} className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>

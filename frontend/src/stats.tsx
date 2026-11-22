@@ -31,6 +31,11 @@ export function StatsView({ stats }: { stats: Stats }) {
     { key: 'steam', label: 'Steam', value: playtime.steam_minutes, text: formatPlaytime(playtime.steam_minutes) },
     { key: 'psn', label: 'PlayStation', value: playtime.playstation_minutes, text: formatPlaytime(playtime.playstation_minutes) },
   ];
+  const storeGames = [
+    { key: 'steam', label: 'Steam', value: stats.store_counts.steam, text: String(stats.store_counts.steam) },
+    { key: 'psn', label: 'PlayStation', value: stats.store_counts.playstation, text: String(stats.store_counts.playstation) },
+    { key: 'gog', label: 'GOG', value: stats.store_counts.gog, text: String(stats.store_counts.gog) },
+  ];
   const statuses = stats.column_counts.map(c => ({ key: String(c.id), label: c.name, value: c.count, text: String(c.count) }));
   const stars = [...ratings.distribution].reverse().map(r => ({ key: String(r.stars), label: `${r.stars} ★`, value: r.count, text: String(r.count) }));
   const yearMax = Math.max(1, ...stats.finished_by_year.map(y => y.count));
@@ -44,6 +49,7 @@ export function StatsView({ stats }: { stats: Stats }) {
     </div>
     <div className="stats-grid">
       <section className="stats-panel"><h2>Games per status</h2><BarRows label="Games per status" rows={statuses} /></section>
+      <section className="stats-panel"><h2>Games per store</h2><BarRows label="Games per store" rows={storeGames} /></section>
       <section className="stats-panel"><h2>Playtime by store</h2>
         {playtime.total_minutes > 0 ? <BarRows label="Playtime by store" rows={stores} /> : <p className="stats-empty">No playtime yet. Sync Steam or PlayStation to see it here.</p>}
       </section>

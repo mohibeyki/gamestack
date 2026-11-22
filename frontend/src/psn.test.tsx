@@ -33,6 +33,8 @@ beforeEach(() => {
       '/api/v1/sync/runs': { runs: runList },
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/steam/items': { items: [] },
+      '/api/v1/sync/gog/unmatched': { items: [] },
+      '/api/v1/sync/gog/items': { items: [] },
       '/api/v1/sync/psn/unmatched': { items: [{ title_id: 'concept:123', title: 'Astro Bot', app_type: 'game', platforms: ['PS5'], playtime_forever: 90, sources: ['purchased', 'played'], ps_plus: true, image_url: 'https://image.api.playstation.com/astro.png', trophy_progress: 42 }] },
       '/api/v1/sync/psn/items/concept%3A123/candidates': { candidates },
       '/api/v1/sync/psn/items/concept%3A1/candidates': { candidates },

@@ -10,6 +10,7 @@ export function Cover({ game, small = false }: { game: GameSummary; small?: bool
 function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) {
   const minutes = item.playtime_forever ?? 0;
   const psn = item.platform === 'PlayStation';
+  const gog = item.platform === 'GOG';
   const facts = [psn && item.platforms?.length ? item.platforms.join(', ') : '', minutes > 0 ? `${(minutes / 60).toFixed(1)} h played` : item.playtime_forever === 0 ? 'Not played yet' : ''].filter(Boolean);
   return <div className="store-row">
     <div className="store-row-main"><strong>{item.platform}</strong>{item.title && item.title !== gameName && <small>as “{item.title}”</small>}<span>{facts.join(' · ')}</span></div>
@@ -19,6 +20,7 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
       {item.trophy_progress != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />{item.trophy_progress}%</span>}
       {item.platinum && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />Platinum</span>}
     </div>}
+    {gog && <div className="store-tags"><span className="pill">Owned</span></div>}
     {!psn && item.achievements_total ? <div className="store-tags">
       <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />{item.achievements_earned ?? 0} / {item.achievements_total} achievements · {item.trophy_progress ?? 0}%</span>
       {item.perfect && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />100%</span>}

@@ -16,6 +16,8 @@ beforeEach(() => {
       '/api/v1/sync/runs': { runs: [] },
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/steam/unmatched': { items: [] },
+      '/api/v1/sync/gog/unmatched': { items: [] },
+      '/api/v1/sync/gog/items': { items: [] },
       '/api/v1/sync/psn/unmatched': { items: [] },
     };
     return new Response(JSON.stringify(responses[url] ?? {}), { status: 200 });
