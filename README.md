@@ -28,7 +28,7 @@ Configuration, Kubernetes manifests, PostgreSQL and backups are covered in [docs
 
 ### Steam
 
-Connect on the Sync page with a SteamID64 (your game details must be public) and a Steam Web API key, which can be set once for the whole install. A sync stores owned games with playtime and last played, matches them to IGDB by Steam app ID or exact title, and adds matched games to Owned. Titles it cannot match are listed under **Unmatched titles**, where you search IGDB and link them, or hide them with "Not a game / hide".
+Connect on the Sync page with a SteamID64 (your game details must be public) and a Steam Web API key, which can be set once for the whole install. A sync stores owned games with playtime and last played, matches them to IGDB by Steam app ID or exact title, and adds matched games to Owned. Titles it cannot match are listed under **Unmatched titles**, where you search IGDB and link them, or hide them with "Not a game / hide" (that choice, and any you make for GOG and PlayStation items, is kept by later syncs).
 
 Achievement progress (earned of total) is fetched for each game you have played and shows on its cover, like PlayStation trophies; a game with every achievement gets a "100%" badge, is included in the Platinum / 100% filter, and a newly matched one goes to Completed instead of Owned. To keep requests bounded, a game is only checked again when its playtime has changed, and at most 750 games are checked per sync (the rest follow on the next one). Games without achievements are simply shown without progress. If Steam reports your achievement data as private, or keeps failing, the rest of the sync still completes and the sync history says achievements were skipped; set your game details to public and sync again.
 
@@ -68,7 +68,7 @@ Pick a profile once and the browser opens straight into it next time; click your
 
 ### Stats
 
-The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, average rating, games per status (using your own status names), playtime by store, your 1–5 star ratings, games finished per year games per store (a game owned on two stores counts for both) and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam, PlayStation or GOG. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
+The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, average rating, games per status (using your own status names), playtime by store, your 1–5 star ratings, games finished per year, games per store (a game owned on two stores counts for both) and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam, PlayStation or GOG. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
 
 ### Exporting your library
 
@@ -78,7 +78,15 @@ A CSV export can be restored into another profile with `just import-csv gamestac
 
 ### Importing a CSV
 
-`just import-csv games.csv --profile NAME --status Backlog` adds every row of a CSV that has an `igdb_id` column to that profile's library under the given status (matched by name, ignoring case; leave `--status` out to use each row's own `status` column). Metadata comes from IGDB as usual, so the profile needs IGDB credentials. Games already in the library stay where they are, rows without an IGDB id are skipped, and the command ends with a summary of what was added, skipped or failed, so it is safe to run twice. Add `--dry-run` to see the result without writing anything or contacting IGDB.
+`just import-csv games.csv --profile NAME --status Owned` adds every row of a CSV that has an `igdb_id` column to that profile's library under the given status (matched by name, ignoring case; leave `--status` out to use each row's own `status` column). Metadata comes from IGDB as usual, so the profile needs IGDB credentials. Games already in the library stay where they are, rows without an IGDB id are skipped, and the command ends with a summary of what was added, skipped or failed, so it is safe to run twice. Add `--dry-run` to see the result without writing anything or contacting IGDB. If the database has not been migrated yet, the command says to run migrations first (`just migrate`; the Docker image does it on start).
+
+With Docker Compose the importer lives in the `gamestack` container (working directory `/app/backend`, which is where `python -m app.import_csv` runs). The container's root filesystem is read-only and `/tmp` is a tmpfs, which `docker compose cp` cannot copy into, so stream the file in on stdin instead:
+
+```sh
+docker compose exec -T gamestack python -m app.import_csv /dev/stdin --profile NAME --status Owned < games.csv
+```
+
+Add `--dry-run` first to check it. Leave out `--status` to use each row's own `status` column, as in a Gamestack CSV export.
 
 ## Local development
 
