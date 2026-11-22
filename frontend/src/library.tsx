@@ -25,7 +25,7 @@ const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[
   { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 },
   { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
   { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
-  { key: 'platinum', label: 'Platinum', test: card => psnStores(card).some(store => store.platinum) },
+  { key: 'platinum', label: 'Platinum / 100%', test: card => isCompleted(card) },
   { key: 'rated', label: 'Rated', test: card => card.user_rating != null },
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
 ];
@@ -34,8 +34,10 @@ type Entry = { card: Card; column: Column };
 const REAUTH_DAYS = 7;
 
 function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
+// Platinum trophy on PlayStation, or every achievement on Steam.
+function isCompleted(card: Card): boolean { return card.stores.some(store => store.platinum || store.perfect); }
 function trophyProgress(card: Card): number | null {
-  const values = psnStores(card).map(store => store.trophy_progress).filter((value): value is number => value != null);
+  const values = card.stores.map(store => store.trophy_progress).filter((value): value is number => value != null);
   return values.length ? Math.max(...values) : null;
 }
 // The IGDB cover when there is one, else the PlayStation artwork (used as is: it is not an IGDB thumbnail URL).
@@ -100,6 +102,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
   const hours = hoursPlayed(card);
   const cover = coverOf(card);
   const platinum = psnStores(card).some(store => store.platinum);
+  const perfect = !platinum && card.stores.some(store => store.perfect);
   const psPlus = psnStores(card).some(store => store.ps_plus);
   const trophies = trophyProgress(card);
   const hue = hueOf(card.game.name);
@@ -109,8 +112,9 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
-      {(platinum || psPlus) && <span className="tile-badges">
+      {(platinum || perfect || psPlus) && <span className="tile-badges">
         {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">Platinum</span></span>}
+        {perfect && <span className="tile-badge is-platinum" title="All Steam achievements earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">100%</span></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
       </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}

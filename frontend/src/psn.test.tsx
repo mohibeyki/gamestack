@@ -114,7 +114,7 @@ describe('library store labels', () => {
     expect(container.querySelector('img[src="https://image.api.playstation.com/art.png"]')).toBeTruthy();
     expect(screen.getByTitle('Platinum trophy earned')).toBeTruthy();
     expect(screen.getByTitle('PS Plus monthly game')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Platinum' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Platinum / 100%' }));
     expect(screen.getByRole('button', { name: 'Returnal' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Bloodborne' })).toBeNull();
   });

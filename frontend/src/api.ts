@@ -12,6 +12,8 @@ export type SteamSource = {
   platform: string; app_id: string; title: string; playtime_forever?: number | null; last_played_at?: string | null;
   // PlayStation entries only
   platforms?: string[]; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean; ps_plus?: boolean; owned?: boolean; last_trophy_at?: string | null;
+  // Steam entries: achievements feed the same trophy_progress; perfect means all earned
+  achievements_earned?: number | null; achievements_total?: number | null; perfect?: boolean;
 };
 export type Card = {
   id: number;
