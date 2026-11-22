@@ -31,6 +31,16 @@ export type Board = { columns: Column[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
 export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean } };
+export type Stats = {
+  game_count: number;
+  column_counts: { id: number; name: string; count: number }[];
+  playtime: { total_minutes: number; steam_minutes: number; playstation_minutes: number; played_games: number };
+  finished_count: number;
+  perfect_count: number;
+  ratings: { average: number | null; rated: number; unrated: number; distribution: { stars: number; count: number }[] };
+  finished_by_year: { year: number; count: number }[];
+  top_played: { igdb_id: number; name: string; cover_url: string | null; minutes: number }[];
+};
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
@@ -95,6 +105,7 @@ export const api = {
   createProfile: (name: string) => request<Profile>('/api/v1/profiles', { method: 'POST', body: JSON.stringify({ name }) }),
   renameProfile: (id: number, name: string) => request<Profile>(`/api/v1/profiles/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteProfile: (id: number) => request<void>(`/api/v1/profiles/${id}`, { method: 'DELETE' }),
+  stats: () => request<Stats>('/api/v1/stats'),
   board: () => request<Board>('/api/v1/board'),
   createColumn: (name: string) => request<{ id: number; name: string; position: number }>('/api/v1/columns', { method: 'POST', body: JSON.stringify({ name }) }),
   renameColumn: (id: number, name: string) => request(`/api/v1/columns/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
