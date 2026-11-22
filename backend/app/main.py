@@ -111,7 +111,8 @@ _SECURITY_HEADERS = {
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy": (
         "default-src 'self'; "
-        "img-src 'self' https://images.igdb.com https://image.api.playstation.com https://*.playstation.net data:; "
+        "img-src 'self' https://images.igdb.com https://image.api.playstation.com https://*.playstation.net "
+        "https://*.gog.com https://images.gog-statics.com data:; "
         "style-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
