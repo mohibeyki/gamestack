@@ -28,6 +28,10 @@ frontend:
 psn-probe *args:
     cd backend && ../.venv/bin/python -m app.psn_probe {{args}}
 
+# Import a CSV of games with an igdb_id column into a profile: just import-csv games.csv --profile NAME --status Backlog [--dry-run]
+import-csv *args:
+    cd backend && ../.venv/bin/python -m app.import_csv {{args}}
+
 # Run checks without starting dev servers or contacting providers.
 check:
     .venv/bin/python -m unittest discover -s scripts/tests
