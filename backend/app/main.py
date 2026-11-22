@@ -921,21 +921,87 @@ def match_psn_item(
     return _manual_match(db, profile, row, payload.igdb_id)
 
 
+# Statuses that count as "finished" even without a finish date, matched case-insensitively.
+FINISHED_STATUSES = {"finished", "completed"}
+
+
 @app.get("/api/v1/stats")
 def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    counts = dict(
-        db.execute(
-            select(BoardCard.column_id, func.count(BoardCard.id))
-            .where(BoardCard.profile_id == profile.id)
-            .group_by(BoardCard.column_id)
-        ).all()
-    )
+    """Library statistics from the local database only, for the profile's cards (DLC has no card).
+
+    Playtime is summed across stores per game, like the library cards. A game counts as finished when it
+    has a finish date or sits in a status named Finished or Completed; the per-year chart uses finish dates only.
+    """
     columns = db.scalars(
-        select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position)
+        select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
     ).all()
+    cards = db.scalars(
+        select(BoardCard)
+        .where(BoardCard.profile_id == profile.id)
+        .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
+    ).all()
+    stores_by_game = _stores_by_game(db, profile.id)
+    column_names = {c.id: c.name.strip().lower() for c in columns}
+    counts: dict[int, int] = {}
+    minutes = {"Steam": 0, "PlayStation": 0}
+    ratings = {star: 0 for star in range(1, 6)}
+    by_year: dict[int, int] = {}
+    finished = perfect = played = 0
+    top: list[tuple[int, str, BoardCard, str | None]] = []
+    for card in cards:
+        counts[card.column_id] = counts.get(card.column_id, 0) + 1
+        stores = stores_by_game.get(card.igdb_id, [])
+        total = 0
+        for store in stores:
+            value = store["playtime_forever"] or 0
+            minutes[store["platform"]] += value
+            total += value
+        if total > 0:
+            played += 1
+            image = next((s["image_url"] for s in stores if s.get("image_url")), None)
+            top.append((total, card.game.name, card, image))
+        if card.finish_date or column_names.get(card.column_id) in FINISHED_STATUSES:
+            finished += 1
+        if card.finish_date:
+            by_year[card.finish_date.year] = by_year.get(card.finish_date.year, 0) + 1
+        if any(s["platinum"] or s.get("perfect") for s in stores):
+            perfect += 1
+        if card.user_rating in ratings:
+            ratings[card.user_rating] += 1
+    rated = sum(ratings.values())
+    top.sort(key=lambda row: (-row[0], row[1].lower()))
     return {
-        "game_count": sum(counts.values()),
+        "game_count": len(cards),
         "column_counts": [{"id": c.id, "name": c.name, "count": counts.get(c.id, 0)} for c in columns],
+        "playtime": {
+            "total_minutes": sum(minutes.values()),
+            "steam_minutes": minutes["Steam"],
+            "playstation_minutes": minutes["PlayStation"],
+            "played_games": played,
+        },
+        "finished_count": finished,
+        "perfect_count": perfect,
+        "ratings": {
+            "average": round(sum(star * n for star, n in ratings.items()) / rated, 2) if rated else None,
+            "rated": rated,
+            "unrated": len(cards) - rated,
+            "distribution": [{"stars": star, "count": n} for star, n in ratings.items()],
+        },
+        # Every year from the first to the last finish date, so quiet years show as empty bars.
+        "finished_by_year": [
+            {"year": year, "count": by_year.get(year, 0)} for year in range(min(by_year), max(by_year) + 1)
+        ]
+        if by_year
+        else [],
+        "top_played": [
+            {
+                "igdb_id": card.igdb_id,
+                "name": name,
+                "cover_url": card.game.cover_url or image,
+                "minutes": total,
+            }
+            for total, name, card, image in top[:10]
+        ],
     }
 
 
