@@ -1,5 +1,4 @@
-from datetime import date, datetime
-from typing import Any
+from datetime import date
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -74,23 +73,3 @@ class PSNCredentials(BaseModel):
 
 class GOGCredentials(BaseModel):
     code: str = Field(max_length=4000)
-
-
-class IntegrationStatus(BaseModel):
-    configured: bool
-    steam_id_hint: str | None = None
-
-
-class TestSteamResult(BaseModel):
-    connected: bool
-    persona_name: str
-
-
-class SyncRunOut(BaseModel):
-    id: int
-    platform: str
-    status: str
-    started_at: datetime
-    finished_at: datetime | None
-    summary: dict[str, Any]
-    error_message: str | None

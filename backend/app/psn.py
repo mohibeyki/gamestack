@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -32,6 +33,7 @@ from .igdb import (
 )
 from .integrations import credentials_for, psn_status, save_credentials
 from .models import IGDBGame, PSNLibraryItem, SyncRun, utcnow
+from .runs import claim_run, heartbeat
 from .steam import match_exact_title
 
 logger = logging.getLogger(__name__)
@@ -840,12 +842,23 @@ def _attach_game(db: Session, profile_id: int, row: PSNLibraryItem, game: IGDBGa
     row.match_method = match_method
     row.app_type = "dlc" if is_dlc(game) else "game"
     # A new card goes to Completed when the trophies say so, otherwise Owned. Existing cards stay put.
-    finished = row.platinum or (row.trophy_progress or 0) >= 100
+    finished = is_perfect(row.platinum, row.trophy_progress)
     ensure_card(db, profile_id, game, default_column="completed" if finished else "owned")
     link_dlc_parent(db, game)
 
 
-def _match_rows(db: Session, profile_id: int, rows: list[PSNLibraryItem], counts: dict[str, int]) -> None:
+def is_perfect(platinum: bool | None, trophy_progress: int | None) -> bool:
+    """Every trophy earned: a platinum, or 100% progress (games without a platinum trophy)."""
+    return bool(platinum) or (trophy_progress or 0) >= 100
+
+
+def _match_rows(
+    db: Session,
+    profile_id: int,
+    rows: list[PSNLibraryItem],
+    counts: dict[str, int],
+    beat: Callable[[], None] = lambda: None,
+) -> None:
     pending = [row for row in rows if row.igdb_id is None and row.app_type != "other" and not unplayed_ps_plus(row)]
     counts["ps_plus_unplayed"] = sum(1 for row in rows if row.igdb_id is None and unplayed_ps_plus(row))
     # 1. PlayStation Store product ids that IGDB knows.
@@ -857,6 +870,7 @@ def _match_rows(db: Session, profile_id: int, rows: list[PSNLibraryItem], counts
         except IGDBError:
             counts["igdb_lookup_errors"] += 1
     for row in pending:
+        beat()
         ids = {store_map[pid] for pid in (row.raw_data or {}).get("product_ids") or [] if pid in store_map}
         if len(ids) != 1:
             continue
@@ -868,6 +882,7 @@ def _match_rows(db: Session, profile_id: int, rows: list[PSNLibraryItem], counts
             counts["igdb_lookup_errors"] += 1
     # 2. Titles.
     for row in pending:
+        beat()
         if row.igdb_id is not None:
             continue
         try:
@@ -886,13 +901,11 @@ def _match_rows(db: Session, profile_id: int, rows: list[PSNLibraryItem], counts
 
 
 def run_sync(db: Session, run_id: int) -> None:
-    run = db.get(SyncRun, run_id)
+    run = claim_run(db, run_id)
     if not run:
         return
     profile_id = run.profile_id
-    run.status = "running"
-    run.started_at = utcnow()
-    db.commit()
+    beat = heartbeat(db, run_id)
     counts: dict[str, Any] = {
         "psn_items": 0,
         "purchased_items": 0,
@@ -927,8 +940,11 @@ def run_sync(db: Session, run_id: int) -> None:
                 return []
 
         played = optional("played", lambda: fetch_played(token))
+        beat()
         purchased = optional("purchased", lambda: fetch_purchased(token))
+        beat()
         trophies = optional("trophies", lambda: fetch_trophy_titles(token))
+        beat()
         if failed >= set(SOURCES):
             raise errors[0]
         counts.update(played_items=len(played), purchased_items=len(purchased), trophy_titles=len(trophies))
@@ -963,7 +979,7 @@ def run_sync(db: Session, run_id: int) -> None:
         rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
         current = [row for row in rows if row.title_id in merged]
         counts["already_matched"] = sum(1 for row in current if row.igdb_id is not None)
-        _match_rows(db, profile_id, current, counts)
+        _match_rows(db, profile_id, current, counts, beat)
 
         # Remove items that every list which answered no longer has. An item known only from a list that
         # failed this time stays. A verified IGDB game/card always survives.

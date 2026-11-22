@@ -199,6 +199,7 @@ def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str,
         "image_url": item.image_url,
         "trophy_progress": item.trophy_progress,
         "platinum": bool(item.platinum),
+        "perfect": psn.is_perfect(item.platinum, item.trophy_progress),
         "ps_plus": bool(item.ps_plus),
         "owned": _psn_owned(item),
         "last_trophy_at": item.last_trophy_at.isoformat() if item.last_trophy_at else None,
@@ -234,6 +235,7 @@ def _gog_store_out(item: GOGLibraryItem) -> dict[str, Any]:
         "image_url": item.image_url,
         "trophy_progress": None,
         "platinum": False,
+        "perfect": False,
     }
 
 
@@ -313,6 +315,18 @@ AUTO_SYNC_CHECK_EVERY = 300  # seconds; how often one process looks at the datab
 _auto_sync_checked: dict[int, float] = {}
 _auto_sync_lock = threading.Lock()
 AUTO_SYNC_PLATFORMS = (("steam", "Steam"), ("psn", "PlayStation"), ("gog", "GOG"))
+
+
+def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
+    """Platforms with a queued or running sync that is not stale, in the order they are listed in the UI."""
+    now = utcnow()
+    active = db.execute(
+        select(SyncRun.platform, SyncRun.started_at, SyncRun.heartbeat_at).where(
+            SyncRun.profile_id == profile_id, SyncRun.status.in_(["queued", "running"])
+        )
+    ).all()
+    platforms = {p for p, started, beat in active if now - _aware(beat or started) <= STALE_SYNC}
+    return [platform for platform, _ in AUTO_SYNC_PLATFORMS if platform in platforms]
 
 
 def _due_for_check(profile_id: int) -> bool:
@@ -441,7 +455,10 @@ def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(
         "columns": [
             {"id": c.id, "name": c.name, "position": c.position, "cards": cards_by_column.get(c.id, [])}
             for c in columns
-        ]
+        ],
+        # Stores syncing right now (including ones this very request queued), so the UI can say so
+        # without racing a separate sync-runs request.
+        "syncing": _syncing_platforms(db, profile.id),
     }
 
 
@@ -764,7 +781,8 @@ def _start_sync(
     ).all()
     now = utcnow()
     for old in active:
-        if now - _aware(old.started_at) > STALE_SYNC:
+        # Stale means no sign of life: a running sync beats while it works, a queued one never started.
+        if now - _aware(old.heartbeat_at or old.started_at) > STALE_SYNC:
             old.status, old.finished_at = "failed", now
             old.error_message = "Timed out; the sync process most likely stopped"
     db.commit()
@@ -1096,7 +1114,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             finished += 1
         if card.finish_date:
             by_year[card.finish_date.year] = by_year.get(card.finish_date.year, 0) + 1
-        if any(s["platinum"] or s.get("perfect") for s in stores):
+        if any(s["perfect"] for s in stores):
             perfect += 1
         if card.user_rating in ratings:
             ratings[card.user_rating] += 1
@@ -1125,12 +1143,8 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "unrated": len(cards) - rated,
             "distribution": [{"stars": star, "count": n} for star, n in ratings.items()],
         },
-        # Every year from the first to the last finish date, so quiet years show as empty bars.
-        "finished_by_year": [
-            {"year": year, "count": by_year.get(year, 0)} for year in range(min(by_year), max(by_year) + 1)
-        ]
-        if by_year
-        else [],
+        # Only years that have a finish date: one mistyped year must not add thousands of empty bars.
+        "finished_by_year": [{"year": year, "count": count} for year, count in sorted(by_year.items())],
         "top_played": [
             {
                 "igdb_id": card.igdb_id,

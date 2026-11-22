@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
@@ -22,6 +23,7 @@ from .igdb import (
 )
 from .integrations import credentials_for
 from .models import IGDBGame, SteamLibraryItem, SyncRun, utcnow
+from .runs import claim_run, heartbeat
 
 logger = logging.getLogger(__name__)
 
@@ -85,11 +87,20 @@ def fetch_achievements(creds: dict[str, str], app_id: str) -> tuple[int, int, da
     return sum(1 for item in achievements if item.get("achieved") == 1), len(achievements), last
 
 
-def _sync_achievements(db: Session, profile_id: int, creds: dict[str, str], counts: dict[str, int]) -> str | None:
+def _sync_achievements(
+    db: Session,
+    profile_id: int,
+    creds: dict[str, str],
+    counts: dict[str, int],
+    beat: Callable[[], None] = lambda: None,
+) -> str | None:
     """Fetch achievements for played games whose playtime changed since the last check.
 
-    Returns why the rest was skipped (private data, repeated errors), else None. Never raises: a game
-    that cannot be read keeps its old values and is retried by the next sync.
+    Returns why the rest was skipped (private data, repeated errors), else None. Never raises. A game that
+    cannot be read keeps its old values and is not asked about again until its playtime changes, so the same
+    failing games at the top of the order cannot use up every sync. When the whole run is cut short because
+    Steam says the data is private (for two different games) or keeps failing, those games are retried
+    by the next sync instead.
     """
     rows = db.scalars(
         select(SteamLibraryItem)
@@ -102,26 +113,42 @@ def _sync_achievements(db: Session, profile_id: int, creds: dict[str, str], coun
                 SteamLibraryItem.achievements_playtime != SteamLibraryItem.playtime_forever,
             ),
         )
-        .order_by(SteamLibraryItem.last_played_at.desc(), SteamLibraryItem.app_id)
+        .order_by(SteamLibraryItem.last_played_at.desc().nulls_last(), SteamLibraryItem.app_id)
         .limit(ACHIEVEMENT_CALL_LIMIT)
     ).all()
-    failures = 0
+    streak: list[tuple[SteamLibraryItem, int | None]] = []  # consecutive failures, with the marker to restore
+    private: list[tuple[SteamLibraryItem, int | None]] = []
+
+    def give_up(reason: str) -> str:
+        for row, previous in streak + private:
+            row.achievements_playtime = previous
+        db.commit()
+        return reason
+
     for row in rows:
+        beat()
+        previous = row.achievements_playtime
         try:
             found = fetch_achievements(creds, row.app_id)
         except SteamError as exc:
             counts["achievements_failed"] += 1
-            failures += 1
             logger.warning("Steam achievements for app %s skipped: %s", row.app_id, exc)
-            # Private data applies to the whole profile; repeated failures mean Steam is not answering.
-            if "private" in str(exc) or failures >= 3:
-                return str(exc)
+            row.achievements_playtime = row.playtime_forever  # back off until the playtime changes
+            streak.append((row, previous))
+            if "private" in str(exc):
+                private.append((row, previous))
+                # One private game may be its own setting; two different ones mean the whole profile.
+                if len(private) >= 2:
+                    return give_up(str(exc))
+            if len(streak) >= 3:
+                return give_up(str(exc))
             continue
-        failures = 0
+        streak.clear()
         row.achievements_earned, row.achievements_total, row.last_achievement_at = found or (None, None, None)
         row.achievements_playtime = row.playtime_forever
         counts["achievements_checked"] += 1
         db.commit()
+    db.commit()
     return None
 
 
@@ -196,13 +223,17 @@ def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]])
         current[app_id] = app
         row = db.get(SteamLibraryItem, (profile_id, app_id))
         if row is None:
+            # Classified once, on creation: a later sync must not undo the user's "Not a game / hide".
             row = SteamLibraryItem(
-                profile_id=profile_id, app_id=app_id, source_title=name, raw_data=app, first_seen_at=now
+                profile_id=profile_id,
+                app_id=app_id,
+                source_title=name,
+                app_type=_initial_app_type(name),
+                raw_data=app,
+                first_seen_at=now,
             )
             db.add(row)
         row.source_title = name
-        if row.igdb_id is None:
-            row.app_type = _initial_app_type(name)
         row.playtime_forever = app.get("playtime_forever")
         row.playtime_2weeks = app.get("playtime_2weeks")
         last_played = app.get("rtime_last_played")
@@ -242,13 +273,11 @@ def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDB
 
 
 def run_sync(db: Session, run_id: int) -> None:
-    run = db.get(SyncRun, run_id)
+    run = claim_run(db, run_id)
     if not run:
         return
     profile_id = run.profile_id
-    run.status = "running"
-    run.started_at = utcnow()
-    db.commit()
+    beat = heartbeat(db, run_id)
     counts = {
         "steam_items": 0,
         "already_matched": 0,
@@ -272,7 +301,7 @@ def run_sync(db: Session, run_id: int) -> None:
         db.commit()
 
         # Before matching, so a newly matched game with every achievement can go to Completed.
-        reason = _sync_achievements(db, profile_id, creds, counts)
+        reason = _sync_achievements(db, profile_id, creds, counts, beat)
         if reason:
             skipped.append({"source": "achievements", "error": reason})
 
@@ -306,6 +335,7 @@ def run_sync(db: Session, run_id: int) -> None:
 
         # Exact normalized-title matching is conservative; ambiguous results remain for manual review.
         for app_id in pending_ids:
+            beat()
             row = existing_rows.get(app_id)
             if not row or row.igdb_id or row.app_type == "other":
                 continue

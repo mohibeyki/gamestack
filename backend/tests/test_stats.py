@@ -101,8 +101,8 @@ def test_stats_are_computed_per_game_across_stores(client, session_factory):
     assert body["ratings"]["rated"] == 2 and body["ratings"]["unrated"] == 3
     assert {r["stars"]: r["count"] for r in body["ratings"]["distribution"]} == {1: 0, 2: 0, 3: 0, 4: 1, 5: 1}
     years = body["finished_by_year"]
-    assert [y["year"] for y in years] == [2021, 2022, 2023, 2024]
-    assert [y["count"] for y in years] == [1, 0, 0, 1]
+    assert [y["year"] for y in years] == [2021, 2024]
+    assert [y["count"] for y in years] == [1, 1]
     assert [(g["name"], g["minutes"]) for g in body["top_played"]] == [("Gamma", 600), ("Alpha", 150), ("Beta", 60)]
     assert body["top_played"][0]["igdb_id"] == 3
 
@@ -148,3 +148,51 @@ def test_stats_never_include_another_profiles_data(client, session_factory):
 
 def test_stats_require_a_profile(client):
     assert client.get("/api/v1/stats").status_code == 401
+
+
+def test_perfect_means_a_platinum_or_100_percent_on_any_store(client, session_factory):
+    with session_factory() as db:
+        profile, (backlog, _) = make_profile(db, "Perfect")
+        for i, name in enumerate(["Plat", "Full", "Almost", "Steamed", "None"], 1):
+            add_card(db, profile, backlog, i, name)
+        db.add_all(
+            [
+                PSNLibraryItem(profile_id=profile.id, title_id="1", source_title="x", igdb_id=1, platinum=True),
+                PSNLibraryItem(profile_id=profile.id, title_id="2", source_title="x", igdb_id=2, trophy_progress=100),
+                PSNLibraryItem(profile_id=profile.id, title_id="3", source_title="x", igdb_id=3, trophy_progress=99),
+                SteamLibraryItem(
+                    profile_id=profile.id,
+                    app_id="4",
+                    source_title="x",
+                    igdb_id=4,
+                    achievements_earned=5,
+                    achievements_total=5,
+                ),
+            ]
+        )
+        db.commit()
+    headers = {HEADER: str(profile.id)}
+    assert client.get("/api/v1/stats", headers=headers).json()["perfect_count"] == 3
+    stores = {
+        c["game"]["name"]: c["stores"]
+        for col in client.get("/api/v1/board", headers=headers).json()["columns"]
+        for c in col["cards"]
+    }
+    assert [s["perfect"] for s in stores["Plat"] + stores["Full"] + stores["Almost"] + stores["Steamed"]] == [
+        True,
+        True,
+        False,
+        True,
+    ]
+    assert stores["None"] == []
+
+
+def test_finished_by_year_lists_only_years_with_data(client, session_factory):
+    with session_factory() as db:
+        profile, (backlog, _) = make_profile(db, "Typo")
+        add_card(db, profile, backlog, 1, "Old", finish_date=date(2001, 1, 1))
+        add_card(db, profile, backlog, 2, "Typo", finish_date=date(9999, 1, 1))
+        add_card(db, profile, backlog, 3, "Typo too", finish_date=date(9999, 6, 1))
+        db.commit()
+    years = client.get("/api/v1/stats", headers={HEADER: str(profile.id)}).json()["finished_by_year"]
+    assert years == [{"year": 2001, "count": 1}, {"year": 9999, "count": 2}]

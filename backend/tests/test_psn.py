@@ -400,6 +400,7 @@ def test_cleaned_exact_title_match_creates_an_owned_card_and_board_stores(client
             "image_url": "https://img/CUSA2.png",
             "trophy_progress": None,
             "platinum": False,
+            "perfect": False,
             "ps_plus": False,
             "owned": False,
             "last_trophy_at": None,

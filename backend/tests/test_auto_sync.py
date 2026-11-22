@@ -170,3 +170,26 @@ def test_a_broken_check_never_breaks_the_request(client, factory, started, monke
     monkeypatch.setattr(main, "integration_status", boom)
     main._auto_sync_checked.clear()
     assert client.get("/api/v1/board", headers=h).status_code == 200
+
+
+def test_board_reports_the_stores_it_queued_and_the_ones_still_running(client, factory, started):
+    pid, h = new_profile(client, factory)
+    # The very request that queues the auto-sync already says so, with no race against /sync/runs.
+    assert client.get("/api/v1/board", headers=h).json()["syncing"] == ["steam"]
+    with factory() as db:
+        db.get(SyncRun, started[0]).status = "running"
+        db.commit()
+    assert client.get("/api/v1/board", headers=h).json()["syncing"] == ["steam"]
+    with factory() as db:
+        db.get(SyncRun, started[0]).status = "completed"
+        db.commit()
+    assert client.get("/api/v1/board", headers=h).json()["syncing"] == []
+
+
+def test_board_does_not_report_a_stale_run_or_another_profiles(client, factory, started):
+    pid, h = new_profile(client, factory)
+    other, _ = new_profile(client, factory, "Bob")
+    add_run(factory, pid, hours_ago=1, status="running")  # no heartbeat for an hour: dead
+    add_run(factory, other, hours_ago=0, status="running", platform="psn")
+    add_run(factory, pid, hours_ago=0, status="completed", platform="gog")
+    assert client.get("/api/v1/board", headers=h).json()["syncing"] == []

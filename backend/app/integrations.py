@@ -1,6 +1,7 @@
 import json
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy.orm import Session
 
@@ -9,6 +10,23 @@ from .models import IntegrationCredential
 from .security import decrypt_secret, encrypt_secret
 
 PLATFORMS = {"igdb", "steam", "psn", "gog"}
+
+# The GOG Galaxy client's own OAuth client id: a public value shared by every open-source GOG client.
+GOG_CLIENT_ID = "46899977096215655"
+
+
+def gog_redirect_uri() -> str:
+    """Where GOG's own sign-in page ends up; the token exchange must send the same value."""
+    return f"{get_settings().gog_embed_url}/on_login_success?origin=client"
+
+
+def gog_login_url() -> str:
+    """GOG's sign-in page for the Galaxy client, built from the configured (overridable) endpoints."""
+    redirect = quote(gog_redirect_uri(), safe="")
+    return (
+        f"{get_settings().gog_auth_url}/auth?client_id={GOG_CLIENT_ID}&redirect_uri={redirect}"
+        "&response_type=code&layout=client2"
+    )
 
 
 def _stored(db: Session, profile_id: int, platform: str) -> dict[str, str]:
@@ -97,7 +115,7 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
     steam_id = steam.get("steam_id", "")
     return {
         "psn": psn_status(credentials_for(db, profile_id, "psn")),
-        "gog": gog_status(credentials_for(db, profile_id, "gog")),
+        "gog": {**gog_status(credentials_for(db, profile_id, "gog")), "login_url": gog_login_url()},
         "igdb": {
             "configured": bool(igdb.get("client_id") and igdb.get("client_secret")),
             "shared": bool(settings.igdb_client_id and settings.igdb_client_secret),

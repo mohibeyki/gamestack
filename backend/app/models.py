@@ -175,6 +175,8 @@ class SyncRun(Base):
     status: Mapped[str] = mapped_column(String(30), default="queued", index=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Refreshed while a run works; a run is stale when this (or started_at before the first beat) is old.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     error_message: Mapped[str | None] = mapped_column(Text)
 

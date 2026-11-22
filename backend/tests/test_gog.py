@@ -62,6 +62,7 @@ class FakeGOG:
         self.library_status = 200
         self.reported_total: int | None = None
         self.token_n = 0
+        self.token_error = "invalid_grant"
 
     def __call__(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -71,7 +72,8 @@ class FakeGOG:
             if (grant == "authorization_code" and self.reject_code) or (
                 grant == "refresh_token" and self.refresh_status != 200
             ):
-                return httpx.Response(self.refresh_status if grant == "refresh_token" else 400, request=req)
+                status = self.refresh_status if grant == "refresh_token" else 400
+                return httpx.Response(status, json={"error": self.token_error}, request=req)
             self.token_n += 1
             return httpx.Response(
                 200,
@@ -196,10 +198,22 @@ def test_parse_code_accepts_bare_code_and_whole_redirect_url():
             gog.parse_code(bad)
 
 
-def test_login_url_matches_the_galaxy_flow():
-    assert gog.LOGIN_URL == (
-        "https://auth.gog.com/auth?client_id=46899977096215655"
-        "&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient"
+GALAXY_LOGIN_URL = (
+    "https://auth.gog.com/auth?client_id=46899977096215655"
+    "&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient"
+    "&response_type=code&layout=client2"
+)
+
+
+def test_login_url_is_served_by_the_backend_and_follows_the_endpoint_settings(client, monkeypatch):
+    pid, h = new_profile(client)
+    assert client.get("/api/v1/integrations", headers=h).json()["gog"]["login_url"] == GALAXY_LOGIN_URL
+    monkeypatch.setattr(get_settings(), "gog_auth_url", "https://auth.example.test")
+    monkeypatch.setattr(get_settings(), "gog_embed_url", "https://embed.example.test")
+    url = client.get("/api/v1/integrations", headers=h).json()["gog"]["login_url"]
+    assert url == (
+        "https://auth.example.test/auth?client_id=46899977096215655"
+        "&redirect_uri=https%3A%2F%2Fembed.example.test%2Fon_login_success%3Forigin%3Dclient"
         "&response_type=code&layout=client2"
     )
 
@@ -225,7 +239,12 @@ def test_connect_exchanges_a_code_or_url_and_stores_only_encrypted_tokens(client
     assert set(stored) == {"access_token", "access_expires_at", "refresh_token", "user_id", "username"}
     assert CODE not in json.dumps(stored) and stored["refresh_token"] == "refresh-1"
     status = client.get("/api/v1/integrations", headers=h)
-    assert status.json()["gog"] == {"configured": True, "username": "galaxy_fan", "needs_reconnect": False}
+    assert status.json()["gog"] == {
+        "configured": True,
+        "username": "galaxy_fan",
+        "needs_reconnect": False,
+        "login_url": GALAXY_LOGIN_URL,
+    }
     for secret in ("access-1", "refresh-1", LOGIN_TOKEN, CODE, gog.CLIENT_SECRET, "me@example.com"):
         assert secret not in status.text and secret not in client.post("/api/v1/integrations/gog/test", headers=h).text
     assert client.get("/api/v1/integrations", headers=h).json()["psn"]["configured"] is False
@@ -254,6 +273,7 @@ def test_test_endpoint_and_disconnect(client, fake):
         "configured": False,
         "username": None,
         "needs_reconnect": False,
+        "login_url": GALAXY_LOGIN_URL,
     }
     assert client.post("/api/v1/sync/gog", headers=h).status_code == 409
 
@@ -285,6 +305,7 @@ def test_failed_refresh_asks_to_reconnect_and_stops_auto_sync(client, factory, f
         "configured": False,
         "username": "galaxy_fan",
         "needs_reconnect": True,
+        "login_url": GALAXY_LOGIN_URL,
     }
     assert client.post("/api/v1/sync/gog", headers=h).status_code == 409
     # Connecting again with a fresh code clears it.
@@ -455,6 +476,7 @@ def test_detail_stats_and_export_include_gog(client, factory, fake, monkeypatch)
             "image_url": "https://images/1_product_card_v2_thumbnail_271.jpg",
             "trophy_progress": None,
             "platinum": False,
+            "perfect": False,
         }
     ]
     stats = client.get("/api/v1/stats", headers=h).json()
@@ -537,3 +559,97 @@ def test_migration_0008_matches_create_all(tmp_path):
             "first_seen_at,last_seen_at,updated_at) VALUES (1,'1','X','game','{}','2026-01-01','2026-01-01','2026-01-01')"
         )
     alembic("downgrade", "0007_steam_achievements")
+
+
+# ---------------------------------------------------------------------------------------------------
+# review fixes
+
+
+def test_resync_keeps_what_the_user_classified(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    connect(client, h)
+    fake.products = [product(8, "Tool"), product(9, "Soundtrack Disc", is_game=False)]
+    fake_igdb(monkeypatch, {})
+    run_sync(client, factory, h)
+    assert (
+        client.patch("/api/v1/sync/gog/items/8/classification", json={"app_type": "other"}, headers=h).status_code
+        == 200
+    )
+    assert (
+        client.patch("/api/v1/sync/gog/items/9/classification", json={"app_type": "game"}, headers=h).status_code == 200
+    )
+    assert run_sync(client, factory, h)[0] == "completed"
+    with factory() as db:
+        assert db.get(GOGLibraryItem, (pid, "8")).app_type == "other"
+        assert db.get(GOGLibraryItem, (pid, "9")).app_type == "game"
+    assert [i["product_id"] for i in client.get("/api/v1/sync/gog/unmatched", headers=h).json()["items"]] == ["9"]
+
+
+def test_a_rejected_library_request_flags_reconnect(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    connect(client, h)
+    fake.products = [product(1, "Alpha")]
+    fake_igdb(monkeypatch, {})
+    fake.library_status = 401
+    status, _, error = run_sync(client, factory, h)
+    assert status == "failed" and error == gog.EXPIRED
+    assert client.get("/api/v1/integrations", headers=h).json()["gog"]["needs_reconnect"] is True
+
+
+def test_a_transient_refresh_failure_does_not_flag_reconnect(client, factory, fake):
+    pid, h = new_profile(client)
+    connect(client, h)
+    expire_access(factory, pid)
+    for status, error in ((500, "server_error"), (400, "temporarily_unavailable")):
+        fake.refresh_status, fake.token_error = status, error
+        response = client.post("/api/v1/integrations/gog/test", headers=h)
+        assert response.status_code == 502 and response.json()["detail"] != gog.EXPIRED
+        assert client.get("/api/v1/integrations", headers=h).json()["gog"]["needs_reconnect"] is False
+
+
+def test_a_concurrent_refresh_is_not_overwritten_by_the_reconnect_flag(client, factory, fake):
+    pid, h = new_profile(client)
+    connect(client, h)
+    expire_access(factory, pid)
+    fake.refresh_status = 400
+
+    def rejected_but_someone_else_refreshed(params):
+        with factory() as other:  # another sync stores a successful refresh while ours is rejected
+            save_credentials(
+                other,
+                pid,
+                "gog",
+                {"access_token": "newer", "access_expires_at": "2999-01-01T00:00:00+00:00", "refresh_token": "r-new"},
+            )
+        raise gog.GOGAuthError(gog.EXPIRED)
+
+    gog._token_request, original = rejected_but_someone_else_refreshed, gog._token_request
+    try:
+        with factory() as db:
+            assert gog._access_token(db, pid) == "newer"
+            creds = credentials_for(db, pid, "gog")
+            assert creds["refresh_token"] == "r-new" and "needs_reconnect" not in creds
+    finally:
+        gog._token_request = original
+
+
+@pytest.mark.parametrize("total", ["many", [1], {"n": 1}])
+def test_a_garbled_total_is_a_clear_error_not_a_crash(client, factory, fake, monkeypatch, total):
+    pid, h = new_profile(client)
+    connect(client, h)
+    fake.products = [product(1, "Alpha")]
+    fake.reported_total = total
+    fake_igdb(monkeypatch, {})
+    status, _, error = run_sync(client, factory, h)
+    assert status == "failed" and error == "GOG returned an unexpected owned games list"
+
+
+def test_the_reported_total_is_stored_as_reported(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    connect(client, h)
+    fake.products = [product(1, "Alpha"), product(2, "Beta"), product(3, "Gamma")]
+    fake.reported_total = "3"  # GOG may send numbers as strings
+    fake_igdb(monkeypatch, {})
+    status, summary, _ = run_sync(client, factory, h)
+    assert status == "completed"
+    assert summary["gog_reported_count"] == 3 and summary["gog_unique_count"] == 3

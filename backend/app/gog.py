@@ -12,9 +12,10 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import httpx
 from sqlalchemy import select
@@ -28,22 +29,18 @@ from .igdb import (
     add_game_by_id,
     external_game_map,
 )
-from .integrations import credentials_for, gog_status, save_credentials
+from .integrations import GOG_CLIENT_ID, credentials_for, gog_redirect_uri, gog_status, save_credentials
 from .models import GOGLibraryItem, IGDBGame, SyncRun, utcnow
 from .psn import title_variants
+from .runs import claim_run, heartbeat
 from .steam import match_exact_title
 
 logger = logging.getLogger(__name__)
 
 # The GOG Galaxy client's own OAuth client. These are public values, published in every open-source GOG
 # client (lgogdownloader, Heroic, gogdl, minigalaxy), not a secret of this project.
-CLIENT_ID = "46899977096215655"
+CLIENT_ID = GOG_CLIENT_ID
 CLIENT_SECRET = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9"
-REDIRECT_URI = "https://embed.gog.com/on_login_success?origin=client"
-LOGIN_URL = (
-    "https://auth.gog.com/auth?client_id=" + CLIENT_ID + "&redirect_uri=" + quote(REDIRECT_URI, safe="")
-    + "&response_type=code&layout=client2"
-)  # fmt: skip
 MAX_PAGES = 100
 REFRESH_MARGIN = timedelta(seconds=60)
 EXPIRED = "Your GOG sign-in has expired. Reconnect GOG in the Sync tab."
@@ -51,6 +48,10 @@ EXPIRED = "Your GOG sign-in has expired. Reconnect GOG in the Sync tab."
 
 class GOGError(RuntimeError):
     """A message that is safe to show to the user."""
+
+
+class GOGAuthError(GOGError):
+    """GOG rejected the stored sign-in itself (invalid grant or 401), as opposed to a transient failure."""
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -92,6 +93,14 @@ def _parse_time(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _error_code(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    return str(body.get("error") or "") if isinstance(body, dict) else ""
+
+
 def _token_request(params: dict[str, str]) -> dict[str, Any]:
     # The Galaxy client's token endpoint takes its parameters in the query string.
     response = _request(
@@ -99,8 +108,8 @@ def _token_request(params: dict[str, str]) -> dict[str, Any]:
         f"{get_settings().gog_auth_url}/token",
         params={"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET, **params},
     )
-    if response.status_code in (400, 401):
-        raise GOGError(EXPIRED)
+    if response.status_code == 401 or (response.status_code == 400 and _error_code(response) == "invalid_grant"):
+        raise GOGAuthError(EXPIRED)
     if response.status_code != 200:
         raise GOGError(f"GOG sign-in returned HTTP {response.status_code}")
     try:
@@ -127,14 +136,12 @@ def _token_payload(body: dict[str, Any], username: str | None) -> dict[str, Any]
 
 def _exchange_code(code: str) -> dict[str, Any]:
     try:
-        return _token_request({"grant_type": "authorization_code", "code": code, "redirect_uri": REDIRECT_URI})
-    except GOGError as exc:
-        # The code was just pasted, so a 400 here means the code is wrong, used up or too old.
-        if str(exc) == EXPIRED:
-            raise GOGError(
-                "GOG rejected that code. Codes work once and expire quickly: sign in again and paste a fresh one."
-            ) from exc
-        raise
+        return _token_request({"grant_type": "authorization_code", "code": code, "redirect_uri": gog_redirect_uri()})
+    except GOGAuthError as exc:
+        # The code was just pasted, so a rejection here means the code is wrong, used up or too old.
+        raise GOGError(
+            "GOG rejected that code. Codes work once and expire quickly: sign in again and paste a fresh one."
+        ) from exc
 
 
 def _fetch_username(access_token: str) -> str | None:
@@ -171,15 +178,24 @@ def _access_token(db: Session, profile_id: int) -> str:
         return creds["access_token"]
     try:
         body = _token_request({"grant_type": "refresh_token", "refresh_token": creds["refresh_token"]})
-    except GOGError as exc:
-        if str(exc) == EXPIRED:
-            # Remember it, so the UI asks to reconnect and the daily auto-sync stops trying.
-            save_credentials(db, profile_id, "gog", {**creds, "needs_reconnect": True})
+    except GOGAuthError:
+        # Re-read first: a concurrent sync may have refreshed successfully, and that must not be overwritten.
+        latest = credentials_for(db, profile_id, "gog")
+        if latest.get("refresh_token") != creds["refresh_token"]:
+            if latest.get("access_token"):
+                return latest["access_token"]
+        else:
+            _flag_reconnect(db, profile_id, latest)
         raise
     payload = _token_payload(body, creds.get("username"))
     payload["user_id"] = payload["user_id"] or creds.get("user_id", "")
     save_credentials(db, profile_id, "gog", payload)
     return payload["access_token"]
+
+
+def _flag_reconnect(db: Session, profile_id: int, creds: dict[str, Any]) -> None:
+    """Remember that GOG rejected the sign-in, so the UI asks to reconnect and auto-sync stops trying."""
+    save_credentials(db, profile_id, "gog", {**creds, "needs_reconnect": True})
 
 
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
@@ -199,25 +215,27 @@ def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
 # api.gog.com/products needs a second round of batch calls for titles and types).
 
 
-def fetch_owned(token: str) -> list[dict[str, Any]]:
-    """Every owned product, all pages. Raises GOGError unless the complete list was received."""
+def fetch_owned(token: str) -> tuple[list[dict[str, Any]], int | None]:
+    """Every owned product (all pages) and the total GOG reported. Raises GOGError unless the list is complete."""
     url = f"{get_settings().gog_embed_url}/account/getFilteredProducts"
     products: dict[str, dict[str, Any]] = {}
-    total_pages, reported = 1, None
+    total_pages: int = 1
+    reported: int | None = None
     page = 1
     while page <= min(total_pages, MAX_PAGES):
         response = _request(
             "GET", url, params={"mediaType": 1, "page": page}, headers={"Authorization": f"Bearer {token}"}
         )
         if response.status_code in (401, 403):
-            raise GOGError(EXPIRED)
+            raise GOGAuthError(EXPIRED)
         if response.status_code != 200:
             raise GOGError(f"GOG returned HTTP {response.status_code} for the owned games list")
         try:
             body = response.json()
             items = body["products"]
             total_pages = int(body.get("totalPages") or 1)
-            reported = body.get("totalProducts")
+            total = body.get("totalProducts")
+            reported = int(total) if total is not None else None
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise GOGError("GOG returned an unexpected owned games list") from exc
         if not isinstance(items, list):
@@ -228,9 +246,9 @@ def fetch_owned(token: str) -> list[dict[str, Any]]:
         page += 1
     if total_pages > MAX_PAGES:
         raise GOGError("GOG returned more pages than expected; existing data was left unchanged")
-    if reported is not None and int(reported) != len(products):
+    if reported is not None and reported != len(products):
         raise GOGError("GOG returned a partial library; existing data was left unchanged")
-    return list(products.values())
+    return list(products.values()), reported
 
 
 def _image_url(item: dict[str, Any]) -> str | None:
@@ -255,11 +273,16 @@ def _store_rows(db: Session, profile_id: int, products: list[dict[str, Any]]) ->
         current[product_id] = item
         row = db.get(GOGLibraryItem, (profile_id, product_id))
         if row is None:
-            row = GOGLibraryItem(profile_id=profile_id, product_id=product_id, source_title=title, first_seen_at=now)
+            # Classified once, on creation: a later sync must not undo the user's "Not a game / hide".
+            row = GOGLibraryItem(
+                profile_id=profile_id,
+                product_id=product_id,
+                source_title=title,
+                app_type="game" if _is_game(item) else "other",
+                first_seen_at=now,
+            )
             db.add(row)
         row.source_title = title
-        if row.igdb_id is None:
-            row.app_type = "game" if _is_game(item) else "other"
         row.image_url = _image_url(item)
         row.raw_data = raw
         row.last_seen_at = now
@@ -289,7 +312,13 @@ def _attach_game(db: Session, profile_id: int, row: GOGLibraryItem, game: IGDBGa
     link_dlc_parent(db, game)
 
 
-def _match_rows(db: Session, profile_id: int, rows: list[GOGLibraryItem], counts: dict[str, int]) -> None:
+def _match_rows(
+    db: Session,
+    profile_id: int,
+    rows: list[GOGLibraryItem],
+    counts: dict[str, int],
+    beat: Callable[[], None] = lambda: None,
+) -> None:
     pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
     # 1. GOG product ids that IGDB knows.
     store_map: dict[str, int] = {}
@@ -299,6 +328,7 @@ def _match_rows(db: Session, profile_id: int, rows: list[GOGLibraryItem], counts
         except IGDBError:
             counts["igdb_lookup_errors"] += 1
     for row in pending:
+        beat()
         igdb_id = store_map.get(row.product_id)
         if igdb_id is None:
             continue
@@ -310,6 +340,7 @@ def _match_rows(db: Session, profile_id: int, rows: list[GOGLibraryItem], counts
             counts["igdb_lookup_errors"] += 1
     # 2. Exact titles.
     for row in pending:
+        beat()
         if row.igdb_id is not None:
             continue
         try:
@@ -328,13 +359,11 @@ def _match_rows(db: Session, profile_id: int, rows: list[GOGLibraryItem], counts
 
 
 def run_sync(db: Session, run_id: int) -> None:
-    run = db.get(SyncRun, run_id)
+    run = claim_run(db, run_id)
     if not run:
         return
     profile_id = run.profile_id
-    run.status = "running"
-    run.started_at = utcnow()
-    db.commit()
+    beat = heartbeat(db, run_id)
     counts: dict[str, Any] = {
         "gog_items": 0,
         "already_matched": 0,
@@ -346,7 +375,13 @@ def run_sync(db: Session, run_id: int) -> None:
     }
     try:
         token = _access_token(db, profile_id)
-        products = fetch_owned(token)
+        try:
+            products, reported_count = fetch_owned(token)
+        except GOGAuthError:
+            latest = credentials_for(db, profile_id, "gog")
+            if latest.get("access_token") == token:  # not already replaced by a concurrent refresh
+                _flag_reconnect(db, profile_id, latest)
+            raise
         # Only reconcile once the complete list has been received and validated.
         current = _store_rows(db, profile_id, products)
         counts["gog_items"] = len(current)
@@ -355,7 +390,7 @@ def run_sync(db: Session, run_id: int) -> None:
         rows = db.scalars(select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile_id)).all()
         present = [row for row in rows if row.product_id in current]
         counts["already_matched"] = sum(1 for row in present if row.igdb_id is not None)
-        _match_rows(db, profile_id, present, counts)
+        _match_rows(db, profile_id, present, counts, beat)
 
         # Remove items absent from a complete response. A verified IGDB game/card survives.
         for row in rows:
@@ -380,7 +415,12 @@ def run_sync(db: Session, run_id: int) -> None:
             ).all()
         )
         run.status = "completed"
-        run.summary = {**counts, "gog_reported_count": len(current), "skipped_sources": []}
+        run.summary = {
+            **counts,
+            "gog_reported_count": reported_count,
+            "gog_unique_count": len(current),
+            "skipped_sources": [],
+        }
         run.finished_at = utcnow()
         db.commit()
     except Exception as exc:
