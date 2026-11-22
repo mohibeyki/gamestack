@@ -21,6 +21,7 @@ from .database import get_db
 from .models import (
     BoardCard,
     BoardColumn,
+    GOGLibraryItem,
     IntegrationCredential,
     Profile,
     PSNLibraryItem,
@@ -104,7 +105,15 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db)):
     profile = db.get(Profile, profile_id)
     if not profile:
         raise HTTPException(404, "Profile not found")
-    for model in (BoardCard, BoardColumn, SteamLibraryItem, PSNLibraryItem, SyncRun, IntegrationCredential):
+    for model in (
+        BoardCard,
+        BoardColumn,
+        SteamLibraryItem,
+        PSNLibraryItem,
+        GOGLibraryItem,
+        SyncRun,
+        IntegrationCredential,
+    ):
         db.execute(delete(model).where(model.profile_id == profile_id))
     db.delete(profile)
     db.commit()

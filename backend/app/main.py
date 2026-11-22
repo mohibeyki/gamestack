@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, defer, joinedload
 
-from . import psn
+from . import gog, psn
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .database import SessionLocal, get_db, is_sqlite
@@ -27,6 +27,7 @@ from .models import (
     BoardCard,
     BoardColumn,
     GameRelationship,
+    GOGLibraryItem,
     IGDBGame,
     Profile,
     PSNLibraryItem,
@@ -43,6 +44,7 @@ from .schemas import (
     ColumnCreate,
     ColumnReorder,
     ColumnUpdate,
+    GOGCredentials,
     IGDBCredentials,
     ManualMatch,
     PSNCredentials,
@@ -220,8 +222,32 @@ def _psn_item_out(row: PSNLibraryItem) -> dict[str, Any]:
     }
 
 
+def _gog_store_out(item: GOGLibraryItem) -> dict[str, Any]:
+    # No playtime or progress: the same keys as the other stores so covers and stats treat it alike.
+    return {
+        "platform": "GOG",
+        "app_id": item.product_id,
+        "title": item.source_title,
+        "playtime_forever": None,
+        "last_played_at": None,
+        "image_url": item.image_url,
+        "trophy_progress": None,
+        "platinum": False,
+    }
+
+
+def _gog_item_out(row: GOGLibraryItem) -> dict[str, Any]:
+    return {
+        "product_id": row.product_id,
+        "title": row.source_title,
+        "app_type": row.app_type,
+        "igdb_id": row.igdb_id,
+        "image_url": row.image_url,
+    }
+
+
 def _stores_by_game(db: Session, profile_id: int) -> dict[int, list[dict[str, Any]]]:
-    """Every matched Steam and PlayStation item of the profile, grouped by IGDB id (one query per table)."""
+    """Every matched Steam, PlayStation and GOG item of the profile, grouped by IGDB id (one query per table)."""
     stores: dict[int, list[dict[str, Any]]] = {}
     for item in db.scalars(
         select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.igdb_id.is_not(None))
@@ -231,6 +257,10 @@ def _stores_by_game(db: Session, profile_id: int) -> dict[int, list[dict[str, An
         select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id, PSNLibraryItem.igdb_id.is_not(None))
     ):
         stores.setdefault(item.igdb_id, []).append(_psn_store_out(item))
+    for item in db.scalars(
+        select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile_id, GOGLibraryItem.igdb_id.is_not(None))
+    ):
+        stores.setdefault(item.igdb_id, []).append(_gog_store_out(item))
     return stores
 
 
@@ -259,7 +289,8 @@ def _reindex(db: Session, profile_id: int, column_id: int) -> None:
 def _run_sync_task(run_id: int) -> None:
     with SessionLocal() as db:
         run = db.get(SyncRun, run_id)
-        (psn.run_sync if run and run.platform == "psn" else run_sync)(db, run_id)
+        runner = {"psn": psn.run_sync, "gog": gog.run_sync}.get(run.platform if run else "", run_sync)
+        runner(db, run_id)
 
 
 def _run_out(run: SyncRun) -> dict[str, Any]:
@@ -280,7 +311,7 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
 AUTO_SYNC_CHECK_EVERY = 300  # seconds; how often one process looks at the database for a given profile
 _auto_sync_checked: dict[int, float] = {}
 _auto_sync_lock = threading.Lock()
-AUTO_SYNC_PLATFORMS = (("steam", "Steam"), ("psn", "PlayStation"))
+AUTO_SYNC_PLATFORMS = (("steam", "Steam"), ("psn", "PlayStation"), ("gog", "GOG"))
 
 
 def _due_for_check(profile_id: int) -> bool:
@@ -571,6 +602,9 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db
     psn_sources = db.scalars(
         select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile.id, PSNLibraryItem.igdb_id == igdb_id)
     ).all()
+    gog_sources = db.scalars(
+        select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile.id, GOGLibraryItem.igdb_id == igdb_id)
+    ).all()
     dlc_games = db.scalars(
         select(IGDBGame)
         .join(GameRelationship, GameRelationship.child_igdb_id == IGDBGame.igdb_id)
@@ -582,7 +616,8 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db
         "igdb_data": game.raw_data,
         "card": {"id": card.id, **_card_fields(card), "column_id": card.column_id} if card else None,
         "stores": [_store_out(item, detailed=True) for item in steam_sources]
-        + [_psn_store_out(item, detailed=True) for item in psn_sources],
+        + [_psn_store_out(item, detailed=True) for item in psn_sources]
+        + [_gog_store_out(item) for item in gog_sources],
         "dlc": [_game_summary(item) for item in dlc_games],
     }
 
@@ -677,6 +712,35 @@ def disconnect_psn(profile: Profile = Depends(active_profile), db: Session = Dep
     delete_credentials(db, profile.id, "psn")
 
 
+@app.put("/api/v1/integrations/gog")
+def set_gog_credentials(
+    payload: GOGCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
+):
+    try:
+        code = gog.parse_code(payload.code)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        return gog.connect(db, profile.id, code)
+    except gog.GOGError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.post("/api/v1/integrations/gog/test")
+def test_gog(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    if not integration_status(db, profile.id)["gog"]["configured"]:
+        raise HTTPException(409, "Connect GOG first")
+    try:
+        return gog.test_connection(db, profile.id)
+    except gog.GOGError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.delete("/api/v1/integrations/gog", status_code=204)
+def disconnect_gog(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    delete_credentials(db, profile.id, "gog")
+
+
 # ---------------------------------------------------------------------------------------------------
 # sync
 
@@ -755,6 +819,21 @@ def start_psn_sync(
         "PlayStation",
         integration_status(db, profile.id)["psn"]["configured"],
         "Connect PlayStation in the Sync tab before syncing",
+    )
+
+
+@app.post("/api/v1/sync/gog", status_code=202)
+def start_gog_sync(
+    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
+):
+    return _start_sync(
+        background_tasks,
+        profile,
+        db,
+        "gog",
+        "GOG",
+        integration_status(db, profile.id)["gog"]["configured"],
+        "Connect GOG in the Sync tab before syncing",
     )
 
 
@@ -838,7 +917,7 @@ def classify_steam_item(
     return {"app_id": row.app_id, "app_type": row.app_type}
 
 
-def _manual_match(db: Session, profile: Profile, row: SteamLibraryItem | PSNLibraryItem, igdb_id: int):
+def _manual_match(db: Session, profile: Profile, row: SteamLibraryItem | PSNLibraryItem | GOGLibraryItem, igdb_id: int):
     try:
         game = add_game_by_id(db, profile.id, igdb_id)
     except IGDBError as exc:
@@ -923,6 +1002,53 @@ def match_psn_item(
     return _manual_match(db, profile, row, payload.igdb_id)
 
 
+@app.get("/api/v1/sync/gog/items")
+def gog_items(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile.id).order_by(GOGLibraryItem.source_title)
+    ).all()
+    return {"items": [_gog_item_out(row) for row in rows]}
+
+
+@app.get("/api/v1/sync/gog/unmatched")
+def unmatched_gog(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(GOGLibraryItem)
+        .where(
+            GOGLibraryItem.profile_id == profile.id,
+            GOGLibraryItem.igdb_id.is_(None),
+            GOGLibraryItem.app_type.in_(["game", "dlc"]),
+        )
+        .order_by(GOGLibraryItem.source_title)
+    ).all()
+    return {"items": [_gog_item_out(row) for row in rows]}
+
+
+@app.patch("/api/v1/sync/gog/items/{product_id}/classification")
+def classify_gog_item(
+    product_id: str,
+    payload: SteamItemClassification,
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    row = db.get(GOGLibraryItem, (profile.id, product_id))
+    if not row:
+        raise HTTPException(404, "GOG library item not found")
+    row.app_type = payload.app_type
+    db.commit()
+    return {"product_id": row.product_id, "app_type": row.app_type}
+
+
+@app.post("/api/v1/sync/gog/items/{product_id}/match")
+def match_gog_item(
+    product_id: str, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
+):
+    row = db.get(GOGLibraryItem, (profile.id, product_id))
+    if not row:
+        raise HTTPException(404, "GOG library item not found")
+    return _manual_match(db, profile, row, payload.igdb_id)
+
+
 # Statuses that count as "finished" even without a finish date, matched case-insensitively.
 FINISHED_STATUSES = {"finished", "completed"}
 
@@ -945,7 +1071,8 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
     stores_by_game = _stores_by_game(db, profile.id)
     column_names = {c.id: c.name.strip().lower() for c in columns}
     counts: dict[int, int] = {}
-    minutes = {"Steam": 0, "PlayStation": 0}
+    minutes = {"Steam": 0, "PlayStation": 0, "GOG": 0}
+    store_games = {"Steam": 0, "PlayStation": 0, "GOG": 0}
     ratings = {star: 0 for star in range(1, 6)}
     by_year: dict[int, int] = {}
     finished = perfect = played = 0
@@ -954,6 +1081,8 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
         counts[card.column_id] = counts.get(card.column_id, 0) + 1
         stores = stores_by_game.get(card.igdb_id, [])
         total = 0
+        for platform in {store["platform"] for store in stores}:
+            store_games[platform] += 1
         for store in stores:
             value = store["playtime_forever"] or 0
             minutes[store["platform"]] += value
@@ -980,6 +1109,12 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "steam_minutes": minutes["Steam"],
             "playstation_minutes": minutes["PlayStation"],
             "played_games": played,
+        },
+        # Games per store (a game owned on two stores counts for both); GOG has no playtime.
+        "store_counts": {
+            "steam": store_games["Steam"],
+            "playstation": store_games["PlayStation"],
+            "gog": store_games["GOG"],
         },
         "finished_count": finished,
         "perfect_count": perfect,

@@ -1,8 +1,8 @@
 """Export one profile's library as a versioned JSON document or a flat CSV.
 
 Everything here is scoped to the given profile. Only library data is exported: never API keys, tokens,
-encrypted credentials or account identifiers (a Steam app id or PlayStation title id identifies a game,
-not an account). The CSV uses the columns `app.import_csv` reads (igdb_id, title, status).
+encrypted credentials or account identifiers (a Steam app id, PlayStation title id or GOG product id
+identifies a game, not an account). The CSV uses the columns `app.import_csv` reads (igdb_id, title, status).
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from .models import (
     BoardCard,
     BoardColumn,
     GameRelationship,
+    GOGLibraryItem,
     IGDBGame,
     Profile,
     PSNLibraryItem,
@@ -48,6 +49,7 @@ CSV_COLUMNS = [
     "psn_trophy_progress",
     "psn_platinum",
     "psn_plus",
+    "gog_product_id",
 ]
 
 
@@ -95,6 +97,10 @@ def _psn_out(item: PSNLibraryItem) -> dict[str, Any]:
     }
 
 
+def _gog_out(item: GOGLibraryItem) -> dict[str, Any]:
+    return {"product_id": item.product_id, "title": item.source_title}
+
+
 def build_export(db: Session, profile: Profile) -> dict[str, Any]:
     columns = db.scalars(
         select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
@@ -123,6 +129,13 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
         .order_by(PSNLibraryItem.title_id)
     ):
         psn.setdefault(p.igdb_id, []).append(_psn_out(p))
+    gog: dict[int, list[dict[str, Any]]] = {}
+    for g in db.scalars(
+        select(GOGLibraryItem)
+        .where(GOGLibraryItem.profile_id == profile.id, GOGLibraryItem.igdb_id.is_not(None))
+        .order_by(GOGLibraryItem.product_id)
+    ):
+        gog.setdefault(g.igdb_id, []).append(_gog_out(g))
     game_ids = {c.igdb_id for c in cards}
     dlc: dict[int, list[dict[str, Any]]] = {}
     if game_ids:
@@ -147,6 +160,7 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
             "added": _iso(card.created_at),
             "steam": steam.get(card.igdb_id, []),
             "playstation": psn.get(card.igdb_id, []),
+            "gog": gog.get(card.igdb_id, []),
             "dlc": dlc.get(card.igdb_id, []),
         }
         for card in cards
@@ -200,6 +214,7 @@ def export_csv(document: dict[str, Any]) -> str:
                 ),
                 "psn_platinum": "true" if any(i["platinum"] for i in psn) else "",
                 "psn_plus": "true" if any(i["ps_plus"] for i in psn) else "",
+                "gog_product_id": "|".join(g["product_id"] for g in game.get("gog", [])),
             }
         )
     return out.getvalue()

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     psn_api_url: str = "https://m.np.playstation.com"
     psn_graphql_url: str = "https://web.np.playstation.com"
     psn_profile_url: str = "https://us-prof.np.community.playstation.net"
+    # Unofficial GOG endpoints (the GOG Galaxy sign-in used by community tools).
+    gog_auth_url: str = "https://auth.gog.com"
+    gog_embed_url: str = "https://embed.gog.com"
     igdb_cache_ttl_hours: int = 168
     # Requests for a profile start a background sync of each connected store last synced longer ago than
     # this. 0 turns automatic syncing off.

@@ -8,7 +8,7 @@ from .config import get_settings
 from .models import IntegrationCredential
 from .security import decrypt_secret, encrypt_secret
 
-PLATFORMS = {"igdb", "steam", "psn"}
+PLATFORMS = {"igdb", "steam", "psn", "gog"}
 
 
 def _stored(db: Session, profile_id: int, platform: str) -> dict[str, str]:
@@ -34,8 +34,8 @@ def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, st
             "api_key": stored.get("api_key") or settings.steam_api_key,
             "steam_id": stored.get("steam_id", ""),
         }
-    if platform == "psn":
-        # Personal, so never read from the environment. Holds tokens only, never the NPSSO.
+    if platform in ("psn", "gog"):
+        # Personal, so never read from the environment. Holds tokens only, never the NPSSO or GOG code.
         return stored
     raise ValueError("Unknown integration")
 
@@ -67,6 +67,17 @@ def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def gog_status(creds: dict[str, Any]) -> dict[str, Any]:
+    """GOG refresh tokens carry no known expiry: the sign-in lasts until GOG rejects a refresh."""
+    has_token = bool(creds.get("refresh_token"))
+    needs_reconnect = has_token and bool(creds.get("needs_reconnect"))
+    return {
+        "configured": has_token and not needs_reconnect,
+        "username": creds.get("username") or None,
+        "needs_reconnect": needs_reconnect,
+    }
+
+
 def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any]) -> None:
     if platform not in PLATFORMS:
         raise ValueError("Unknown integration")
@@ -86,6 +97,7 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
     steam_id = steam.get("steam_id", "")
     return {
         "psn": psn_status(credentials_for(db, profile_id, "psn")),
+        "gog": gog_status(credentials_for(db, profile_id, "gog")),
         "igdb": {
             "configured": bool(igdb.get("client_id") and igdb.get("client_secret")),
             "shared": bool(settings.igdb_client_id and settings.igdb_client_secret),

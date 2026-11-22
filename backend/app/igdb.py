@@ -207,6 +207,7 @@ def get_games_by_ids(db: Session, profile_id: int, ids: list[int]) -> list[dict[
 
 # IGDB external_game_source ids.
 EXTERNAL_STEAM = 1
+EXTERNAL_GOG = 5
 EXTERNAL_PLAYSTATION_STORE_US = 36
 
 
