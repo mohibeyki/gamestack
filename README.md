@@ -54,6 +54,10 @@ Opening the app syncs, in the background, each connected store whose last sync i
 
 Pick a profile once and the browser opens straight into it next time; click your profile at the bottom of the sidebar to switch. Profiles are added, renamed and deleted from the picker. IGDB metadata is shared by everyone; libraries, ratings, notes, store data, sync history and credentials belong to one profile.
 
+### Importing a CSV
+
+`just import-csv games.csv --profile NAME --status Backlog` adds every row of a CSV that has an `igdb_id` column to that profile's library under the given status (matched by name, ignoring case). Metadata comes from IGDB as usual, so the profile needs IGDB credentials. Games already in the library stay where they are, rows without an IGDB id are skipped, and the command ends with a summary of what was added, skipped or failed, so it is safe to run twice. Add `--dry-run` to see the result without writing anything or contacting IGDB.
+
 ## Local development
 
 Requires `just`, Python 3, `uv` and Node with Corepack. From the project root:
