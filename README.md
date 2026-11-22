@@ -56,6 +56,10 @@ Opening the app syncs, in the background, each connected store whose last sync i
 
 Pick a profile once and the browser opens straight into it next time; click your profile at the bottom of the sidebar to switch. Profiles are added, renamed and deleted from the picker. IGDB metadata is shared by everyone; libraries, ratings, notes, store data, sync history and credentials belong to one profile.
 
+### Stats
+
+The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, average rating, games per status (using your own status names), playtime by store, your 1–5 star ratings, games finished per year and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam or PlayStation. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
+
 ### Importing a CSV
 
 `just import-csv games.csv --profile NAME --status Backlog` adds every row of a CSV that has an `igdb_id` column to that profile's library under the given status (matched by name, ignoring case). Metadata comes from IGDB as usual, so the profile needs IGDB credentials. Games already in the library stay where they are, rows without an IGDB id are skipped, and the command ends with a summary of what was added, skipped or failed, so it is safe to run twice. Add `--dry-run` to see the result without writing anything or contacting IGDB.
