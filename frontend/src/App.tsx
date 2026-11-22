@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { BarChart3, Cable, Check, Gamepad2, Library, LoaderCircle, RefreshCw, Repeat2, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
-import { api, Card, GameSummary, IntegrationStatuses, SyncRun } from './api';
+import { BarChart3, Cable, Check, Download, Gamepad2, Library, LoaderCircle, RefreshCw, Repeat2, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
+import { api, downloadExport, Card, GameSummary, IntegrationStatuses, SyncRun } from './api';
 import { ProfileGate, useProfile } from './profiles';
 import './style.css';
 import { Cover, GameDetail } from './game';
@@ -102,8 +102,27 @@ function SyncPage() {
     <section className="sync-section"><div className="section-title"><div><h2>Recent syncs</h2><p>Previous sync results.</p></div></div>
       {runs.length ? <div className="run-list">{runs.map(run => <SyncRunRow key={run.id} run={run} />)}</div> : <div className="empty-state">No syncs yet.</div>}
     </section>
+    <ExportSection />
     {modal && <IntegrationModal name={modal} onClose={() => setModal(null)} onSaved={async msg => { setModal(null); setNotice(msg); await reload(); }} />}
   </main>;
+}
+
+function ExportSection() {
+  const [busy, setBusy] = useState<'json' | 'csv' | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  async function save(format: 'json' | 'csv') {
+    setBusy(format); setMessage(null);
+    try { setMessage({ ok: true, text: `Saved ${await downloadExport(format)}.` }); }
+    catch (e) { setMessage({ ok: false, text: e instanceof Error ? e.message : 'Export failed' }); }
+    finally { setBusy(null); }
+  }
+  return <section className="sync-section"><div className="section-title"><div><h2>Export library</h2><p>Download this profile's games, statuses, ratings, notes and store progress as a backup. Connections and credentials are never included.</p></div></div>
+    <div className="export-actions">
+      <button className="button button-secondary" onClick={() => void save('json')} disabled={busy !== null}>{busy === 'json' ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} Export JSON</button>
+      <button className="button button-secondary" onClick={() => void save('csv')} disabled={busy !== null}>{busy === 'csv' ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} Export CSV</button>
+    </div>
+    {message && <div className={`notice ${message.ok ? 'notice-success' : 'notice-error'}`} role="status">{message.text}</div>}
+  </section>;
 }
 
 function SyncPanel({ store, count, busy, ready, onSync }: { store: Store; count: number; busy: boolean; ready: boolean; onSync: () => void }) {

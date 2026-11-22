@@ -100,6 +100,34 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+// The profile is chosen by a header, not a cookie or URL, so a plain link cannot be used: fetch the file
+// as a blob and click a temporary anchor to save it under the name the server suggests.
+export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
+  const profile = getProfileId();
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1/export.${format}`, { headers: profile ? { 'X-Gamestack-Profile': String(profile) } : {} });
+  } catch {
+    throw new Error(UNREACHABLE);
+  }
+  if (response.status === 401) {
+    clearProfile();
+    window.dispatchEvent(new Event(PROFILE_REQUIRED_EVENT));
+    throw new Error(PROFILE_REQUIRED);
+  }
+  if (!response.ok) throw new Error(`Export failed (${response.status} ${response.statusText})`);
+  const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? `gamestack-export.${format}`;
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
 export const api = {
   profiles: () => request<{ profiles: Profile[] }>('/api/v1/profiles'),
   createProfile: (name: string) => request<Profile>('/api/v1/profiles', { method: 'POST', body: JSON.stringify({ name }) }),
