@@ -279,3 +279,54 @@ def test_upgrade_of_an_empty_database_creates_no_profile(tmp_path):
     db_file = _legacy_db(tmp_path, with_data=False)
     with sqlite3.connect(db_file) as con:
         assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (0,)
+
+
+def test_completed_falls_back_to_owned_not_the_wishlist(factory):
+    with factory() as db:
+        profile = Profile(name="Renamer", name_key="renamer")
+        db.add(profile)
+        db.flush()
+        db.add_all(
+            [
+                BoardColumn(profile_id=profile.id, name="Wishlist", position=1024),
+                BoardColumn(profile_id=profile.id, name="Owned", position=2048),
+                BoardColumn(profile_id=profile.id, name="Done", position=3072),
+                IGDBGame(igdb_id=1, name="A", raw_data={}),
+                IGDBGame(igdb_id=2, name="B", raw_data={}),
+            ]
+        )
+        db.flush()
+        assert ensure_card(db, profile.id, db.get(IGDBGame, 1), default_column="completed").column.name == "Owned"
+        owned = db.scalar(select(BoardColumn).where(BoardColumn.name == "Owned"))
+        db.delete(owned)
+        db.flush()
+        assert ensure_card(db, profile.id, db.get(IGDBGame, 2), default_column="completed").column.name == "Wishlist"
+
+
+def test_ensure_card_survives_losing_a_race_with_another_insert(factory):
+    with factory() as db:
+        profile = Profile(name="Racer", name_key="racer")
+        db.add(profile)
+        db.flush()
+        column = BoardColumn(profile_id=profile.id, name="Owned", position=1024)
+        game = IGDBGame(igdb_id=1, name="A", raw_data={})
+        db.add_all([column, game])
+        db.flush()
+        winner = BoardCard(profile_id=profile.id, igdb_id=1, column_id=column.id, position=1024, notes="mine")
+        db.add(winner)
+        db.commit()
+        # The lookup misses the card, as it does when a concurrent sync inserts it right after the SELECT.
+        real_scalar, misses = db.scalar, []
+
+        def scalar(statement, *args, **kwargs):
+            if not misses:
+                misses.append(1)
+                return None
+            return real_scalar(statement, *args, **kwargs)
+
+        db.scalar = scalar
+        card = ensure_card(db, profile.id, game, default_column="owned")
+        assert card.id == winner.id and card.notes == "mine"
+        db.add(BoardColumn(profile_id=profile.id, name="Later", position=2048))
+        db.commit()  # the session is still usable: the failed insert did not poison the transaction
+        assert len(db.scalars(select(BoardCard)).all()) == 1

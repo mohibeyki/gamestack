@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .models import BoardCard, BoardColumn, GameRelationship, IGDBGame
@@ -62,7 +63,12 @@ def ensure_card(
     if card:
         return card
     if column is None:
-        column = column_by_name(db, profile_id, default_column) or first_column(db, profile_id)
+        column = (
+            column_by_name(db, profile_id, default_column)
+            # "Completed" is optional: a profile that renamed it gets the next best place, not the Wishlist.
+            or (column_by_name(db, profile_id, "owned") if default_column.casefold() == "completed" else None)
+            or first_column(db, profile_id)
+        )
         if not column:
             column = BoardColumn(profile_id=profile_id, name=default_column.capitalize(), position=1024)
             db.add(column)
@@ -74,8 +80,18 @@ def ensure_card(
         .limit(1)
     )
     card = BoardCard(profile_id=profile_id, igdb_id=game.igdb_id, column_id=column.id, position=(last or 0) + 1024)
-    db.add(card)
-    db.flush()  # Make the card visible to later duplicate lookups in the same transaction.
+    try:
+        # A savepoint, so losing a race against a concurrent sync only undoes this insert, not the whole run.
+        with db.begin_nested():
+            db.add(card)
+            db.flush()  # Also makes the card visible to later duplicate lookups in the same transaction.
+    except IntegrityError:
+        existing = db.scalar(
+            select(BoardCard).where(BoardCard.profile_id == profile_id, BoardCard.igdb_id == game.igdb_id)
+        )
+        if existing is None:
+            raise
+        return existing
     return card
 
 
