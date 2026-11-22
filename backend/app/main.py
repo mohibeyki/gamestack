@@ -157,7 +157,18 @@ def _store_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, A
         "title": item.source_title,
         "playtime_forever": item.playtime_forever,
         "last_played_at": item.last_played_at.isoformat() if item.last_played_at else None,
+        # Same fields as PlayStation trophies, so a cover shows one progress figure whatever the store.
+        "trophy_progress": None,
+        "platinum": False,
+        "achievements_earned": item.achievements_earned,
+        "achievements_total": item.achievements_total,
+        "perfect": False,
+        "last_trophy_at": item.last_achievement_at.isoformat() if item.last_achievement_at else None,
     }
+    if item.achievements_total:
+        earned = item.achievements_earned or 0
+        out["trophy_progress"] = min(earned * 100 // item.achievements_total, 100)
+        out["perfect"] = earned >= item.achievements_total
     if detailed:
         out["playtime_2weeks"] = item.playtime_2weeks
     return out
@@ -778,6 +789,8 @@ def steam_items(profile: Profile = Depends(active_profile), db: Session = Depend
                 "igdb_id": row.igdb_id,
                 "playtime_forever": row.playtime_forever,
                 "last_played_at": row.last_played_at.isoformat() if row.last_played_at else None,
+                "achievements_earned": row.achievements_earned,
+                "achievements_total": row.achievements_total,
             }
             for row in rows
         ]

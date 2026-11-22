@@ -107,6 +107,12 @@ class SteamLibraryItem(Base):
     playtime_forever: Mapped[int | None] = mapped_column(Integer)
     playtime_2weeks: Mapped[int | None] = mapped_column(Integer)
     last_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Achievements are NULL for games without any (or not fetched yet). They are fetched again only when
+    # the playtime differs from `achievements_playtime`, the playtime at the last successful check.
+    achievements_earned: Mapped[int | None] = mapped_column(Integer)
+    achievements_total: Mapped[int | None] = mapped_column(Integer)
+    last_achievement_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    achievements_playtime: Mapped[int | None] = mapped_column(Integer)
     raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .board import ensure_card, is_dlc, link_dlc_parent
@@ -42,6 +42,87 @@ def _steam_get(path: str, params: dict[str, Any]) -> dict[str, Any]:
         return response.json()
     except ValueError as exc:
         raise SteamError("Steam Web API returned invalid JSON") from exc
+
+
+# Games checked for achievements per sync. The rest are picked up by the next sync, most recently played first.
+ACHIEVEMENT_CALL_LIMIT = 750
+# Steam answers this when a game has no achievements (HTTP 400); anything else on a 400 is a real problem.
+NO_STATS = "no stats"
+PRIVATE_HINTS = ("not public", "private")
+
+
+def fetch_achievements(creds: dict[str, str], app_id: str) -> tuple[int, int, datetime | None] | None:
+    """(earned, total, last unlock) for one game, or None when it has no achievements.
+
+    Raises SteamError when Steam refuses (private data, rate limit, network, bad response).
+    """
+    params = {"key": creds["api_key"], "steamid": creds["steam_id"], "appid": app_id, "format": "json"}
+    try:
+        response = httpx.get(
+            f"{get_settings().steam_api_url}/ISteamUserStats/GetPlayerAchievements/v0001/", params=params, timeout=20
+        )
+    except httpx.HTTPError as exc:
+        raise SteamError("Could not reach Steam Web API") from exc
+    try:
+        stats = response.json().get("playerstats") or {}
+    except (ValueError, AttributeError):
+        stats = {}
+    message = str(stats.get("error") or "").casefold()
+    if any(hint in message for hint in PRIVATE_HINTS) or response.status_code in (401, 403):
+        raise SteamError("Steam achievement data is private; set your game details to public")
+    if response.status_code == 429:
+        raise SteamError("Steam rate-limited the achievement requests")
+    if NO_STATS in message or (response.status_code == 400 and not message):
+        return None
+    if response.status_code != 200 or stats.get("success") is False:
+        raise SteamError(f"Steam Web API returned HTTP {response.status_code} for achievements")
+    achievements = stats.get("achievements")
+    if not isinstance(achievements, list) or not achievements:
+        return None
+    unlocked = [item.get("unlocktime") for item in achievements if item.get("achieved") == 1]
+    times = [int(t) for t in unlocked if isinstance(t, int) and t > 0]
+    last = datetime.fromtimestamp(max(times), timezone.utc) if times else None
+    return sum(1 for item in achievements if item.get("achieved") == 1), len(achievements), last
+
+
+def _sync_achievements(db: Session, profile_id: int, creds: dict[str, str], counts: dict[str, int]) -> str | None:
+    """Fetch achievements for played games whose playtime changed since the last check.
+
+    Returns why the rest was skipped (private data, repeated errors), else None. Never raises: a game
+    that cannot be read keeps its old values and is retried by the next sync.
+    """
+    rows = db.scalars(
+        select(SteamLibraryItem)
+        .where(
+            SteamLibraryItem.profile_id == profile_id,
+            SteamLibraryItem.app_type != "other",
+            SteamLibraryItem.playtime_forever > 0,
+            or_(
+                SteamLibraryItem.achievements_playtime.is_(None),
+                SteamLibraryItem.achievements_playtime != SteamLibraryItem.playtime_forever,
+            ),
+        )
+        .order_by(SteamLibraryItem.last_played_at.desc(), SteamLibraryItem.app_id)
+        .limit(ACHIEVEMENT_CALL_LIMIT)
+    ).all()
+    failures = 0
+    for row in rows:
+        try:
+            found = fetch_achievements(creds, row.app_id)
+        except SteamError as exc:
+            counts["achievements_failed"] += 1
+            failures += 1
+            logger.warning("Steam achievements for app %s skipped: %s", row.app_id, exc)
+            # Private data applies to the whole profile; repeated failures mean Steam is not answering.
+            if "private" in str(exc) or failures >= 3:
+                return str(exc)
+            continue
+        failures = 0
+        row.achievements_earned, row.achievements_total, row.last_achievement_at = found or (None, None, None)
+        row.achievements_playtime = row.playtime_forever
+        counts["achievements_checked"] += 1
+        db.commit()
+    return None
 
 
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
@@ -153,8 +234,10 @@ def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDB
     row.igdb_id = game.igdb_id
     row.match_method = match_method
     row.app_type = "dlc" if is_dlc(game) else "game"
-    # Steam-owned games land in Owned. An existing card keeps the user's placement.
-    ensure_card(db, profile_id, game, default_column="owned")
+    # Steam-owned games land in Owned, or in Completed with every achievement earned. An existing card
+    # keeps the user's placement.
+    finished = bool(row.achievements_total) and (row.achievements_earned or 0) >= row.achievements_total
+    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned")
     link_dlc_parent(db, game)
 
 
@@ -174,7 +257,10 @@ def run_sync(db: Session, run_id: int) -> None:
         "igdb_lookup_errors": 0,
         "unmatched": 0,
         "removed": 0,
+        "achievements_checked": 0,
+        "achievements_failed": 0,
     }
+    skipped: list[dict[str, str]] = []
     try:
         creds = credentials_for(db, profile_id, "steam")
         if not creds.get("api_key") or not creds.get("steam_id"):
@@ -184,6 +270,11 @@ def run_sync(db: Session, run_id: int) -> None:
         current = _store_source_rows(db, profile_id, apps)
         counts["steam_items"] = len(current)
         db.commit()
+
+        # Before matching, so a newly matched game with every achievement can go to Completed.
+        reason = _sync_achievements(db, profile_id, creds, counts)
+        if reason:
+            skipped.append({"source": "achievements", "error": reason})
 
         existing_rows = {
             row.app_id: row
@@ -254,7 +345,7 @@ def run_sync(db: Session, run_id: int) -> None:
             ).all()
         )
         run.status = "completed"
-        run.summary = {**counts, "steam_reported_count": reported_count}
+        run.summary = {**counts, "steam_reported_count": reported_count, "skipped_sources": skipped}
         run.finished_at = utcnow()
         db.commit()
     except Exception as exc:
@@ -266,6 +357,6 @@ def run_sync(db: Session, run_id: int) -> None:
             run.error_message = (
                 str(exc) if isinstance(exc, (IGDBError, SteamError)) else "Sync failed unexpectedly; check server logs."
             )
-            run.summary = counts
+            run.summary = {**counts, "skipped_sources": skipped}
             run.finished_at = utcnow()
             db.commit()
