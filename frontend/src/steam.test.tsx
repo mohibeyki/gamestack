@@ -38,7 +38,7 @@ describe('Steam achievements', () => {
     await screen.findByRole('button', { name: 'Hades' });
     expect(screen.getByText('50%', { exact: false }).textContent).toBe('50%');
     expect(screen.getByText('100%', { selector: '.tile-meta *' }).textContent).toBe('100%');
-    expect(screen.getAllByTitle('All Steam achievements earned')).toHaveLength(1);
+    expect(screen.getAllByTitle('Every trophy or achievement earned')).toHaveLength(1);
     expect(screen.queryByTitle('Platinum trophy earned')).toBeNull();
   });
 

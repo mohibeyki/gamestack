@@ -11,7 +11,6 @@ import StatsPage from './stats';
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
 type Store = 'steam' | 'psn' | 'gog';
 const STORE_NAME: Record<Store, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG' };
-const GOG_LOGIN_URL = 'https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2';
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
 // Polls one in-flight sync run until it finishes; there is at most one poller per store.
@@ -120,7 +119,7 @@ function ExportSection() {
     catch (e) { setMessage({ ok: false, text: e instanceof Error ? e.message : 'Export failed' }); }
     finally { setBusy(null); }
   }
-  return <section className="sync-section"><div className="section-title"><div><h2>Export library</h2><p>Download this profile's games, statuses, ratings, notes and store progress as a backup. Connections and credentials are never included.</p></div></div>
+  return <section className="sync-section"><div className="section-title"><div><h2>Export library</h2><p>Download this profile's games, statuses, ratings, notes and store progress as a portable copy (not a full backup). Connections and credentials are never included.</p></div></div>
     <div className="export-actions">
       <button className="button button-secondary" onClick={() => void save('json')} disabled={busy !== null}>{busy === 'json' ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} Export JSON</button>
       <button className="button button-secondary" onClick={() => void save('csv')} disabled={busy !== null}>{busy === 'csv' ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} Export CSV</button>
@@ -184,7 +183,8 @@ function GOGModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [configured, setConfigured] = useState(false);
-  useEffect(() => { api.integrations().then(s => setConfigured(!!s.gog?.configured)).catch(() => undefined); }, []);
+  const [loginUrl, setLoginUrl] = useState<string | null>(null);
+  useEffect(() => { api.integrations().then(s => { setConfigured(!!s.gog?.configured); setLoginUrl(s.gog?.login_url ?? null); }).catch(() => undefined); }, []);
   async function connect() {
     if (!code.trim()) { setError('Paste the code or the redirect URL first.'); return; }
     setBusy(true); setError(''); setMessage('');
@@ -207,7 +207,7 @@ function GOGModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect GOG</h2>
     <p className="modal-intro">GOG has no public API for apps, so you sign in on GOG's own page and hand Gamestack the one-time code it ends with.</p>
     <ol className="help-text">
-      <li>Open <a href={GOG_LOGIN_URL} target="_blank" rel="noreferrer">the GOG sign-in page</a> and log in.</li>
+      <li>Open {loginUrl ? <a href={loginUrl} target="_blank" rel="noreferrer">the GOG sign-in page</a> : 'the GOG sign-in page'} and log in.</li>
       <li>You land on a mostly blank page. Copy its address (or just the value after <code>code=</code>).</li>
       <li>Paste it below.</li>
     </ol>

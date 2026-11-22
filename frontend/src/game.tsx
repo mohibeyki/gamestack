@@ -18,7 +18,8 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
       {item.owned && <span className="pill">Owned</span>}
       {item.ps_plus && <span className="pill">PS Plus</span>}
       {item.trophy_progress != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />{item.trophy_progress}%</span>}
-      {item.platinum && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />Platinum</span>}
+      {item.platinum ? <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />Platinum</span>
+        : item.perfect && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />100%</span>}
     </div>}
     {gog && <div className="store-tags"><span className="pill">Owned</span></div>}
     {!psn && item.achievements_total ? <div className="store-tags">

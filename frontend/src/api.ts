@@ -27,10 +27,11 @@ export type Card = {
   dlc: DLC[];
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
-export type Board = { columns: Column[] };
+// syncing: the stores (steam, psn, gog) with a sync queued or running right now.
+export type Board = { columns: Column[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
-export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean } };
+export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string } };
 export type Stats = {
   game_count: number;
   column_counts: { id: number; name: string; count: number }[];
@@ -126,7 +127,8 @@ export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Some browsers start the download after click() returns, so the URL must outlive it.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return filename;
 }
 

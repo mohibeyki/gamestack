@@ -12,7 +12,7 @@ const stats: Stats = {
   finished_count: 3,
   perfect_count: 2,
   ratings: { average: 4.25, rated: 4, unrated: 8, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: stars === 4 ? 3 : stars === 5 ? 1 : 0 })) },
-  finished_by_year: [{ year: 2022, count: 1 }, { year: 2023, count: 0 }, { year: 2024, count: 2 }],
+  finished_by_year: [{ year: 2001, count: 1 }, { year: 2024, count: 2 }],
   top_played: [{ igdb_id: 7, name: 'Hades', cover_url: null, minutes: 3000 }],
 };
 const empty: Stats = {
@@ -63,7 +63,9 @@ describe('Stats page', () => {
     expect(perStore.getByText('GOG')).toBeTruthy();
     expect(within(perStore.getByText('GOG').closest('li') as HTMLElement).getByText('2')).toBeTruthy();
     expect(within(screen.getByLabelText('Rating distribution')).getAllByRole('listitem')).toHaveLength(5);
-    expect(within(screen.getByLabelText('Finished per year')).getByText('2023')).toBeTruthy();
+    const years = within(screen.getByLabelText('Finished per year'));
+    expect(years.getAllByRole('listitem').map(item => item.querySelector('.year-label')?.textContent)).toEqual(['2001', '2024']); // only years with data
+    expect(years.getByText('2024')).toBeTruthy();
     expect(screen.getByText('8 unrated')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Hades/ }).getAttribute('href')).toBe('/games/7');
   });

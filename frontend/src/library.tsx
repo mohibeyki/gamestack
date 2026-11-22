@@ -22,7 +22,7 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: 'rating', label: 'My rating' },
 ];
 const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[] = [
-  { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 },
+  { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 }, // unknown playtime is not unplayed
   { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
   { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
   { key: 'gog', label: 'GOG', test: card => card.stores.some(store => store.platform === 'GOG') },
@@ -35,8 +35,8 @@ type Entry = { card: Card; column: Column };
 const REAUTH_DAYS = 7;
 
 function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
-// Platinum trophy on PlayStation, or every achievement on Steam.
-function isCompleted(card: Card): boolean { return card.stores.some(store => store.platinum || store.perfect); }
+// Every trophy or achievement earned, as the server computes it for each store (a PlayStation platinum or 100%, every Steam achievement).
+function isCompleted(card: Card): boolean { return card.stores.some(store => store.perfect); }
 function trophyProgress(card: Card): number | null {
   const values = card.stores.map(store => store.trophy_progress).filter((value): value is number => value != null);
   return values.length ? Math.max(...values) : null;
@@ -68,14 +68,21 @@ export function storeLabel(card: Card): string {
   return names[0] ?? (card.stores.length > 0 ? 'Store' : 'Library');
 }
 
-export function hoursPlayed(card: Card): number {
-  return card.stores.reduce((sum, item) => sum + (item.playtime_forever ?? 0), 0) / 60;
+// Hours across stores, or null when no store reports playtime (GOG never does; a trophy-only PlayStation title may not):
+// that is unknown, not "unplayed".
+export function hoursPlayed(card: Card): number | null {
+  const known = card.stores.map(item => item.playtime_forever).filter((minutes): minutes is number => minutes != null);
+  return known.length ? known.reduce((sum, minutes) => sum + minutes, 0) / 60 : null;
 }
 function lastPlayed(card: Card): number {
   return Math.max(0, ...card.stores.map(item => (item.last_played_at ? Date.parse(item.last_played_at) || 0 : 0)));
 }
 function formatHours(hours: number): string {
   return hours === 0 ? '' : hours < 10 ? `${hours.toFixed(1)}h` : `${Math.round(hours)}h`;
+}
+// "Steam", "Steam and GOG", "Steam, PlayStation and GOG".
+export function joinList(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 function hueOf(text: string): number {
   let hash = 0;
@@ -86,7 +93,7 @@ function sortEntries(entries: Entry[], sort: SortKey): Entry[] {
   const by: Record<SortKey, (a: Entry, b: Entry) => number> = {
     manual: () => 0,
     title: (a, b) => a.card.game.name.localeCompare(b.card.game.name),
-    played: (a, b) => hoursPlayed(b.card) - hoursPlayed(a.card),
+    played: (a, b) => (hoursPlayed(b.card) ?? -1) - (hoursPlayed(a.card) ?? -1), // unknown playtime last
     recent: (a, b) => lastPlayed(b.card) - lastPlayed(a.card),
     release: (a, b) => (b.card.game.release_date ?? '').localeCompare(a.card.game.release_date ?? ''),
     rating: (a, b) => (b.card.user_rating ?? -1) - (a.card.user_rating ?? -1),
@@ -109,7 +116,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
   const hours = hoursPlayed(card);
   const cover = coverOf(card);
   const platinum = psnStores(card).some(store => store.platinum);
-  const perfect = !platinum && card.stores.some(store => store.perfect);
+  const perfect = !platinum && isCompleted(card);
   const psPlus = psnStores(card).some(store => store.ps_plus);
   const trophies = trophyProgress(card);
   const hue = hueOf(card.game.name);
@@ -121,7 +128,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
       </button>
       {(platinum || perfect || psPlus) && <span className="tile-badges">
         {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">Platinum</span></span>}
-        {perfect && <span className="tile-badge is-platinum" title="All Steam achievements earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">100%</span></span>}
+        {perfect && <span className="tile-badge is-platinum" title="Every trophy or achievement earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">100%</span></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
       </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}
@@ -135,7 +142,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
       <div className="tile-name" title={card.game.name}>{card.game.name}</div>
       {!compact && <div className="tile-meta">
         <span>{trophies != null ? <><Trophy size={11} aria-label="Trophy progress" />{trophies}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>
-        <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours > 0 ? `${formatHours(hours)} played` : card.stores.length > 0 ? 'Unplayed' : '—'}</span>
+        <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours == null ? '—' : hours > 0 ? `${formatHours(hours)} played` : 'Unplayed'}</span>
       </div>}
       {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}
     </div>
@@ -215,26 +222,17 @@ export default function LibraryPage() {
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
-  // Opening the app can start a background store sync (the server does it once a day). While one runs,
-  // show it and reload the library when it finishes so new playtime and games appear.
-  const [syncing, setSyncing] = useState<string[]>([]);
+  // Opening the app can start a background store sync (the server does it once a day) and the board says which
+  // stores are syncing, including ones that very request queued. While any is, show it and keep reloading:
+  // the reload that reports none left already carries the new playtime and games.
+  const syncingStores = board?.syncing ?? [];
+  const isSyncing = syncingStores.length > 0;
   useEffect(() => {
-    let stopped = false;
-    let timer: number | undefined;
-    let sawActive = false;
-    const check = async () => {
-      try {
-        const { runs } = await api.syncRuns();
-        if (stopped) return;
-        const active = (runs ?? []).filter(run => run.status === 'queued' || run.status === 'running');
-        setSyncing([...new Set(active.map(run => STORE_NAMES[run.platform] ?? run.platform))]);
-        if (active.length) { sawActive = true; timer = window.setTimeout(() => void check(), SYNC_POLL_MS); }
-        else if (sawActive) { sawActive = false; void refresh(); }
-      } catch { /* the indicator is optional */ }
-    };
-    void check();
-    return () => { stopped = true; window.clearTimeout(timer); };
-  }, [refresh]);
+    if (!isSyncing) return;
+    const timer = window.setInterval(() => void refresh(), SYNC_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [isSyncing, refresh]);
+  const syncing = syncingStores.map(store => STORE_NAMES[store] ?? store);
 
   // A PlayStation sign-in that is about to expire (or already has) is worth a nudge; the notice is optional.
   const [psnNotice, setPsnNotice] = useState<string | null>(null);
@@ -286,7 +284,7 @@ export default function LibraryPage() {
     if (!board) return;
     const previous = board;
     // Show the move straight away; the server answer replaces it.
-    setBoard({ columns: board.columns.map(column => column.id === target.id
+    setBoard({ ...board, columns: board.columns.map(column => column.id === target.id
       ? { ...column, cards: [...column.cards.filter(item => item.id !== card.id), card] }
       : { ...column, cards: column.cards.filter(item => item.id !== card.id) }) });
     try { await api.moveCard(card.id, target.id, null); await refresh(); }
@@ -311,7 +309,7 @@ export default function LibraryPage() {
   const heading = activeColumn?.name ?? 'All games';
   return <main className="page library-page">
     <div className="library-head">
-      <div><h1>Library</h1><p className="subheading">{total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status"><LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {syncing.join(' and ')}…</span>}</p></div>
+      <div><h1>Library</h1><p className="subheading">{total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status"><LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {joinList(syncing)}…</span>}</p></div>
       <div className="page-actions"><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
     </div>
 

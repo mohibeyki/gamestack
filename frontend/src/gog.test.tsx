@@ -6,12 +6,13 @@ const card = (id: number, name: string, stores: unknown[]) => ({ id, igdb_id: id
 const store = (platform: string, extra: object = {}) => ({ platform, app_id: 'x', title: 'x', playtime_forever: platform === 'GOG' ? null : 60, last_played_at: null, ...extra });
 const board = { columns: [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Hades', [store('Steam')]), card(2, 'Witcher', [store('GOG')]), card(3, 'Celeste', [store('Steam'), store('PlayStation'), store('GOG')]), card(4, 'Zelda', []), card(5, 'Art Only', [store('GOG', { image_url: 'https://images.gog.test/art.jpg' })])] }] };
 
-let gog: { configured: boolean; username: string | null; needs_reconnect?: boolean };
+const LOGIN_URL = 'https://auth.example.test/auth?client_id=1&response_type=code';
+let gog: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string };
 let calls: { url: string; method: string; body?: string }[];
 let runList: unknown[];
 
 beforeEach(() => {
-  gog = { configured: true, username: 'galaxy_fan' };
+  gog = { configured: true, username: 'galaxy_fan', login_url: LOGIN_URL };
   calls = []; runList = [
     { id: 3, platform: 'gog', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { gog_items: 6, already_matched: 1, matched_by_gog_id: 2, matched_by_title: 1, unmatched: 1, removed: 0, other_items: 1 } },
   ];
@@ -79,11 +80,12 @@ describe('GOG sync page', () => {
   });
 
   it('connects with a pasted code or URL (saved then tested), and disconnects', async () => {
-    gog = { configured: false, username: null };
+    gog = { configured: false, username: null, login_url: LOGIN_URL };
     render(<App />);
     await screen.findByText('Mystery Game');
     fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[3]);
-    expect(screen.getByRole('link', { name: 'the GOG sign-in page' }).getAttribute('href')).toBe('https://auth.gog.com/auth?client_id=46899977096215655&redirect_uri=https%3A%2F%2Fembed.gog.com%2Fon_login_success%3Forigin%3Dclient&response_type=code&layout=client2');
+    // The link comes from the server (so GOG_AUTH_URL overrides apply), not from a copy in the bundle.
+    expect((await screen.findByRole('link', { name: 'the GOG sign-in page' })).getAttribute('href')).toBe(LOGIN_URL);
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
     const url = 'https://embed.gog.com/on_login_success?origin=client&code=abc123';
     fireEvent.change(screen.getByLabelText('Code or redirect URL'), { target: { value: url } });
