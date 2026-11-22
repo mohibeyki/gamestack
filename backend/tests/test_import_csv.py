@@ -133,3 +133,52 @@ def test_unknown_or_missing_status_is_an_error_before_anything_is_added(setup, t
     with factory() as db:
         with pytest.raises(import_csv.CSVImportError, match="no status column"):
             import_csv.import_rows(db, db.get(Profile, 1), None, import_csv.read_rows(plain))
+
+
+def test_formula_guarded_status_names_still_match(setup, tmp_path):
+    factory, _, _ = setup
+    with factory() as db:
+        db.add(BoardColumn(profile_id=1, name="=Odd", position=90000))
+        db.add(BoardColumn(profile_id=1, name="'Quoted", position=90001))
+        db.commit()
+    path = tmp_path / "export.csv"
+    path.write_text("igdb_id,title,status\n1,Alpha,'=Odd\n2,Beta,'Quoted\n")
+    with factory() as db:
+        profile = import_csv.find_profile(db, "me")
+        summary = import_csv.import_rows(db, profile, None, import_csv.read_rows(path))
+        assert summary.failed == [] and len(summary.added) == 2
+        placed = {c.igdb_id: c.column.name for c in db.scalars(select(BoardCard))}
+    assert placed == {1: "=Odd", 2: "'Quoted"}  # only a quote before a formula character is undone
+
+
+def test_a_failed_row_does_not_hide_a_later_duplicate(setup, tmp_path, monkeypatch):
+    factory, _, _ = setup
+    attempts = []
+
+    def flaky(db, profile_id, igdb_id):
+        attempts.append(igdb_id)
+        if len(attempts) == 1:
+            raise igdb.IGDBError("IGDB is down")
+        return IGDBGame(igdb_id=igdb_id, name="Alpha", raw_data={})
+
+    monkeypatch.setattr(import_csv, "add_game_by_id", flaky)
+    path = tmp_path / "dup.csv"
+    path.write_text("igdb_id,title,status\n1,Alpha,Owned\n1,Alpha again,Owned\n")
+    with factory() as db:
+        profile = import_csv.find_profile(db, "me")
+        summary = import_csv.import_rows(db, profile, None, import_csv.read_rows(path))
+    assert attempts == [1, 1] and len(summary.failed) == 1 and len(summary.added) == 1 and summary.existing == []
+
+
+def test_unmigrated_database_says_to_run_migrations(tmp_path, monkeypatch, capsys):
+    from sqlalchemy.exc import OperationalError
+
+    def broken(*_):
+        raise OperationalError("SELECT", {}, Exception("no such table: profiles"))
+
+    path = tmp_path / "games.csv"
+    path.write_text("igdb_id,title,status\n1,Alpha,Owned\n")
+    monkeypatch.setattr(import_csv, "find_profile", broken)
+    assert import_csv.main([str(path), "--profile", "me"]) == 2
+    err = capsys.readouterr().err
+    assert "Run migrations first" in err and "Traceback" not in err

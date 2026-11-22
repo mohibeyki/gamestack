@@ -196,7 +196,7 @@ def export_csv(document: dict[str, Any]) -> str:
             {
                 "igdb_id": game["igdb_id"],
                 "title": _text(game["title"]),
-                "status": game["status"] or "",
+                "status": _text(game["status"]),
                 "position": game["position"],
                 "rating": game["rating"] if game["rating"] is not None else "",
                 "finish_date": game["finish_date"] or "",

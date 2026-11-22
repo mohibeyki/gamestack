@@ -182,3 +182,30 @@ def test_csv_round_trips_into_import_csv(client, session_factory, monkeypatch, t
         by_position = sorted(cards, key=lambda c: c.position)
         assert [c.igdb_id for c in by_position if c.column.name == "Backlog"] == [1, 3]
     assert placed == {1: "Backlog", 2: "Done", 3: "Backlog"}
+
+
+def test_csv_status_is_formula_guarded_and_round_trips(client, session_factory, monkeypatch, tmp_path):
+    with session_factory() as db:
+        me, (evil, plain) = make_profile(db, "Evil", ("=HYPERLINK(1)", "-Later"))
+        add_card(db, me, evil, 1, "Alpha")
+        add_card(db, me, plain, 2, "Beta")
+        target, _ = make_profile(db, "Target", ("=HYPERLINK(1)", "-Later"))
+        db.commit()
+        me_id, target_id = me.id, target.id
+    text = client.get("/api/v1/export.csv", headers={HEADER: str(me_id)}).text
+    rows = list(csv.DictReader(io.StringIO(text)))
+    assert [r["status"] for r in rows] == ["'=HYPERLINK(1)", "'-Later"]
+    path = tmp_path / "export.csv"
+    path.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(
+        igdb,
+        "get_games_by_ids",
+        lambda db, profile_id, ids: [{"id": i, "name": f"Game {i}", "slug": f"g{i}", "game_type": 0} for i in ids],
+    )
+    with session_factory() as db:
+        summary = import_csv.import_rows(db, db.get(Profile, target_id), None, import_csv.read_rows(path))
+        assert summary.failed == [] and len(summary.added) == 2
+        placed = {
+            c.igdb_id: c.column.name for c in db.scalars(select(BoardCard).where(BoardCard.profile_id == target_id))
+        }
+    assert placed == {1: "=HYPERLINK(1)", 2: "-Later"}

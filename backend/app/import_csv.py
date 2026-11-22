@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from .board import ensure_card, is_dlc
@@ -71,6 +72,11 @@ def find_status(db: Session, profile: Profile, name: str) -> BoardColumn:
     )
 
 
+def _unescape_status(name: str) -> str:
+    """Undo the export's formula guard: "'=x" was written for "=x" so spreadsheets do not evaluate it."""
+    return name[1:] if name[:1] == "'" and name[1:2] in ("=", "+", "-", "@") else name
+
+
 def row_columns(db: Session, profile: Profile, rows: list[dict[str, str]]) -> list[BoardColumn | None]:
     """The status of every row from its `status` column. Raises, listing them all, if any is unknown or empty."""
     columns = {
@@ -88,7 +94,7 @@ def row_columns(db: Session, profile: Profile, rows: list[dict[str, str]]) -> li
             resolved.append(None)  # skipped later, whatever its status
             continue
         name = (row.get("status") or "").strip()
-        column = columns.get(name.casefold())
+        column = columns.get(name.casefold()) or columns.get(_unescape_status(name).casefold())
         if column is None:
             bad.append(repr(name) if name else "(empty)")
         resolved.append(column)
@@ -125,8 +131,8 @@ def import_rows(
         if in_library:
             summary.existing.append(label)
             continue
-        seen.add(igdb_id)
         if dry_run:
+            seen.add(igdb_id)
             summary.added.append(label)
             continue
         try:
@@ -136,6 +142,7 @@ def import_rows(
                 continue
             ensure_card(db, profile.id, game, target.id)
             db.commit()
+            seen.add(igdb_id)  # only after it worked, so a duplicate row can still retry a failed one
         except IGDBError as exc:
             db.rollback()
             summary.failed.append(f"{label}: {exc}")
@@ -185,6 +192,9 @@ def main(argv: list[str] | None = None) -> int:
             summary = import_rows(db, profile, column, rows, args.dry_run)
     except CSVImportError as exc:
         print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    except OperationalError as exc:
+        print(f"Error: the database is not ready ({exc.orig}). Run migrations first (`just migrate`).", file=sys.stderr)
         return 2
     _report(summary, column, args.dry_run)
     return 1 if summary.failed else 0
