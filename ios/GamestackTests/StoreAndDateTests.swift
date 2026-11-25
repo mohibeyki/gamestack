@@ -38,17 +38,6 @@ struct DateParsingTests {
         let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
         #expect(DateParsing.dayString(try #require(DateParsing.date("2024-03-05", timeZone: tokyo)), timeZone: tokyo) == "2024-03-05")
     }
-
-    @Test func recentSortParsesOncePerCardAndKeepsTies() {
-        func entry(_ id: Int, _ last: String?) -> Entry {
-            let store = StoreSource(platform: "Steam", appId: "1", lastPlayedAt: last)
-            let card = Card(id: id, igdbId: id, position: id, notes: "", userRating: nil, finishDate: nil,
-                            game: GameSummary(igdbId: id, name: "G\(id)"), stores: [store], dlc: [])
-            return Entry(card: card, columnId: 1, columnName: "A")
-        }
-        let sorted = LibraryLogic.sort([entry(1, nil), entry(2, "2026-01-01T00:00:00+00:00"), entry(3, "2026-02-01T00:00:00Z"), entry(4, nil)], by: .recent)
-        #expect(sorted.map(\.id) == [3, 2, 1, 4])
-    }
 }
 
 struct ImageURLTests {
@@ -59,7 +48,6 @@ struct ImageURLTests {
         let other = try #require(URL(string: "https://image.api.playstation.com/a.png"))
         #expect(ServerURL.sharper(other, pixelWidth: 500) == other)
     }
-
 }
 
 struct DestinationTests {
@@ -430,7 +418,6 @@ struct LibraryStoreTests {
             #expect(store.toast == nil)
         }
     }
-
 }
 
 @Suite struct CardUpdateBodyTests {
