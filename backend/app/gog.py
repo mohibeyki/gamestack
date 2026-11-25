@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -31,6 +31,7 @@ from .igdb import (
 from .integrations import GOG_CLIENT_ID, credentials_for, gog_redirect_uri, gog_status, save_credentials
 from .matching import match_by_title
 from .models import GOGLibraryItem, IGDBGame, utcnow
+from .oauth import access_token, refresh_name
 from .runs import count_rows, remove_absent, run_job, unmatched_games
 from .util import https_url
 
@@ -41,7 +42,6 @@ logger = logging.getLogger(__name__)
 CLIENT_ID = GOG_CLIENT_ID
 CLIENT_SECRET = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9"
 MAX_PAGES = 100
-REFRESH_MARGIN = timedelta(seconds=60)
 EXPIRED = "Your GOG sign-in has expired. Reconnect GOG in the Sync tab."
 
 
@@ -82,14 +82,6 @@ def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
         return httpx.request(method, url, timeout=45, **kwargs)
     except httpx.HTTPError as exc:
         raise GOGError("Could not reach GOG") from exc
-
-
-def _parse_time(value: Any) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(str(value))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
 def _error_code(response: httpx.Response) -> str:
@@ -172,38 +164,19 @@ def _access_token(db: Session, profile_id: int) -> str:
     creds = credentials_for(db, profile_id, "gog")
     if not gog_status(creds)["configured"]:
         raise GOGError("Connect GOG first")
-    expires = _parse_time(creds.get("access_expires_at"))
-    if creds.get("access_token") and expires and expires - REFRESH_MARGIN > utcnow():
-        return creds["access_token"]
-    try:
-        body = _token_request({"grant_type": "refresh_token", "refresh_token": creds["refresh_token"]})
-    except GOGAuthError:
-        # Re-read first: a concurrent sync may have refreshed successfully, and that must not be overwritten.
-        latest = credentials_for(db, profile_id, "gog")
-        if latest.get("refresh_token") != creds["refresh_token"]:
-            if latest.get("access_token"):
-                return latest["access_token"]
-        else:
-            _flag_reconnect(db, profile_id, latest)
-        raise
-    payload = _token_payload(body, creds.get("username"))
-    payload["user_id"] = payload["user_id"] or creds.get("user_id", "")
-    save_credentials(db, profile_id, "gog", payload)
-    return payload["access_token"]
 
+    def refresh(stored: dict[str, Any]) -> dict[str, Any]:
+        body = _token_request({"grant_type": "refresh_token", "refresh_token": stored["refresh_token"]})
+        payload = _token_payload(body, stored.get("username"))
+        payload["user_id"] = payload["user_id"] or stored.get("user_id", "")
+        return payload
 
-def _flag_reconnect(db: Session, profile_id: int, creds: dict[str, Any]) -> None:
-    """Remember that GOG rejected the sign-in, so the UI asks to reconnect and auto-sync stops trying."""
-    save_credentials(db, profile_id, "gog", {**creds, "needs_reconnect": True})
+    return access_token(db, profile_id, "gog", creds, refresh, GOGAuthError)
 
 
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
     token = _access_token(db, profile_id)
-    creds = credentials_for(db, profile_id, "gog")
-    username = _fetch_username(token) or creds.get("username")
-    if username != creds.get("username"):
-        save_credentials(db, profile_id, "gog", {**creds, "username": username})
-    return {"connected": True, "username": username}
+    return {"connected": True, "username": refresh_name(db, profile_id, "gog", "username", token, _fetch_username)}
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -359,14 +332,7 @@ def _sync(
     _skipped: list[dict[str, str]],
     beat: Callable[[], None],
 ) -> dict[str, Any]:
-    token = _access_token(db, profile_id)
-    try:
-        products, reported_count = fetch_owned(token)
-    except GOGAuthError:
-        latest = credentials_for(db, profile_id, "gog")
-        if latest.get("access_token") == token:  # not already replaced by a concurrent refresh
-            _flag_reconnect(db, profile_id, latest)
-        raise
+    products, reported_count = fetch_owned(_access_token(db, profile_id))
     # Only reconcile once the complete list has been received and validated.
     current = _store_rows(db, profile_id, products)
     counts["gog_items"] = len(current)

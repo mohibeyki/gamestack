@@ -589,7 +589,7 @@ def test_resync_keeps_what_the_user_classified(client, factory, fake, monkeypatc
     assert [i["product_id"] for i in client.get("/api/v1/sync/gog/unmatched", headers=h).json()["items"]] == ["9"]
 
 
-def test_a_rejected_library_request_flags_reconnect(client, factory, fake, monkeypatch):
+def test_a_rejected_library_request_fails_the_run(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
     connect(client, h)
     fake.products = [product(1, "Alpha")]
@@ -597,7 +597,6 @@ def test_a_rejected_library_request_flags_reconnect(client, factory, fake, monke
     fake.library_status = 401
     status, _, error = run_sync(client, factory, h)
     assert status == "failed" and error == gog.EXPIRED
-    assert client.get("/api/v1/integrations", headers=h).json()["gog"]["needs_reconnect"] is True
 
 
 def test_a_transient_refresh_failure_does_not_flag_reconnect(client, factory, fake):

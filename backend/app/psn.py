@@ -12,7 +12,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -33,8 +33,9 @@ from .igdb import (
 from .integrations import credentials_for, psn_status, save_credentials
 from .matching import clean_title, match_by_title, normalized_title
 from .models import Achievement, IGDBGame, PSNLibraryItem, utcnow
+from .oauth import access_token, refresh_name
 from .runs import count_rows, remove_absent, run_job
-from .util import clip, split_list
+from .util import clip, parse_time, split_list
 
 logger = logging.getLogger(__name__)
 
@@ -45,13 +46,16 @@ BASIC_AUTH = "Basic MDk1MTUxNTktNzIzNy00MzcwLTliNDAtMzgwNmU2N2MwODkxOnVjUGprYTV0
 CATEGORIES = "ps4_game,ps5_native_game"
 PAGE_SIZE = 200
 MAX_PAGES = 100
-REFRESH_MARGIN = timedelta(seconds=60)
 PLATFORM_BY_CATEGORY = {"ps4_game": "PS4", "ps5_native_game": "PS5"}
 EXPIRED = "Your PlayStation sign-in has expired. Reconnect PlayStation in the Sync tab."
 
 
 class PSNError(RuntimeError):
     """A message that is safe to show to the user."""
+
+
+class PSNAuthError(PSNError):
+    """Sony rejected the stored sign-in itself, as opposed to a transient failure."""
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -89,16 +93,6 @@ def parse_duration_minutes(value: Any) -> int:
     return int(days * 1440 + hours * 60 + minutes + seconds // 60)
 
 
-def _parse_time(value: Any) -> datetime | None:
-    if not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 # ---------------------------------------------------------------------------------------------------
 # authentication
 
@@ -131,7 +125,7 @@ def _token_payload(body: dict[str, Any], online_id: str | None) -> dict[str, Any
 def _token_request(data: dict[str, str]) -> dict[str, Any]:
     response = _request("POST", _token_url(), data=data, headers={"Authorization": BASIC_AUTH})
     if response.status_code in (400, 401):
-        raise PSNError(EXPIRED)
+        raise PSNAuthError(EXPIRED)
     if response.status_code != 200:
         raise PSNError(f"PlayStation sign-in returned HTTP {response.status_code}")
     try:
@@ -166,11 +160,9 @@ def _exchange_npsso(npsso: str) -> dict[str, Any]:
         return _token_request(
             {"code": code, "redirect_uri": REDIRECT_URI, "grant_type": "authorization_code", "token_format": "jwt"}
         )
-    except PSNError as exc:
+    except PSNAuthError as exc:
         # The code was just minted, so a 400 here is not "your sign-in expired".
-        if str(exc) == EXPIRED:
-            raise rejected from exc
-        raise
+        raise rejected from exc
 
 
 def _fetch_online_id(access_token: str) -> str | None:
@@ -204,35 +196,24 @@ def _access_token(db: Session, profile_id: int) -> str:
     creds = credentials_for(db, profile_id, "psn")
     if not psn_status(creds)["configured"]:
         raise PSNError("Connect PlayStation first")
-    expires = _parse_time(creds.get("access_expires_at"))
-    if creds.get("access_token") and expires and expires - REFRESH_MARGIN > utcnow():
-        return creds["access_token"]
-    try:
+
+    def refresh(stored: dict[str, Any]) -> dict[str, Any]:
         body = _token_request(
             {
-                "refresh_token": creds["refresh_token"],
+                "refresh_token": stored["refresh_token"],
                 "grant_type": "refresh_token",
                 "scope": SCOPE,
                 "token_format": "jwt",
             }
         )
-    except PSNError as exc:
-        if str(exc) == EXPIRED:
-            # Remember it, so the UI asks to reconnect and the daily auto-sync stops trying.
-            save_credentials(db, profile_id, "psn", {**creds, "needs_reconnect": True})
-        raise
-    payload = _token_payload(body, creds.get("online_id"))
-    save_credentials(db, profile_id, "psn", payload)
-    return payload["access_token"]
+        return _token_payload(body, stored.get("online_id"))
+
+    return access_token(db, profile_id, "psn", creds, refresh, PSNAuthError)
 
 
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
     token = _access_token(db, profile_id)
-    creds = credentials_for(db, profile_id, "psn")
-    online_id = _fetch_online_id(token) or creds.get("online_id")
-    if online_id != creds.get("online_id"):
-        save_credentials(db, profile_id, "psn", {**creds, "online_id": online_id})
-    return {"connected": True, "online_id": online_id}
+    return {"connected": True, "online_id": refresh_name(db, profile_id, "psn", "online_id", token, _fetch_online_id)}
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -274,7 +255,7 @@ def _get_json(url: str, token: str, params: dict[str, Any], what: str, headers: 
             _sleep(max(0.5, min(wait, 30.0)))
             continue
         if response.status_code == 401:
-            raise PSNError(EXPIRED)
+            raise PSNAuthError(EXPIRED)
         if response.status_code != 200:
             raise PSNError(f"PlayStation returned HTTP {response.status_code} for the {what}")
         try:
@@ -465,7 +446,7 @@ def merge_titles(
             entry["memberships"].add("NONE")
         elif service.startswith("ps_plus"):
             entry["memberships"].add("PS_PLUS")
-        first, last = _parse_time(item.get("firstPlayedDateTime")), _parse_time(item.get("lastPlayedDateTime"))
+        first, last = parse_time(item.get("firstPlayedDateTime")), parse_time(item.get("lastPlayedDateTime"))
         if platform := PLATFORM_BY_CATEGORY.get(str(item.get("category") or "")):
             entry["platforms"].add(platform)
         if raw_id:
@@ -672,7 +653,7 @@ def fetch_trophy_list(token: str, np_id: str, service: str) -> list[dict[str, An
                 "icon_url": trophy.get("trophyIconUrl"),
                 "hidden": bool(trophy.get("trophyHidden")),
                 "earned": bool(state.get("earned")),
-                "earned_at": _parse_time(state.get("earnedDateTime")),
+                "earned_at": parse_time(state.get("earnedDateTime")),
                 "rarity": _rate(trophy.get("trophyEarnedRate", state.get("trophyEarnedRate"))),
                 "trophy_type": kind if kind in TROPHY_TYPES else None,
                 "group_id": str(trophy.get("trophyGroupId") or "default")[:20],
@@ -731,14 +712,14 @@ def _sync_trophy_details(
             counts["achievements_failed"] += 1
             logger.warning("PSN trophies for %s skipped: %s", np_id, exc)
             failures += 1
-            if str(exc) != EXPIRED:
+            if not isinstance(exc, PSNAuthError):
                 row = db.get(PSNLibraryItem, (profile_id, key))
                 raw = dict(row.raw_data or {})
                 marks = dict(raw.get("trophy_failures") or {})
                 count = int((marks.get(np_id) or {}).get("count") or 0) + 1
                 marks[np_id] = {"count": count, "retry_at": _retry_after(count).isoformat()}
                 row.raw_data = {**raw, "trophy_failures": marks}
-            if str(exc) == EXPIRED or failures >= 3:
+            if isinstance(exc, PSNAuthError) or failures >= 3:
                 db.commit()
                 return str(exc)
             db.commit()
@@ -833,7 +814,7 @@ def _trophy_summary(trophies: list[dict[str, Any]]) -> dict[str, Any]:
             platinum = platinum or int(earned.get("platinum") or 0) > 0
         except (TypeError, ValueError):
             pass
-        when = _parse_time(trophy.get("lastUpdatedDateTime"))
+        when = parse_time(trophy.get("lastUpdatedDateTime"))
         if when and (last is None or when > last):
             last = when
     return {"progress": min(progress, 100), "platinum": platinum, "last": last}
@@ -1003,9 +984,9 @@ def _sync(
     def optional(source: str, fetch):
         try:
             return fetch()
+        except PSNAuthError:
+            raise
         except PSNError as exc:
-            if str(exc) == EXPIRED:
-                raise
             failed.add(source)
             errors.append(exc)
             skipped.append({"source": source, "error": str(exc)})

@@ -20,7 +20,9 @@ from typing import Any
 from . import gog
 from .config import get_settings
 from .integrations import GOG_CLIENT_ID, gog_redirect_uri
+from .oauth import REFRESH_MARGIN
 from .probe_common import Checklist, Redactor, check_hosts, http, json_of, profile_credentials, shape
+from .util import parse_time
 
 
 def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[str, Any] | None:
@@ -87,8 +89,8 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
     else:
         from datetime import timedelta
 
-        expires = gog._parse_time(creds.get("access_expires_at"))
-        if creds.get("access_token") and expires and expires - gog.REFRESH_MARGIN > gog.utcnow():
+        expires = parse_time(creds.get("access_expires_at"))
+        if creds.get("access_token") and expires and expires - REFRESH_MARGIN > gog.utcnow():
             token = creds["access_token"]
             report.info(
                 "saved access token is still valid; using it (no refresh)",

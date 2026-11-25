@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .models import IntegrationCredential
 from .security import decrypt_secret, encrypt_secret
+from .util import parse_time
 
 PLATFORMS = {"igdb", "steam", "psn", "gog"}
 
@@ -73,13 +74,10 @@ def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
     configured = False
     expires_out = None
     if creds.get("refresh_token") and expires:
-        try:
-            parsed = datetime.fromisoformat(str(expires))
-            parsed = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        parsed = parse_time(expires)
+        if parsed:
             configured = parsed > datetime.now(timezone.utc)
             expires_out = parsed.astimezone(timezone.utc).isoformat()
-        except ValueError:
-            configured = False
     # Sony rejected the stored sign-in on refresh, or it ran out: the user has to paste a new NPSSO.
     needs_reconnect = bool(creds.get("refresh_token")) and (bool(creds.get("needs_reconnect")) or not configured)
     configured = configured and not needs_reconnect
