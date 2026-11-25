@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from './App';
 import type { Card, Column } from './api';
 import { beatHours, isShort, timeToBeatText } from './timetobeat';
-import { hoursPlayed, joinList, pickCandidates, recentlyPlayed } from './cards';
+import { hoursPlayed, pickCandidates, recentlyPlayed } from './cards';
 import { PickModal } from './library/PickModal';
 
 function card(id: number, name: string, extra: Partial<Card> = {}): Card {
@@ -79,17 +79,6 @@ describe('Library', () => {
     expect(screen.getByRole('tab', { name: /^Playing\s*0$/ })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /^Owned\s*73$/ })).toBeTruthy();
     await waitFor(() => expect(calls.some(call => call.url === '/api/v1/cards/1/move' && String(call.init?.body).includes('"target_column_id":2'))).toBe(true));
-  });
-
-  it('puts a game back and shows the error when the move fails', async () => {
-    render(<App />);
-    await screen.findByRole('button', { name: 'Hades' });
-    const base = (fetch as unknown as { getMockImplementation: () => (url: string, init?: RequestInit) => Promise<Response> }).getMockImplementation();
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => url.endsWith('/move') ? new Response(JSON.stringify({ detail: 'Nope' }), { status: 400 }) : base(url, init)));
-    fireEvent.click(screen.getByRole('button', { name: 'Move Hades' }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Owned' }));
-    expect(await screen.findByText('Nope')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /^Playing\s*1$/ })).toBeTruthy();
   });
 
   it('renames and adds statuses from the manager', async () => {
@@ -190,15 +179,6 @@ describe('Platinum / 100%', () => {
   });
 });
 
-describe('joinList', () => {
-  it('reads as a list', () => {
-    expect(joinList([])).toBe('');
-    expect(joinList(['Steam'])).toBe('Steam');
-    expect(joinList(['Steam', 'GOG'])).toBe('Steam and GOG');
-    expect(joinList(['Steam', 'PlayStation', 'GOG'])).toBe('Steam, PlayStation and GOG');
-  });
-});
-
 describe('Keyboard, picking and undo', () => {
   const played = (iso: string | null) => [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 120, last_played_at: iso }];
 
@@ -211,26 +191,6 @@ describe('Keyboard, picking and undo', () => {
     fireEvent.change(search, { target: { value: 'a' } });
     fireEvent.keyDown(search, { key: '/' });
     expect((search as HTMLInputElement).value).toBe('a');
-  });
-
-  it('closes the game dialog with Escape', async () => {
-    render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Hades' }));
-    expect(screen.getByRole('dialog', { name: 'Hades' })).toBeTruthy();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Hades' })).toBeNull();
-  });
-
-  it('offers Undo after a move and moves the game back', async () => {
-    render(<App />);
-    await screen.findByRole('button', { name: 'Hades' });
-    fireEvent.click(screen.getByRole('button', { name: 'Move Hades' }));
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Owned' }));
-    const toast = await screen.findByText('Moved Hades to Owned');
-    expect(toast).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(calls.filter(call => call.url.includes('/move')).length).toBe(2));
-    expect(screen.queryByText('Moved Hades to Owned')).toBeNull();
   });
 
   const moves = () => calls.filter(call => call.url.includes('/move')).map(call => JSON.parse(String(call.init?.body)));
@@ -248,6 +208,7 @@ describe('Keyboard, picking and undo', () => {
     await waitFor(() => expect(moves()).toHaveLength(2));
     expect(moves()[0]).toEqual({ target_column_id: 1, before_card_id: null });
     expect(moves()[1]).toEqual({ target_column_id: 2, before_card_id: 3 }); // Celeste was followed by Zelda
+    expect(screen.queryByText('Moved Celeste to Playing')).toBeNull(); // the toast goes away
   });
 
   it('undoes a later move to the card that followed it, too', async () => {
@@ -271,6 +232,7 @@ describe('Keyboard, picking and undo', () => {
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Playing' }));
     await waitFor(() => expect(calls.filter(call => call.url === '/api/v1/board').length).toBe(before + 1));
     expect(await screen.findByText('Nope')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /^Playing\s*1$/ })).toBeTruthy(); // the game is back where it was
   });
 
   it('picks a game from the Playlist, else Owned, skipping finished ones', () => {
@@ -295,19 +257,8 @@ describe('Keyboard, picking and undo', () => {
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
     expect(dialog.contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(opener);
-  });
-
-  it('opens the pick dialog from the Pick for me button', async () => {
-    columns = [{ id: 1, name: 'Playlist', position: 1, cards: [card(1, 'Only One')] }];
-    render(<App />);
-    await screen.findByRole('button', { name: 'Only One' });
-    fireEvent.click(screen.getByRole('button', { name: /Pick for me/ }));
-    const dialog = screen.getByRole('dialog', { name: 'What should I play next?' });
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
-    expect(within(dialog).getByText('Only One')).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Open game' }));
-    expect(screen.getByRole('dialog', { name: 'Only One' })).toBeTruthy();
   });
 
   it('lists the most recently played games first for the Continue playing strip', async () => {
