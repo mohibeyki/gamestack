@@ -23,15 +23,13 @@ from .models import (
     BoardCard,
     BoardColumn,
     DismissedGame,
-    GOGLibraryItem,
     IntegrationCredential,
     PlaytimeSnapshot,
     Profile,
-    PSNLibraryItem,
-    SteamLibraryItem,
     SteamWishlistItem,
     SyncRun,
 )
+from .stores import STORES
 
 PROFILE_HEADER = "X-Gamestack-Profile"
 MAX_PROFILES = 30
@@ -115,10 +113,8 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db)):
         BoardCard,
         DismissedGame,
         BoardColumn,
-        SteamLibraryItem,
         SteamWishlistItem,
-        PSNLibraryItem,
-        GOGLibraryItem,
+        *(store.model for store in STORES),
         SyncRun,
         IntegrationCredential,
     ):

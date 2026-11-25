@@ -68,7 +68,7 @@ from .schemas import (
     SteamSettings,
 )
 from .security import CredentialError, validate_key
-from .steam import SteamError, run_sync
+from .steam import SteamError
 from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
 from .util import https_url
@@ -269,8 +269,8 @@ def _reindex(db: Session, profile_id: int, column_id: int) -> None:
 def _run_sync_task(run_id: int) -> None:
     with SessionLocal() as db:
         run = db.get(SyncRun, run_id)
-        runner = {"psn": psn.run_sync, "gog": gog.run_sync}.get(run.platform if run else "", run_sync)
-        runner(db, run_id)
+        if run:
+            STORES_BY_NAME[run.platform].run_sync(db, run_id)
 
 
 def _run_out(run: SyncRun) -> dict[str, Any]:
@@ -291,7 +291,6 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
 AUTO_SYNC_CHECK_EVERY = 300  # seconds; how often one process looks at the database for a given profile
 _auto_sync_checked: dict[int, float] = {}
 _auto_sync_lock = threading.Lock()
-AUTO_SYNC_PLATFORMS = (("steam", "Steam"), ("psn", "PlayStation"), ("gog", "GOG"))
 
 
 def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
@@ -303,7 +302,7 @@ def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
         )
     ).all()
     platforms = {p for p, started, beat in active if now - aware(beat or started) <= STALE_SYNC}
-    return [platform for platform, _ in AUTO_SYNC_PLATFORMS if platform in platforms]
+    return [store.name for store in STORES if store.name in platforms]
 
 
 def _due_for_check(profile_id: int) -> bool:
@@ -331,19 +330,19 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
         if not status["igdb"]["configured"]:
             return []  # without IGDB every sync would fail at the matching step
         cutoff = utcnow() - timedelta(hours=hours)
-        for platform, label in AUTO_SYNC_PLATFORMS:
-            if not status[platform]["configured"]:
+        for store in STORES:
+            if not status[store.name]["configured"]:
                 continue
             last = db.scalar(
                 select(func.max(SyncRun.started_at)).where(
-                    SyncRun.profile_id == profile.id, SyncRun.platform == platform
+                    SyncRun.profile_id == profile.id, SyncRun.platform == store.name
                 )
             )
             if last is not None and aware(last) > cutoff:
                 continue
             try:
-                _start_sync(background_tasks, profile, db, platform, label, True, "")
-                queued.append(platform)
+                _start_sync(background_tasks, profile, db, store)
+                queued.append(store.name)
             except HTTPException:
                 pass  # one is already running
     except Exception:
@@ -920,12 +919,10 @@ def _start_sync(
     background_tasks: BackgroundTasks,
     profile: Profile,
     db: Session,
-    platform: str,
-    label: str,
-    configured: bool,
-    not_configured_message: str,
+    store: Store,
 ) -> dict[str, Any]:
-    """Queue a sync for one platform, refusing a second one while another is active (stale runs are failed)."""
+    """Queue a sync for one store, refusing a second one while another is active (stale runs are failed)."""
+    platform = store.name
     active_states = ["queued", "running"]
     active = db.scalars(
         select(SyncRun).where(
@@ -939,11 +936,11 @@ def _start_sync(
             old.status, old.finished_at = "failed", now
             old.error_message = "Timed out; the sync process most likely stopped"
     db.commit()
-    busy = f"A {label} sync is already in progress"
+    busy = f"A {store.label} sync is already in progress"
     if any(run.status in active_states for run in active):
         raise HTTPException(409, busy)
-    if not configured:
-        raise HTTPException(409, not_configured_message)
+    if not integration_status(db, profile.id)[platform]["configured"]:
+        raise HTTPException(409, store.not_configured)
     run = SyncRun(profile_id=profile.id, platform=platform, status="queued", summary={})
     db.add(run)
     db.commit()
@@ -964,51 +961,6 @@ def _start_sync(
     return {"id": run.id, "status": run.status}
 
 
-@app.post("/api/v1/sync/steam", status_code=202)
-def start_steam_sync(
-    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
-):
-    return _start_sync(
-        background_tasks,
-        profile,
-        db,
-        "steam",
-        "Steam",
-        integration_status(db, profile.id)["steam"]["configured"],
-        "Configure Steam in the Sync tab before syncing",
-    )
-
-
-@app.post("/api/v1/sync/psn", status_code=202)
-def start_psn_sync(
-    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
-):
-    return _start_sync(
-        background_tasks,
-        profile,
-        db,
-        "psn",
-        "PlayStation",
-        integration_status(db, profile.id)["psn"]["configured"],
-        "Connect PlayStation in the Sync tab before syncing",
-    )
-
-
-@app.post("/api/v1/sync/gog", status_code=202)
-def start_gog_sync(
-    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
-):
-    return _start_sync(
-        background_tasks,
-        profile,
-        db,
-        "gog",
-        "GOG",
-        integration_status(db, profile.id)["gog"]["configured"],
-        "Connect GOG in the Sync tab before syncing",
-    )
-
-
 @app.get("/api/v1/sync/runs")
 def list_sync_runs(
     limit: int = Query(default=20, ge=1, le=100),
@@ -1024,6 +976,16 @@ def list_sync_runs(
 @app.get("/api/v1/sync/runs/{run_id}")
 def get_sync_run(run_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     return _run_out(_owned_or_404(db, SyncRun, run_id, profile, "Sync run"))
+
+
+@app.post("/api/v1/sync/{store}", status_code=202)
+def start_sync(
+    store: str,
+    background_tasks: BackgroundTasks,
+    profile: Profile = Depends(current_profile),
+    db: Session = Depends(get_db),
+):
+    return _start_sync(background_tasks, profile, db, _store_or_404(store))
 
 
 def _store_or_404(name: str) -> Store:
@@ -1134,8 +1096,8 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
     stores_by_game = _stores_by_game(db, profile.id)
     column_names = {c.id: c.name.strip().lower() for c in columns}
     counts: dict[int, int] = {}
-    minutes = {"Steam": 0, "PlayStation": 0, "GOG": 0}
-    store_games = {"Steam": 0, "PlayStation": 0, "GOG": 0}
+    minutes = {store.label: 0 for store in STORES}
+    store_games = {store.label: 0 for store in STORES}
     ratings = {star: 0 for star in range(1, 6)}
     by_year: dict[int, int] = {}
     finished = perfect = played = 0

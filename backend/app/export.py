@@ -28,6 +28,7 @@ from .models import (
     SteamLibraryItem,
     iso_utc,
 )
+from .stores import STORES
 from .util import split_list
 
 EXPORT_FORMAT = "gamestack-export"
@@ -104,8 +105,12 @@ def _psn_out(item: PSNLibraryItem, trophies: list[dict[str, Any]]) -> dict[str, 
     }
 
 
-def _gog_out(item: GOGLibraryItem) -> dict[str, Any]:
+def _gog_out(item: GOGLibraryItem, _achievements: list[dict[str, Any]]) -> dict[str, Any]:
     return {"product_id": item.product_id, "title": item.source_title}
+
+
+# How each store appears in a game of the export: its key in the JSON and how an item is written.
+_EXPORTED = {"steam": ("steam", _steam_out), "psn": ("playstation", _psn_out), "gog": ("gog", _gog_out)}
 
 
 def build_export(db: Session, profile: Profile) -> dict[str, Any]:
@@ -123,27 +128,18 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
         key=lambda c: (order.get(c.column_id, len(order)), c.position, c.id),
     )
     detail = export_by_item(db, profile.id)
-    steam: dict[int, list[dict[str, Any]]] = {}
-    for s in db.scalars(
-        select(SteamLibraryItem)
-        .where(SteamLibraryItem.profile_id == profile.id, SteamLibraryItem.igdb_id.is_not(None))
-        .order_by(SteamLibraryItem.app_id)
-    ):
-        steam.setdefault(s.igdb_id, []).append(_steam_out(s, detail.get(("steam", s.app_id), [])))
-    psn: dict[int, list[dict[str, Any]]] = {}
-    for p in db.scalars(
-        select(PSNLibraryItem)
-        .where(PSNLibraryItem.profile_id == profile.id, PSNLibraryItem.igdb_id.is_not(None))
-        .order_by(PSNLibraryItem.title_id)
-    ):
-        psn.setdefault(p.igdb_id, []).append(_psn_out(p, detail.get(("psn", p.title_id), [])))
-    gog: dict[int, list[dict[str, Any]]] = {}
-    for g in db.scalars(
-        select(GOGLibraryItem)
-        .where(GOGLibraryItem.profile_id == profile.id, GOGLibraryItem.igdb_id.is_not(None))
-        .order_by(GOGLibraryItem.product_id)
-    ):
-        gog.setdefault(g.igdb_id, []).append(_gog_out(g))
+    exported: dict[str, dict[int, list[dict[str, Any]]]] = {}
+    for store in STORES:
+        key_column = getattr(store.model, store.key)
+        grouped = exported[store.name] = {}
+        write = _EXPORTED[store.name][1]
+        for item in db.scalars(
+            select(store.model)
+            .where(store.model.profile_id == profile.id, store.model.igdb_id.is_not(None))
+            .order_by(key_column)
+        ):
+            key = getattr(item, store.key)
+            grouped.setdefault(item.igdb_id, []).append(write(item, detail.get((store.name, key), [])))
     game_ids = {c.igdb_id for c in cards}
     dlc: dict[int, list[dict[str, Any]]] = {}
     if game_ids:
@@ -166,9 +162,7 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
             "finish_date": _iso(card.finish_date),
             "notes": card.notes,
             "added": _iso(card.created_at),
-            "steam": steam.get(card.igdb_id, []),
-            "playstation": psn.get(card.igdb_id, []),
-            "gog": gog.get(card.igdb_id, []),
+            **{_EXPORTED[name][0]: exported[name].get(card.igdb_id, []) for name in exported},
             "dlc": dlc.get(card.igdb_id, []),
         }
         for card in cards
