@@ -217,7 +217,6 @@ def test_days_is_validated_and_defaults_to_90(client, factory, frozen):
     assert len(client.get("/api/v1/activity", headers=h).json()["by_day"]) == 90
     for bad in (0, 367, "x"):
         assert client.get("/api/v1/activity", params={"days": bad}, headers=h).status_code == 422
-    assert client.get("/api/v1/activity").status_code == 401
 
 
 def test_activity_is_isolated_between_profiles(client, factory, frozen):
@@ -347,13 +346,3 @@ def test_game_history_has_one_point_per_capture_time(client, factory):
 
 # ---------------------------------------------------------------------------------------------------
 # cleanup
-
-
-def test_deleting_a_profile_removes_its_snapshots(client, factory):
-    a, _ = new_profile(client, "Alice")
-    b, _ = new_profile(client, "Bob")
-    record(factory, a, [("10", None, 5)], at(1))
-    record(factory, b, [("10", None, 5)], at(1))
-    assert client.delete(f"/api/v1/profiles/{a}").status_code == 204
-    with factory() as db:
-        assert [r.profile_id for r in db.scalars(select(PlaytimeSnapshot))] == [b]

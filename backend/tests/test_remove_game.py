@@ -152,16 +152,6 @@ def test_a_manual_store_match_counts_as_wanting_the_game(client, session_factory
         assert db.scalars(select(DismissedGame)).all() == []
 
 
-def test_deleting_a_profile_removes_its_dismissals(client, session_factory):
-    seed_board(session_factory, client)
-    client.delete(f"/api/v1/cards/{card_id(session_factory, 101)}")
-    with session_factory() as db:
-        pid = db.scalar(select(Profile.id))
-    assert client.delete(f"/api/v1/profiles/{pid}").status_code == 204
-    with session_factory() as db:
-        assert db.scalars(select(DismissedGame)).all() == []
-
-
 def test_adding_again_restores_the_original_added_date(client, session_factory, monkeypatch):
     from datetime import datetime, timezone
 

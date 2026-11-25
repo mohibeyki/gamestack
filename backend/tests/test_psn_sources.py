@@ -202,11 +202,6 @@ def test_rate_limits_are_retried_with_backoff(client, factory, fake, monkeypatch
     assert status == "completed" and summary["played_items"] == 1 and waits == [1.0, 1.0]
 
 
-def test_playstation_images_are_allowed_by_the_content_security_policy(client):
-    csp = client.get("/api/v1/health").headers["content-security-policy"]
-    assert "https://image.api.playstation.com" in csp
-
-
 def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatch, capsys, tmp_path):
     from probes import psn_probe
 

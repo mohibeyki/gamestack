@@ -354,18 +354,6 @@ def test_auto_sync_includes_gog(client, factory, monkeypatch):
     get_settings.cache_clear()
 
 
-def test_deleting_a_profile_removes_its_gog_rows(client, factory, fake):
-    pid, h = new_profile(client)
-    gog_connect(client, h)
-    with factory() as db:
-        db.add(GOGLibraryItem(profile_id=pid, product_id="1", source_title="X", raw_data={}))
-        db.commit()
-    assert client.delete(f"/api/v1/profiles/{pid}").status_code == 204
-    with factory() as db:
-        assert db.scalars(select(GOGLibraryItem)).all() == []
-        assert db.scalars(select(IntegrationCredential)).all() == []
-
-
 def test_stats_count_a_game_on_gog_and_steam_once_each(client, factory):
     with factory() as db:
         profile, (backlog, _) = make_profile(db, "Me")

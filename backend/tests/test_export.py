@@ -116,11 +116,9 @@ def test_json_export_content_and_download_headers(client, session_factory):
     assert doc["games"][2]["finish_date"] == "2021-05-01"
 
 
-def test_export_is_scoped_to_the_profile_and_needs_one(client, session_factory):
+def test_export_is_scoped_to_the_profile(client, session_factory):
     with session_factory() as db:
         me_id, other_id = seed(db)
-    assert client.get("/api/v1/export.json").status_code == 401
-    assert client.get("/api/v1/export.csv", headers={HEADER: "9999"}).status_code == 401
     for path in ("export.json", "export.csv"):
         body = client.get(f"/api/v1/{path}", headers={HEADER: str(me_id)}).text
         assert "Secret Other Game" not in body and "private" not in body

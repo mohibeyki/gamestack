@@ -2,16 +2,24 @@ from sqlalchemy import select
 
 from app import main
 from app.board import ensure_card
+from app.database import Base
 from app.integrations import credentials_for
 from app.models import (
+    Achievement,
     BoardCard,
     BoardColumn,
+    DismissedGame,
+    GOGLibraryItem,
     IGDBGame,
     IntegrationCredential,
+    PlaytimeSnapshot,
     Profile,
+    PSNLibraryItem,
     SteamLibraryItem,
+    SteamWishlistItem,
     SyncRun,
 )
+from app.profiles import current_profile
 from tests.helpers import HEADER, new_profile
 
 
@@ -37,6 +45,25 @@ def test_a_profile_must_be_chosen_and_must_exist(client):
     assert client.get("/api/v1/health").status_code == 200
     assert client.get("/api/v1/ready").status_code == 200
     assert client.get("/api/v1/profiles").status_code == 200
+
+
+def test_every_route_except_the_open_ones_needs_the_chosen_profile():
+    from fastapi.routing import APIRoute
+
+    def depends_on_profile(dependant):
+        return dependant.call is current_profile or any(depends_on_profile(d) for d in dependant.dependencies)
+
+    open_routes = {"/api/v1/health", "/api/v1/ready"}
+    unguarded = [
+        f"{sorted(route.methods)} {route.path}"
+        for route in main.app.routes
+        if isinstance(route, APIRoute)
+        and route.path.startswith("/api/v1")
+        and route.path not in open_routes
+        and not (route.path == "/api/v1/profiles" or route.path.startswith("/api/v1/profiles/"))
+        and not depends_on_profile(route.dependant)
+    ]
+    assert unguarded == []
 
 
 def test_profile_names_are_cleaned_and_unique_ignoring_case(client):
@@ -93,23 +120,50 @@ def test_same_game_can_be_on_two_boards(client, factory):
         assert len(db.scalars(select(BoardCard)).all()) == 2
 
 
-def test_deleting_a_profile_removes_only_its_data(client, factory):
-    add_game(factory)
+def _seed_every_profile_table(factory, pid):
+    """One minimal row in every table that has a profile_id column. Returns the models seeded."""
+    with factory() as db:
+        column = db.scalars(select(BoardColumn).where(BoardColumn.profile_id == pid)).first()  # a default one
+        rows = [
+            column,
+            BoardCard(profile_id=pid, igdb_id=1, column_id=column.id, position=1024),
+            DismissedGame(profile_id=pid, igdb_id=2),
+            SteamLibraryItem(profile_id=pid, app_id="10", source_title="X", raw_data={}),
+            SteamWishlistItem(profile_id=pid, app_id="20"),
+            PSNLibraryItem(profile_id=pid, title_id="concept:1", source_title="X", raw_data={}),
+            GOGLibraryItem(profile_id=pid, product_id="30", source_title="X", raw_data={}),
+            Achievement(
+                profile_id=pid, store="steam", item_key="10", game_key="10", achievement_id="a", name="Achievement"
+            ),
+            PlaytimeSnapshot(profile_id=pid, store="steam", item_key="10", playtime_minutes=60),
+            SyncRun(profile_id=pid, platform="steam", status="completed", summary={}),
+            IntegrationCredential(profile_id=pid, platform="steam", encrypted_payload="secret"),
+        ]
+        db.add_all(rows[1:])  # the column already exists
+        db.commit()
+        return {type(row) for row in rows}
+
+
+def test_deleting_a_profile_removes_every_row_it_owns_and_nothing_of_the_others(client, factory):
+    add_game(factory, 1)
+    add_game(factory, 2)
     a, alice = new_profile(client, "Alice")
     b, bob = new_profile(client, "Bob")
-    client.put("/api/v1/integrations/steam", json={"api_key": "k", "steam_id": "76561198000000000"}, headers=alice)
-    with factory() as db:
-        for pid in (a, b):
-            ensure_card(db, pid, db.get(IGDBGame, 1))
-            db.add(SteamLibraryItem(profile_id=pid, app_id="10", source_title="X", raw_data={}))
-            db.add(SyncRun(profile_id=pid, platform="steam", status="completed", summary={}))
-        db.commit()
+    for pid in (a, b):
+        seeded = _seed_every_profile_table(factory, pid)
+    scoped = {
+        mapper.class_
+        for mapper in Base.registry.mappers
+        if "profile_id" in mapper.columns and mapper.class_ is not Profile
+    }
+    assert seeded == scoped, "seed every table with a profile_id column here, and delete it in delete_profile"
+
     assert client.delete(f"/api/v1/profiles/{a}").status_code == 204
     with factory() as db:
         assert db.get(Profile, a) is None
-        for model in (BoardCard, BoardColumn, SteamLibraryItem, SyncRun, IntegrationCredential):
-            assert all(row.profile_id == b for row in db.scalars(select(model)).all()), model
-        assert db.scalar(select(BoardCard).where(BoardCard.profile_id == b)) is not None
+        for model in scoped:
+            rows = db.scalars(select(model)).all()
+            assert rows and {row.profile_id for row in rows} == {b}, model
     assert client.get("/api/v1/board", headers=alice).status_code == 401  # the stale choice is rejected
     assert client.get("/api/v1/board", headers=bob).status_code == 200
     assert client.delete(f"/api/v1/profiles/{a}").status_code == 404
@@ -139,7 +193,11 @@ def test_clearing_notes_with_null_does_not_500(client, factory):
 def test_security_headers_present(client):
     response = client.get("/api/v1/health")
     assert response.headers["x-content-type-options"] == "nosniff"
-    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    csp = response.headers["content-security-policy"]
+    assert "frame-ancestors 'none'" in csp
+    # Store artwork and achievement icons are allowed to load.
+    for source in ("https://image.api.playstation.com", "https://*.playstation.net", "https://*.steamstatic.com"):
+        assert source in csp
 
 
 def test_steam_id_is_personal_but_the_api_key_can_be_shared(client, factory, settings_env):

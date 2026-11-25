@@ -12,7 +12,6 @@ from app.models import (
     BoardCard,
     BoardColumn,
     IGDBGame,
-    Profile,
     PSNLibraryItem,
     SteamAppSchema,
     SteamLibraryItem,
@@ -375,7 +374,6 @@ def test_a_game_without_achievements_is_empty_and_an_unknown_game_is_404(client,
     seed_library(factory, pid)
     assert client.get("/api/v1/games/500/achievements", headers=h).json() == {"igdb_id": 500, "stores": []}
     assert client.get("/api/v1/games/12345/achievements", headers=h).status_code == 404
-    assert client.get("/api/v1/games/500/achievements").status_code == 401
 
 
 def test_recent_unlocks_are_newest_first_limited_and_profile_scoped(client, factory):
@@ -405,7 +403,6 @@ def test_recent_unlocks_are_newest_first_limited_and_profile_scoped(client, fact
     ]
     assert [u["name"] for u in client.get("/api/v1/achievements/recent", headers=oh).json()["unlocks"]] == ["Not yours"]
     assert client.get("/api/v1/achievements/recent?limit=0", headers=h).status_code == 422
-    assert client.get("/api/v1/achievements/recent").status_code == 401
 
 
 def test_stats_include_totals_months_and_rarest_unlocks(client, factory):
@@ -449,24 +446,6 @@ def test_export_includes_achievements_and_never_secrets(client, factory):
     assert [a["name"] for a in entry["achievements"]] == ["Mine"] and entry["achievements"][0]["earned"] is True
     assert set(entry["achievements"][0]) >= {"id", "name", "description", "icon_url", "earned_at", "rarity", "hidden"}
     assert client.get("/api/v1/export.json", headers=oh).json()["games"] == []
-
-
-def test_deleting_a_profile_removes_its_achievements(client, factory):
-    pid, h = new_profile(client)
-    other, _ = new_profile(client, "Other")
-    seed_library(factory, pid)
-    put(factory, pid, [ach("a", "Mine", earned=True, at=t(2))])
-    put(factory, other, [ach("a", "Theirs", earned=True, at=t(2))], key="55")
-    assert client.delete(f"/api/v1/profiles/{pid}").status_code == 204
-    with factory() as db:
-        assert [a.name for a in db.scalars(select(Achievement))] == ["Theirs"]
-        assert db.get(Profile, pid) is None
-        assert db.scalar(select(BoardCard)) is None
-
-
-def test_csp_allows_steam_and_playstation_icons(client):
-    csp = client.get("/api/v1/health").headers["content-security-policy"]
-    assert "https://*.steamstatic.com" in csp and "https://*.playstation.net" in csp
 
 
 # ---------------------------------------------------------------------------------------------------

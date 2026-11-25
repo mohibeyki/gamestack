@@ -41,11 +41,10 @@ def test_empty_year(client, factory):
     assert body["achievements"] == {"unlocked": 0, "rarest": None} and body["genres"] == []
 
 
-def test_year_is_validated_and_needs_a_profile(client, factory):
+def test_year_is_validated(client, factory):
     _, h = new_profile(client)
     for bad in ("abc", 1800, 3000):
         assert client.get(f"/api/v1/review/{bad}", headers=h).status_code == 422
-    assert client.get("/api/v1/review/2026").status_code == 401
 
 
 def test_finished_games_months_and_genres(client, factory):

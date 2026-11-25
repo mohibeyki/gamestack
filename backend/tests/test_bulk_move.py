@@ -122,9 +122,3 @@ def test_validation(client, session_factory):
         == 422
     )
     assert client.post("/api/v1/cards/move", json={"card_ids": [alpha]}).status_code == 422
-
-
-def test_a_profile_is_required(client, session_factory):
-    seed_board(session_factory, client)
-    client.headers.pop("X-Gamestack-Profile")
-    assert client.post("/api/v1/cards/move", json={"card_ids": [1], "target_column_id": 1}).status_code == 401

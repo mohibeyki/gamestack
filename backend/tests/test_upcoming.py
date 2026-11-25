@@ -194,10 +194,6 @@ def test_each_profile_only_sees_its_own_library(client, session_factory):
     assert titles(alice_id) == ["Alice's game"] and titles(bob_id) == ["Bob's game"]
 
 
-def test_a_profile_is_required(client):
-    assert client.get("/api/v1/upcoming", headers={"X-Gamestack-Profile": ""}).status_code == 401
-
-
 def test_today_param_sets_the_window_and_released_within_a_day_of_utc(client, session_factory):
     with session_factory() as db:
         user, wishlist, owned = profile(db, client)

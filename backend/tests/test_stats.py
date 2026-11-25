@@ -126,10 +126,6 @@ def test_stats_never_include_another_profiles_data(client, session_factory):
     assert [c["name"] for c in body["column_counts"]] == ["Backlog", "Finished"]
 
 
-def test_stats_require_a_profile(client):
-    assert client.get("/api/v1/stats").status_code == 401
-
-
 def test_perfect_means_a_platinum_or_100_percent_on_any_store(client, session_factory):
     with session_factory() as db:
         profile, (backlog, _) = make_profile(db, "Perfect")

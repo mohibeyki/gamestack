@@ -370,14 +370,3 @@ def test_double_start_is_refused_per_platform(client, factory, fake):
         db.get(SyncRun, first.json()["id"]).status = "completed"
         db.commit()
     assert client.post("/api/v1/sync/psn", headers=h).status_code == 202
-
-
-def test_deleting_a_profile_removes_its_psn_rows(client, factory, fake):
-    pid, h = new_profile(client)
-    psn_connect(client, h)
-    with factory() as db:
-        db.add(PSNLibraryItem(profile_id=pid, title_id="concept:1", source_title="X", raw_data={}))
-        db.commit()
-    assert client.delete(f"/api/v1/profiles/{pid}").status_code == 204
-    with factory() as db:
-        assert db.scalars(select(PSNLibraryItem)).all() == []

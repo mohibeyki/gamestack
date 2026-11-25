@@ -246,15 +246,6 @@ def test_profiles_wishlists_are_separate(session_factory, monkeypatch):
         assert card_column(db, alice, 502) is None and card_column(db, bob, 501) is None
 
 
-def test_deleting_a_profile_removes_its_wishlist(client, session_factory, monkeypatch):
-    with session_factory() as db:
-        uid, _ = wishlist_profile(db)
-        wishlist_sync(db, uid, monkeypatch, wishlist=[wish(10)], igdb_map={"10": 501})
-    assert client.delete(f"/api/v1/profiles/{uid}").status_code == 204
-    with session_factory() as db:
-        assert db.scalars(select(SteamWishlistItem)).all() == []
-
-
 # --- the per-profile setting --------------------------------------------------------------------------------
 
 
@@ -270,6 +261,8 @@ def test_import_wishlist_setting_defaults_on_and_is_per_profile(client):
     assert response.status_code == 200 and response.json() == {"import_wishlist": False}
     assert client.get("/api/v1/integrations", headers=alice).json()["steam"]["import_wishlist"] is False
     assert client.get("/api/v1/integrations", headers=bob).json()["steam"]["import_wishlist"] is True
+    # An empty body changes nothing.
+    assert client.put("/api/v1/integrations/steam/settings", json={}, headers=bob).json() == {"import_wishlist": True}
 
 
 def test_saving_steam_credentials_keeps_the_wishlist_setting(client):
@@ -285,12 +278,6 @@ def test_saving_steam_credentials_keeps_the_wishlist_setting(client):
     client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": True}, headers=alice)
     status = client.get("/api/v1/integrations", headers=alice).json()["steam"]
     assert status["import_wishlist"] is True and status["configured"] is True
-
-
-def test_settings_need_a_profile_and_an_empty_body_changes_nothing(client):
-    assert client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False}).status_code == 401
-    alice = new_profile(client, "Alice")
-    assert client.put("/api/v1/integrations/steam/settings", json={}, headers=alice).json() == {"import_wishlist": True}
 
 
 def test_buying_a_wishlisted_game_moves_it_to_owned(session_factory, monkeypatch):
