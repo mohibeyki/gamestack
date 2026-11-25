@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
+import { dayLabel, groupUnlocks } from './achievements';
 import type { Achievement, GameAchievements, Unlock } from './api';
 
 const ach = (id: string, name: string, extra: Partial<Achievement> = {}): Achievement => ({
@@ -55,7 +56,7 @@ beforeEach(() => {
       '/api/v1/board': board,
       '/api/v1/games/7/achievements': detail,
       '/api/v1/games/7/achievements?reveal=1': revealed,
-      '/api/v1/achievements/recent?limit=50': { unlocks },
+      '/api/v1/achievements/recent?limit=200': { unlocks },
       '/api/v1/stats': stats,
     };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
@@ -134,6 +135,7 @@ describe('Achievements page', () => {
     expect(screen.getByRole('link', { name: 'Achievements' }).getAttribute('aria-current')).toBe('page');
     const recent = within(screen.getByLabelText('Recent unlocks'));
     expect(recent.getAllByRole('listitem')).toHaveLength(2);
+    expect(recent.getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0); // grouped by day
     expect(recent.getByRole('link', { name: /Celeste · PlayStation/ }).getAttribute('href')).toBe('/games/8');
     expect(recent.getByRole('link', { name: /Hades · Steam/ }).getAttribute('href')).toBe('/games/7');
     expect(recent.getByText('81%')).toBeTruthy();
@@ -145,5 +147,20 @@ describe('Achievements page', () => {
     window.history.replaceState({}, '', '/achievements');
     render(<App />);
     expect(await screen.findByText('No unlocks yet.', { exact: false })).toBeTruthy();
+  });
+});
+
+describe('groupUnlocks', () => {
+  const now = new Date(2026, 10, 24, 15);
+  const unlock = (id: string, game: number, at: Date) => ({ igdb_id: game, game_name: `G${game}`, cover_url: null, store: 'steam' as const, id, name: id, description: null, icon_url: null, trophy_type: null, earned_at: at.toISOString(), rarity: null });
+  it('labels days relative to today', () => {
+    expect(dayLabel(new Date(2026, 10, 24, 1).toISOString(), now)).toBe('Today');
+    expect(dayLabel(new Date(2026, 10, 23, 23).toISOString(), now)).toBe('Yesterday');
+    expect(dayLabel(null, now)).toBe('Earlier');
+  });
+  it('groups consecutive unlocks by day and then by game', () => {
+    const days = groupUnlocks([unlock('a', 1, new Date(2026, 10, 24, 10)), unlock('b', 1, new Date(2026, 10, 24, 9)), unlock('c', 2, new Date(2026, 10, 24, 8)), unlock('d', 1, new Date(2026, 10, 23, 8))], now);
+    expect(days.map(day => day.label)).toEqual(['Today', 'Yesterday']);
+    expect(days[0].games.map(game => game.unlocks.length)).toEqual([2, 1]);
   });
 });

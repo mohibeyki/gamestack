@@ -41,6 +41,68 @@ export function RarestList({ unlocks }: { unlocks: Unlock[] }) {
   return <ol className="ach-list" aria-label="Rarest unlocks">{unlocks.map(u => <UnlockRow key={`${u.store}:${u.igdb_id}:${u.id}`} unlock={u} />)}</ol>;
 }
 
+export type UnlockGame = { key: string; igdb_id: number; game_name: string; cover_url: string | null; store: Unlock['store']; unlocks: Unlock[] };
+export type UnlockDay = { key: string; label: string; games: UnlockGame[] };
+
+export function dayLabel(value: string | null, now = new Date()): string {
+  if (!value) return 'Earlier';
+  const date = new Date(value);
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return date.toLocaleDateString(undefined, { weekday: days < 7 ? 'long' : undefined, year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' });
+}
+
+// Newest-first unlocks become days, and each day becomes one block per game (consecutive unlocks of the same game).
+export function groupUnlocks(unlocks: Unlock[], now = new Date()): UnlockDay[] {
+  const days: UnlockDay[] = [];
+  for (const unlock of unlocks) {
+    const label = dayLabel(unlock.earned_at, now);
+    let day = days[days.length - 1];
+    if (!day || day.label !== label) { day = { key: `${label}:${days.length}`, label, games: [] }; days.push(day); }
+    let game = day.games[day.games.length - 1];
+    if (!game || game.igdb_id !== unlock.igdb_id || game.store !== unlock.store) {
+      game = { key: `${unlock.store}:${unlock.igdb_id}:${day.games.length}`, igdb_id: unlock.igdb_id, game_name: unlock.game_name, cover_url: unlock.cover_url, store: unlock.store, unlocks: [] };
+      day.games.push(game);
+    }
+    game.unlocks.push(unlock);
+  }
+  return days;
+}
+
+function RarestStrip({ unlocks }: { unlocks: Unlock[] }) {
+  return <section className="stats-panel ach-rarest"><h2>Rarest unlocks</h2>
+    <ol className="ach-strip" aria-label="Rarest unlocks">{unlocks.map(u => <li key={`${u.store}:${u.igdb_id}:${u.id}`}>
+      <AchievementIcon item={{ icon_url: u.icon_url, icon_locked_url: null, earned: true }} />
+      <div className="ach-text"><strong>{u.trophy_type && <><TrophyGlyph type={u.trophy_type} />{' '}</>}{u.name}</strong><Link className="ach-game" to={`/games/${u.igdb_id}`}><small>{u.game_name}</small></Link></div>
+      <span className="ach-rarity" title="Share of players who earned it">{rarityText(u.rarity)}</span>
+    </li>)}</ol>
+  </section>;
+}
+
+const FEED_PAGE = 40;
+
+function RecentFeed({ unlocks }: { unlocks: Unlock[] }) {
+  const [shown, setShown] = useState(FEED_PAGE);
+  const days = groupUnlocks(unlocks.slice(0, shown));
+  return <section className="stats-panel"><h2>Recent unlocks</h2>
+    <div aria-label="Recent unlocks" className="ach-days">{days.map(day => <section className="ach-day" key={day.key} aria-label={day.label}>
+      <h3>{day.label}</h3>
+      {day.games.map(game => game.unlocks.length === 1
+        ? <div className="ach-group" key={game.key}><ol className="ach-list"><UnlockRow unlock={game.unlocks[0]} /></ol></div>
+        : <div className="ach-group" key={game.key}>
+          <Link className="ach-group-head" to={`/games/${game.igdb_id}`}>
+            {game.cover_url ? <img src={game.cover_url.replace(/t_thumb/, 't_cover_big')} alt="" loading="lazy" /> : <span className="ach-group-art" aria-hidden="true" />}
+            <span>{game.game_name}<small> · {game.store === 'psn' ? 'PlayStation' : 'Steam'}</small></span>
+            <em>{game.unlocks.length}</em>
+          </Link>
+          <ol className="ach-list">{game.unlocks.map(u => <UnlockRow key={`${u.store}:${u.igdb_id}:${u.id}`} unlock={u} showGame={false} />)}</ol>
+        </div>)}
+    </section>)}</div>
+    {unlocks.length > shown && <button type="button" className="button button-secondary ach-more" onClick={() => setShown(count => count + FEED_PAGE)}>Show {Math.min(FEED_PAGE, unlocks.length - shown)} more</button>}
+  </section>;
+}
+
 type Filter = 'all' | 'earned' | 'locked';
 type Sort = 'default' | 'rarest' | 'name';
 const PAGE = 50;
@@ -107,7 +169,7 @@ export default function AchievementsPage() {
   const [rarest, setRarest] = useState<Unlock[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
-    Promise.all([api.recentAchievements(50), api.stats()])
+    Promise.all([api.recentAchievements(200), api.stats()])
       .then(([feed, stats]) => { setRecent(feed.unlocks); setRarest(stats.achievements?.rarest ?? []); })
       .catch(e => setError(e instanceof Error ? e.message : 'Could not load achievements'));
   }, []);
@@ -117,13 +179,9 @@ export default function AchievementsPage() {
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Achievements</h1>
       <p className="subheading">{recent.length === 0 ? 'Sync Steam or PlayStation and your unlocked achievements and trophies will show up here.' : 'Your latest unlocks across Steam and PlayStation.'}</p></div></div>
     {recent.length === 0 ? <section className="stats-panel"><p className="stats-empty"><Award size={16} aria-hidden="true" /> No unlocks yet.</p></section>
-      : <div className="ach-feed">
-        <section className="stats-panel"><h2>Recent unlocks</h2>
-          <ol className="ach-list" aria-label="Recent unlocks">{recent.map(u => <UnlockRow key={`${u.store}:${u.igdb_id}:${u.id}`} unlock={u} />)}</ol>
-        </section>
-        <section className="stats-panel"><h2>Rarest unlocks</h2>
-          {rarest.length > 0 ? <RarestList unlocks={rarest} /> : <p className="stats-empty">Unlocks with a known rarity will be ranked here.</p>}
-        </section>
-      </div>}
+      : <>
+        {rarest.length > 0 && <RarestStrip unlocks={rarest} />}
+        <RecentFeed unlocks={recent} />
+      </>}
   </main>;
 }
