@@ -11,7 +11,7 @@ export function formatPlaytime(minutes: number): string {
   return hours < 10 ? `${hours.toFixed(1)} h` : `${Math.round(hours).toLocaleString()} h`;
 }
 
-// Backlog = games outside Finished, Completed, Gave up and Not gonna bother (and without a finish date).
+// Backlog = games outside Wishlist, Finished, Completed, Gave up and Not gonna bother (and without a finish date).
 export function backlogNote(backlog: { games: number; unknown: number }): string {
   const known = `To beat ${backlog.games} game${backlog.games === 1 ? '' : 's'} not finished`;
   return backlog.unknown > 0 ? `${known}; ${backlog.unknown} without an estimate` : known;

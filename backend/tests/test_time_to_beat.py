@@ -275,7 +275,8 @@ def test_backlog_hours_cover_open_statuses_only(client, factory):
         factory,
         [
             (1, "Playlist", {"normally": 10}),
-            (2, "Wishlist", {"hastily": 4}),  # no main story figure: the rushed time is used
+            (2, "Wishlist", {"hastily": 4}),  # wished for, not backlog
+            (10, "Owned", {"hastily": 4}),  # no main story figure: the rushed time is used
             (3, "Owned", None),  # unknown
             (4, "Finished", {"normally": 100}),
             (5, "Completed", {"normally": 100}),
@@ -292,7 +293,7 @@ def test_backlog_hours_cover_open_statuses_only(client, factory):
         db.scalar(select(BoardCard).where(BoardCard.igdb_id == 9)).finish_date = date(2024, 1, 1)
         db.commit()
     backlog = client.get("/api/v1/stats", headers=h).json()["backlog"]
-    assert backlog == {"hours": 14.0, "games": 2, "unknown": 1}
+    assert backlog == {"hours": 14.0, "games": 2, "unknown": 1}  # 10 h + 4 h; the wishlist is left out
 
 
 def test_empty_profile_has_an_empty_backlog(client, factory):

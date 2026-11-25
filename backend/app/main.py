@@ -1192,8 +1192,8 @@ def match_gog_item(
 
 # Statuses that count as "finished" even without a finish date, matched case-insensitively.
 FINISHED_STATUSES = {"finished", "completed"}
-# Statuses that are done with, one way or another: their games are not part of the backlog.
-CLOSED_STATUSES = FINISHED_STATUSES | {"gave up", "not gonna bother"}
+# Statuses whose games are not part of the backlog: done with, one way or another, or only wished for.
+CLOSED_STATUSES = FINISHED_STATUSES | {"gave up", "not gonna bother", "wishlist"}
 
 
 @app.get("/api/v1/stats")
