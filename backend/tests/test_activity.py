@@ -1,18 +1,14 @@
-"""Playtime snapshots and the activity history: sync recording, derived activity, the API, cleanup and the migration."""
+"""Playtime snapshots and the activity history: sync recording, derived activity, the API and cleanup."""
 
-import sqlite3
-import subprocess
-import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import select
 
 from app import activity
-from app.database import Base
 from app.models import PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync
-from tests.helpers import BACKEND, NOW, at, game, new_profile, record, steam_item
+from tests.helpers import NOW, at, game, new_profile, record, steam_item
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -350,7 +346,7 @@ def test_game_history_has_one_point_per_capture_time(client, factory):
 
 
 # ---------------------------------------------------------------------------------------------------
-# cleanup and migration
+# cleanup
 
 
 def test_deleting_a_profile_removes_its_snapshots(client, factory):
@@ -361,44 +357,3 @@ def test_deleting_a_profile_removes_its_snapshots(client, factory):
     assert client.delete(f"/api/v1/profiles/{a}").status_code == 204
     with factory() as db:
         assert [r.profile_id for r in db.scalars(select(PlaytimeSnapshot))] == [b]
-
-
-def test_migration_0013_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0012_time_to_beat")
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine):
-        insp = inspect(engine)
-        table = "playtime_snapshots"
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns(table)},
-            sorted((i["name"], tuple(i["column_names"])) for i in insp.get_indexes(table)),
-            insp.get_pk_constraint(table)["constrained_columns"],
-            [
-                (f["constrained_columns"], f["referred_table"], f["options"].get("ondelete"))
-                for f in insp.get_foreign_keys(table)
-            ],
-        )
-
-    assert shape(migrated) == shape(fresh)
-    with sqlite3.connect(db_file) as con:
-        con.execute("PRAGMA foreign_keys=ON")
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-        con.execute(
-            "INSERT INTO playtime_snapshots (profile_id,store,item_key,captured_at,playtime_minutes)"
-            " VALUES (1,'steam','10','2026-01-01',5)"
-        )
-        con.execute("DELETE FROM profiles")
-        assert con.execute("SELECT COUNT(*) FROM playtime_snapshots").fetchone() == (0,)
-    alembic("downgrade", "0012_time_to_beat")
-    with sqlite3.connect(db_file) as con:
-        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='playtime_snapshots'").fetchone()

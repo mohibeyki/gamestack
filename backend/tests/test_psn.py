@@ -1,21 +1,17 @@
 import json
-import sqlite3
-import subprocess
-import sys
 from datetime import timedelta
 from urllib.parse import parse_qs
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import select
 
 from app import igdb as igdb_module
 from app import main, matching, psn, steam
-from app.database import Base
 from app.integrations import credentials_for, save_credentials
 from app.models import BoardCard, IGDBGame, IntegrationCredential, PSNLibraryItem, SyncRun, utcnow
 from app.security import decrypt_secret
 from tests.fakes import NPSSO, psn_connect, psn_fake_igdb, psn_run_sync, title
-from tests.helpers import BACKEND, new_profile
+from tests.helpers import new_profile
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -385,37 +381,3 @@ def test_deleting_a_profile_removes_its_psn_rows(client, factory, fake):
     assert client.delete(f"/api/v1/profiles/{pid}").status_code == 204
     with factory() as db:
         assert db.scalars(select(PSNLibraryItem)).all() == []
-
-
-def test_migration_0005_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0004_profiles")
-    with sqlite3.connect(db_file) as con:
-        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='psn_library_items'").fetchone()
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine):
-        insp = inspect(engine)
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns("psn_library_items")},
-            sorted(i["name"] for i in insp.get_indexes("psn_library_items")),
-            insp.get_pk_constraint("psn_library_items")["constrained_columns"],
-        )
-
-    assert shape(migrated) == shape(fresh)
-    with sqlite3.connect(db_file) as con:
-        con.execute(
-            "INSERT INTO psn_library_items (profile_id,title_id,source_title,platforms,app_type,raw_data,"
-            "first_seen_at,last_seen_at,updated_at) VALUES (1,'concept:1','X','PS5','game','{}',"
-            "'2026-01-01','2026-01-01','2026-01-01')"
-        )
-    alembic("downgrade", "0004_profiles")

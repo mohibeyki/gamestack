@@ -1,5 +1,6 @@
 """Small helpers shared by the test modules: profiles, board seeds, playtime and achievement rows."""
 
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -161,3 +162,22 @@ def put(factory, pid, items, *, store="steam", key="10", game_key=None):
 def ach(i, name, *, earned=False, at=None, rarity=None, hidden=False, **extra):
     return {"achievement_id": i, "name": name, "description": f"{name} text", "hidden": hidden, "earned": earned,
             "earned_at": at, "rarity": rarity, **extra}  # fmt: skip
+
+
+def alembic(db_file, *args):
+    """Run an Alembic command (`alembic("upgrade", "head")` style) in-process against a SQLite file."""
+    from alembic.config import Config
+
+    from alembic import command
+    from app.config import get_settings
+
+    cfg = Config()  # no ini file: Alembic must not reconfigure the test run's logging
+    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
+    previous = os.environ.get("DATABASE_URL")
+    os.environ["DATABASE_URL"] = f"sqlite:///{db_file}"
+    get_settings.cache_clear()
+    try:
+        getattr(command, args[0])(cfg, *args[1:])
+    finally:
+        os.environ["DATABASE_URL"] = previous
+        get_settings.cache_clear()

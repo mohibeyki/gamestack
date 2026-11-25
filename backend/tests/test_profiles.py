@@ -1,7 +1,3 @@
-import sqlite3
-import subprocess
-import sys
-
 from sqlalchemy import select
 
 from app import main
@@ -16,7 +12,7 @@ from app.models import (
     SteamLibraryItem,
     SyncRun,
 )
-from tests.helpers import BACKEND, HEADER, new_profile
+from tests.helpers import HEADER, new_profile
 
 
 def add_game(factory, igdb_id=1):
@@ -181,54 +177,6 @@ def test_a_second_sync_is_refused_while_one_is_active_and_runs_are_per_profile(
     assert client.post("/api/v1/sync/steam", headers=alice).status_code == 409
     assert client.get(f"/api/v1/sync/runs/{first.json()['id']}", headers=bob).status_code == 404
     assert client.get("/api/v1/sync/runs", headers=bob).json()["runs"] == []
-
-
-def _legacy_db(tmp_path, with_data):
-    db_file = tmp_path / "legacy.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def run(*args):
-        subprocess.run([sys.executable, *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    run("-m", "alembic", "upgrade", "0003_user_rating_1_to_5")
-    if with_data:
-        with sqlite3.connect(db_file) as con:
-            con.execute("INSERT INTO igdb_games (igdb_id,name,raw_data,fetched_at) VALUES (5,'Old','{}','2026-01-01')")
-            con.execute("INSERT INTO board_columns (id,name,position,created_at) VALUES (9,'Owned',1024,'2026-01-01')")
-            con.execute(
-                "INSERT INTO board_cards (igdb_id,column_id,position,notes,user_rating,created_at,updated_at)"
-                " VALUES (5,9,1024,'keep me',4,'2026-01-01','2026-01-01')"
-            )
-            con.execute(
-                "INSERT INTO steam_library_items (app_id,source_title,app_type,igdb_id,raw_data,first_seen_at,"
-                "last_seen_at,updated_at) VALUES ('10','Old','game',5,'{}','2026-01-01','2026-01-01','2026-01-01')"
-            )
-            con.execute(
-                "INSERT INTO integration_credentials (platform,encrypted_payload,updated_at)"
-                " VALUES ('steam','x','2026-01-01')"
-            )
-    run("-m", "app.migrate")
-    return db_file
-
-
-def test_upgrade_gives_existing_data_to_one_profile_named_me(tmp_path):
-    db_file = _legacy_db(tmp_path, with_data=True)
-    with sqlite3.connect(db_file) as con:
-        (me,) = con.execute("SELECT id FROM profiles WHERE name = 'Me'").fetchone()
-        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (1,)
-        assert con.execute("SELECT profile_id, notes, user_rating FROM board_cards").fetchall() == [(me, "keep me", 4)]
-        assert con.execute("SELECT profile_id FROM board_columns WHERE id=9").fetchone() == (me,)
-        assert con.execute("SELECT profile_id, app_id FROM steam_library_items").fetchall() == [(me, "10")]
-        assert con.execute("SELECT profile_id, platform FROM integration_credentials").fetchall() == [(me, "steam")]
-        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
-        fks = {row[2] for row in con.execute("PRAGMA foreign_key_list(board_cards)")}
-        assert fks == {"profiles", "igdb_games", "board_columns"}  # still points at the renamed table
-
-
-def test_upgrade_of_an_empty_database_creates_no_profile(tmp_path):
-    db_file = _legacy_db(tmp_path, with_data=False)
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (0,)
 
 
 def test_completed_falls_back_to_owned_not_the_wishlist(factory):

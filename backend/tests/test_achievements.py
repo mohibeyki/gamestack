@@ -1,16 +1,12 @@
-"""Per-achievement data: Steam and PlayStation syncs, schema caching, the API, stats, export and the migration."""
+"""Per-achievement data: Steam and PlayStation syncs, schema caching, the API, stats and export."""
 
-import sqlite3
-import subprocess
-import sys
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import select
 
 from app import psn, steam
 from app.achievements import aware
-from app.database import Base
 from app.models import (
     Achievement,
     BoardCard,
@@ -23,7 +19,7 @@ from app.models import (
     utcnow,
 )
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync, trophy
-from tests.helpers import BACKEND, ach, new_profile, put, seed_library, t
+from tests.helpers import ach, new_profile, put, seed_library, t
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -510,56 +506,6 @@ def test_unlocks_carry_their_list_key(client, factory):
     assert client.get("/api/v1/stats", headers=h).json()["achievements"]["rarest"][0]["game_key"] == "10"
 
 
-def test_migration_0017_drops_the_failure_table_and_downgrade_brings_it_back(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0016_drop_sync_heartbeat")
-    with sqlite3.connect(db_file) as con:
-        con.execute("INSERT INTO steam_schema_failures (app_id,failures,retry_at) VALUES ('10',2,'2026-01-01')")
-        con.execute("INSERT INTO steam_app_schemas (app_id,achievements,fetched_at) VALUES ('20','[]','2026-01-01')")
-    alembic("upgrade", "0017_drop_steam_schema_failures")
-    tables = set(inspect(create_engine(f"sqlite:///{db_file}")).get_table_names())
-    assert "steam_schema_failures" not in tables
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT app_id FROM steam_app_schemas").fetchall() == [("20",)]
-    alembic("downgrade", "0016_drop_sync_heartbeat")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT count(*) FROM steam_schema_failures").fetchone() == (0,)
-
-
-def test_upgraded_installs_are_queued_for_a_backfill(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0010_achievements")
-    with sqlite3.connect(db_file) as con:
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-        con.execute(
-            "INSERT INTO steam_library_items (profile_id,app_id,source_title,playtime_forever,achievements_playtime,"
-            "app_type,first_seen_at,last_seen_at,updated_at,achievements_earned,achievements_total,raw_data) VALUES (1,'10','Hades',60,60,'game','2026-01-01','2026-01-01','2026-01-01',2,4,'{}')"
-        )
-    alembic("upgrade", "head")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT achievements_playtime, achievements_earned FROM steam_library_items").fetchone() == (
-            None,
-            2,
-        )
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    assert "steam_schema_failures" not in inspect(migrated).get_table_names()  # dropped again by 0017
-    assert set(inspect(migrated).get_table_names()) - {"alembic_version"} == set(inspect(fresh).get_table_names())
-    alembic("downgrade", "0010_achievements")
-
-
 def test_failing_schemas_are_retried_after_a_day_and_do_not_block_the_others(client, factory, steam_fake, monkeypatch):
     pid, _ = new_profile(client)
     apps = [str(i) for i in range(10, 16)]
@@ -716,43 +662,3 @@ def test_rows_of_a_list_the_item_no_longer_has_are_dropped(client, factory, fake
     with factory() as db:
         keys = {(r.item_key, r.game_key) for r in db.scalars(select(Achievement).where(Achievement.store == "psn"))}
     assert keys == {("concept:1", "NPWR1_00")}
-
-
-# ---------------------------------------------------------------------------------------------------
-# migration
-
-
-def test_migration_0010_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0009_sync_heartbeat")
-    with sqlite3.connect(db_file) as con:
-        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='achievements'").fetchone()
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine, table):
-        insp = inspect(engine)
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns(table)},
-            sorted(i["name"] for i in insp.get_indexes(table)),
-            insp.get_pk_constraint(table)["constrained_columns"],
-            sorted(u["name"] for u in insp.get_unique_constraints(table)),
-        )
-
-    for table in ("achievements", "steam_app_schemas"):
-        assert shape(migrated, table) == shape(fresh, table)
-    with sqlite3.connect(db_file) as con:
-        con.execute(
-            "INSERT INTO achievements (profile_id,store,item_key,game_key,achievement_id,name) "
-            "VALUES (1,'steam','1','1','A','x')"
-        )
-        assert con.execute("SELECT hidden, earned FROM achievements").fetchone() == (0, 0)
-    alembic("downgrade", "0009_sync_heartbeat")

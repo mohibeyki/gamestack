@@ -1,18 +1,13 @@
 """IGDB time to beat: fetching and caching, the backfill after syncs, the API fields and the backlog statistics."""
 
-import sqlite3
-import subprocess
-import sys
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import select
 
 from app import igdb, runs
-from app.database import Base
 from app.integrations import save_credentials
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SyncRun, utcnow
-from tests.helpers import BACKEND
 
 HOUR = 3600
 
@@ -309,37 +304,6 @@ def test_backlog_hours_cover_open_statuses_only(client, factory):
 def test_empty_profile_has_an_empty_backlog(client, factory):
     _, h = profile_with_games(factory, [], igdb_creds=False)
     assert client.get("/api/v1/stats", headers=h).json()["backlog"] == {"hours": 0.0, "games": 0, "unknown": 0}
-
-
-# ---------------------------------------------------------------------------------------------------
-# migration
-
-
-def test_migration_0012_adds_the_columns_like_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0011_achievement_backfill")
-    with sqlite3.connect(db_file) as con:
-        con.execute("INSERT INTO igdb_games (igdb_id,name,raw_data,fetched_at) VALUES (1,'Old','{}','2026-01-01')")
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def cols(engine):
-        return {c["name"]: (str(c["type"]), c["nullable"]) for c in inspect(engine).get_columns("igdb_games")}
-
-    assert cols(migrated) == cols(fresh)
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT ttb_normally, ttb_checked_at FROM igdb_games").fetchone() == (None, None)
-    alembic("downgrade", "0011_achievement_backfill")
-    with sqlite3.connect(db_file) as con:
-        assert "ttb_normally" not in {r[1] for r in con.execute("PRAGMA table_info(igdb_games)")}
-        assert con.execute("SELECT name FROM igdb_games").fetchone() == ("Old",)
 
 
 def test_games_that_are_not_due_cannot_starve_due_ones(factory, fake):

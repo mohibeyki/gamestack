@@ -1,18 +1,13 @@
-"""Steam achievement progress: fetching, storage, Completed placement, API output and the migration."""
-
-import sqlite3
-import subprocess
-import sys
+"""Steam achievement progress: fetching, storage, Completed placement, and API output."""
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import select
 
 from app import igdb as igdb_module
 from app import steam
-from app.database import Base
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
-from tests.helpers import BACKEND, seed_board
+from tests.helpers import seed_board
 
 CREDS = {"api_key": "x", "steam_id": "1"}
 
@@ -349,35 +344,3 @@ def test_api_exposes_progress_like_trophies(client, session_factory, monkeypatch
     assert none["trophy_progress"] is None and none["perfect"] is False
     detail = client.get("/api/v1/games/102").json()["stores"][0]
     assert detail["achievements_total"] == 7 and detail["perfect"] is True
-
-
-def test_migration_0007_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0006_psn_sources_trophies")
-    with sqlite3.connect(db_file) as con:
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-        con.execute(
-            "INSERT INTO steam_library_items (profile_id,app_id,source_title,app_type,raw_data,first_seen_at,"
-            "last_seen_at,updated_at) VALUES (1,'7','X','game','{}','2026-01-01','2026-01-01','2026-01-01')"
-        )
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine):
-        insp = inspect(engine)
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns("steam_library_items")},
-            sorted(i["name"] for i in insp.get_indexes("steam_library_items")),
-        )
-
-    assert shape(migrated) == shape(fresh)
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT achievements_total FROM steam_library_items").fetchone() == (None,)
-    alembic("downgrade", "0006_psn_sources_trophies")

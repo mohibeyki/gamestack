@@ -1,15 +1,10 @@
 """Removing games from the library: DELETE /cards/{id}, POST /cards/delete, and syncs not re-adding them."""
 
-import sqlite3
-import subprocess
-import sys
+from sqlalchemy import select
 
-from sqlalchemy import create_engine, inspect, select
-
-from app.database import Base
 from app.models import BoardCard, DismissedGame, IGDBGame, Profile, SteamLibraryItem
 from tests.fakes import wish, wishlist_profile, wishlist_sync
-from tests.helpers import BACKEND, seed_board
+from tests.helpers import seed_board
 
 
 def card_id(factory, igdb_id):
@@ -165,45 +160,6 @@ def test_deleting_a_profile_removes_its_dismissals(client, session_factory):
     assert client.delete(f"/api/v1/profiles/{pid}").status_code == 204
     with session_factory() as db:
         assert db.scalars(select(DismissedGame)).all() == []
-
-
-def test_migration_0015_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0014_steam_wishlist")
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine):
-        insp = inspect(engine)
-        table = "dismissed_games"
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns(table)},
-            insp.get_pk_constraint(table)["constrained_columns"],
-            sorted(
-                (f["constrained_columns"], f["referred_table"], f["options"].get("ondelete"))
-                for f in insp.get_foreign_keys(table)
-            ),
-        )
-
-    assert shape(migrated) == shape(fresh)
-    with sqlite3.connect(db_file) as con:
-        con.execute("PRAGMA foreign_keys=ON")
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-        con.execute("INSERT INTO igdb_games (igdb_id,name,raw_data,fetched_at) VALUES (5,'G','{}','2026-01-01')")
-        con.execute("INSERT INTO dismissed_games (profile_id,igdb_id,dismissed_at) VALUES (1,5,'2026-01-01')")
-        assert con.execute("SELECT notes FROM dismissed_games").fetchone() == ("",)
-        con.execute("DELETE FROM profiles")
-        assert con.execute("SELECT COUNT(*) FROM dismissed_games").fetchone() == (0,)
-    alembic("downgrade", "0014_steam_wishlist")
-    with sqlite3.connect(db_file) as con:
-        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='dismissed_games'").fetchone()
 
 
 def test_adding_again_restores_the_original_added_date(client, session_factory, monkeypatch):

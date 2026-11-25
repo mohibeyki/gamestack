@@ -3,23 +3,19 @@
 import csv
 import io
 import json
-import sqlite3
-import subprocess
-import sys
 from datetime import timedelta
 
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import select
 
 from app import gog, main, matching
 from app import igdb as igdb_module
 from app.config import get_settings
-from app.database import Base
 from app.integrations import credentials_for, save_credentials
 from app.models import BoardCard, GOGLibraryItem, IGDBGame, IntegrationCredential, SyncRun, utcnow
 from app.security import decrypt_secret
 from tests.fakes import CODE, LOGIN_TOKEN, gog_connect, gog_fake_igdb, gog_run_sync, product
-from tests.helpers import BACKEND, HEADER, add_card, make_profile, new_profile
+from tests.helpers import HEADER, add_card, make_profile, new_profile
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -378,39 +374,6 @@ def test_stats_count_a_game_on_gog_and_steam_once_each(client, factory):
         db.commit()
     body = client.get("/api/v1/stats", headers={HEADER: str(profile.id)}).json()
     assert body["store_counts"] == {"steam": 0, "playstation": 0, "gog": 1}
-
-
-def test_migration_0008_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0007_steam_achievements")
-    with sqlite3.connect(db_file) as con:
-        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='gog_library_items'").fetchone()
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine):
-        insp = inspect(engine)
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns("gog_library_items")},
-            sorted(i["name"] for i in insp.get_indexes("gog_library_items")),
-            insp.get_pk_constraint("gog_library_items")["constrained_columns"],
-        )
-
-    assert shape(migrated) == shape(fresh)
-    with sqlite3.connect(db_file) as con:
-        con.execute(
-            "INSERT INTO gog_library_items (profile_id,product_id,source_title,app_type,raw_data,"
-            "first_seen_at,last_seen_at,updated_at) VALUES (1,'1','X','game','{}','2026-01-01','2026-01-01','2026-01-01')"
-        )
-    alembic("downgrade", "0007_steam_achievements")
 
 
 # ---------------------------------------------------------------------------------------------------

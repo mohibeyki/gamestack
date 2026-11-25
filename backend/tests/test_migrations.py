@@ -1,0 +1,156 @@
+"""Migrations: the upgraded schema equals the models, every downgrade runs, and the data migrations keep data."""
+
+import sqlite3
+
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import Session
+
+from app.database import Base
+from app.models import BoardCard, BoardColumn, IGDBGame, Profile
+from tests.helpers import alembic
+
+
+def schema(engine):
+    """Everything about every table that a migration could get wrong: columns, keys, indexes and cascades."""
+    insp = inspect(engine)
+    tables = {}
+    for name in sorted(set(insp.get_table_names()) - {"alembic_version"}):
+        tables[name] = {
+            "columns": {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns(name)},
+            "primary_key": insp.get_pk_constraint(name)["constrained_columns"],
+            "unique": sorted(tuple(u["column_names"]) for u in insp.get_unique_constraints(name)),
+            "indexes": sorted((i["name"], tuple(i["column_names"]), bool(i["unique"])) for i in insp.get_indexes(name)),
+            "foreign_keys": sorted(
+                (
+                    tuple(fk["constrained_columns"]),
+                    fk["referred_table"],
+                    tuple(fk["referred_columns"]),
+                    (fk.get("options") or {}).get("ondelete"),
+                )
+                for fk in insp.get_foreign_keys(name)
+            ),
+        }
+    return tables
+
+
+def model_schema():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    return schema(engine)
+
+
+def test_upgrading_to_head_builds_exactly_the_schema_of_the_models(tmp_path):
+    db_file = tmp_path / "up.db"
+    alembic(db_file, "upgrade", "head")
+    migrated, expected = schema(create_engine(f"sqlite:///{db_file}")), model_schema()
+    assert migrated.keys() == expected.keys()
+    for table in expected:
+        assert migrated[table] == expected[table], table
+
+
+def test_downgrading_to_the_profiles_migration_and_upgrading_again_restores_the_schema(tmp_path):
+    db_file = tmp_path / "round-trip.db"
+    alembic(db_file, "upgrade", "head")
+    engine = create_engine(f"sqlite:///{db_file}")
+    with Session(engine) as db:
+        me = Profile(name="Me", name_key="me")
+        db.add(me)
+        db.flush()
+        column = BoardColumn(profile_id=me.id, name="Owned", position=1024)
+        db.add_all([column, IGDBGame(igdb_id=5, name="Old", raw_data={})])
+        db.flush()
+        db.add(BoardCard(profile_id=me.id, igdb_id=5, column_id=column.id, position=1024, notes="keep me"))
+        db.commit()
+    engine.dispose()
+
+    # Downgrading below the profiles migration is refused on purpose (it would merge every profile's data).
+    alembic(db_file, "downgrade", "0004_profiles")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT igdb_id, notes FROM board_cards").fetchall() == [(5, "keep me")]
+        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (1,)
+
+    alembic(db_file, "upgrade", "head")
+    assert schema(create_engine(f"sqlite:///{db_file}")) == model_schema()
+
+
+def test_the_single_user_migrations_downgrade_to_nothing(tmp_path):
+    db_file = tmp_path / "old.db"
+    alembic(db_file, "upgrade", "0003_user_rating_1_to_5")
+    alembic(db_file, "downgrade", "base")
+    assert set(inspect(create_engine(f"sqlite:///{db_file}")).get_table_names()) <= {"alembic_version"}
+
+
+def _legacy_db(tmp_path, with_data):
+    """A single-user (pre-profiles) database, upgraded to head."""
+    db_file = tmp_path / "legacy.db"
+    alembic(db_file, "upgrade", "0003_user_rating_1_to_5")
+    if with_data:
+        with sqlite3.connect(db_file) as con:
+            con.execute("INSERT INTO igdb_games (igdb_id,name,raw_data,fetched_at) VALUES (5,'Old','{}','2026-01-01')")
+            con.execute("INSERT INTO board_columns (id,name,position,created_at) VALUES (9,'Owned',1024,'2026-01-01')")
+            con.execute(
+                "INSERT INTO board_cards (igdb_id,column_id,position,notes,user_rating,created_at,updated_at)"
+                " VALUES (5,9,1024,'keep me',4,'2026-01-01','2026-01-01')"
+            )
+            con.execute(
+                "INSERT INTO steam_library_items (app_id,source_title,app_type,igdb_id,raw_data,first_seen_at,"
+                "last_seen_at,updated_at) VALUES ('10','Old','game',5,'{}','2026-01-01','2026-01-01','2026-01-01')"
+            )
+            con.execute(
+                "INSERT INTO integration_credentials (platform,encrypted_payload,updated_at)"
+                " VALUES ('steam','x','2026-01-01')"
+            )
+    alembic(db_file, "upgrade", "head")
+    return db_file
+
+
+def test_upgrade_gives_existing_data_to_one_profile_named_me(tmp_path):
+    db_file = _legacy_db(tmp_path, with_data=True)
+    with sqlite3.connect(db_file) as con:
+        (me,) = con.execute("SELECT id FROM profiles WHERE name = 'Me'").fetchone()
+        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (1,)
+        assert con.execute("SELECT profile_id, notes, user_rating FROM board_cards").fetchall() == [(me, "keep me", 4)]
+        assert con.execute("SELECT profile_id FROM board_columns WHERE id=9").fetchone() == (me,)
+        assert con.execute("SELECT profile_id, app_id FROM steam_library_items").fetchall() == [(me, "10")]
+        assert con.execute("SELECT profile_id, platform FROM integration_credentials").fetchall() == [(me, "steam")]
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+        fks = {row[2] for row in con.execute("PRAGMA foreign_key_list(board_cards)")}
+        assert fks == {"profiles", "igdb_games", "board_columns"}  # still points at the renamed table
+
+
+def test_upgrade_of_an_empty_database_creates_no_profile(tmp_path):
+    db_file = _legacy_db(tmp_path, with_data=False)
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (0,)
+
+
+def test_migration_0006_marks_existing_items_as_played(tmp_path):
+    db_file = tmp_path / "up.db"
+    alembic(db_file, "upgrade", "0005_psn_library")
+    with sqlite3.connect(db_file) as con:
+        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
+        con.execute(
+            "INSERT INTO psn_library_items (profile_id,title_id,source_title,platforms,app_type,raw_data,"
+            "first_seen_at,last_seen_at,updated_at) VALUES (1,'concept:1','X','PS5','game','{}',"
+            "'2026-01-01','2026-01-01','2026-01-01')"
+        )
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT sources, ps_plus, platinum FROM psn_library_items").fetchone() == ("played", 0, 0)
+
+
+def test_upgraded_installs_are_queued_for_an_achievements_backfill(tmp_path):
+    db_file = tmp_path / "up.db"
+    alembic(db_file, "upgrade", "0010_achievements")
+    with sqlite3.connect(db_file) as con:
+        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
+        con.execute(
+            "INSERT INTO steam_library_items (profile_id,app_id,source_title,playtime_forever,achievements_playtime,"
+            "app_type,first_seen_at,last_seen_at,updated_at,achievements_earned,achievements_total,raw_data) VALUES (1,'10','Hades',60,60,'game','2026-01-01','2026-01-01','2026-01-01',2,4,'{}')"
+        )
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT achievements_playtime, achievements_earned FROM steam_library_items").fetchone() == (
+            None,
+            2,
+        )

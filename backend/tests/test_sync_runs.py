@@ -1,16 +1,9 @@
-"""Sync run bookkeeping: the atomic claim, the startup cleanup and the heartbeat column migrations."""
-
-import sqlite3
-import subprocess
-import sys
+"""Sync run bookkeeping: the atomic claim, and the startup cleanup."""
 
 import pytest
-from sqlalchemy import create_engine, inspect
 
 from app import runs
-from app.database import Base
 from app.models import Profile, SyncRun
-from tests.helpers import BACKEND
 
 
 @pytest.fixture
@@ -36,42 +29,6 @@ def test_only_one_claim_wins(factory):
         assert first is not None and first.status == "running"
         assert runs.claim_run(db2, run_id) is None
     assert runs.claim_run(factory(), 999) is None
-
-
-def test_migration_0016_drops_the_heartbeat_and_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0008_gog_library")
-    with sqlite3.connect(db_file) as con:
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-        con.execute(
-            "INSERT INTO sync_runs (profile_id,platform,status,started_at,summary) "
-            "VALUES (1,'steam','completed','2026-01-01','{}')"
-        )
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine):
-        insp = inspect(engine)
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns("sync_runs")},
-            sorted(i["name"] for i in insp.get_indexes("sync_runs")),
-        )
-
-    assert shape(migrated) == shape(fresh)
-    assert "heartbeat_at" not in shape(migrated)[0]
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT platform, status FROM sync_runs").fetchone() == ("steam", "completed")
-    alembic("downgrade", "0015_dismissed_games")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT heartbeat_at FROM sync_runs").fetchone() == (None,)
-    alembic("downgrade", "0008_gog_library")
 
 
 def test_startup_fails_runs_left_over_from_a_dead_process(factory, monkeypatch):

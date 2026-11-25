@@ -1,16 +1,11 @@
-"""Steam wishlist: fetching, matching, adding to the Wishlist status, the per-profile toggle and the migration."""
-
-import sqlite3
-import subprocess
-import sys
+"""Steam wishlist: fetching, matching, adding to the Wishlist status, and the per-profile toggle."""
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, inspect, select
+from sqlalchemy import select
 
 from app import igdb as igdb_module
 from app import steam
-from app.database import Base
 from app.models import (
     BoardCard,
     BoardColumn,
@@ -21,7 +16,6 @@ from app.models import (
 )
 from app.steam import SteamError, fetch_wishlist
 from tests.fakes import WISHLIST_CREDS, wish, wishlist_profile, wishlist_sync
-from tests.helpers import BACKEND
 
 
 def reply(status, body):
@@ -297,50 +291,6 @@ def test_settings_need_a_profile_and_an_empty_body_changes_nothing(client):
     assert client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False}).status_code == 401
     alice = new_profile(client, "Alice")
     assert client.put("/api/v1/integrations/steam/settings", json={}, headers=alice).json() == {"import_wishlist": True}
-
-
-# --- migration --------------------------------------------------------------------------------------------
-
-
-def test_migration_0014_matches_create_all(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0013_playtime_snapshots")
-    alembic("upgrade", "head")
-    migrated = create_engine(f"sqlite:///{db_file}")
-    fresh = create_engine("sqlite://")
-    Base.metadata.create_all(fresh)
-
-    def shape(engine):
-        insp = inspect(engine)
-        table = "steam_wishlist_items"
-        return (
-            {c["name"]: (str(c["type"]), c["nullable"]) for c in insp.get_columns(table)},
-            sorted((i["name"], tuple(i["column_names"])) for i in insp.get_indexes(table)),
-            insp.get_pk_constraint(table)["constrained_columns"],
-            sorted(
-                (f["constrained_columns"], f["referred_table"], f["options"].get("ondelete"))
-                for f in insp.get_foreign_keys(table)
-            ),
-        )
-
-    assert shape(migrated) == shape(fresh)
-    with sqlite3.connect(db_file) as con:
-        con.execute("PRAGMA foreign_keys=ON")
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-        con.execute(
-            "INSERT INTO steam_wishlist_items (profile_id,app_id,first_seen_at,last_seen_at)"
-            " VALUES (1,'10','2026-01-01','2026-01-01')"
-        )
-        con.execute("DELETE FROM profiles")
-        assert con.execute("SELECT COUNT(*) FROM steam_wishlist_items").fetchone() == (0,)
-    alembic("downgrade", "0013_playtime_snapshots")
-    with sqlite3.connect(db_file) as con:
-        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='steam_wishlist_items'").fetchone()
 
 
 def test_buying_a_wishlisted_game_moves_it_to_owned(session_factory, monkeypatch):

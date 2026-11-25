@@ -1,9 +1,6 @@
 """PlayStation sync phases 2-5: purchased games, trophies, better matching, suggestions, reconnect, backoff."""
 
 import json
-import sqlite3
-import subprocess
-import sys
 
 import pytest
 from sqlalchemy import select
@@ -11,7 +8,7 @@ from sqlalchemy import select
 from app import matching, psn
 from app.models import BoardCard, BoardColumn, PSNLibraryItem
 from tests.fakes import bought, psn_connect, psn_fake_igdb, psn_run_sync, title, trophy
-from tests.helpers import BACKEND, new_profile
+from tests.helpers import new_profile
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -208,27 +205,6 @@ def test_rate_limits_are_retried_with_backoff(client, factory, fake, monkeypatch
 def test_playstation_images_are_allowed_by_the_content_security_policy(client):
     csp = client.get("/api/v1/health").headers["content-security-policy"]
     assert "https://image.api.playstation.com" in csp
-
-
-def test_migration_0006_marks_existing_items_as_played(tmp_path):
-    db_file = tmp_path / "up.db"
-    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
-
-    def alembic(*args):
-        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
-
-    alembic("upgrade", "0005_psn_library")
-    with sqlite3.connect(db_file) as con:
-        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
-        con.execute(
-            "INSERT INTO psn_library_items (profile_id,title_id,source_title,platforms,app_type,raw_data,"
-            "first_seen_at,last_seen_at,updated_at) VALUES (1,'concept:1','X','PS5','game','{}',"
-            "'2026-01-01','2026-01-01','2026-01-01')"
-        )
-    alembic("upgrade", "head")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT sources, ps_plus, platinum FROM psn_library_items").fetchone() == ("played", 0, 0)
-    alembic("downgrade", "0005_psn_library")
 
 
 def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatch, capsys, tmp_path):
