@@ -92,6 +92,12 @@ docker compose exec -T gamestack python -m app.import_csv /dev/stdin --profile N
 
 Add `--dry-run` first to check it. Leave out `--status` to use each row's own `status` column, as in a Gamestack CSV export.
 
+### Playtime history
+
+Steam and PlayStation only report cumulative playtime, so every Steam and PlayStation sync records a snapshot (item, time, total minutes) for each game whose total changed since its previous snapshot; the first snapshot of a game is a baseline and does not count as activity. Activity is the increase between consecutive snapshots, attributed to the UTC day of the later one. That is an approximation: with the daily automatic sync it is about a day of granularity, and several days played between two syncs all land on the day of the second sync. A decrease (a store reset) counts as nothing. History starts when you update, so the first week or so is sparse.
+
+The Stats page shows the last 7 and 30 days played, a weekly chart of the last 26 weeks and **Most played lately** (last 30 days). A game's details show a small playtime sparkline once it has two snapshots. Snapshots are removed with their store item (when the store drops it) and with the profile; growth is at most one row per changed game per sync. The data is available as JSON, see [docs/API.md](docs/API.md).
+
 ### Time to beat
 
 Games show IGDB's time to beat (rushed, main story, complete) on their detail page and library tile, when IGDB has a figure; nothing is shown otherwise. The library can sort by **Shortest to beat** and filter **Short (< 10 h)**, where the estimate is the main-story time, else the rushed, else the complete time, and Pick for me has a **Short games only** option. Stats adds **Backlog hours**: the summed estimate of every game that has no finish date and sits in a status other than Finished, Completed, Gave up and Not gonna bother (statuses are matched by name, ignoring case), plus how many such games have no estimate yet.

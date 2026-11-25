@@ -11,6 +11,8 @@ The web app and other clients use the same JSON API under `/api/v1`. There is no
 | `PATCH /cards/{id}/move`, `PATCH /cards/{id}`, `POST/PATCH/DELETE /columns...` | Move and edit cards, manage statuses. A move (`{"target_column_id", "before_card_id"?}`) returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. |
 | `GET /igdb/search?q=`, `POST /games` | Find an IGDB game and add it to the library. |
 | `GET /games/{igdb_id}` | One game: `game`, `igdb_data`, `card`, `stores`, `dlc`. |
+| `GET /activity?days=90` | Playtime gained per UTC day and per game (see Playtime history below). |
+| `GET /games/{igdb_id}/activity` | Cumulative playtime of one game over time (see below). |
 | `GET /stats` | Library statistics, including the `achievements` block below. |
 | `GET /integrations` | Which stores are connected (never secrets). |
 | `POST /sync/steam`, `/sync/psn`, `/sync/gog` | Start a sync: `202 {"id", "status"}`; `409` when one is running or the store is not connected. |
@@ -28,6 +30,38 @@ Every game summary (`game` in board cards, `GET /games/{igdb_id}`, DLC entries a
 Values are **hours** (one decimal); each of `hastily` (rushed), `normally` (main story) and `completely` can be `null`, and `count` is IGDB's number of submissions (or `null`). Clients that need one number use `normally`, else `hastily`, else `completely`. The figures are read from the local database; they are fetched from IGDB (`game_time_to_beats`) when a game is added or a Steam sync matches it, and filled in for existing games by a bounded background lookup that a `GET /board` queues (at most 100 games, every 15 minutes per profile). Seconds are stored; the API rounds to 0.1 h.
 
 `GET /stats` has `"backlog": {"hours": 142.4, "games": 9, "unknown": 3}`: the estimated hours to beat (main-story estimate as above) of every game without a finish date in a status other than Finished, Completed, Gave up and Not gonna bother (matched case-insensitively), `games` being how many of those have an estimate and `unknown` how many do not.
+
+## Playtime history
+
+Steam and PlayStation report cumulative playtime only, so each Steam or PlayStation sync stores a snapshot per store item whose playtime changed since the item's last snapshot (an item's first snapshot is a baseline). Activity is each **positive** difference between consecutive snapshots of an item, attributed to the **UTC date of the later snapshot**. This is an approximation: with the daily automatic sync the granularity is about a day, and playtime from several days between two syncs lands on the day of the second one. Negative differences (resets) are ignored. Playtime of a game owned on several stores is added up. Baselines are not activity, so history starts at the second observation of a game (a game first seen with 5 h counts nothing; 2 h more at the next sync counts 2 h).
+
+### `GET /activity?days=90`
+
+`days` is 1 to 366 (default 90); the window is the last `days` UTC days including today. Only snapshots up to now count.
+
+```json
+{
+  "days": 90, "from": "2026-08-27", "to": "2026-11-24", "total_minutes": 1260,
+  "by_day": [{"date": "2026-08-27", "minutes": 0}, "... one entry per day, oldest first, zeros included"],
+  "games": [
+    {"igdb_id": 113112, "title": "Hades", "cover_url": "//images.igdb.com/.../t_thumb/x.jpg",
+     "minutes": 840, "last_active": "2026-11-23T12:00:00+00:00"}
+  ]
+}
+```
+
+`games` has the games matched to the library with activity in the window, most minutes first; `last_active` is the time of the latest snapshot that gained playtime. `total_minutes` and `by_day` also count store items that are not matched to a game yet, so they can exceed the sum of `games`. Activity of an item that is matched later is attributed to the game from then on.
+
+### `GET /games/{igdb_id}/activity`
+
+`404` for an unknown IGDB game. `playtime_history` has one point per snapshot of the game's store items, oldest first: `date` is the ISO 8601 UTC time of the sync and `minutes` the game's cumulative playtime then (all its store items added up, each at its latest snapshot so far). It is empty or has one point until a game's playtime has changed once; clients draw a chart from two points.
+
+```json
+{"igdb_id": 113112, "playtime_history": [
+  {"date": "2026-11-01T10:00:00+00:00", "minutes": 60},
+  {"date": "2026-11-10T10:00:00+00:00", "minutes": 180}
+]}
+```
 
 ## Achievements
 
