@@ -23,12 +23,23 @@ def test_store_and_sync_timestamps_are_utc_with_offset_and_dates_stay_dates(clie
         db.get(IGDBGame, 101).release_date = date(2020, 1, 2)
         db.add(
             SteamLibraryItem(
-                profile_id=card.profile_id, app_id="1", source_title="Alpha", igdb_id=101,
-                playtime_forever=60, last_played_at=datetime(2026, 1, 2, 3, 4, 5),
+                profile_id=card.profile_id,
+                app_id="1",
+                source_title="Alpha",
+                igdb_id=101,
+                playtime_forever=60,
+                last_played_at=datetime(2026, 1, 2, 3, 4, 5),
             )
         )
-        db.add(SyncRun(profile_id=card.profile_id, platform="steam", status="completed",
-                       started_at=datetime(2026, 1, 2, 3, 4, 5), finished_at=datetime(2026, 1, 2, 3, 5, 5)))
+        db.add(
+            SyncRun(
+                profile_id=card.profile_id,
+                platform="steam",
+                status="completed",
+                started_at=datetime(2026, 1, 2, 3, 4, 5),
+                finished_at=datetime(2026, 1, 2, 3, 5, 5),
+            )
+        )
         db.commit()
     board = client.get("/api/v1/board").json()
     alpha = next(c for col in board["columns"] for c in col["cards"] if c["igdb_id"] == 101)

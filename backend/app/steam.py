@@ -19,6 +19,7 @@ from .igdb import (
     add_game_by_id,
     get_games_by_ids,
     normalized_title,
+    refresh_time_to_beat,
     search_games,
     steam_external_game_map,
     upsert_igdb_games,
@@ -601,6 +602,8 @@ def run_sync(db: Session, run_id: int) -> None:
         all_igdb_ids = sorted(set(direct.values()))
         records = get_games_by_ids(db, profile_id, all_igdb_ids) if all_igdb_ids else []
         saved = upsert_igdb_games(db, records) if records else []
+        if saved:
+            refresh_time_to_beat(db, profile_id, [item.igdb_id for item in saved])
         models_by_id = {item.igdb_id: item for item in saved}
         for app_id, igdb_id in direct.items():
             row = existing_rows.get(app_id)

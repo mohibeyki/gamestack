@@ -4,7 +4,7 @@ import hashlib
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .integrations import credentials_for
-from .models import GameRelationship, IGDBGame, IGDBQueryCache, utcnow
+from .models import BoardCard, GameRelationship, IGDBGame, IGDBQueryCache, aware, utcnow
 
 
 class IGDBError(RuntimeError):
@@ -349,4 +349,94 @@ def add_game_by_id(db: Session, profile_id: int, igdb_id: int) -> IGDBGame:
     game = db.get(IGDBGame, igdb_id)
     if not game:
         raise IGDBError(f"No IGDB game found with ID {igdb_id}")
+    refresh_time_to_beat(db, profile_id, [igdb_id])
     return game
+
+
+# ---------------------------------------------------------------------------------------------------
+# time to beat (IGDB game_time_to_beats; values are seconds)
+
+TTB_ENDPOINT = "game_time_to_beats"
+# A game IGDB has no figure for is asked again rarely; one with a figure is refreshed now and then.
+TTB_RECHECK_UNKNOWN = timedelta(days=30)
+TTB_RECHECK_KNOWN = timedelta(days=90)
+
+
+def _seconds(value: Any) -> int | None:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def fetch_time_to_beat(db: Session, profile_id: int, ids: list[int]) -> int:
+    """Ask IGDB for the time to beat of stored games (batched by id) and save it. Returns how many have a figure.
+
+    Every asked game gets `ttb_checked_at`, also those IGDB knows nothing about. Raises IGDBError when IGDB cannot
+    be reached; nothing is marked as checked then. Ids that are not stored yet are ignored.
+    """
+    ids = sorted({int(x) for x in ids if int(x) > 0})
+    found = 0
+    for start in range(0, len(ids), 200):
+        batch = ids[start : start + 200]
+        query = (
+            f"fields game_id,hastily,normally,completely,count; where game_id = ({','.join(map(str, batch))});"
+            " limit 500;"
+        )
+        records = _request(db, profile_id, query, endpoint=TTB_ENDPOINT)
+        by_game: dict[int, dict[str, Any]] = {}
+        for record in records:
+            try:
+                game_id = int(record["game_id"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            # IGDB may hold several rows per game; the one with the most submissions is the most reliable.
+            if game_id not in by_game or (record.get("count") or 0) > (by_game[game_id].get("count") or 0):
+                by_game[game_id] = record
+        now = utcnow()
+        for game in db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(batch))):
+            record = by_game.get(game.igdb_id)
+            game.ttb_checked_at = now
+            if record is None:
+                continue  # keep an earlier figure rather than erase it
+            game.ttb_hastily = _seconds(record.get("hastily"))
+            game.ttb_normally = _seconds(record.get("normally"))
+            game.ttb_completely = _seconds(record.get("completely"))
+            game.ttb_count = _seconds(record.get("count"))
+            found += any((game.ttb_hastily, game.ttb_normally, game.ttb_completely))
+        db.commit()
+    return found
+
+
+def refresh_time_to_beat(db: Session, profile_id: int, ids: list[int]) -> None:
+    """fetch_time_to_beat for code that must not fail because of it (syncs, adding a game)."""
+    try:
+        fetch_time_to_beat(db, profile_id, ids)
+    except Exception:  # IGDBError, or a database hiccup: the lazy backfill will try again later
+        db.rollback()
+
+
+def ttb_due(game: IGDBGame, now: datetime | None = None) -> bool:
+    checked = aware(game.ttb_checked_at)
+    if checked is None:
+        return True
+    known = any((game.ttb_hastily, game.ttb_normally, game.ttb_completely))
+    return (now or utcnow()) - checked > (TTB_RECHECK_KNOWN if known else TTB_RECHECK_UNKNOWN)
+
+
+def backfill_time_to_beat(db: Session, profile_id: int, limit: int = 100) -> int:
+    """Look up time to beat for at most `limit` of the profile's games never asked about, or due again.
+
+    Never-asked games come first. One IGDB request per 200 games, so a call is cheap and bounded.
+    """
+    now = utcnow()
+    rows = db.execute(
+        select(IGDBGame)
+        .join(BoardCard, BoardCard.igdb_id == IGDBGame.igdb_id)
+        .where(BoardCard.profile_id == profile_id)
+        .order_by(IGDBGame.ttb_checked_at.is_not(None), IGDBGame.ttb_checked_at, IGDBGame.igdb_id)
+        .limit(limit * 5)  # stale-but-fresh-enough games are skipped below
+    ).scalars()
+    due = [game.igdb_id for game in rows if ttb_due(game, now)][:limit]
+    return fetch_time_to_beat(db, profile_id, due) if due else 0

@@ -21,7 +21,7 @@ from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .database import SessionLocal, get_db, is_sqlite
 from .export import build_export, export_csv, filename_for
-from .igdb import IGDBError, add_game_by_id, search_games
+from .igdb import IGDBError, add_game_by_id, backfill_time_to_beat, search_games
 from .igdb import test_connection as test_igdb_connection
 from .integrations import credentials_for, delete_credentials, integration_status, save_credentials
 from .models import (
@@ -146,6 +146,23 @@ def _owned_or_404(db: Session, model: type, key: int, profile: Profile, label: s
     return row
 
 
+def _hours(seconds: int | None) -> float | None:
+    return round(seconds / 3600, 1) if seconds else None
+
+
+def _time_to_beat(game: IGDBGame) -> dict[str, Any] | None:
+    """IGDB time to beat in hours (one decimal); null when IGDB has no figure at all."""
+    values = {"hastily": game.ttb_hastily, "normally": game.ttb_normally, "completely": game.ttb_completely}
+    if not any(values.values()):
+        return None
+    return {**{key: _hours(value) for key, value in values.items()}, "count": game.ttb_count}
+
+
+def beat_seconds(game: IGDBGame) -> int | None:
+    """The one estimate used for the backlog total: the main story, else the rushed or the full time."""
+    return game.ttb_normally or game.ttb_hastily or game.ttb_completely or None
+
+
 def _game_summary(game: IGDBGame) -> dict[str, Any]:
     return {
         "igdb_id": game.igdb_id,
@@ -154,6 +171,7 @@ def _game_summary(game: IGDBGame) -> dict[str, Any]:
         "cover_url": game.cover_url,
         "aggregated_rating": game.aggregated_rating,
         "release_date": game.release_date.isoformat() if game.release_date else None,
+        "time_to_beat": _time_to_beat(game),
     }
 
 
@@ -418,6 +436,41 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
     return queued
 
 
+TTB_BACKFILL_EVERY = 900  # seconds between backfill attempts per profile and process
+TTB_BACKFILL_BATCH = 100  # games per attempt: one IGDB request
+_ttb_next: dict[int, float] = {}
+
+
+def _run_ttb_backfill(profile_id: int) -> None:
+    with SessionLocal() as db:
+        try:
+            backfill_time_to_beat(db, profile_id, TTB_BACKFILL_BATCH)
+        except IGDBError:
+            _ttb_next[profile_id] = time.monotonic() + 4 * TTB_BACKFILL_EVERY  # IGDB is unhappy: back off for an hour
+        except Exception:
+            db.rollback()
+            logger.exception("Time-to-beat backfill failed for profile %s", profile_id)
+
+
+def maybe_backfill_time_to_beat(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> bool:
+    """Queue a bounded IGDB lookup of missing time to beat after a board load. The response itself reads only the
+    local database; this runs afterwards, at most every TTB_BACKFILL_EVERY seconds per profile. Never raises."""
+    now = time.monotonic()
+    with _auto_sync_lock:
+        if _ttb_next.get(profile.id, 0) > now:
+            return False
+        _ttb_next[profile.id] = now + TTB_BACKFILL_EVERY
+    try:
+        if not integration_status(db, profile.id)["igdb"]["configured"]:
+            return False
+        background_tasks.add_task(_run_ttb_backfill, profile.id)
+        return True
+    except Exception:
+        db.rollback()
+        logger.exception("Time-to-beat backfill check failed for profile %s", profile.id)
+        return False
+
+
 def active_profile(
     background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
 ) -> Profile:
@@ -449,7 +502,9 @@ def ready(db: Session = Depends(get_db)):
 
 
 @app.get("/api/v1/board")
-def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+def get_board(
+    background_tasks: BackgroundTasks, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
+):
     columns = db.scalars(
         select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
     ).all()
@@ -459,6 +514,7 @@ def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(
         .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
         .order_by(BoardCard.column_id, BoardCard.position, BoardCard.id)
     ).all()
+    maybe_backfill_time_to_beat(background_tasks, profile, db)
     cards_by_column: dict[int, list[dict[str, Any]]] = {column.id: [] for column in columns}
     for card, out in zip(cards, _cards_out(db, profile.id, cards)):
         if out:
@@ -1106,12 +1162,15 @@ def match_gog_item(
 
 # Statuses that count as "finished" even without a finish date, matched case-insensitively.
 FINISHED_STATUSES = {"finished", "completed"}
+# Statuses that are done with, one way or another: their games are not part of the backlog.
+CLOSED_STATUSES = FINISHED_STATUSES | {"gave up", "not gonna bother"}
 
 
 @app.get("/api/v1/stats")
 def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     """Library statistics from the local database only, for the profile's cards (DLC has no card).
 
+    Backlog hours add up IGDB's time to beat for games that are not finished or closed.
     Playtime is summed across stores per game, like the library cards. A game counts as finished when it
     has a finish date or sits in a status named Finished or Completed; the per-year chart uses finish dates only.
     """
@@ -1131,6 +1190,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
     ratings = {star: 0 for star in range(1, 6)}
     by_year: dict[int, int] = {}
     finished = perfect = played = 0
+    backlog_seconds = backlog_known = backlog_unknown = 0
     top: list[tuple[int, str, BoardCard, str | None]] = []
     for card in cards:
         counts[card.column_id] = counts.get(card.column_id, 0) + 1
@@ -1148,6 +1208,13 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             top.append((total, card.game.name, card, image))
         if card.finish_date or column_names.get(card.column_id) in FINISHED_STATUSES:
             finished += 1
+        if not card.finish_date and column_names.get(card.column_id) not in CLOSED_STATUSES:
+            estimate = beat_seconds(card.game)
+            if estimate:
+                backlog_seconds += estimate
+                backlog_known += 1
+            else:
+                backlog_unknown += 1
         if card.finish_date:
             by_year[card.finish_date.year] = by_year.get(card.finish_date.year, 0) + 1
         if any(s["perfect"] for s in stores):
@@ -1172,6 +1239,9 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "gog": store_games["GOG"],
         },
         "finished_count": finished,
+        # Estimated hours to beat every game outside the finished/closed statuses (see CLOSED_STATUSES) that has
+        # no finish date, from IGDB's main-story time; `unknown` counts such games without an estimate.
+        "backlog": {"hours": round(backlog_seconds / 3600, 1), "games": backlog_known, "unknown": backlog_unknown},
         "perfect_count": perfect,
         "ratings": {
             "average": round(sum(star * n for star, n in ratings.items()) / rated, 2) if rated else None,

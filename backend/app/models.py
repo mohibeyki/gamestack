@@ -60,6 +60,14 @@ class IGDBGame(Base):
     release_date: Mapped[date | None] = mapped_column(Date)
     raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # IGDB time to beat in seconds (game_time_to_beats): rushing, the main story, everything. NULL when IGDB has
+    # no figure. `ttb_checked_at` is when IGDB was last asked (NULL: never), so unknown games are not asked again
+    # at every opportunity. Kept apart from raw_data, which a refresh of the game record replaces.
+    ttb_hastily: Mapped[int | None] = mapped_column(Integer)
+    ttb_normally: Mapped[int | None] = mapped_column(Integer)
+    ttb_completely: Mapped[int | None] = mapped_column(Integer)
+    ttb_count: Mapped[int | None] = mapped_column(Integer)
+    ttb_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class GameRelationship(Base):

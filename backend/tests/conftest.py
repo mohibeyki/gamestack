@@ -33,3 +33,14 @@ def _app_schema():
 
     Base.metadata.create_all(app_engine)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_real_network(monkeypatch):
+    """A test that forgets to mock IGDB or a store must fail, never reach out."""
+    import httpx
+
+    def blocked(*args, **kwargs):
+        raise httpx.ConnectError("network is disabled in tests")
+
+    monkeypatch.setattr(httpx, "post", blocked)
