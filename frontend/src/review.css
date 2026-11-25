@@ -15,7 +15,7 @@
 
 .review-block { margin-bottom: 24px; padding: 22px 24px 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); }
 .review-block h2 { margin: 0 0 16px; color: #f0f1fa; font-size: 15px; font-weight: 650; }
-.review-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.review-columns { align-items: start; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 
 .review-mosaic { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .review-mosaic-small { grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); }

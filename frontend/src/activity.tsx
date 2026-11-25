@@ -83,7 +83,7 @@ export function Sparkline({ points }: { points: PlaytimePoint[] }) {
   const last = points[points.length - 1];
   return <svg className="sparkline" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Playtime history: ${formatHours(points[0].minutes)} to ${formatHours(last.minutes)} over ${points.length} syncs`} preserveAspectRatio="none">
     <path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-    <circle cx={x(times[times.length - 1])} cy={y(last.minutes)} r="2.5" fill="currentColor" />
+    <path d={`M${x(times[times.length - 1]).toFixed(1)} ${y(last.minutes).toFixed(1)}h0`} stroke="currentColor" strokeWidth="7" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
   </svg>;
 }
 

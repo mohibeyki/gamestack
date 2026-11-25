@@ -52,3 +52,6 @@
 }
 .stats-subhead { margin: 22px 0 10px !important; }
 .stats-page > .stats-panel + .stats-panel { margin-top: 16px; }
+
+/* Six tiles (with the backlog tile) fit one row on wide screens instead of leaving one alone. */
+@media (min-width: 1151px) { .stats-tiles:has(> .stats-tile:nth-child(6)) { grid-template-columns: repeat(6, 1fr); } .stats-tile { padding: 22px 20px; } }
