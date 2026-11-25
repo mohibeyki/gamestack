@@ -5,7 +5,8 @@ import XCTest
 final class iPadTests: GamestackUITestCase {
     override func setUpWithError() throws {
         try super.setUpWithError()
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        let pad = MainActor.assumeIsolated { UIDevice.current.userInterfaceIdiom == .pad }
+        try XCTSkipUnless(pad, "iPad only")
         MainActor.assumeIsolated { XCUIDevice.shared.orientation = .landscapeLeft }
     }
 

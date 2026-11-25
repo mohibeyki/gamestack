@@ -5,6 +5,8 @@ import XCTest
 @MainActor
 class GamestackUITestCase: XCTestCase {
     var app: XCUIApplication!
+    /// Set by tests that rotate the device: their screenshots are turned upright before they are written out.
+    var landscapeShots = false
 
     var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
@@ -24,7 +26,7 @@ class GamestackUITestCase: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-serverURL", server, "-profileId", String(profile), "-debugDestination", destination, "-debugGame", String(game),
                                 "-debugOffline", offline ? "YES" : "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        if dark { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
+        app.launchArguments += ["-debugAppearance", dark ? "dark" : "light"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
         self.app = app
@@ -108,6 +110,7 @@ class GamestackUITestCase: XCTestCase {
     /// Attaches a screenshot to the test result and, when `GAMESTACK_SHOT_DIR` is set (pass it as
     /// `TEST_RUNNER_GAMESTACK_SHOT_DIR`), also writes it there as a PNG.
     func shot(_ name: String) {
+        // The screen capture is always portrait-shaped; `upright` turns landscape ones.
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
@@ -115,7 +118,7 @@ class GamestackUITestCase: XCTestCase {
         add(attachment)
         if let dir = ProcessInfo.processInfo.environment["GAMESTACK_SHOT_DIR"], !dir.isEmpty {
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+            try? Self.upright(screenshot.image, landscape: landscapeShots).pngData()?.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
         }
     }
 }
@@ -126,5 +129,22 @@ extension GamestackUITestCase {
         let from = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         let to = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         from.press(forDuration: 0.7, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+}
+
+extension GamestackUITestCase {
+    /// A screen capture of a landscape device is portrait-shaped with the picture turned a quarter clockwise (the tests
+    /// use landscapeLeft); turn it back so it reads the right way up.
+    static func upright(_ image: UIImage, landscape: Bool) -> UIImage {
+        let size = image.size
+        // UIImage.draw honours the image orientation flag (the capture may carry one), which pngData() would drop.
+        let flatten = UIGraphicsImageRenderer(size: size).image { _ in image.draw(at: .zero) }
+        guard landscape, size.height > size.width else { return flatten }
+        let target = CGSize(width: size.height, height: size.width)
+        return UIGraphicsImageRenderer(size: target).image { context in
+            context.cgContext.translateBy(x: target.width / 2, y: target.height / 2)
+            context.cgContext.rotate(by: -.pi / 2)
+            flatten.draw(in: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+        }
     }
 }

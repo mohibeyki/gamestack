@@ -12,7 +12,13 @@ final class ScreenshotTests: GamestackUITestCase {
     private func capture(_ screen: String, mode: String, destination: String = "library", game: Int = 0, dark: Bool = false,
                          textSize: String? = nil, ready: String? = nil, then: (() -> Void)? = nil) {
         launch(destination: destination, game: game, dark: dark, textSize: textSize)
-        if let ready { expect(app.staticTexts[ready].firstMatch.exists ? app.staticTexts[ready].firstMatch : element(ready), timeout: 15) }
+        if let ready {
+            // "tile-..." means any cover; the first one on All games depends on what other tests added.
+            let target = ready.hasPrefix("tile-")
+                ? app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'tile-'")).firstMatch
+                : app.staticTexts[ready].firstMatch
+            expect(target, timeout: 15)
+        }
         then?()
         settle()
         shot("\(device)-\(mode)-\(screen)")
@@ -30,8 +36,8 @@ final class ScreenshotTests: GamestackUITestCase {
         capture("detail-lower", mode: mode, game: 1001, dark: dark, textSize: textSize, ready: "Stores") {
             self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow)
         }
-        capture("detail-not-in-library", mode: mode, game: Backend.card(9001) == nil ? 9001 : 9002, dark: dark, textSize: textSize,
-                ready: "Released") { }
+        let spare = Backend.card(9001) == nil ? 9001 : 9002
+        capture("detail-not-in-library", mode: mode, game: spare, dark: dark, textSize: textSize, ready: "Seed Studio")
         capture("stats", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games")
         capture("stats-lower", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games") {
             self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow)
@@ -61,6 +67,7 @@ final class ScreenshotTests: GamestackUITestCase {
 
     func testLandscape() {
         XCUIDevice.shared.orientation = .landscapeLeft
+        landscapeShots = true
         capture("landscape-library", mode: "light", ready: "tile-1013")
         capture("landscape-detail", mode: "light", game: 1001, ready: "Stores")
         capture("landscape-stats", mode: "light", destination: "stats", ready: "Games")
