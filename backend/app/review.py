@@ -11,8 +11,8 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import DateTime, func, select
+from sqlalchemy.orm import Session, defer, joinedload
 
 from . import activity
 from .achievements import _unlock_out, library_achievements
@@ -44,28 +44,24 @@ def _genres(game: IGDBGame) -> list[str]:
     return names
 
 
+def _years(db: Session, column, query=None, *where) -> set[int]:
+    """Distinct UTC years of a date or timestamp column, computed by the database (SQLite and PostgreSQL).
+    `query` is a select to narrow (default: the column's table); NULLs are skipped."""
+    expr = column
+    if db.get_bind().dialect.name == "postgresql" and isinstance(column.type, DateTime):
+        expr = func.timezone("UTC", column)  # extract() would otherwise use the session's time zone
+    base = select(column) if query is None else query
+    rows = db.execute(base.with_only_columns(func.extract("year", expr)).where(column.is_not(None), *where).distinct())
+    return {int(year) for (year,) in rows}
+
+
 def years_with_data(db: Session, profile_id: int) -> list[int]:
-    """Years (ascending) with a finish date, an unlock, an added game or recorded playtime."""
-    years: set[int] = set()
-    for (when,) in db.execute(
-        select(BoardCard.finish_date).where(BoardCard.profile_id == profile_id, BoardCard.finish_date.is_not(None))
-    ):
-        years.add(when.year)
-    for (when,) in db.execute(select(BoardCard.created_at).where(BoardCard.profile_id == profile_id)):
-        years.add(aware(when).year)
-    for (when,) in db.execute(
-        library_achievements(profile_id)
-        .with_only_columns(Achievement.earned_at)
-        .where(Achievement.earned.is_(True), Achievement.earned_at.is_not(None))
-    ):
-        years.add(aware(when).year)
-    low, high = db.execute(
-        select(func.min(PlaytimeSnapshot.captured_at), func.max(PlaytimeSnapshot.captured_at)).where(
-            PlaytimeSnapshot.profile_id == profile_id
-        )
-    ).one()
-    if low is not None:
-        years.update(range(aware(low).year, aware(high).year + 1))
+    """Years (ascending) with a finish date, an unlock, an added game or a playtime snapshot."""
+    cards = BoardCard.profile_id == profile_id
+    years = _years(db, BoardCard.finish_date, None, cards)
+    years |= _years(db, BoardCard.created_at, None, cards)
+    years |= _years(db, Achievement.earned_at, library_achievements(profile_id), Achievement.earned.is_(True))
+    years |= _years(db, PlaytimeSnapshot.captured_at, None, PlaytimeSnapshot.profile_id == profile_id)
     return sorted(y for y in years if MIN_YEAR <= y <= MAX_YEAR)
 
 
@@ -114,7 +110,9 @@ def review(db: Session, profile_id: int, year: int, now: datetime | None = None)
     start, end = _bounds(year)
 
     cards = db.scalars(
-        select(BoardCard).where(BoardCard.profile_id == profile_id).options(joinedload(BoardCard.game))
+        select(BoardCard)
+        .where(BoardCard.profile_id == profile_id)
+        .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
     ).all()
     finished_cards = sorted(
         (c for c in cards if c.finish_date and c.finish_date.year == year),
@@ -124,7 +122,12 @@ def review(db: Session, profile_id: int, year: int, now: datetime | None = None)
         (c for c in cards if start <= aware(c.created_at) < end), key=lambda c: (aware(c.created_at), c.igdb_id)
     )
     finished_by_month = Counter(c.finish_date.month for c in finished_cards)
-    genre_counts = Counter(name for c in finished_cards for name in set(_genres(c.game)))
+    finished_raw = (  # genres are only needed for the year's finished games
+        db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_({c.igdb_id for c in finished_cards})))
+        if finished_cards
+        else []
+    )
+    genre_counts = Counter(name for game in finished_raw for name in set(_genres(game)))
 
     unlocks = db.execute(
         library_achievements(profile_id).where(
@@ -154,7 +157,14 @@ def review(db: Session, profile_id: int, year: int, now: datetime | None = None)
         | {i for _, i in unlocks}
         | set(minutes_by_game)
     )
-    games = {g.igdb_id: g for g in db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(wanted)))} if wanted else {}
+    games = (
+        {
+            g.igdb_id: g
+            for g in db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(wanted)).options(defer(IGDBGame.raw_data)))
+        }
+        if wanted
+        else {}
+    )
     perfect = _perfect(db, profile_id, start, end, games)
     top = sorted(
         minutes_by_game.items(), key=lambda p: (-p[1], games[p[0]].name.lower() if p[0] in games else "", p[0])

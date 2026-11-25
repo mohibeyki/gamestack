@@ -216,3 +216,19 @@ def test_review_is_isolated_between_profiles(client, factory):
     assert theirs["finished"]["count"] == 0 and theirs["achievements"]["unlocked"] == 0
     assert theirs["playtime"]["available"] is False and theirs["genres"] == []
     assert theirs["added"]["count"] == 1  # only Bob's own card
+
+
+def test_years_come_from_actual_data_in_each_source(client, factory):
+    pid, h = new_profile(client)
+    add_game(factory, 1)
+    add_game(factory, 2)
+    add_game(factory, 3)
+    steam_item(factory, pid, "10", 1)
+    add_card(factory, pid, 1, date(2019, 6, 1), created=utc(2020, 1, 2))
+    add_card(factory, pid, 2, created=utc(2020, 12, 31, 23))
+    add_card(factory, pid, 3, created=utc(2021, 1, 1, 0))
+    trophies(factory, pid, "steam", "10", "10", [("a", utc(2022, 5, 5), None, None), ("b", None, None, None)])
+    record(factory, pid, [("10", 1, 5)], utc(2023, 3, 3))
+    record(factory, pid, [("10", 1, 9)], utc(2025, 3, 3))
+    with factory() as db:
+        assert review.years_with_data(db, pid) == [2019, 2020, 2021, 2022, 2023, 2025]  # no 2024: nothing happened
