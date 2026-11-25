@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from './App';
 import type { Card, Column } from './api';
 import { beatHours, isShort, timeToBeatText } from './timetobeat';
-import { hoursPlayed, joinList, pickCandidates, recentlyPlayed } from './library';
+import { PickModal, hoursPlayed, joinList, pickCandidates, recentlyPlayed } from './library';
 
 function card(id: number, name: string, extra: Partial<Card> = {}): Card {
   return { id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores: [], dlc: [], ...extra };
@@ -390,5 +390,19 @@ describe('Time to beat', () => {
     expect((within(dialog).getByRole('button', { name: 'Open game' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
     expect(within(dialog).getByText('Long')).toBeTruthy();
+  });
+});
+
+describe('Pick for me', () => {
+  it('keeps the drawn game when the board refreshes with new card objects', () => {
+    const cards = [card(1, 'One'), card(2, 'Two'), card(3, 'Three')];
+    const props = { source: 'Owned games', onClose: () => {}, onOpen: () => {} };
+    const { rerender } = render(<PickModal candidates={cards} {...props} />);
+    const shown = ['One', 'Two', 'Three'].find(name => screen.queryByText(name));
+    const random = vi.spyOn(Math, 'random');
+    rerender(<PickModal candidates={cards.map(c => ({ ...c, game: { ...c.game } }))} {...props} />);
+    expect(random).not.toHaveBeenCalled();
+    expect(screen.getByText(shown!)).toBeTruthy();
+    random.mockRestore();
   });
 });

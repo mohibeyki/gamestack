@@ -165,7 +165,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
   </article>;
 }
 
-function PickModal({ candidates, source, onClose, onOpen }: { candidates: Card[]; source: string; onClose: () => void; onOpen: (card: Card) => void }) {
+export function PickModal({ candidates, source, onClose, onOpen }: { candidates: Card[]; source: string; onClose: () => void; onOpen: (card: Card) => void }) {
   const [shortOnly, setShortOnly] = useState(false);
   const pool = useMemo(() => shortOnly ? candidates.filter(card => isShort(card.game)) : candidates, [candidates, shortOnly]);
   const draw = useCallback((avoid?: number) => {
@@ -175,7 +175,7 @@ function PickModal({ candidates, source, onClose, onOpen }: { candidates: Card[]
   const [card, setCard] = useState<Card | undefined>(() => draw());
   useEscape(onClose);
   const dialogRef = useDialogFocus<HTMLElement>();
-  useEffect(() => { setCard(current => current && pool.includes(current) ? current : draw()); }, [pool, draw]);
+  useEffect(() => { setCard(current => (current && pool.find(c => c.id === current.id)) ?? draw()); }, [pool, draw]);
   const hours = card ? hoursPlayed(card) : null;
   const cover = card ? coverOf(card) : undefined;
   return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} tabIndex={-1} className="modal pick-modal" role="dialog" aria-modal="true" aria-label="What should I play next?">
