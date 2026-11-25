@@ -186,6 +186,7 @@ export const api = {
   renameColumn: (id: number, name: string) => request(`/api/v1/columns/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteColumn: (id: number) => request<void>(`/api/v1/columns/${id}`, { method: 'DELETE' }),
   reorderColumns: (column_ids: number[]) => request('/api/v1/columns/order', { method: 'PUT', body: JSON.stringify({ column_ids }) }),
+  moveCards: (card_ids: number[], target_column_id: number) => request<{ ok: boolean; column_id: number; previous: { card_id: number; column_id: number; position: number }[]; cards: Card[] }>('/api/v1/cards/move', { method: 'POST', body: JSON.stringify({ card_ids, target_column_id }) }),
   moveCard: (id: number, target_column_id: number, before_card_id: number | null) => request(`/api/v1/cards/${id}/move`, { method: 'PATCH', body: JSON.stringify({ target_column_id, before_card_id }) }),
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),

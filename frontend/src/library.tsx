@@ -1,6 +1,6 @@
-import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import { ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, CheckSquare, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, Board, Card, Column, IntegrationStatuses } from './api';
 import { AddGameModal, GameDetail, useDialogFocus, useEscape } from './game';
@@ -121,12 +121,12 @@ function remember(key: string, value: string): void {
   try { window.localStorage.setItem(`gamestack.${key}`, value); } catch { /* storage blocked */ }
 }
 
-function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleMenu, onMove }: {
-  entry: Entry; showStatus: boolean; compact: boolean; menuOpen: boolean; columns: Column[];
-  onOpen: () => void; onToggleMenu: () => void; onMove: (column: Column) => void;
+function Tile({ entry, showStatus, compact, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove }: {
+  entry: Entry; showStatus: boolean; compact: boolean; menuOpen: boolean; columns: Column[]; selecting: boolean; selected: boolean;
+  onOpen: (event: MouseEvent) => void; onToggleMenu: () => void; onMove: (column: Column) => void;
 }) {
   const { card, column } = entry;
-  const { listeners, setNodeRef, isDragging } = useDraggable({ id: `card-${card.id}` });
+  const { listeners, setNodeRef, isDragging } = useDraggable({ id: `card-${card.id}`, disabled: selecting });
   const hours = hoursPlayed(card);
   const cover = coverOf(card);
   const platinum = psnStores(card).some(store => store.platinum);
@@ -136,9 +136,9 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
   const hue = hueOf(card.game.name);
   const year = card.game.release_date?.slice(0, 4);
   const beat = timeToBeatText(card.game);
-  return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''}`}>
+  return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''} ${selected ? 'is-selected' : ''}`}>
     <div className="tile-art" style={{ '--hue': hue } as CSSProperties}>
-      <button className="tile-open" onClick={onOpen} aria-label={card.game.name} title={card.game.name}>
+      <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
       {(platinum || perfect || psPlus) && <span className="tile-badges">
@@ -148,8 +148,9 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
       </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}
       {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}><Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
-      <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" />Move</button>
-      {menuOpen && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>
+      {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
+      {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" />Move</button>}
+      {menuOpen && !selecting && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>
         {columns.map(target => <button key={target.id} role="menuitemradio" aria-checked={target.id === column.id} disabled={target.id === column.id} onClick={() => onMove(target)}>{target.name}{target.id === column.id && <Check size={14} aria-hidden="true" />}</button>)}
       </div>}
     </div>
@@ -273,6 +274,11 @@ export default function LibraryPage() {
   const [managing, setManaging] = useState(false);
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkMenu, setBulkMenu] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const anchorRef = useRef<number | null>(null);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const boardRef = useRef<Board | null>(null);
   boardRef.current = board;
@@ -362,6 +368,7 @@ export default function LibraryPage() {
   const activeColumn = columns.find(column => String(column.id) === activeTab);
   const list = useMemo(() => sortEntries(activeTab === ALL ? filtered : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, activeTab, sort]);
   const visible = list.slice(0, shown);
+  const selectedCount = entries.reduce((n, entry) => n + (selected.has(entry.card.id) ? 1 : 0), 0);
   const candidates = useMemo(() => pickCandidates(columns), [columns]);
   const recent = useMemo(() => recentlyPlayed(entries), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId)?.card ?? null;
@@ -396,6 +403,63 @@ export default function LibraryPage() {
     }
     catch (e) { await refresh(); setError(e instanceof Error ? e.message : 'Could not move game'); }
   }
+  function endSelecting() { setSelecting(false); setSelected(new Set()); setBulkMenu(false); anchorRef.current = null; }
+  // A click on a cover: opens the game, or (in select mode, or with Cmd/Ctrl held) toggles it; Shift extends from the last one.
+  function clickTile(entry: Entry, event: MouseEvent) {
+    const id = entry.card.id;
+    const extend = event.shiftKey && anchorRef.current != null;
+    if (!selecting && !extend && !event.metaKey && !event.ctrlKey) { setDetailId(id); return; }
+    setSelecting(true); setMenuFor(null);
+    if (extend) {
+      const ids = visible.map(item => item.card.id);
+      const from = ids.indexOf(anchorRef.current!), to = ids.indexOf(id);
+      if (from >= 0 && to >= 0) {
+        const range = ids.slice(Math.min(from, to), Math.max(from, to) + 1);
+        setSelected(current => new Set([...current, ...range]));
+        return;
+      }
+    }
+    setSelected(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
+    anchorRef.current = id;
+  }
+  // Moves the selected cards (in library order) in one request; Undo puts each back where it was, in its old status.
+  async function moveSelected(target: Column) {
+    const current = boardRef.current;
+    if (!current || bulkBusy) return;
+    const chosen = entries.filter(entry => selected.has(entry.card.id) && entry.column.id !== target.id);
+    setBulkMenu(false);
+    if (chosen.length === 0) { setError(`The selected games are already in ${target.name}.`); return; }
+    const originals = chosen.map(entry => {
+      const cards = current.columns.find(column => column.id === entry.column.id)?.cards ?? [];
+      return { card: entry.card, originId: entry.column.id, following: cards[cards.findIndex(item => item.id === entry.card.id) + 1]?.id ?? null };
+    });
+    setBulkBusy(true); setError('');
+    try {
+      await api.moveCards(chosen.map(entry => entry.card.id), target.id);
+      await refresh();
+      endSelecting();
+      setToast({ message: `Moved ${chosen.length} ${chosen.length === 1 ? 'game' : 'games'} to ${target.name}`, undo: () => { setToast(null); void undoBulk(originals); } });
+    } catch (e) { await refresh(); setError(e instanceof Error ? e.message : 'Could not move games'); }
+    finally { setBulkBusy(false); }
+  }
+  async function undoBulk(originals: { card: Card; originId: number; following: number | null }[]) {
+    const moved = new Set(originals.map(item => item.card.id));
+    try {
+      // Last first, so a moved card that followed another is already back when the other is put before it.
+      for (const { card, originId, following } of [...originals].reverse()) {
+        const column = boardRef.current?.columns.find(item => item.id === originId);
+        const there = following != null && (moved.has(following) || column?.cards.some(item => item.id === following));
+        await api.moveCard(card.id, originId, there ? following : null);
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not undo the move'); }
+    await refresh();
+  }
+  useEffect(() => {
+    if (!selecting) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('.modal-backdrop')) endSelecting(); };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [selecting]);
   function onDragStart(event: DragStartEvent) {
     setMenuFor(null);
     setDragging(entries.find(entry => `card-${entry.card.id}` === String(event.active.id)) ?? null);
@@ -432,6 +496,7 @@ export default function LibraryPage() {
       <div className="toolbar">
         <label className="search-box"><Search size={16} aria-hidden="true" /><input ref={searchRef} aria-label="Find a game" aria-keyshortcuts="/" value={query} onChange={event => { setQuery(event.target.value); setShown(PAGE_SIZE); }} placeholder={`Search ${activeColumn ? activeColumn.name.toLowerCase() : 'your library'}…  ( / )`} />{query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
         <label className="select-wrap"><span className="sr-only">Sort by</span><select aria-label="Sort by" value={sort} onChange={event => { setSort(event.target.value as SortKey); remember('sort', event.target.value); }}>{SORTS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select><ChevronDown size={14} aria-hidden="true" /></label>
+        <button className={`button button-secondary select-toggle ${selecting ? 'on' : ''}`} aria-pressed={selecting} onClick={() => selecting ? endSelecting() : setSelecting(true)} title="Select several games to move together (or Shift/Cmd-click covers)"><CheckSquare size={15} aria-hidden="true" /> Select</button>
         <div className="segmented" role="group" aria-label="Cover size">
           <button aria-pressed={!compact} onClick={() => { setCompact(false); remember('density', 'comfortable'); }}>Large</button>
           <button aria-pressed={compact} onClick={() => { setCompact(true); remember('density', 'compact'); }}>Compact</button>
@@ -450,7 +515,7 @@ export default function LibraryPage() {
       {showRecent && <RecentStrip entries={recent} onOpen={card => setDetailId(card.id)} />}
       <div ref={gridRef} className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
         {visible.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} showStatus={activeTab === ALL} compact={compact}
-          menuOpen={menuFor === entry.card.id} onOpen={() => setDetailId(entry.card.id)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}
+          menuOpen={menuFor === entry.card.id} selecting={selecting} selected={selected.has(entry.card.id)} onOpen={event => clickTile(entry, event)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}
       </div>
       <DragOverlay dropAnimation={null}>{dragging && <div className="tile-ghost">{dragging.card.game.name}</div>}</DragOverlay>
     </DndContext>
@@ -461,7 +526,20 @@ export default function LibraryPage() {
     {left > 0 && <div className="load-more"><button className="button button-secondary" onClick={() => setShown(count => count + PAGE_SIZE)}>Show {Math.min(left, PAGE_SIZE)} more</button></div>}
 
     {picking && candidates.length > 0 && <PickModal candidates={candidates} source={columns.find(column => column.name.trim().toLowerCase() === 'playlist')?.cards.length ? 'Playlist' : 'Owned games'} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
-    {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
+    {selecting && <div className="select-bar" role="region" aria-label="Selection">
+      <strong>{selectedCount} selected</strong>
+      <div className="select-actions">
+        <div className="select-move">
+          <button className="button button-primary" aria-haspopup="menu" aria-expanded={bulkMenu} disabled={selectedCount === 0 || bulkBusy} onClick={() => setBulkMenu(open => !open)}>{bulkBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <MoveRight size={15} aria-hidden="true" />} Move to…</button>
+          {bulkMenu && <div className="select-menu" role="menu" aria-label="Move selected games to">
+            {columns.map(target => <button key={target.id} role="menuitem" onClick={() => void moveSelected(target)}>{target.name}</button>)}
+          </div>}
+        </div>
+        <button className="button button-secondary" disabled={selectedCount === 0} onClick={() => { setSelected(new Set()); anchorRef.current = null; setBulkMenu(false); }}>Clear</button>
+        <button className="button button-secondary" onClick={endSelecting}>Done</button>
+      </div>
+    </div>}
+    {toast && <div className={`toast ${selecting ? 'above-bar' : ''}`} role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
     {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
     {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
