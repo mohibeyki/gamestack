@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { api, downloadExport, GameSummary, IntegrationStatuses, Store, SyncRun } from './api';
 import { daysUntil, errorText, STORE_NAME } from './format';
@@ -8,29 +8,19 @@ import { Modal } from './modal';
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
-// Polls one in-flight sync run until it finishes; there is at most one poller per store.
-function useRunPoller(runId: number | null, onDone: (status: string) => void) {
-  const done = useRef(onDone);
-  done.current = onDone;
-  useEffect(() => {
-    if (runId == null) return;
-    let stopped = false;
-    const poll = async () => {
-      try {
-        const run = await api.syncRun(runId);
-        if (!stopped && (run.status === 'completed' || run.status === 'failed')) { stopped = true; done.current(run.status); }
-      } catch { /* transient poll error; retry */ }
-    };
-    const timer = window.setInterval(() => void poll(), 1800);
-    void poll();
-    return () => { stopped = true; window.clearInterval(timer); };
-  }, [runId]);
-}
-
 function expiryHint(expiresAt?: string | null): string | null {
   const days = daysUntil(expiresAt);
   if (days == null || days > 14) return null;
   return days <= 0 ? 'Sign-in has expired' : `Sign-in expires in ${days} day${days === 1 ? '' : 's'}`;
+}
+
+// What to do first when nothing can sync yet, or null when at least one store is connected.
+function setupHint(statuses: IntegrationStatuses): string | null {
+  if (!statuses.igdb.configured) return 'Connect IGDB first: it is how synced games are matched to your library.';
+  const { steam, psn, gog } = statuses;
+  if (steam.configured || psn?.configured || gog?.configured) return null;
+  if (psn?.needs_reconnect || gog?.needs_reconnect) return `Your ${psn?.needs_reconnect ? 'PlayStation' : 'GOG'} sign-in has expired. Reconnect it to sync again.`;
+  return 'Connect Steam, PlayStation or GOG to start syncing.';
 }
 
 export default function SyncPage() {
@@ -39,8 +29,9 @@ export default function SyncPage() {
   const [unmatched, setUnmatched] = useState<UnmatchedItem[]>([]);
   const [counts, setCounts] = useState<Record<Store, number>>({ steam: 0, psn: 0, gog: 0 });
   const [modal, setModal] = useState<IntegrationName | null>(null);
-  const [activeRun, setActiveRun] = useState<Record<Store, number | null>>({ steam: null, psn: null, gog: null });
-  const [busy, setBusy] = useState<Record<Store, boolean>>({ steam: false, psn: false, gog: false });
+  // The sync run being watched for each store, and the store whose sync request is on its way.
+  const [watching, setWatching] = useState<Record<Store, number | null>>({ steam: null, psn: null, gog: null });
+  const [starting, setStarting] = useState<Store | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const reload = useCallback(async () => {
@@ -55,22 +46,36 @@ export default function SyncPage() {
       // Pick a sync that is still running (e.g. after a page reload) back up so its result is reported.
       for (const store of ['steam', 'psn', 'gog'] as const) {
         const inFlight = history.runs.find(run => run.platform === store && (run.status === 'queued' || run.status === 'running'));
-        if (inFlight) { setActiveRun(current => current[store] == null ? { ...current, [store]: inFlight.id } : current); setBusy(current => ({ ...current, [store]: true })); }
+        if (inFlight) setWatching(current => ({ ...current, [store]: current[store] ?? inFlight.id }));
       }
     } catch (e) { setError(errorText(e, 'Could not load sync status')); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
-  const finished = (store: Store) => (status: string) => {
-    setBusy(current => ({ ...current, [store]: false })); setActiveRun(current => ({ ...current, [store]: null }));
-    setNotice(status === 'completed' ? `${STORE_NAME[store]} sync completed.` : `${STORE_NAME[store]} sync failed. See details below.`); void reload();
-  };
-  useRunPoller(activeRun.steam, finished('steam'));
-  useRunPoller(activeRun.psn, finished('psn'));
-  useRunPoller(activeRun.gog, finished('gog'));
+  // Opening a connection dialog re-reads the statuses, so it shows what the server has now.
+  useEffect(() => { if (modal) api.integrations().then(setStatuses).catch(() => undefined); }, [modal]);
+  // Watch each running sync until it finishes: look straight away, then every 1.8 s.
+  useEffect(() => {
+    const running = (['steam', 'psn', 'gog'] as const).flatMap(store => watching[store] == null ? [] : [{ store, id: watching[store] }]);
+    if (running.length === 0) return;
+    let stopped = false;
+    const poll = () => running.forEach(async ({ store, id }) => {
+      try {
+        const run = await api.syncRun(id!);
+        if (stopped || (run.status !== 'completed' && run.status !== 'failed')) return;
+        setNotice(run.status === 'completed' ? `${STORE_NAME[store]} sync completed.` : `${STORE_NAME[store]} sync failed. See details below.`);
+        setWatching(current => ({ ...current, [store]: null }));
+        void reload();
+      } catch { /* transient poll error; retry */ }
+    });
+    poll();
+    const timer = window.setInterval(poll, 1800);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [watching, reload]);
   async function startSync(store: Store) {
-    setBusy(current => ({ ...current, [store]: true })); setError(''); setNotice('');
-    try { const run = await api.startSync(store); setActiveRun(current => ({ ...current, [store]: run.id })); }
-    catch (e) { setBusy(current => ({ ...current, [store]: false })); setError(errorText(e, 'Could not start sync')); }
+    setStarting(store); setError(''); setNotice('');
+    try { const run = await api.startSync(store); setWatching(current => ({ ...current, [store]: run.id })); }
+    catch (e) { setError(errorText(e, 'Could not start sync')); }
+    finally { setStarting(null); }
   }
   async function setWishlist(on: boolean) {
     setError('');
@@ -80,6 +85,7 @@ export default function SyncPage() {
   const igdbReady = !!statuses?.igdb.configured;
   const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured };
   const total = counts.steam + counts.psn + counts.gog;
+  const hint = statuses && setupHint(statuses);
   return <main className="page sync-page">
     <div className="page-title-row"><div><div className="eyebrow">EVERYTHING IN ONE PLACE</div><h1>Connections</h1><p className="subheading">Bring your games together. Sync on your terms.</p></div><span className="privacy-note"><ShieldCheck size={16} /> Credentials are encrypted on the server</span></div>
     {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')}><X size={16} /></button></div>}
@@ -91,13 +97,13 @@ export default function SyncPage() {
     </div>
     <div className="section-title"><div><h2>Your integrations</h2><p>A game catalog and your stores, connected.</p></div></div>
     <section className="integration-grid">
-      <IntegrationCard title="IGDB" description="Canonical game catalog, title search, and metadata." connected={!!statuses?.igdb.configured} onConfigure={() => setModal('igdb')} />
-      <IntegrationCard title="Steam" description="Owned games, playtime, and last-played data." connected={!!statuses?.steam.configured} hint={statuses?.steam.steam_id_hint ? `SteamID ${statuses.steam.steam_id_hint}` : undefined} onConfigure={() => setModal('steam')} />
-      <IntegrationCard title="PlayStation" description="Owned and played games, playtime and trophies, PS3 to PS5 (unofficial API)." connected={!!statuses?.psn?.configured} needsReconnect={!!statuses?.psn?.needs_reconnect} hint={statuses?.psn?.online_id ? `Signed in as ${statuses.psn.online_id}` : undefined} warning={statuses?.psn?.configured && !statuses.psn.needs_reconnect ? expiryHint(statuses.psn.expires_at) ?? undefined : undefined} onConfigure={() => setModal('psn')} />
-      <IntegrationCard title="GOG" description="Owned games and titles (unofficial API; no playtime)." connected={!!statuses?.gog?.configured} needsReconnect={!!statuses?.gog?.needs_reconnect} hint={statuses?.gog?.username ? `Signed in as ${statuses.gog.username}` : undefined} onConfigure={() => setModal('gog')} />
+      <IntegrationCard kind="igdb" logo="IG" title="IGDB" description="Canonical game catalog, title search, and metadata." connected={!!statuses?.igdb.configured} onConfigure={() => setModal('igdb')} />
+      <IntegrationCard kind="steam" logo="S" title="Steam" description="Owned games, playtime, and last-played data." connected={!!statuses?.steam.configured} hint={statuses?.steam.steam_id_hint ? `SteamID ${statuses.steam.steam_id_hint}` : undefined} onConfigure={() => setModal('steam')} />
+      <IntegrationCard kind="psn" logo="PS" title="PlayStation" description="Owned and played games, playtime and trophies, PS3 to PS5 (unofficial API)." connected={!!statuses?.psn?.configured} needsReconnect={!!statuses?.psn?.needs_reconnect} hint={statuses?.psn?.online_id ? `Signed in as ${statuses.psn.online_id}` : undefined} warning={statuses?.psn?.configured && !statuses.psn.needs_reconnect ? expiryHint(statuses.psn.expires_at) ?? undefined : undefined} onConfigure={() => setModal('psn')} />
+      <IntegrationCard kind="gog" logo="GOG" title="GOG" description="Owned games and titles (unofficial API; no playtime)." connected={!!statuses?.gog?.configured} needsReconnect={!!statuses?.gog?.needs_reconnect} hint={statuses?.gog?.username ? `Signed in as ${statuses.gog.username}` : undefined} onConfigure={() => setModal('gog')} />
     </section>
-    {(['steam', 'psn', 'gog'] as const).map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={busy[store]} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
-    {statuses && (!igdbReady || (!statuses.steam.configured && !statuses.psn?.configured && !statuses.gog?.configured)) && <div className="notice notice-info">{!igdbReady ? 'Connect IGDB first: it is how synced games are matched to your library.' : (statuses.psn?.needs_reconnect || statuses.gog?.needs_reconnect) && !statuses.steam.configured ? `Your ${statuses.psn?.needs_reconnect ? 'PlayStation' : 'GOG'} sign-in has expired. Reconnect it to sync again.` : 'Connect Steam, PlayStation or GOG to start syncing.'}</div>}
+    {(['steam', 'psn', 'gog'] as const).map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={starting === store || watching[store] != null} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
+    {hint && <div className="notice notice-info">{hint}</div>}
     <section className="sync-section"><div className="section-title"><div><h2>Unmatched titles</h2><p>Choose an IGDB game for each title. A successful match adds it to your library.</p></div><span className="count-badge">{unmatched.length}</span></div>
       {unmatched.length ? <div className="unmatched-list">{unmatched.map(item => <UnmatchedRow key={`${item.store}:${item.id}`} item={item} onMatched={reload} />)}</div> : <div className="empty-state"><Check size={20} /><span>No unmatched main games or DLC.</span></div>}
     </section>
@@ -105,7 +111,7 @@ export default function SyncPage() {
       {runs.length ? <div className="run-list">{runs.map(run => <SyncRunRow key={run.id} run={run} />)}</div> : <div className="empty-state">No syncs yet.</div>}
     </section>
     <ExportSection />
-    {modal && <IntegrationModal name={modal} onClose={() => setModal(null)} onSaved={async msg => { setModal(null); setNotice(msg); await reload(); }} />}
+    {modal && <IntegrationModal name={modal} statuses={statuses} onClose={() => setModal(null)} onSaved={async msg => { setModal(null); setNotice(msg); await reload(); }} />}
   </main>;
 }
 
@@ -132,98 +138,79 @@ function SyncPanel({ store, count, busy, ready, onSync, wishlist }: { store: Sto
   return <section className="sync-action-panel"><div><h2>{name} library</h2><p>{count ? `${count} ${count === 1 ? 'title' : 'titles'} imported.` : `Not synced yet.`} {store === 'gog' ? 'Syncing refreshes your owned games and matches new ones to IGDB.' : 'Syncing refreshes playtime and matches new games to IGDB.'}</p>{wishlist && <label className="wishlist-toggle switch-row"><input type="checkbox" checked={wishlist.on} onChange={e => wishlist.onChange(e.target.checked)} /> Import Steam wishlist</label>}</div><button className="button button-primary" onClick={onSync} disabled={busy || !ready}>{busy ? <><LoaderCircle className="spin" size={16} /> Syncing {name}…</> : <><RefreshCw size={16} /> Sync {name} now</>}</button></section>;
 }
 
-function IntegrationCard({ title, description, connected, needsReconnect, hint, warning, onConfigure }: { title: string; description: string; connected: boolean; needsReconnect?: boolean; hint?: string; warning?: string; onConfigure: () => void }) {
-  return <article className="integration-card"><div className={`integration-logo ${title === 'PlayStation' ? 'psn' : title.toLowerCase()}`}>{title === 'Steam' ? 'S' : title === 'PlayStation' ? 'PS' : title === 'GOG' ? 'GOG' : 'IG'}</div><div className="integration-body"><div className="integration-heading"><h2>{title}</h2><span className={`connection-state ${connected && !needsReconnect ? 'is-connected' : ''}`}><i />{needsReconnect ? 'Sign-in expired — reconnect' : connected ? 'Connected' : 'Not connected'}</span></div><p>{description}</p>{hint && <small>{hint}</small>}{warning && <small className="inline-error">{warning}</small>}</div><button className="button button-secondary" onClick={onConfigure}><Settings2 size={15} /> {needsReconnect ? 'Reconnect' : 'Configure'}</button></article>;
+function IntegrationCard({ kind, logo, title, description, connected, needsReconnect, hint, warning, onConfigure }: { kind: IntegrationName; logo: string; title: string; description: string; connected: boolean; needsReconnect?: boolean; hint?: string; warning?: string; onConfigure: () => void }) {
+  return <article className="integration-card"><div className={`integration-logo ${kind}`}>{logo}</div><div className="integration-body"><div className="integration-heading"><h2>{title}</h2><span className={`connection-state ${connected && !needsReconnect ? 'is-connected' : ''}`}><i />{needsReconnect ? 'Sign-in expired — reconnect' : connected ? 'Connected' : 'Not connected'}</span></div><p>{description}</p>{hint && <small>{hint}</small>}{warning && <small className="inline-error">{warning}</small>}</div><button className="button button-secondary" onClick={onConfigure}><Settings2 size={15} /> {needsReconnect ? 'Reconnect' : 'Configure'}</button></article>;
 }
 
-function PSNModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
-  const [npsso, setNpsso] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [configured, setConfigured] = useState(false);
-  useEffect(() => { api.integrations().then(s => setConfigured(!!s.psn?.configured)).catch(() => undefined); }, []);
-  async function connect() {
-    if (!npsso.trim()) { setError('Paste your NPSSO code first.'); return; }
-    setBusy(true); setError(''); setMessage('');
-    try {
-      await api.savePSN(npsso.trim());
-      const result = await api.testPSN();
-      const successMessage = result.online_id ? `Connected to PlayStation as ${result.online_id}.` : 'Connected to PlayStation.';
-      setMessage(successMessage);
-      await onSaved(successMessage);
-    } catch (e) { setError(errorText(e, 'Could not connect to PlayStation')); }
-    finally { setBusy(false); }
-  }
-  async function disconnect() {
-    setBusy(true); setError('');
-    try { await api.disconnectPSN(); await onSaved('PlayStation disconnected.'); }
-    catch (e) { setError(errorText(e, 'Could not disconnect')); }
-    finally { setBusy(false); }
-  }
-  return <Modal label="Connect PlayStation" className="credentials-modal" onClose={onClose}>
-    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect PlayStation</h2>
-    <p className="modal-intro">PlayStation has no public sign-in for apps, so you hand Gamestack a one-time code from your own browser session.</p>
-    <ol className="help-text">
-      <li>Sign in at <a href="https://www.playstation.com" target="_blank" rel="noreferrer">playstation.com</a> in this browser.</li>
-      <li>Then open <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noreferrer">ca.account.sony.com/api/v1/ssocookie</a>.</li>
-      <li>Copy the <code>npsso</code> value (pasting the whole page text is fine) and paste it below.</li>
-    </ol>
-    <label className="field-label">NPSSO code<input type="password" autoComplete="new-password" value={npsso} onChange={e => setNpsso(e.target.value)} placeholder={configured ? 'Connected; paste a new code to reconnect' : 'Paste NPSSO'} /></label>
-    <p className="help-text">Gamestack swaps the code for an expiring sign-in and does not keep the NPSSO itself, so you will need to reconnect from time to time. This uses an unofficial PlayStation API that may stop working.</p>
-    {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
-    <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnect()}>Disconnect</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void connect()}>{busy ? 'Connecting…' : 'Connect & test'}</button></div>
-  </Modal>;
-}
+type TokenModalProps = {
+  title: string; intro: string; steps: ReactNode; field: string; placeholder: string; empty: string; note: string; configured: boolean;
+  save: (code: string) => Promise<unknown>; test: () => Promise<string | null>; disconnect: () => Promise<unknown>;
+  onClose: () => void; onSaved: (msg: string) => Promise<void>;
+};
 
-function GOGModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
+// The sign-in dialog for stores that hand over a one-time code (PlayStation, GOG).
+function TokenModal({ title, intro, steps, field, placeholder, empty, note, configured, save, test, disconnect, onClose, onSaved }: TokenModalProps) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [configured, setConfigured] = useState(false);
-  const [loginUrl, setLoginUrl] = useState<string | null>(null);
-  useEffect(() => { api.integrations().then(s => { setConfigured(!!s.gog?.configured); setLoginUrl(s.gog?.login_url ?? null); }).catch(() => undefined); }, []);
   async function connect() {
-    if (!code.trim()) { setError('Paste the code or the redirect URL first.'); return; }
+    if (!code.trim()) { setError(empty); return; }
     setBusy(true); setError(''); setMessage('');
     try {
-      await api.saveGOG(code.trim());
-      const result = await api.testGOG();
-      const successMessage = result.username ? `Connected to GOG as ${result.username}.` : 'Connected to GOG.';
+      await save(code.trim());
+      const account = await test();
+      const successMessage = account ? `Connected to ${title} as ${account}.` : `Connected to ${title}.`;
       setMessage(successMessage);
       await onSaved(successMessage);
-    } catch (e) { setError(errorText(e, 'Could not connect to GOG')); }
+    } catch (e) { setError(errorText(e, `Could not connect to ${title}`)); }
     finally { setBusy(false); }
   }
-  async function disconnect() {
+  async function disconnectStore() {
     setBusy(true); setError('');
-    try { await api.disconnectGOG(); await onSaved('GOG disconnected.'); }
+    try { await disconnect(); await onSaved(`${title} disconnected.`); }
     catch (e) { setError(errorText(e, 'Could not disconnect')); }
     finally { setBusy(false); }
   }
-  return <Modal label="Connect GOG" className="credentials-modal" onClose={onClose}>
-    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect GOG</h2>
-    <p className="modal-intro">GOG has no public API for apps, so you sign in on GOG's own page and hand Gamestack the one-time code it ends with.</p>
-    <ol className="help-text">
-      <li>Open {loginUrl ? <a href={loginUrl} target="_blank" rel="noreferrer">the GOG sign-in page</a> : 'the GOG sign-in page'} and log in.</li>
-      <li>You land on a mostly blank page. Copy its address (or just the value after <code>code=</code>).</li>
-      <li>Paste it below.</li>
-    </ol>
-    <label className="field-label">Code or redirect URL<input type="password" autoComplete="new-password" value={code} onChange={e => setCode(e.target.value)} placeholder={configured ? 'Connected; paste a new code to reconnect' : 'Paste code or URL'} /></label>
-    <p className="help-text">Gamestack swaps the code for a sign-in and does not keep the code itself. Only your owned games and their titles are synced. This uses GOG's unofficial Galaxy sign-in, which may stop working.</p>
+  return <Modal label={`Connect ${title}`} className="credentials-modal" onClose={onClose}>
+    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect {title}</h2>
+    <p className="modal-intro">{intro}</p>
+    <ol className="help-text">{steps}</ol>
+    <label className="field-label">{field}<input type="password" autoComplete="new-password" value={code} onChange={e => setCode(e.target.value)} placeholder={configured ? 'Connected; paste a new code to reconnect' : placeholder} /></label>
+    <p className="help-text">{note}</p>
     {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
-    <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnect()}>Disconnect</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void connect()}>{busy ? 'Connecting…' : 'Connect & test'}</button></div>
+    <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnectStore()}>Disconnect</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void connect()}>{busy ? 'Connecting…' : 'Connect & test'}</button></div>
   </Modal>;
 }
 
-function IntegrationModal({ name, onClose, onSaved }: { name: IntegrationName; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
-  if (name === 'psn') return <PSNModal onClose={onClose} onSaved={onSaved} />;
-  if (name === 'gog') return <GOGModal onClose={onClose} onSaved={onSaved} />;
-  return <CredentialsModal name={name} onClose={onClose} onSaved={onSaved} />;
+function IntegrationModal({ name, statuses, onClose, onSaved }: { name: IntegrationName; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
+  if (name === 'psn') {
+    return <TokenModal title="PlayStation" field="NPSSO code" placeholder="Paste NPSSO" empty="Paste your NPSSO code first." configured={!!statuses?.psn?.configured}
+      intro="PlayStation has no public sign-in for apps, so you hand Gamestack a one-time code from your own browser session."
+      steps={<>
+        <li>Sign in at <a href="https://www.playstation.com" target="_blank" rel="noreferrer">playstation.com</a> in this browser.</li>
+        <li>Then open <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noreferrer">ca.account.sony.com/api/v1/ssocookie</a>.</li>
+        <li>Copy the <code>npsso</code> value (pasting the whole page text is fine) and paste it below.</li>
+      </>}
+      note="Gamestack swaps the code for an expiring sign-in and does not keep the NPSSO itself, so you will need to reconnect from time to time. This uses an unofficial PlayStation API that may stop working."
+      save={api.savePSN} test={async () => (await api.testPSN()).online_id} disconnect={api.disconnectPSN} onClose={onClose} onSaved={onSaved} />;
+  }
+  if (name === 'gog') {
+    const loginUrl = statuses?.gog?.login_url;
+    return <TokenModal title="GOG" field="Code or redirect URL" placeholder="Paste code or URL" empty="Paste the code or the redirect URL first." configured={!!statuses?.gog?.configured}
+      intro="GOG has no public API for apps, so you sign in on GOG's own page and hand Gamestack the one-time code it ends with."
+      steps={<>
+        <li>Open {loginUrl ? <a href={loginUrl} target="_blank" rel="noreferrer">the GOG sign-in page</a> : 'the GOG sign-in page'} and log in.</li>
+        <li>You land on a mostly blank page. Copy its address (or just the value after <code>code=</code>).</li>
+        <li>Paste it below.</li>
+      </>}
+      note="Gamestack swaps the code for a sign-in and does not keep the code itself. Only your owned games and their titles are synced. This uses GOG's unofficial Galaxy sign-in, which may stop working."
+      save={api.saveGOG} test={async () => (await api.testGOG()).username} disconnect={api.disconnectGOG} onClose={onClose} onSaved={onSaved} />;
+  }
+  return <CredentialsModal name={name} statuses={statuses} onClose={onClose} onSaved={onSaved} />;
 }
 
-function CredentialsModal({ name, onClose, onSaved }: { name: 'steam' | 'igdb'; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
+function CredentialsModal({ name, statuses, onClose, onSaved }: { name: 'steam' | 'igdb'; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -231,9 +218,8 @@ function CredentialsModal({ name, onClose, onSaved }: { name: 'steam' | 'igdb'; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [configured, setConfigured] = useState(false);
-  const [sharedKey, setSharedKey] = useState(false);
-  useEffect(() => { api.integrations().then(s => { setConfigured(s[name].configured); setSharedKey(!!s.steam.shared_key); }).catch(() => undefined); }, [name]);
+  const configured = !!statuses?.[name].configured;
+  const sharedKey = !!statuses?.steam.shared_key;
   async function saveAndTest() {
     setBusy(true); setError(''); setMessage('');
     try {
@@ -308,8 +294,26 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
 
 const SOURCE_LABEL: Record<string, string> = { purchased: 'Purchased list', played: 'Played list', trophies: 'Trophy list', achievements: 'Achievements', wishlist: 'Wishlist' };
 
+// What each store's sync summary shows: [summary key, label, show even when zero], joined with " · ".
+type SummaryRow = [key: string, label: string, always: boolean];
+const SUMMARY_ROWS: Record<Store, SummaryRow[]> = {
+  steam: [['steam_items', 'entries', true], ['already_matched', 'already linked', true], ['matched_by_app_id', 'ID matches', true], ['matched_by_title', 'title matches', true],
+    ['unmatched', 'unmatched', true], ['removed', 'removed', true], ['achievements_checked', 'games checked for achievements', false]],
+  psn: [['psn_items', 'entries', true], ['already_matched', 'already linked', true], ['matched_by_store_id', 'ID matches', false], ['matched_by_platform_search', 'platform matches', false],
+    ['matched_by_title', 'title matches', true], ['unmatched', 'unmatched', true], ['removed', 'removed', true], ['trophy_titles', 'trophy titles', false], ['linked_trophies', 'linked', false],
+    ['ps_plus_unplayed', 'unplayed PS Plus games skipped', false], ['other_items', 'apps and demos ignored', false]],
+  gog: [['gog_items', 'entries', true], ['already_matched', 'already linked', true], ['matched_by_gog_id', 'ID matches', true], ['matched_by_title', 'title matches', true],
+    ['unmatched', 'unmatched', true], ['removed', 'removed', true], ['other_items', 'non-games ignored', false]],
+};
+
 function SyncRunRow({ run }: { run: SyncRun }) {
   const { skipped_sources: skippedSources, ...rest } = run.summary ?? {};
   const summary = rest as Record<string, number>;
-  return <div className="run-row"><div className={`run-status status-${run.status}`}><span />{run.status}</div><div className="run-description"><strong>{STORE_NAME[run.platform as Store] ?? 'Steam'} sync #{run.id}</strong><small>{new Date(run.started_at).toLocaleString()}</small>{run.error_message && <small className="inline-error">{run.error_message}</small>}{run.status === 'completed' && (run.platform === 'gog' ? <small>{summary.gog_items ?? 0} entries · {summary.already_matched ?? 0} already linked · {summary.matched_by_gog_id ?? 0} ID matches · {summary.matched_by_title ?? 0} title matches · {summary.unmatched ?? 0} unmatched · {summary.removed ?? 0} removed{summary.other_items ? ` · ${summary.other_items} non-games ignored` : ''}</small> : run.platform === 'psn' ? <small>{summary.psn_items ?? 0} entries · {summary.already_matched ?? 0} already linked{summary.matched_by_store_id ? ` · ${summary.matched_by_store_id} ID matches` : ''}{summary.matched_by_platform_search ? ` · ${summary.matched_by_platform_search} platform matches` : ''} · {summary.matched_by_title ?? 0} title matches · {summary.unmatched ?? 0} unmatched · {summary.removed ?? 0} removed{summary.trophy_titles ? ` · ${summary.trophy_titles} trophy titles` : ''}{summary.linked_trophies ? ` · ${summary.linked_trophies} linked` : ''}{summary.ps_plus_unplayed ? ` · ${summary.ps_plus_unplayed} unplayed PS Plus games skipped` : ''}{summary.other_items ? ` · ${summary.other_items} apps and demos ignored` : ''}</small> : <small>{summary.steam_items ?? 0} entries · {summary.already_matched ?? 0} already linked · {summary.matched_by_app_id ?? 0} ID matches · {summary.matched_by_title ?? 0} title matches · {summary.unmatched ?? 0} unmatched · {summary.removed ?? 0} removed{summary.achievements_checked ? ` · ${summary.achievements_checked} games checked for achievements` : ''}</small>)}{run.status === 'completed' && run.platform === 'steam' && summary.wishlist_items !== undefined && <small>{summary.wishlist_items} wishlisted on Steam, {summary.wishlist_added ?? 0} added{summary.wishlist_unmatched ? ` · ${summary.wishlist_unmatched} not matched to IGDB` : ''}</small>}{(skippedSources ?? []).map(skipped => <small key={skipped.source} className="inline-warning">{SOURCE_LABEL[skipped.source] ?? skipped.source} unavailable: {skipped.error}</small>)}</div></div>;
+  const store: Store = run.platform === 'gog' || run.platform === 'psn' ? run.platform : 'steam';
+  const line = SUMMARY_ROWS[store].filter(([key, , always]) => always || summary[key]).map(([key, label]) => `${summary[key] ?? 0} ${label}`).join(' · ');
+  return <div className="run-row"><div className={`run-status status-${run.status}`}><span />{run.status}</div><div className="run-description"><strong>{STORE_NAME[store]} sync #{run.id}</strong><small>{new Date(run.started_at).toLocaleString()}</small>
+    {run.error_message && <small className="inline-error">{run.error_message}</small>}
+    {run.status === 'completed' && <small>{line}</small>}
+    {run.status === 'completed' && store === 'steam' && summary.wishlist_items !== undefined && <small>{summary.wishlist_items} wishlisted on Steam, {summary.wishlist_added ?? 0} added{summary.wishlist_unmatched ? ` · ${summary.wishlist_unmatched} not matched to IGDB` : ''}</small>}
+    {(skippedSources ?? []).map(skipped => <small key={skipped.source} className="inline-warning">{SOURCE_LABEL[skipped.source] ?? skipped.source} unavailable: {skipped.error}</small>)}</div></div>;
 }
