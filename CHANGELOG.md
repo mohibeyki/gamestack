@@ -1,0 +1,81 @@
+# Changelog
+
+## Unreleased
+
+Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: nine new migrations are included.
+
+### Needs live verification
+
+The new third-party integrations were written from documentation and memory and tested against mocks only; the unofficial ones can change without notice. Each assumption below has a probe that calls the real service and prints PASS / WARN / FAIL. Nothing is stored and no secrets are printed. Run them from the repository root after `just setup` (inside Docker: `python -m app.<name>_probe`). Details of the probes are in the README, "Checking the live APIs".
+
+| Assumption | Probe |
+| --- | --- |
+| **Steam achievements**: `ISteamUserStats/GetPlayerAchievements` returns `achievements` with `apiname`, `achieved` and `unlocktime`; a game without stats and a private profile answer in the way the sync treats as "no achievements" or "private". | `just steam-probe --profile NAME` (add `--app APPID` for specific games) |
+| **Steam schema and rarity**: `GetSchemaForGame/v2` (names, descriptions, icons, hidden flag; hidden achievements may come without a description) and `GetGlobalAchievementPercentagesForApp/v2`. | `just steam-probe --profile NAME` |
+| **Steam icon hosts** are allowed by the Content-Security-Policy `img-src`, so achievement icons are not blocked in the browser. | `just steam-probe --profile NAME` |
+| **Steam wishlist**: `IWishlistService/GetWishlist/v1` answers for a public wishlist with `response.items[].appid`, and with an empty object for an empty one. | `just steam-probe --profile NAME` |
+| **PSN trophy details**: the trophy definition and earned-state endpoints for a PS5 list (`npServiceName=trophy2`) and a PS3/PS4/Vita list (`trophy`), cross-gen lists, hidden trophy fields, where `trophyEarnedRate` appears (definition or earned state) and the paging size. | `just psn-probe --verbose` (asks for an NPSSO or reads `$PSN_NPSSO`) |
+| **GOG endpoints**: the token endpoint (called with GET and a query string, POST only tried when GOG rejects the method), `embed.gog.com/userData.json`, the `account/getFilteredProducts` pages adding up to `totalProducts`, the values of `isGame`, and the cover image URL suffix. | `just gog-probe --profile NAME` (or `--code CODE` with a fresh login code to test the exchange; `--allow-refresh` only if you accept having to reconnect GOG) |
+| **GOG sign-in client**: the public client id and the redirect used by community tools still work. | `just gog-probe --code CODE` |
+| **IGDB external game source 5 is GOG** and its `uid` is the GOG product id, which GOG matching relies on. | `just igdb-probe --profile NAME` |
+| **IGDB time to beat**: `game_time_to_beats` exists and its `hastily`, `normally`, `completely` values are in **seconds**. | `just igdb-probe --profile NAME` |
+| **IGDB release dates**: `release_dates.date_format` has only the values the Upcoming page knows (day, month, quarter, year and "to be determined"). | `just igdb-probe --profile NAME` |
+
+If a probe fails, the line names the module and function that depends on the assumption. Until the probes pass: Steam and PlayStation syncs still complete when achievement, trophy or wishlist details fail (the sync history lists what was skipped), and time to beat or release dates are simply missing when IGDB answers differently than assumed.
+
+### Added
+
+Web app
+- Stats page: library statistics, playtime by store, ratings, finished per year, backlog hours, most played, achievements.
+- Achievements: per-achievement and per-trophy lists in a game's dialog (progress, filter, sort, rarity, hidden ones behind a toggle), an Achievements page with recent and rarest unlocks.
+- Activity on the Stats page (last 7 and 30 days, weekly chart, most played lately) and a playtime sparkline in a game's details.
+- Year in review page, opened from the Stats page.
+- Upcoming page: library games releasing soon, grouped by month, quarter and year.
+- Time to beat on games, a "Shortest to beat" sort, a "Short" filter, "Short games only" in Pick for me and backlog hours on the Stats page.
+- Bulk select mode: select several covers (click, Shift-click ranges), move them to a status in one request, with Undo.
+- Remove from library, one game or several, with Undo.
+- Pick for me, keyboard shortcuts (`/` focuses search), undo toasts, a loading skeleton, a hero header and sticky save in the game dialog.
+- Steam wishlist toggle and wishlist figures on the Sync page; GOG as a third store (connect, unmatched titles, sync history).
+- Export of a profile's library as JSON or CSV from the Sync page.
+- Phone layout: bottom tab bar, safe areas, selection bar and dialog actions that fit, forced-colors support.
+
+Backend
+- CSV import (`just import-csv`, with `--status` and `--dry-run`) and CSV/JSON export (`GET /export.json`, `GET /export.csv`).
+- Steam: achievement progress, per-achievement data with names, icons, hidden flags and global rarity (cached 30 days, shared by profiles), wishlist import.
+- PlayStation: per-trophy data (type, group, hidden flag, rarity).
+- GOG library sync (unofficial Galaxy sign-in), with GOG cover images allowed by the CSP.
+- IGDB time to beat, fetched on add and on Steam match and backfilled lazily after a board load.
+- Playtime snapshots and the activity API (`GET /activity`, `GET /games/{igdb_id}/activity`).
+- Year in review (`GET /review/{year}`), upcoming releases (`GET /upcoming`), achievements (`GET /games/{igdb_id}/achievements`, `GET /achievements/recent`), stats expanded (`GET /stats`).
+- Bulk move (`POST /cards/move`, with data for an exact undo) and removal (`DELETE /cards/{id}`, `POST /cards/delete`).
+- Sync heartbeat so a long sync is not called stale, and sync that keeps user choices (hidden items, manual matches).
+- Live-API probes: `just psn-probe`, `steam-probe`, `gog-probe`, `igdb-probe`.
+- [docs/API.md](docs/API.md), a reference for the JSON API.
+
+iOS (`ios/`, see [ios/README.md](ios/README.md))
+- A native SwiftUI app for iPhone, iPad and Apple Silicon Macs ("Designed for iPad"): library with drag to move and reorder, game details, statuses, notes and ratings, add to library, sync and unmatched titles.
+- Achievements and trophies, stats with activity and backlog, year in review, upcoming, playtime history, Steam wishlist toggle, Pick for me, select mode with bulk move and undo, remove from library, offline copy of the library.
+- Unit tests, UI tests against a seeded throwaway backend (`just ios-uitest-backend`, `just ios-uitest`), and `just ios-build`, `just ios-test`.
+
+### Changed
+
+- **Timestamps are timezone-aware**: every timestamp the API returns is ISO 8601 in UTC with an explicit offset (`2026-11-25T02:51:07+00:00`); before, some had no offset. Date-only fields stay `YYYY-MM-DD`. Clients that parsed the old format must accept an offset.
+- **Wishlist promotion**: when a store sync first matches an owned game whose card is in the Wishlist status, the card moves to Owned (or Completed when it is perfect and that status exists). Cards in other statuses never move.
+- **Removed games are hidden**: a game removed from the library is remembered as dismissed; syncs and the wishlist import do not re-add it, and it is left out of the board, stats, export, year in review, upcoming and activity until you add it again.
+- `PATCH /cards/{id}/move` returns the full moved `card`, not only its position.
+- Newly matched games with a Steam 100% or PlayStation platinum go to Completed instead of Owned.
+- Backlog hours exclude the Wishlist status.
+- A sync no longer fails because a part of it did: achievements, trophy lists and the wishlist are skipped with a note in the sync history and retried later, with a growing delay (6 hours up to 30 days) for definitions and trophy lists that keep failing.
+- Automatic sync only runs for profiles with IGDB credentials, and failed syncs count toward the interval.
+
+### Migrations
+
+- `0007_steam_achievements`: Steam achievement progress columns on library items.
+- `0008_gog_library`: GOG library items.
+- `0009_sync_heartbeat`: heartbeat column on sync runs.
+- `0010_achievements`: per-achievement rows per profile and the shared Steam schema cache.
+- `0011_achievement_backfill`: table for apps whose definitions keep failing; forces one achievement re-check on upgraded installs.
+- `0012_time_to_beat`: IGDB time to beat (seconds) and its check time on the game catalog.
+- `0013_playtime_snapshots`: playtime snapshots per store item.
+- `0014_steam_wishlist`: the profile's Steam wishlist items.
+- `0015_dismissed_games`: games a profile removed from its library.

@@ -2,27 +2,100 @@
 
 The web app and other clients use the same JSON API under `/api/v1`. There is no login: a request names its profile with the `X-Gamestack-Profile` header (the numeric profile id from `GET /api/v1/profiles`). A missing, malformed or deleted profile gives `401`; another profile's ids give `404`. Errors are `{"detail": "message"}`. Timestamps (`started_at`, `last_played_at`, `earned_at`, ...) are ISO 8601 in UTC with an explicit offset, for example `2026-11-25T02:51:07.037487+00:00`; the fraction may be absent. Date-only fields (`finish_date`, `release_date`) are plain `YYYY-MM-DD` dates. Keep the server on a private network (see the README's Security section). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
 
-## Main endpoints
+## Endpoints
+
+All paths are under `/api/v1`. "Profile" means the request needs the `X-Gamestack-Profile` header. Sections below the table give the shapes that are not obvious.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`); these need no header. |
-| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress) and `dlc`. |
-| `PATCH /cards/{id}/move`, `PATCH /cards/{id}`, `POST/PATCH/DELETE /columns...` | Move and edit cards, manage statuses. A move (`{"target_column_id", "before_card_id"?}`) returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. |
-| `POST /cards/move` | Move several cards to one status at once (see below). |
+| `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No header needed. |
+| `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`; a name is 1 to 40 characters, unique ignoring case, at most 30 profiles; `409` otherwise; delete answers `204`). No header needed. |
+| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress) and `dlc`. May queue a time-to-beat lookup (see below). |
+| `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
+| `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
+| `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the profile exactly once (`400` otherwise): `{"ok": true}`. |
+| `DELETE /columns/{id}` | `204`; `409` when it is the last status or still has cards. |
+| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null)}`; only the fields sent change. Returns `{"id", "notes", "user_rating", "finish_date"}`. |
+| `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?}` returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
+| `POST /cards/move` | Move several cards to one status at once (see "Moving several cards"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
-| `GET /igdb/search?q=`, `POST /games` | Find an IGDB game and add it to the library. |
-| `GET /games/{igdb_id}` | One game: `game`, `igdb_data`, `card`, `stores`, `dlc`. |
-| `GET /activity?days=90` | Playtime gained per UTC day and per game (see Playtime history below). |
-| `GET /games/{igdb_id}/activity` | Cumulative playtime of one game over time (see below). |
-| `GET /review/{year}` | Year in review of the profile (see below). |
-| `GET /upcoming` | Library games releasing soon, grouped by month (see below). |
-| `GET /stats` | Library statistics, including the `achievements` block below. |
-| `GET /integrations` | Which stores are connected (never secrets). `steam.import_wishlist` (boolean, default `true`) is the profile's wishlist setting. |
-| `PUT /integrations/steam/settings` | `{"import_wishlist": bool}` (fields left out are unchanged; credentials are kept) returns `{"import_wishlist"}`. |
+| `GET /igdb/search?q=` | `q` is 1 to 200 characters. `{"results": [{"igdb_id", "name", "slug", "cover_url", "aggregated_rating"}]}`; `502` when IGDB fails or is not configured. |
+| `POST /games` | `{"igdb_id", "column_id"?}` fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "is_dlc"}`. DLC gets no card of its own (`card_id` is `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
+| `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
+| `GET /games/{igdb_id}/achievements`, `GET /achievements/recent` | Achievements and trophies (see "Achievements"). |
+| `GET /activity`, `GET /games/{igdb_id}/activity` | Playtime history (see "Playtime history"). |
+| `GET /review/{year}` | Year in review (see "Year in review"). |
+| `GET /upcoming` | Library games releasing soon (see "Upcoming releases"). |
+| `GET /stats` | Library statistics (see "Stats"). |
+| `GET /integrations` | Which stores are connected (never secrets; see "Integrations"). |
+| `PUT /integrations/igdb`, `PUT /integrations/steam`, `PUT /integrations/steam/settings`, `PUT /integrations/psn`, `PUT /integrations/gog`, `DELETE /integrations/psn`, `DELETE /integrations/gog`, `POST /integrations/{igdb,steam,psn,gog}/test` | Save, remove and test connections (see "Integrations"). |
 | `POST /sync/steam`, `/sync/psn`, `/sync/gog` | Start a sync: `202 {"id", "status"}`; `409` when one is running or the store is not connected. |
-| `GET /sync/runs`, `GET /sync/runs/{id}` | `{"id", "platform", "status": "queued/running/completed/failed", "started_at", "finished_at", "summary", "error_message"}`; `summary.skipped_sources` lists parts that were skipped (`{"source", "error"}`). |
-| `GET /export.json`, `GET /export.csv` | Download the library. |
+| `GET /sync/runs?limit=20`, `GET /sync/runs/{id}` | `{"runs": [Run]}` (`limit` 1 to 100, newest first) and one `Run`: `{"id", "platform", "status": "queued/running/completed/failed", "started_at", "finished_at", "summary", "error_message"}`; `summary.skipped_sources` lists parts that were skipped (`{"source", "error"}`). A run that stops reporting progress for 30 minutes is marked `failed` by the next sync request. |
+| `GET /sync/{steam,psn,gog}/items`, `GET /sync/{steam,psn,gog}/unmatched`, `PATCH .../items/{key}/classification`, `POST .../items/{key}/match`, `GET /sync/psn/items/{title_id}/candidates` | Store items and manual matching (see "Store items"). |
+| `GET /export.json`, `GET /export.csv` | Download the library (see "Export"). |
+
+Writes that name another profile's id answer `404`.
+
+## Integrations
+
+`GET /integrations` returns presence and masked ids only:
+
+```json
+{"igdb": {"configured": true, "shared": false},
+ "steam": {"configured": true, "steam_id_hint": "••••1234", "shared_key": true, "import_wishlist": true},
+ "psn": {"configured": true, "online_id": "name", "expires_at": "2027-01-01T00:00:00+00:00", "needs_reconnect": false},
+ "gog": {"configured": true, "username": "name", "needs_reconnect": false, "login_url": "https://auth.gog.com/auth?..."}}
+```
+
+`shared` and `shared_key` say the server provides IGDB credentials or a Steam key (`IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET`, `STEAM_API_KEY`), which a profile may override. `import_wishlist` is the profile's Steam wishlist setting (default `true`).
+
+| Call | Body and answer |
+| --- | --- |
+| `PUT /integrations/igdb` | `{"client_id"?, "client_secret"?}` (left-out fields keep their saved value; `400` unless both exist): `{"configured": true}`. |
+| `PUT /integrations/steam` | `{"steam_id"?, "api_key"?}` (a 17-digit SteamID64; the key is optional when the server has one; `400` otherwise): `{"configured": true, "steam_id_hint"}`. |
+| `PUT /integrations/steam/settings` | `{"import_wishlist": bool}` (fields left out are unchanged; credentials are kept): `{"import_wishlist"}`. |
+| `PUT /integrations/psn` | `{"npsso"}` (the value or the whole JSON of the ssocookie page; used once, not stored): `{"configured": true, "online_id"}`. `400` for an unreadable value, `502` when Sony refuses. |
+| `PUT /integrations/gog` | `{"code"}` (the login code or the redirect address; used once, not stored): `{"connected": true, "username"}`. `400`, `502` as above. |
+| `DELETE /integrations/psn`, `DELETE /integrations/gog` | `204`; removes the saved tokens. |
+| `POST /integrations/igdb/test` | `{"connected": true, "sample_result_count"}`; `502` on failure. |
+| `POST /integrations/steam/test` | `{"connected": true, "persona_name"}`; `502` on failure. |
+| `POST /integrations/psn/test`, `POST /integrations/gog/test` | `{"connected": true, "online_id"}` or `{"connected": true, "username"}`; `409` when not connected, `502` on failure. |
+
+A missing or wrong `APP_ENCRYPTION_KEY` makes anything that reads or saves credentials answer `503`.
+
+## Store items
+
+Each store has `items` (every item of the profile), `unmatched` (items that match no IGDB game and are not hidden), a `classification` call and a `match` call. `{key}` is the Steam app id, the PlayStation `title_id` (like `concept:123`, it may contain `/` or `:`; clients may percent-encode it) or the GOG `product_id`.
+
+- `GET /sync/steam/items` returns `{"items": [{"app_id", "title", "app_type", "igdb_id", "playtime_forever", "last_played_at", "achievements_earned", "achievements_total"}]}`; `unmatched` has `app_id`, `title`, `app_type` and `playtime_forever`.
+- `GET /sync/psn/items` returns `{"items": [{"title_id", "title", "app_type", "igdb_id", "platforms", "playtime_forever", "last_played_at", "sources", "owned", "ps_plus", "image_url", "trophy_progress", "platinum"}]}`; `unmatched` has the same keys minus `igdb_id`, `last_played_at` and `owned`. `GET /sync/psn/items/{title_id}/candidates` returns `{"candidates": [...]}`, suggested IGDB matches (`502` when IGDB fails).
+- `GET /sync/gog/items` and `unmatched` return `{"items": [{"product_id", "title", "app_type", "igdb_id", "image_url"}]}`.
+- `PATCH /sync/{store}/items/{key}/classification` takes `{"app_type": "game" | "dlc" | "other"}` and returns the key and `app_type`. `other` hides the item from Unmatched titles, and later syncs keep the choice.
+- `POST /sync/{store}/items/{key}/match` takes `{"igdb_id"}`, links the item to that IGDB game (fetching it if needed), adds a card in the status named Owned when there is none, nests DLC under its base game and clears a dismissal of the game. It returns `{"matched": true, "game"}`; `404` for an unknown item or IGDB game.
+
+## Stats
+
+`GET /stats` is computed from the local database for the profile's cards:
+
+```json
+{"game_count": 120,
+ "column_counts": [{"id": 1, "name": "Owned", "count": 40}],
+ "playtime": {"total_minutes": 52000, "steam_minutes": 40000, "playstation_minutes": 12000, "played_games": 80},
+ "store_counts": {"steam": 90, "playstation": 30, "gog": 10},
+ "finished_count": 25,
+ "backlog": {"hours": 142.4, "games": 9, "unknown": 3},
+ "perfect_count": 6,
+ "ratings": {"average": 4.1, "rated": 30, "unrated": 90, "distribution": [{"stars": 1, "count": 0}, "... 5 entries"]},
+ "finished_by_year": [{"year": 2025, "count": 12}],
+ "achievements": {"total": 120, "unlocked": 61, "by_month": ["..."], "rarest": ["..."]},
+ "top_played": [{"igdb_id": 113112, "name": "Hades", "cover_url": "//...", "minutes": 840}]}
+```
+
+Playtime is summed across stores per game (GOG has none). `store_counts` counts a game owned on two stores for both. A game counts as `finished_count` when it has a finish date or sits in a status named Finished or Completed (case-insensitive); `finished_by_year` uses finish dates only. `perfect_count` is games with every Steam achievement or a PlayStation platinum or 100%. `achievements` is described under "Achievements" and `backlog` under "Time to beat". `top_played` has at most ten games.
+
+## Export
+
+`GET /export.json` and `GET /export.csv` need the profile header and answer with `Content-Disposition: attachment; filename="gamestack-<profile>-<date>.<ext>"` and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "profile": {"name"}, "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. The CSV has one row per game with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
 
 ## Time to beat
 
@@ -165,7 +238,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 
 `total` counts every achievement of matched library games, `unlocked` the earned ones.
 
-### Export
+### In the export
 
 `GET /export.json` lists each game's Steam items with `achievements` and PlayStation items with `trophies`: the objects above (hidden ones unmasked) plus `list` (the trophy list id). No tokens or account ids are included.
 
