@@ -118,13 +118,7 @@ struct GameDetailView: View {
         VStack(alignment: .leading, spacing: 20) {
             section("Status") {
                 Menu {
-                    ForEach(library.columns) { column in
-                        Button {
-                            Task { await library.move(cardId: cardId, toColumn: column.id) }
-                        } label: {
-                            if column.id == entry?.columnId { Label(column.name, systemImage: "checkmark") } else { Text(column.name) }
-                        }
-                    }
+                    ColumnChoices(current: entry?.columnId) { column in Task { await library.move(cardId: cardId, toColumn: column.id) } }
                 } label: {
                     HStack {
                         Text(entry?.columnName ?? "Choose status")
@@ -190,18 +184,14 @@ struct GameDetailView: View {
             Button("Remove from library", systemImage: "trash", role: .destructive) { confirmingRemove = true }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("remove-from-library")
-                .confirmationDialog("Remove \(detail?.game.name ?? "this game") from your library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-                    Button("Remove from library", role: .destructive) { Task { await removeFromLibrary(cardId) } }
-                } message: { Text("Syncs won't add it back. Add it again later to restore its notes, rating and finish date.") }
+                .removeConfirmation(of: detail?.game.name ?? "this game", isPresented: $confirmingRemove) { Task { await removeFromLibrary(cardId) } }
         }
     }
 
     private var notInLibrary: some View {
         section("Library") {
             Menu {
-                ForEach(library.columns) { column in
-                    Button(column.name) { Task { await addToLibrary(column) } }
-                }
+                ColumnChoices { column in Task { await addToLibrary(column) } }
             } label: {
                 HStack {
                     Label(adding ? "Adding…" : "Add to library", systemImage: "plus.circle.fill")

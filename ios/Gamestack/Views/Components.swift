@@ -118,3 +118,31 @@ struct StarRating: View {
         .accessibilityValue(rating.map { "\($0) out of 5 stars" } ?? "Not rated")
     }
 }
+
+/// The statuses as menu buttons; `current` gets a checkmark and is disabled.
+struct ColumnChoices: View {
+    @Environment(LibraryStore.self) private var library
+    var current: Int?
+    let action: (Column) -> Void
+
+    var body: some View {
+        ForEach(library.columns) { column in
+            Button { action(column) } label: {
+                if column.id == current { Label(column.name, systemImage: "checkmark") } else { Text(column.name) }
+            }
+            .disabled(column.id == current)
+        }
+    }
+}
+
+extension View {
+    /// The "Remove from your library?" confirmation shared by the grid, the context menu and the game detail.
+    func removeConfirmation(of subject: String, several: Bool = false, isPresented: Binding<Bool>, remove: @escaping () -> Void) -> some View {
+        confirmationDialog("Remove \(subject) from your library?", isPresented: isPresented, titleVisibility: .visible) {
+            Button("Remove from library", role: .destructive, action: remove)
+        } message: {
+            Text(several ? "Syncs won't add them back. Add them again later to restore their notes, ratings and finish dates."
+                         : "Syncs won't add it back. Add it again later to restore its notes, rating and finish date.")
+        }
+    }
+}

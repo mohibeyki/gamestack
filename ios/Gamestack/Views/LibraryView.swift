@@ -47,10 +47,9 @@ struct LibraryView: View {
         .sheet(isPresented: $showingAdd) { AddGameView(columnId: columnId) }
         .sheet(isPresented: $showingPick) { PickView() }
         .safeAreaInset(edge: .bottom, spacing: 0) { if window.selecting { selectionBar } }
-        .confirmationDialog("Remove \(selectedCount) \(selectedCount == 1 ? "game" : "games") from your library?",
-                            isPresented: $confirmingRemoveSelected, titleVisibility: .visible) {
-            Button("Remove from library", role: .destructive) { Task { await removeSelected() } }
-        } message: { Text("Syncs won't add them back. Add them again later to restore their notes, ratings and finish dates.") }
+        .removeConfirmation(of: "\(selectedCount) \(selectedCount == 1 ? "game" : "games")", several: true, isPresented: $confirmingRemoveSelected) {
+            Task { await removeSelected() }
+        }
         .background {
             // Invisible: gives iPad and Mac the usual Cmd-F to jump to the search field.
             Button("Search") { searchPresented = true }
@@ -206,9 +205,7 @@ struct LibraryView: View {
                 .accessibilityIdentifier("selection-count")
             Spacer(minLength: 4)
             Menu {
-                ForEach(library.columns) { column in
-                    Button(column.name) { Task { await moveSelected(to: column) } }
-                }
+                ColumnChoices { column in Task { await moveSelected(to: column) } }
             } label: { Label("Move to…", systemImage: "arrow.right.square").lineLimit(1).fixedSize() }
                 .buttonStyle(.borderedProminent)
                 .disabled(selectedCount == 0 || working)
@@ -284,21 +281,12 @@ struct GameTile: View {
         } isTargeted: { dropTargeted = $0 }
         .contextMenu {
             Menu("Move to", systemImage: "arrow.right.square") {
-                ForEach(library.columns) { column in
-                    Button {
-                        Task { await library.move(cardId: card.id, toColumn: column.id) }
-                    } label: {
-                        if column.id == entry.columnId { Label(column.name, systemImage: "checkmark") } else { Text(column.name) }
-                    }
-                    .disabled(column.id == entry.columnId)
-                }
+                ColumnChoices(current: entry.columnId) { column in Task { await library.move(cardId: card.id, toColumn: column.id) } }
             }
             Button("Select", systemImage: "checkmark.circle") { toggle(forceSelecting: true) }
             Button("Remove from library", systemImage: "trash", role: .destructive) { confirmingRemove = true }
         }
-        .confirmationDialog("Remove \(card.game.name) from your library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove from library", role: .destructive) { Task { await library.remove(cardIds: [card.id]) } }
-        } message: { Text("Syncs won't add it back. Add it again later to restore its notes, rating and finish date.") }
+        .removeConfirmation(of: card.game.name, isPresented: $confirmingRemove) { Task { await library.remove(cardIds: [card.id]) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(window.selecting ? "Selects or deselects the game" : "Opens the game")
