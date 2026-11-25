@@ -27,6 +27,15 @@ final class LibraryStore {
     private(set) var updatedAt: Date?
     /// Shown in an alert when an action (move, save) fails.
     var actionError: String?
+    /// A short message with an optional Undo, shown over the library for a few seconds.
+    private(set) var toast: Toast?
+    private var toastTask: Task<Void, Never>?
+
+    struct Toast: Identifiable {
+        let id = UUID()
+        let message: String
+        var undo: (@MainActor () async -> Void)?
+    }
 
     // Loading
     private var generation = 0
@@ -198,6 +207,111 @@ final class LibraryStore {
         }
     }
 
+    // MARK: bulk moves and removal
+
+    func showToast(_ message: String, undo: (@MainActor () async -> Void)? = nil) {
+        let toast = Toast(message: message, undo: undo)
+        self.toast = toast
+        toastTask?.cancel()
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            if !Task.isCancelled, self?.toast?.id == toast.id { self?.toast = nil }
+        }
+    }
+
+    func dismissToast() {
+        toastTask?.cancel()
+        toast = nil
+    }
+
+    /// Moves cards to the end of a status, in the order given, 500 per request, and offers an Undo that puts each
+    /// card back where it was. Returns how many moved.
+    @discardableResult
+    func moveMany(cardIds: [Int], toColumn columnId: Int) async -> Int {
+        guard let api = app.api, !cardIds.isEmpty else { return 0 }
+        let targetName = column(columnId)?.name ?? "the new status"
+        var batches: [[BulkMoveResult.Previous]] = []
+        var moved = 0
+        var failure: Error?
+        for chunk in cardIds.chunked(into: APIClient.bulkLimit) {
+            do {
+                let result = try await api.moveCards(ids: chunk, toColumn: columnId)
+                batches.append(result.previous)
+                moved += chunk.count
+                generation += 1
+                if let cards = result.cards, board != nil {
+                    for card in cards { board = LibraryLogic.relocate(board!, card: card, toColumn: columnId, before: nil) }
+                }
+            } catch {
+                failure = error
+                break
+            }
+        }
+        if let failure {
+            app.handle(failure)
+            actionError = moved > 0 ? "\(failure.userMessage) (\(moved) of \(cardIds.count) games were moved.)" : failure.userMessage
+        }
+        if moved > 0 {
+            await load(.background)
+            let done = batches
+            showToast("Moved \(moved) \(moved == 1 ? "game" : "games") to \(targetName)") { [weak self] in await self?.undoMoves(done) }
+        }
+        return moved
+    }
+
+    /// Puts moved cards back, newest request first. Within one, highest old position first (docs/API.md), so the card
+    /// that followed another is already back when the other is put before it; a follower that is no longer in
+    /// that status means "at the end".
+    func undoMoves(_ batches: [[BulkMoveResult.Previous]]) async {
+        guard let api = app.api else { return }
+        dismissToast()
+        do {
+            for batch in batches.reversed() {
+                for item in batch.sorted(by: { $0.position > $1.position }) {
+                    let before = item.beforeCardId.flatMap { id in column(item.columnId)?.cards.contains { $0.id == id } == true ? id : nil }
+                    let result = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: before)
+                    generation += 1
+                    if let card = result.card, board != nil { board = LibraryLogic.relocate(board!, card: card, toColumn: item.columnId, before: before) }
+                }
+            }
+        } catch {
+            app.handle(error)
+            actionError = "Couldn't undo the move. \(error.userMessage)"
+        }
+        await load(.background)
+    }
+
+    /// "Remove from library": deletes cards (and, on the server, keeps syncs from adding them back). Returns whether
+    /// every card was removed.
+    @discardableResult
+    func remove(cardIds: [Int]) async -> Bool {
+        guard let api = app.api, !cardIds.isEmpty else { return false }
+        var removed: [Int] = []
+        var failure: Error?
+        for chunk in cardIds.chunked(into: APIClient.bulkLimit) {
+            do {
+                if chunk.count == 1 { try await api.removeCard(id: chunk[0]) } else { try await api.removeCards(ids: chunk) }
+                removed += chunk
+            } catch {
+                failure = error
+                break
+            }
+        }
+        if !removed.isEmpty, var board {
+            let gone = Set(removed)
+            for c in board.columns.indices { board.columns[c].cards.removeAll { gone.contains($0.id) } }
+            generation += 1
+            self.board = board
+            showToast("Removed \(removed.count) \(removed.count == 1 ? "game" : "games") from your library")
+        }
+        if let failure {
+            app.handle(failure)
+            actionError = failure.userMessage
+            await load(.background)
+        }
+        return failure == nil
+    }
+
     // MARK: editing cards
 
     private struct PendingEdit {
@@ -345,6 +459,7 @@ final class LibraryStore {
         updatedAt = nil
         probedKey = nil
         achievementsSupported = true
+        dismissToast()
     }
 }
 
@@ -372,5 +487,12 @@ private final class QueryCache {
             counts = [:]
             self.version = version
         }
+    }
+}
+
+extension Array {
+    func chunked(into size: Int) -> [[Element]] {
+        guard size > 0 else { return [self] }
+        return stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
     }
 }

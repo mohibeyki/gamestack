@@ -11,10 +11,11 @@ struct MainView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
 
     var body: some View {
+        @Bindable var window = window
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
         } detail: {
-            NavigationStack {
+            NavigationStack(path: $window.path) {
                 switch window.destination ?? .library(columnId: nil) {
                 case .library(let columnId):
                     #if DEBUG
@@ -24,6 +25,7 @@ struct MainView: View {
                     #endif
                 case .stats: StatsView()
                 case .achievements: AchievementsScreen()
+                case .upcoming: UpcomingView()
                 case .sync: SyncView()
                 case .settings: SettingsView()
                 }
@@ -31,13 +33,18 @@ struct MainView: View {
             // A new stack per destination so pushed games don't linger when switching sections.
             .id(window.destination)
         }
+        .overlay(alignment: .bottom) { ToastView() }
         .environment(window)
         .task {
             restoreDestination()
             library.startPolling()
             await library.load()
         }
-        .onChange(of: window.destination) { _, new in storedDestination = (new ?? .library(columnId: nil)).stored }
+        .onChange(of: window.destination) { _, new in
+            storedDestination = (new ?? .library(columnId: nil)).stored
+            window.path = NavigationPath()
+            if case .library = new {} else { window.endSelecting() }
+        }
         // A status that no longer exists (deleted, or another profile's) falls back to All games.
         .onChange(of: library.columns.map(\.id)) { _, ids in
             if case .library(let id?) = window.destination, !ids.isEmpty, !ids.contains(id) { window.destination = .library(columnId: nil) }
@@ -60,6 +67,7 @@ struct MainView: View {
         case "sync": window.destination = .sync; return
         case "settings": window.destination = .settings; return
         case "achievements": window.destination = .achievements; return
+        case "upcoming": window.destination = .upcoming; return
         default: break
         }
         #endif
@@ -116,6 +124,8 @@ struct SidebarView: View {
             Section("Insights") {
                 NavigationLink(value: Destination.stats) { Label("Stats", systemImage: "chart.bar.xaxis") }
                     .accessibilityIdentifier("sidebar-stats")
+                NavigationLink(value: Destination.upcoming) { Label("Upcoming", systemImage: "calendar") }
+                    .accessibilityIdentifier("sidebar-upcoming")
                 if library.achievementsSupported {
                     NavigationLink(value: Destination.achievements) { Label("Achievements", systemImage: "trophy") }
                         .accessibilityIdentifier("sidebar-achievements")
@@ -172,5 +182,37 @@ enum DragPayload {
     static func cardId(_ text: String) -> Int? {
         guard text.hasPrefix("gamestack-card:") else { return nil }
         return Int(text.dropFirst("gamestack-card:".count))
+    }
+}
+
+/// The message (with Undo) the store shows after a bulk move or a removal.
+struct ToastView: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
+
+    var body: some View {
+        ZStack {
+            if let toast = library.toast {
+                HStack(spacing: 12) {
+                    Text(toast.message).font(.subheadline).lineLimit(3)
+                    if let undo = toast.undo {
+                        Button("Undo") { Task { await undo() } }
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityIdentifier("toast-undo")
+                    }
+                    Button { library.dismissToast() } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)) }
+                        .accessibilityLabel("Dismiss")
+                }
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                .background(.regularMaterial, in: Capsule())
+                .shadow(radius: 8, y: 2)
+                .padding(.bottom, window.selecting ? 72 : 16) // above the selection bar
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("toast")
+            }
+        }
+        .padding(.horizontal)
+        .animation(.default, value: library.toast?.id)
     }
 }

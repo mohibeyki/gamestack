@@ -1,11 +1,13 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// What the sidebar can select.
 enum Destination: Hashable {
     case library(columnId: Int?) // nil = All
     case stats
     case achievements
+    case upcoming
     case sync
     case settings
 
@@ -15,6 +17,7 @@ enum Destination: Hashable {
         case .library(let id): id.map { "library:\($0)" } ?? "library"
         case .stats: "stats"
         case .achievements: "achievements"
+        case .upcoming: "upcoming"
         case .sync: "sync"
         case .settings: "settings"
         }
@@ -25,6 +28,7 @@ enum Destination: Hashable {
         case "library": self = .library(columnId: nil)
         case "stats": self = .stats
         case "achievements": self = .achievements
+        case "upcoming": self = .upcoming
         case "sync": self = .sync
         case "settings": self = .settings
         default:
@@ -41,6 +45,21 @@ final class WindowState {
     var destination: Destination? = .library(columnId: nil)
     var search = ""
     var filters: Set<FilterKey> = []
+    /// Games pushed on the detail stack; a bound path lets "Pick for me" open its choice.
+    var path = NavigationPath()
+    /// Multi-select on the library grid.
+    var selecting = false
+    var selected: Set<Int> = []
+    /// The last cover toggled, the start of a Shift-click range.
+    var anchor: Int?
+    /// The card ids in the order the library shows them (for Shift-click ranges).
+    var visibleIds: [Int] = []
+
+    func endSelecting() {
+        selecting = false
+        selected = []
+        anchor = nil
+    }
 }
 
 /// App-wide state: which server, which profile, and where the user is. Persisted in UserDefaults.

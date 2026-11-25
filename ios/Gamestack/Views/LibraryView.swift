@@ -9,10 +9,16 @@ struct LibraryView: View {
     @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 120
     @State private var searchPresented = false
     @State private var showingAdd = false
+    @State private var showingPick = false
+    @State private var confirmingRemoveSelected = false
 
     private var sort: SortKey { SortKey(rawValue: sortRaw) ?? .manual }
     private var column: Column? { library.column(columnId) }
     private var title: String { columnId == nil ? "All games" : (column?.name ?? "Library") }
+
+    /// Selected games that are in this view (a search or filter can hide some).
+    private var selectedEntries: [Entry] { entries.filter { window.selected.contains($0.id) } }
+    private var selectedCount: Int { selectedEntries.count }
 
     private var entries: [Entry] {
         library.entries(columnId: columnId, search: window.search, filters: window.filters, sort: sort)
@@ -37,6 +43,12 @@ struct LibraryView: View {
         .searchable(text: $window.search, isPresented: $searchPresented, prompt: "Search \(title.lowercased())")
         .toolbar { toolbar }
         .sheet(isPresented: $showingAdd) { AddGameView(columnId: columnId) }
+        .sheet(isPresented: $showingPick) { PickView() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if window.selecting { selectionBar } }
+        .confirmationDialog("Remove \(selectedCount) \(selectedCount == 1 ? "game" : "games") from your library?",
+                            isPresented: $confirmingRemoveSelected, titleVisibility: .visible) {
+            Button("Remove from library", role: .destructive) { Task { await removeSelected() } }
+        } message: { Text("Their notes, ratings and finish dates are deleted, and syncs will not add them back.") }
         .background {
             // Invisible: gives iPad and Mac the usual Cmd-F to jump to the search field.
             Button("Search") { searchPresented = true }
@@ -61,6 +73,8 @@ struct LibraryView: View {
         .refreshable { await library.load(.manual) }
         .safeAreaInset(edge: .top, spacing: 0) { banners }
         .animation(.default, value: entries.map(\.id))
+        .background { ModifierTracker().frame(width: 0, height: 0).accessibilityHidden(true) }
+        .onChange(of: entries.map(\.id), initial: true) { _, ids in window.visibleIds = ids }
     }
 
     @ViewBuilder private var banners: some View {
@@ -119,31 +133,89 @@ struct LibraryView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
-            Menu {
-                ForEach(FilterKey.allCases) { filter in
-                    Toggle(filter.label, isOn: Binding(
-                        get: { window.filters.contains(filter) },
-                        set: { on in if on { window.filters.insert(filter) } else { window.filters.remove(filter) } }
-                    ))
+        if window.selecting {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button(selectedCount == entries.count ? "Clear" : "Select all") {
+                    window.selected = selectedCount == entries.count ? [] : Set(entries.map(\.id))
                 }
-                if !window.filters.isEmpty {
-                    Divider()
-                    Button("Clear filters", role: .destructive) { window.filters = [] }
-                }
-            } label: {
-                Label("Filter", systemImage: window.filters.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                .accessibilityIdentifier("select-all")
+                Button("Done") { window.endSelecting() }
+                    .fontWeight(.semibold)
+                    .accessibilityIdentifier("select-done")
             }
-            Menu {
-                Picker("Sort", selection: $sortRaw) {
-                    ForEach(SortKey.allCases) { Text($0.label).tag($0.rawValue) }
+        } else {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    ForEach(FilterKey.allCases) { filter in
+                        Toggle(filter.label, isOn: Binding(
+                            get: { window.filters.contains(filter) },
+                            set: { on in if on { window.filters.insert(filter) } else { window.filters.remove(filter) } }
+                        ))
+                    }
+                    if !window.filters.isEmpty {
+                        Divider()
+                        Button("Clear filters", role: .destructive) { window.filters = [] }
+                    }
+                } label: {
+                    Label("Filter", systemImage: window.filters.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
-            } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
-            Button { showingAdd = true } label: { Label("Add game", systemImage: "plus") }
-                .keyboardShortcut("n", modifiers: .command)
-            Button { Task { await library.load(.manual) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                .keyboardShortcut("r", modifiers: .command)
+                Menu {
+                    Picker("Sort", selection: $sortRaw) {
+                        ForEach(SortKey.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
+                Button { showingPick = true } label: { Label("Pick for me", systemImage: "dice") }
+                    .disabled(pickIsEmpty)
+                    .keyboardShortcut("p", modifiers: .command)
+                Button { window.selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                Button { showingAdd = true } label: { Label("Add game", systemImage: "plus") }
+                    .keyboardShortcut("n", modifiers: .command)
+                Button { Task { await library.load(.manual) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    .keyboardShortcut("r", modifiers: .command)
+            }
         }
+    }
+
+    private var pickIsEmpty: Bool { LibraryLogic.pickCandidates(in: library.columns).cards.isEmpty }
+
+    // MARK: selection
+
+    private var selectionBar: some View {
+        HStack(spacing: 12) {
+            Text("\(selectedCount) selected").font(.subheadline.weight(.semibold)).monospacedDigit()
+                .accessibilityIdentifier("selection-count")
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(library.columns) { column in
+                    Button(column.name) { Task { await moveSelected(to: column) } }
+                }
+            } label: { Label("Move to…", systemImage: "arrow.right.square").lineLimit(1).fixedSize() }
+                .buttonStyle(.borderedProminent)
+                .disabled(selectedCount == 0)
+                .accessibilityIdentifier("selection-move")
+            Button(role: .destructive) { confirmingRemoveSelected = true } label: { Label("Remove", systemImage: "trash").labelStyle(.iconOnly) }
+                .buttonStyle(.bordered)
+                .disabled(selectedCount == 0)
+                .accessibilityIdentifier("selection-remove")
+        }
+        .padding(.horizontal).padding(.vertical, 10)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func moveSelected(to column: Column) async {
+        let chosen = selectedEntries.filter { $0.columnId != column.id }
+        guard !chosen.isEmpty else {
+            library.actionError = "The selected games are already in \(column.name)."
+            return
+        }
+        if await library.moveMany(cardIds: chosen.map(\.id), toColumn: column.id) > 0 { window.endSelecting() }
+    }
+
+    private func removeSelected() async {
+        if await library.remove(cardIds: selectedEntries.map(\.id)) { window.endSelecting() }
+        else { window.selected = window.selected.intersection(library.columns.flatMap(\.cards).map(\.id)) }
     }
 }
 
@@ -153,39 +225,16 @@ struct GameTile: View {
     let showStatus: Bool
 
     @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var dropTargeted = false
+    @State private var confirmingRemove = false
 
     private var card: Card { entry.card }
+    private var selected: Bool { window.selected.contains(card.id) }
 
     var body: some View {
-        NavigationLink(value: card.igdbId) {
-            VStack(alignment: .leading, spacing: 6) {
-                CoverImage(url: card.coverURL, title: card.game.name)
-                    .overlay(alignment: .topLeading) { badges.padding(6) }
-                    .overlay(alignment: .bottomLeading) {
-                        if showStatus { Badge(text: entry.columnName).padding(6) }
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if let rating = card.userRating {
-                            Badge(text: "\(rating)/5", systemImage: "star.fill", tint: .orange.opacity(0.9)).padding(6)
-                        }
-                    }
-                    .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .hoverEffect(.lift)
-                    .overlay {
-                        // Another cover dragged over this one: dropping puts it in front of this one.
-                        if dropTargeted {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 3)
-                        }
-                    }
-                Text(card.game.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
-                meta
-            }
-        }
+        Button { tapped() } label: { tileContent }
         .buttonStyle(.plain)
         .draggable(DragPayload.text(cardId: card.id)) {
             CoverImage(url: card.coverURL, title: card.game.name).frame(width: 90)
@@ -206,15 +255,89 @@ struct GameTile: View {
                     .disabled(column.id == entry.columnId)
                 }
             }
+            Button("Select", systemImage: "checkmark.circle") { toggle(forceSelecting: true) }
+            Button("Remove from library", systemImage: "trash", role: .destructive) { confirmingRemove = true }
         }
+        .confirmationDialog("Remove \(card.game.name) from your library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button("Remove from library", role: .destructive) { Task { await library.remove(cardIds: [card.id]) } }
+        } message: { Text("Its notes, rating and finish date are deleted, and syncs will not add it back.") }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint("Opens the game")
-        .accessibilityAddTraits(.isLink)
+        .accessibilityHint(window.selecting ? "Selects or deselects the game" : "Opens the game")
+        .accessibilityAddTraits(window.selecting ? (selected ? [.isButton, .isSelected] : .isButton) : .isLink)
         .accessibilityIdentifier("tile-\(card.igdbId)")
         .accessibilityActions {
             ForEach(library.columns.filter { $0.id != entry.columnId }) { column in
                 Button("Move to \(column.name)") { Task { await library.move(cardId: card.id, toColumn: column.id) } }
+            }
+            Button("Remove from library") { confirmingRemove = true }
+        }
+    }
+
+    /// Opens the game, or selects it in select mode. With Cmd held (iPad and Mac keyboards) a tap selects without
+    /// opening; with Shift it extends the selection from the last cover toggled.
+    private func tapped() {
+        if ModifierKeys.flags.contains(.shift), window.anchor != nil { extend() }
+        else if window.selecting || ModifierKeys.flags.contains(.command) || ModifierKeys.flags.contains(.shift) { toggle(forceSelecting: true) }
+        else { window.path.append(card.igdbId) }
+    }
+
+    private func toggle(forceSelecting: Bool = false) {
+        if forceSelecting { window.selecting = true }
+        if window.selected.contains(card.id) { window.selected.remove(card.id) } else { window.selected.insert(card.id) }
+        window.anchor = card.id
+    }
+
+    /// Shift-click: selects every cover between the last one toggled and this one, in the order shown.
+    private func extend() {
+        guard let anchor = window.anchor else { toggle(forceSelecting: true); return }
+        window.selecting = true
+        let ids = window.visibleIds
+        guard let from = ids.firstIndex(of: anchor), let to = ids.firstIndex(of: card.id) else { toggle(forceSelecting: true); return }
+        window.selected.formUnion(ids[min(from, to)...max(from, to)])
+    }
+
+    private var tileContent: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            CoverImage(url: card.coverURL, title: card.game.name)
+                .overlay(alignment: .topLeading) { badges.padding(6) }
+                .overlay(alignment: .bottomLeading) {
+                    if showStatus { Badge(text: entry.columnName).padding(6) }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if let rating = card.userRating {
+                        Badge(text: "\(rating)/5", systemImage: "star.fill", tint: .orange.opacity(0.9)).padding(6)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if window.selecting {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.title2)
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(selected ? Color.white : Color.white.opacity(0.9), selected ? Color.accentColor : Color.black.opacity(0.35))
+                            .padding(6)
+                    }
+                }
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 3)
+                    }
+                }
+                .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .hoverEffect(.lift)
+                .overlay {
+                    // Another cover dragged over this one: dropping puts it in front of this one.
+                    if dropTargeted {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 3)
+                    }
+                }
+            Text(card.game.name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.leading)
+            meta
+            if let beat = Format.timeToBeat(card.game.timeToBeat) {
+                Text(beat).font(.caption2).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
