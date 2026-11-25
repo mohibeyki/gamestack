@@ -157,7 +157,7 @@ struct APIClient: Sendable {
         try Self.decode(T.self, from: try await send("GET", path, query: query))
     }
 
-    private func json(_ object: [String: Any?]) throws -> Data {
+    func json(_ object: [String: Any?]) throws -> Data {
         let cleaned = object.mapValues { $0 ?? NSNull() }
         return try JSONSerialization.data(withJSONObject: cleaned)
     }
@@ -200,11 +200,16 @@ struct APIClient: Sendable {
 
     /// Only the keys passed are sent, so untouched fields are left alone. Pass `.some(nil)` to clear one.
     func updateCard(id: Int, notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil) async throws -> CardUpdateResult {
+        try await call("PATCH", "/api/v1/cards/\(id)", Self.cardUpdateBody(notes: notes, userRating: userRating, finishDate: finishDate))
+    }
+
+    /// `updateValue` keeps a nil (to be sent as JSON null); `body[key] = nil` would drop the key and the clear would never reach the server.
+    static func cardUpdateBody(notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil) -> [String: Any?] {
         var body: [String: Any?] = [:]
-        if let notes { body["notes"] = notes }
-        if let userRating { body["user_rating"] = userRating }
-        if let finishDate { body["finish_date"] = finishDate }
-        return try await call("PATCH", "/api/v1/cards/\(id)", body)
+        if let notes { body.updateValue(notes as Any?, forKey: "notes") }
+        if let userRating { body.updateValue(userRating as Any?, forKey: "user_rating") }
+        if let finishDate { body.updateValue(finishDate as Any?, forKey: "finish_date") }
+        return body
     }
 
     func createColumn(name: String) async throws { try await send("POST", "/api/v1/columns", body: try json(["name": name])) }

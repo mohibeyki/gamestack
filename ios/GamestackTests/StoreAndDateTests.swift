@@ -258,3 +258,20 @@ struct LibraryStoreTests {
         #expect(result.card == nil)
     }
 }
+
+@Suite struct CardUpdateBodyTests {
+    @Test func clearingAFieldSendsNullInsteadOfDroppingTheKey() throws {
+        let body = APIClient.cardUpdateBody(userRating: .some(nil), finishDate: .some(nil))
+        #expect(Set(body.keys) == ["user_rating", "finish_date"])
+        let client = APIClient(baseURL: URL(string: "http://x")!, profileId: 1)
+        let json = try JSONSerialization.jsonObject(with: client.json(body)) as? [String: Any]
+        #expect(json?["user_rating"] is NSNull)
+        #expect(json?["finish_date"] is NSNull)
+    }
+
+    @Test func untouchedFieldsAreNotSent() {
+        #expect(APIClient.cardUpdateBody(notes: "hi").keys.sorted() == ["notes"])
+        #expect(APIClient.cardUpdateBody(userRating: 4)["user_rating"] as? Int == 4)
+        #expect(APIClient.cardUpdateBody().isEmpty)
+    }
+}

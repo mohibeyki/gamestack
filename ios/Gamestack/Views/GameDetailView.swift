@@ -23,6 +23,10 @@ struct GameDetailView: View {
     /// The live card from the board (so moves and edits show immediately), else what the detail call returned.
     private var entry: Entry? { library.card(igdbId: igdbId) }
     private var cardId: Int? { entry?.card.id ?? detail?.card?.id }
+    /// The board's card wins even when its value is nil (an edit just cleared it); the detail call's copy is only for
+    /// a game that is not on the loaded board.
+    private var currentRating: Int? { entry.map { $0.card.userRating } ?? detail?.card?.userRating }
+    private var currentFinishDate: String? { entry.map { $0.card.finishDate } ?? detail?.card?.finishDate }
 
     var body: some View {
         Group {
@@ -129,12 +133,12 @@ struct GameDetailView: View {
             }
             section("Your rating") {
                 HStack {
-                    StarRating(rating: entry?.card.userRating ?? detail?.card?.userRating) { rating in
+                    StarRating(rating: currentRating) { rating in
                         library.setRating(cardId: cardId, rating)
                     }
                     .font(.title2)
                     Spacer()
-                    if (entry?.card.userRating ?? detail?.card?.userRating) != nil {
+                    if (currentRating) != nil {
                         Button("Clear") { library.setRating(cardId: cardId, nil) }.font(.footnote)
                     }
                 }
@@ -142,9 +146,9 @@ struct GameDetailView: View {
             section("Finished") {
                 Toggle("Finish date", isOn: $hasFinishDate)
                     .onChange(of: hasFinishDate) { _, on in
-                        if !on, (entry?.card.finishDate ?? detail?.card?.finishDate) != nil {
+                        if !on, currentFinishDate != nil {
                             library.setFinishDate(cardId: cardId, nil)
-                        } else if on, (entry?.card.finishDate ?? detail?.card?.finishDate) == nil {
+                        } else if on, currentFinishDate == nil {
                             library.setFinishDate(cardId: cardId, DateParsing.dayString(finishDate))
                         }
                     }
@@ -152,7 +156,7 @@ struct GameDetailView: View {
                     DatePicker("Finished on", selection: $finishDate, in: ...Date.now, displayedComponents: .date)
                         .onChange(of: finishDate) { _, date in
                             let day = DateParsing.dayString(date)
-                            guard day != (entry?.card.finishDate ?? detail?.card?.finishDate) else { return }
+                            guard day != currentFinishDate else { return }
                             library.setFinishDate(cardId: cardId, day)
                         }
                 }
@@ -164,6 +168,7 @@ struct GameDetailView: View {
                     .padding(8)
                     .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .accessibilityLabel("Notes")
+                    .accessibilityIdentifier("notes-editor")
                 HStack {
                     Spacer()
                     if savingNotes {
@@ -171,6 +176,7 @@ struct GameDetailView: View {
                     } else if showSaved && notes == savedNotes {
                         Label("Saved", systemImage: "checkmark").font(.footnote).foregroundStyle(.secondary)
                             .transition(.opacity)
+                            .accessibilityIdentifier("notes-saved")
                     }
                 }
                 .animation(.default, value: showSaved)

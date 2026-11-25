@@ -143,10 +143,10 @@ struct LibraryLogicTests {
 
     @Test func timeToBeatText() {
         #expect(Format.timeToBeat(nil) == nil)
-        #expect(Format.timeToBeat(TimeToBeat(hastily: 8.5, normally: 12.0, completely: 20.3, count: 14)) == "~12 h main · 20 h complete")
-        #expect(Format.timeToBeat(TimeToBeat(hastily: 8.5, normally: nil, completely: nil)) == "~8.5 h main")
-        #expect(Format.timeToBeat(TimeToBeat(hastily: nil, normally: nil, completely: 30)) == "~30 h complete")
-        #expect(Format.timeToBeat(TimeToBeat(hastily: nil, normally: 5, completely: 5.2)) == "~5 h main")
+        #expect(Format.timeToBeat(TimeToBeat(hastily: 8.5, normally: 12.0, completely: 20.3, count: 14)) == "~12\u{00A0}h main · 20\u{00A0}h complete")
+        #expect(Format.timeToBeat(TimeToBeat(hastily: 8.5, normally: nil, completely: nil)) == "~8.5\u{00A0}h main")
+        #expect(Format.timeToBeat(TimeToBeat(hastily: nil, normally: nil, completely: 30)) == "~30\u{00A0}h complete")
+        #expect(Format.timeToBeat(TimeToBeat(hastily: nil, normally: 5, completely: 5.2)) == "~5\u{00A0}h main")
         #expect(Format.timeToBeat(TimeToBeat()) == nil)
         let g = try? APIClient.decode(GameSummary.self, from: Data(#"{"igdb_id":1,"name":"x","time_to_beat":{"hastily":1.5,"normally":null,"completely":3.0,"count":null}}"#.utf8))
         #expect(g?.timeToBeat?.hastily == 1.5)

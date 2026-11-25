@@ -24,8 +24,9 @@ struct AddGameView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let error {
+                if let error, !results.isEmpty {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                        .accessibilityIdentifier("add-game-error")
                 }
                 ForEach(results) { result in
                     HStack(spacing: 12) {
@@ -52,7 +53,18 @@ struct AddGameView: View {
             }
             .overlay {
                 if searching { ProgressView() }
-                else if searched && results.isEmpty && error == nil {
+                else if let error, results.isEmpty {
+                    ContentUnavailableView {
+                        Label("Search failed", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                            Button("Try again") { Task { await search() } }
+                        }
+                    }
+                    .accessibilityIdentifier("add-game-error")
+                } else if searched && results.isEmpty && error == nil {
                     ContentUnavailableView.search(text: query)
                 } else if !searched {
                     ContentUnavailableView("Find a game", systemImage: "magnifyingglass",
@@ -63,7 +75,11 @@ struct AddGameView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Game title")
             .onSubmit(of: .search) { Task { await search() } }
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("add-game-done")
+                }
+            }
         }
         .presentationDetents([.large])
     }
@@ -82,8 +98,15 @@ struct AddGameView: View {
             app.handle(error)
             results = []
             searched = true
-            self.error = error.userMessage
+            self.error = Self.friendly(error.userMessage)
         }
+    }
+
+    /// The server tells you to use its Sync tab for IGDB credentials; this app has no such screen, the web app does.
+    private static func friendly(_ message: String) -> String {
+        message.localizedCaseInsensitiveContains("credentials")
+            ? "IGDB isn't set up on this server. Add its credentials in the web app, then search again."
+            : message
     }
 
     private func add(_ result: IGDBSearchResult) async {

@@ -196,7 +196,8 @@ enum Format {
     /// the main story, else the rushed run; the full time is left out when it adds nothing.
     static func timeToBeat(_ t: TimeToBeat?) -> String? {
         guard let t else { return nil }
-        func h(_ v: Double) -> String { v < 10 ? String(format: "%g h", (v * 10).rounded() / 10) : "\(Int(v.rounded())) h" }
+        // Non-breaking spaces keep "120 h" from wrapping between the number and the unit.
+        func h(_ v: Double) -> String { v < 10 ? String(format: "%g\u{00A0}h", (v * 10).rounded() / 10) : "\(Int(v.rounded()))\u{00A0}h" }
         let main = t.normally ?? t.hastily
         switch (main, t.completely) {
         case let (main?, full?) where abs(full - main) >= 0.5: return "~\(h(main)) main · \(h(full)) complete"
