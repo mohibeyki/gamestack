@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { BarChart3, Cable, Check, Download, Gamepad2, Library, LoaderCircle, RefreshCw, Repeat2, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
+import { Award, BarChart3, Cable, Check, Download, Gamepad2, Library, LoaderCircle, RefreshCw, Repeat2, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { api, downloadExport, Card, GameSummary, IntegrationStatuses, SyncRun } from './api';
 import { ProfileGate, useProfile } from './profiles';
 import './style.css';
 import { Cover, GameDetail } from './game';
+import AchievementsPage from './achievements';
 import LibraryPage from './library';
 import StatsPage from './stats';
 
@@ -323,6 +324,7 @@ function Navigation() {
     <nav aria-label="Main navigation">
       <Link className={location === '/' ? 'active' : ''} aria-current={location === '/' ? 'page' : undefined} to="/"><Library size={18} />Library</Link>
       <Link className={location.startsWith('/stats') ? 'active' : ''} aria-current={location.startsWith('/stats') ? 'page' : undefined} to="/stats"><BarChart3 size={18} />Stats</Link>
+      <Link className={location.startsWith('/achievements') ? 'active' : ''} aria-current={location.startsWith('/achievements') ? 'page' : undefined} to="/achievements"><Award size={18} />Achievements</Link>
       <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} />Sync</Link>
     </nav>
     <button className="profile-switch" onClick={switchProfile} title="Switch profile" aria-label={`Playing as ${profile.name}. Switch profile`}><span className="profile-dot" aria-hidden="true">{profile.name.slice(0, 1).toUpperCase()}</span><b className="badge-name">{profile.name}</b><Repeat2 size={14} aria-hidden="true" /></button>
@@ -336,7 +338,7 @@ export default function App() {
 }
 
 function Workspace() {
-  return <BrowserRouter><Navigation /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/stats" element={<StatsPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} /><Route path="*" element={<NotFound />} /></Routes></BrowserRouter>;
+  return <BrowserRouter><Navigation /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/stats" element={<StatsPage />} /><Route path="/achievements" element={<AchievementsPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} /><Route path="*" element={<NotFound />} /></Routes></BrowserRouter>;
 }
 
 function DetailRoute() {

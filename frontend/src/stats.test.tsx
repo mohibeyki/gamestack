@@ -13,6 +13,11 @@ const stats: Stats = {
   perfect_count: 2,
   ratings: { average: 4.25, rated: 4, unrated: 8, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: stars === 4 ? 3 : stars === 5 ? 1 : 0 })) },
   finished_by_year: [{ year: 2001, count: 1 }, { year: 2024, count: 2 }],
+  achievements: {
+    total: 40, unlocked: 25,
+    by_month: Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, count: i === 11 ? 6 : 0 })),
+    rarest: [{ igdb_id: 8, game_name: 'Celeste', cover_url: null, store: 'steam', id: 'x', name: 'Summit Hunter', description: null, icon_url: null, trophy_type: null, earned_at: '2026-03-01T12:00:00Z', rarity: 0.8 }],
+  },
   top_played: [{ igdb_id: 7, name: 'Hades', cover_url: null, minutes: 3000 }],
 };
 const empty: Stats = {
@@ -22,6 +27,7 @@ const empty: Stats = {
   finished_count: 0, perfect_count: 0,
   ratings: { average: null, rated: 0, unrated: 0, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: 0 })) },
   finished_by_year: [], top_played: [],
+  achievements: { total: 0, unlocked: 0, by_month: [], rarest: [] },
 };
 
 function mockStats(body: Stats) {
@@ -68,6 +74,12 @@ describe('Stats page', () => {
     expect(years.getByText('2024')).toBeTruthy();
     expect(screen.getByText('8 unrated')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Hades/ }).getAttribute('href')).toBe('/games/7');
+    expect(screen.getByText('25 of 40 unlocked across your library')).toBeTruthy();
+    expect(within(screen.getByLabelText('Unlocks per month')).getAllByRole('listitem')).toHaveLength(12);
+    const rarest = within(screen.getByLabelText('Rarest unlocks'));
+    expect(rarest.getByText('Summit Hunter')).toBeTruthy();
+    expect(rarest.getByText('0.8%')).toBeTruthy();
+    expect(rarest.getByRole('link', { name: /Celeste/ }).getAttribute('href')).toBe('/games/8');
   });
 
   it('handles an empty library without charts or errors', async () => {
@@ -78,6 +90,7 @@ describe('Stats page', () => {
     expect(screen.getByText('You have not rated any games yet.')).toBeTruthy();
     expect(screen.getByText('Add a finish date to a game to see your years.')).toBeTruthy();
     expect(screen.getByText('Games you have played will be ranked here.')).toBeTruthy();
+    expect(screen.getByText('Sync Steam or PlayStation to see your achievements and trophies here.')).toBeTruthy();
     expect(within(screen.getByLabelText('Library totals')).getByText('—')).toBeTruthy();
   });
 

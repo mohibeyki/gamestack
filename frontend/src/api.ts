@@ -32,6 +32,16 @@ export type Board = { columns: Column[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
 export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string } };
+export type TrophyType = 'platinum' | 'gold' | 'silver' | 'bronze';
+export type Achievement = {
+  id: string; name: string; description: string | null; icon_url: string | null; icon_locked_url: string | null;
+  hidden: boolean; earned: boolean; earned_at: string | null; rarity: number | null; trophy_type: TrophyType | null; group: string | null;
+};
+export type AchievementSummary = { total: number; earned: number; locked: number; percent: number; by_type?: Record<TrophyType, { earned: number; total: number }> };
+export type AchievementList = { store: 'steam' | 'psn'; item_key: string; game_key: string; title: string; summary: AchievementSummary; achievements: Achievement[] };
+export type GameAchievements = { igdb_id: number; stores: AchievementList[] };
+export type Unlock = { igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; id: string; name: string; description: string | null; icon_url: string | null; trophy_type: TrophyType | null; earned_at: string | null; rarity: number | null };
+export type AchievementStats = { total: number; unlocked: number; by_month: { month: string; count: number }[]; rarest: Unlock[] };
 export type Stats = {
   game_count: number;
   column_counts: { id: number; name: string; count: number }[];
@@ -41,6 +51,7 @@ export type Stats = {
   perfect_count: number;
   ratings: { average: number | null; rated: number; unrated: number; distribution: { stars: number; count: number }[] };
   finished_by_year: { year: number; count: number }[];
+  achievements: AchievementStats;
   top_played: { igdb_id: number; name: string; cover_url: string | null; minutes: number }[];
 };
 export type Profile = { id: number; name: string };
@@ -148,6 +159,8 @@ export const api = {
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),
   addGame: (igdb_id: number, column_id?: number) => request<{ game: GameSummary; card_id: number | null; is_dlc: boolean }>('/api/v1/games', { method: 'POST', body: JSON.stringify({ igdb_id, column_id }) }),
   gameDetail: (id: number) => request<any>(`/api/v1/games/${id}`),
+  gameAchievements: (id: number, reveal = false) => request<GameAchievements>(`/api/v1/games/${id}/achievements${reveal ? '?reveal=1' : ''}`),
+  recentAchievements: (limit = 50) => request<{ unlocks: Unlock[] }>(`/api/v1/achievements/recent?limit=${limit}`),
   integrations: () => request<IntegrationStatuses>('/api/v1/integrations'),
   saveIGDB: (client_id?: string, client_secret?: string) => request('/api/v1/integrations/igdb', { method: 'PUT', body: JSON.stringify({ client_id, client_secret }) }),
   testIGDB: () => request<{ connected: boolean; sample_result_count: number }>('/api/v1/integrations/igdb/test', { method: 'POST' }),

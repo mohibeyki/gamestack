@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Gamepad2, Plus, Search, Star, Trophy, X } from 'lucide-react';
+import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
 
 export function Cover({ game, small = false }: { game: GameSummary; small?: boolean }) {
@@ -45,6 +46,7 @@ export function GameDetail({ card, onClose, onSaved }: { card: Card; onClose: ()
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="detail-header"><Cover game={card.game} /><div><div className="eyebrow">IGDB #{card.igdb_id}</div><h2>{card.game.name}</h2>{card.game.release_date && <p>{card.game.release_date}</p>}</div></div>
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>{card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
+    <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="field-label"><span>Your rating · 1–5 stars</span><div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">{[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}><Star size={22} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div></div>
     <label className="field-label">Finish date<input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} /></label>

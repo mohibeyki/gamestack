@@ -50,3 +50,5 @@
   .stats-tile:nth-child(n + 3) { border-top: 1px solid var(--line) !important; }
   .stats-panel { padding: 18px; }
 }
+.stats-subhead { margin: 22px 0 10px !important; }
+.stats-page > .stats-panel + .stats-panel { margin-top: 16px; }

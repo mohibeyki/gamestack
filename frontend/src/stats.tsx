@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2, LoaderCircle } from 'lucide-react';
 import { api, Stats } from './api';
+import { RarestList } from './achievements';
 import './stats.css';
 
 export function formatPlaytime(minutes: number): string {
@@ -38,6 +39,7 @@ export function StatsView({ stats }: { stats: Stats }) {
   ];
   const statuses = stats.column_counts.map(c => ({ key: String(c.id), label: c.name, value: c.count, text: String(c.count) }));
   const stars = [...ratings.distribution].reverse().map(r => ({ key: String(r.stars), label: `${r.stars} ★`, value: r.count, text: String(r.count) }));
+  const monthMax = Math.max(1, ...stats.achievements.by_month.map(m => m.count));
   const yearMax = Math.max(1, ...stats.finished_by_year.map(y => y.count));
   return <>
     <div className="stats-tiles" aria-label="Library totals">
@@ -69,6 +71,21 @@ export function StatsView({ stats }: { stats: Stats }) {
           : <p className="stats-empty">Add a finish date to a game to see your years.</p>}
       </section>
     </div>
+    <section className="stats-panel" aria-label="Achievements"><h2>Achievements</h2>
+      {stats.achievements.total > 0
+        ? <>
+          <p className="stats-note">{stats.achievements.unlocked.toLocaleString()} of {stats.achievements.total.toLocaleString()} unlocked across your library</p>
+          <ul className="month-bars" aria-label="Unlocks per month">
+            {stats.achievements.by_month.map(m => <li key={m.month} title={`${m.month}: ${m.count}`}>
+              <span className="month-plot"><span className="month-bar" style={{ height: `${(m.count / monthMax) * 100}%` }} /></span>
+              <span className="month-count">{m.count}</span>
+              <span className="month-label">{m.month.slice(5)}</span>
+            </li>)}
+          </ul>
+          {stats.achievements.rarest.length > 0 && <><h2 className="stats-subhead">Rarest unlocks</h2><RarestList unlocks={stats.achievements.rarest} /></>}
+        </>
+        : <p className="stats-empty">Sync Steam or PlayStation to see your achievements and trophies here.</p>}
+    </section>
     <section className="stats-panel stats-top"><h2>Most played</h2>
       {stats.top_played.length > 0
         ? <ol className="top-list">
