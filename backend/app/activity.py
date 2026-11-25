@@ -111,6 +111,36 @@ def window_start(days: int, now: datetime) -> datetime:
     return datetime.combine(today - timedelta(days=days - 1), time.min, tzinfo=timezone.utc)
 
 
+def gains(db: Session, profile_id: int, start: datetime, end: datetime, now: datetime | None = None):
+    """(snapshot, minutes gained, igdb_id or None) for every increase captured in [start, end) and not after `now`,
+    oldest first. Increases are measured against each item's last snapshot before `start`."""
+    now = aware(now or utcnow())
+    rows = db.scalars(
+        select(PlaytimeSnapshot)
+        .where(
+            PlaytimeSnapshot.profile_id == profile_id,
+            PlaytimeSnapshot.captured_at >= start,
+            PlaytimeSnapshot.captured_at < end,
+        )
+        .order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)
+    ).all()
+    earlier_ids = (
+        select(func.max(PlaytimeSnapshot.id))
+        .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at < start)
+        .group_by(PlaytimeSnapshot.store, PlaytimeSnapshot.item_key)
+    )
+    previous = {
+        (row.store, row.item_key): row.playtime_minutes
+        for row in db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.id.in_(earlier_ids)))
+    }
+    game_ids = _game_ids(db, profile_id)
+    return [
+        (row, gained, game_ids.get((row.store, row.item_key), row.igdb_id))
+        for row, gained in _increases(rows, previous)
+        if aware(row.captured_at) <= now
+    ]
+
+
 def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: datetime | None = None) -> dict[str, Any]:
     now = now or utcnow()
     start = window_start(days, now)

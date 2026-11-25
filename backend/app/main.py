@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select, text, update
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session, defer, joinedload
 from . import achievements as achievement_data
 from . import activity as activity_data
 from . import gog, psn
+from . import review as review_data
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .database import SessionLocal, get_db, is_sqlite
@@ -739,6 +741,15 @@ def get_activity(
 ):
     """Playtime gained per UTC day and per game over the last `days` days (today included), from the snapshots."""
     return activity_data.activity(db, profile.id, days)
+
+
+@app.get("/api/v1/review/{year}")
+def get_review(
+    year: int = PathParam(ge=review_data.MIN_YEAR, le=review_data.MAX_YEAR),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    return review_data.review(db, profile.id, year)
 
 
 @app.get("/api/v1/achievements/recent")

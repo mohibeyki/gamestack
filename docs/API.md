@@ -13,6 +13,7 @@ The web app and other clients use the same JSON API under `/api/v1`. There is no
 | `GET /games/{igdb_id}` | One game: `game`, `igdb_data`, `card`, `stores`, `dlc`. |
 | `GET /activity?days=90` | Playtime gained per UTC day and per game (see Playtime history below). |
 | `GET /games/{igdb_id}/activity` | Cumulative playtime of one game over time (see below). |
+| `GET /review/{year}` | Year in review of the profile (see below). |
 | `GET /stats` | Library statistics, including the `achievements` block below. |
 | `GET /integrations` | Which stores are connected (never secrets). |
 | `POST /sync/steam`, `/sync/psn`, `/sync/gog` | Start a sync: `202 {"id", "status"}`; `409` when one is running or the store is not connected. |
@@ -62,6 +63,39 @@ Steam and PlayStation report cumulative playtime only, so each Steam or PlayStat
   {"date": "2026-11-10T10:00:00+00:00", "minutes": 180}
 ]}
 ```
+
+## Year in review
+
+### `GET /review/{year}`
+
+`year` is 1970 to 2100 (else `422`). Everything is the current profile's, in UTC, and read from the local database. A year without data returns the same shape with zeros and `"empty": true`.
+
+```json
+{
+  "year": 2026,
+  "years": [2024, 2025, 2026],
+  "empty": false,
+  "finished": {"count": 2, "games": [
+    {"igdb_id": 113112, "title": "Hades", "cover_url": "//images.igdb.com/.../t_thumb/x.jpg",
+     "finish_date": "2026-03-05", "user_rating": 5}]},
+  "perfect": {"count": 2, "platinums": 1, "games": [
+    {"igdb_id": 113112, "title": "Hades", "cover_url": "//...", "store": "steam", "kind": "complete",
+     "earned_at": "2026-01-09T12:00:00+00:00"}]},
+  "achievements": {"unlocked": 41, "rarest": "an unlock as in /achievements/recent, or null"},
+  "playtime": {"available": true, "partial": true, "total_minutes": 5400,
+    "top_games": [{"igdb_id": 113112, "title": "Hades", "cover_url": "//...", "minutes": 840}]},
+  "added": {"count": 12, "games": [{"igdb_id": 113112, "title": "Hades", "cover_url": "//..."}]},
+  "genres": [{"name": "Role-playing (RPG)", "count": 2}],
+  "by_month": [{"month": "2026-01", "finished": 0, "unlocks": 3, "minutes": 120}, "... 12 entries"]
+}
+```
+
+- `years` lists the years (ascending) with a finish date, an unlock, an added game or playtime activity; it need not contain the requested year.
+- `finished` is the cards whose **finish date** falls in the year (a status alone does not count), oldest first. `genres` are the most common IGDB genres of those games (at most 6), when IGDB data is stored.
+- `perfect` is one entry per achievement or trophy list finished in the year: `kind` `"platinum"` (the platinum trophy was earned) or `"complete"` (every achievement earned; the date is the last unlock). Only games matched to the library are listed. `platinums` is how many are platinums.
+- `achievements.unlocked` counts unlocks dated in the year; `rarest` is the one with the lowest global rarity, `null` if none has a rarity.
+- `playtime` comes from the snapshot history above, which only exists since that feature shipped. `available: false` (with `total_minutes` and each month's `minutes` `null`) means no history existed by the end of the year; `partial: true` means history began during the year, so the total misses what came before. `top_games` has the ten most played games of the year.
+- `added` counts the cards created in the year (`games` lists the first 48). A library imported in one go therefore shows its import date.
 
 ## Achievements
 
