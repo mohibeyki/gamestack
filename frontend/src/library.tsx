@@ -184,7 +184,7 @@ export function PickModal({ candidates, source, onClose, onOpen }: { candidates:
   return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} tabIndex={-1} className="modal pick-modal" role="dialog" aria-modal="true" aria-label="What should I play next?">
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="eyebrow">FROM YOUR {source.toUpperCase()}</div><h2>How about…</h2>
-    <label className="pick-short"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)} /> Short games only (under {SHORT_HOURS} h)</label>
+    <label className="pick-short switch-row"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)} /> Short games only (under {SHORT_HOURS} h)</label>
     {card ? <div className="pick-card">
       {cover ? <img className="cover" src={cover} alt="" /> : <div className="cover cover-placeholder"><Gamepad2 /></div>}
       <div><strong>{card.game.name}</strong><span>{[card.game.release_date?.slice(0, 4), storeLabel(card), hours ? `${formatHours(hours)} played` : hours === 0 ? 'Unplayed' : ''].filter(Boolean).join(' · ')}{timeToBeatText(card.game) && <small className="pick-beat">Time to beat: {timeToBeatText(card.game)}</small>}</span></div>

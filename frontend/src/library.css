@@ -150,4 +150,5 @@
 .select-menu button { padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: #e4e8f3; font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
 .select-menu button:hover, .select-menu button:focus-visible { background: #8f82ff26; }
 .toast.above-bar { bottom: 88px; }
-@media (max-width: 560px) { .select-bar { flex-direction: column; align-items: stretch; gap: 8px; width: calc(100vw - 32px); } .select-actions { justify-content: flex-end; } .toast.above-bar { bottom: 140px; } }
+@media (max-width: 560px) { .select-bar { flex-direction: column; align-items: stretch; gap: 8px; width: calc(100vw - 32px); } .select-actions { flex-wrap: wrap; justify-content: flex-start; } .select-actions .button { flex: 1 1 auto; justify-content: center; padding-inline: 10px; } .toast.above-bar { bottom: 140px; } }
+
