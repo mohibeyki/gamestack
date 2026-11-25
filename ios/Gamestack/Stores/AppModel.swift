@@ -5,6 +5,7 @@ import Observation
 enum Destination: Hashable {
     case library(columnId: Int?) // nil = All
     case stats
+    case achievements
     case sync
     case settings
 }

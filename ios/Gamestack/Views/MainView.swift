@@ -15,6 +15,7 @@ struct MainView: View {
                 switch app.destination ?? .library(columnId: nil) {
                 case .library(let columnId): LibraryView(columnId: columnId)
                 case .stats: StatsView()
+                case .achievements: AchievementsScreen()
                 case .sync: SyncView()
                 case .settings: SettingsView()
                 }
@@ -59,6 +60,9 @@ struct SidebarView: View {
             }
             Section("Insights") {
                 NavigationLink(value: Destination.stats) { Label("Stats", systemImage: "chart.bar.xaxis") }
+                if library.achievementsSupported {
+                    NavigationLink(value: Destination.achievements) { Label("Achievements", systemImage: "trophy") }
+                }
                 NavigationLink(value: Destination.sync) {
                     HStack {
                         Label("Sync", systemImage: "arrow.triangle.2.circlepath")

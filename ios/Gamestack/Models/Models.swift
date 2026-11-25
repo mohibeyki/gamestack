@@ -165,6 +165,7 @@ struct Stats: Codable, Sendable {
     let ratings: Ratings
     let finishedByYear: [Year]
     let topPlayed: [Top]
+    var achievements: AchievementStats?
 }
 
 // MARK: Integrations and sync
@@ -302,23 +303,84 @@ struct GOGUnmatchedResponse: Codable, Sendable {
 struct CandidatesResponse: Codable, Sendable { let candidates: [GameSummary] }
 struct HealthResponse: Codable, Sendable { let ok: Bool }
 
-// MARK: Achievements (stub)
+// MARK: Achievements (docs/API.md)
 
-/// A single achievement or trophy. The per-game achievements endpoint is being added to the backend; this
-/// model is deliberately lenient (everything optional) and the UI hides the section when the endpoint is
-/// missing (404) or returns nothing. See `AchievementsProviding`.
-struct Achievement: Codable, Hashable, Sendable {
-    var id: String?
-    var name: String?
-    var description: String?
-    var earned: Bool?
-    var earnedAt: String?
-    var iconUrl: String?
-    var platform: String?
-
+enum TrophyType: String, Codable, CaseIterable, Sendable {
+    case platinum, gold, silver, bronze
+    var label: String { rawValue.capitalized }
 }
 
-protocol AchievementsProviding: Sendable {
-    /// Achievements for a game, or nil when the server does not offer the endpoint (404).
-    func achievements(igdbId: Int) async throws -> [Achievement]?
+struct Achievement: Codable, Hashable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    var description: String?
+    var iconUrl: String?
+    /// Steam only: a grey icon for locked achievements. PlayStation uses `iconUrl` for both states.
+    var iconLockedUrl: String?
+    let hidden: Bool
+    let earned: Bool
+    var earnedAt: String?
+    /// Percent of players who earned it, or nil when unknown.
+    var rarity: Double?
+    var trophyType: TrophyType?
+    var group: String?
+}
+
+struct AchievementSummary: Codable, Hashable, Sendable {
+    struct Count: Codable, Hashable, Sendable { let earned: Int; let total: Int }
+    let total: Int
+    let earned: Int
+    let locked: Int
+    let percent: Int
+    /// PlayStation lists only: keyed by trophy type.
+    var byType: [String: Count]?
+}
+
+/// One list of achievements: a Steam app or a PlayStation trophy list.
+struct AchievementList: Codable, Hashable, Identifiable, Sendable {
+    let store: String
+    let itemKey: String
+    let gameKey: String
+    let title: String
+    let summary: AchievementSummary
+    let achievements: [Achievement]
+    var id: String { "\(store):\(gameKey)" }
+    var storeLabel: String { store == "psn" ? "PlayStation trophies" : "Steam achievements" }
+}
+
+struct GameAchievements: Codable, Sendable {
+    let igdbId: Int
+    let stores: [AchievementList]
+}
+
+/// An earned achievement across the library (`/achievements/recent`, `rarest` in stats).
+struct Unlock: Codable, Hashable, Identifiable, Sendable {
+    let igdbId: Int
+    let gameName: String
+    var coverUrl: String?
+    let store: String
+    let name: String
+    var description: String?
+    var iconUrl: String?
+    var trophyType: TrophyType?
+    var earnedAt: String?
+    var rarity: Double?
+    let achievementId: String
+
+    var id: String { "\(store):\(igdbId):\(achievementId)" }
+
+    enum CodingKeys: String, CodingKey {
+        case igdbId, gameName, coverUrl, store, name, description, iconUrl, trophyType, earnedAt, rarity
+        case achievementId = "id"
+    }
+}
+
+struct RecentUnlocks: Codable, Sendable { let unlocks: [Unlock] }
+
+struct AchievementStats: Codable, Sendable {
+    struct Month: Codable, Hashable, Identifiable, Sendable { let month: String; let count: Int; var id: String { month } }
+    let total: Int
+    let unlocked: Int
+    let byMonth: [Month]
+    let rarest: [Unlock]
 }

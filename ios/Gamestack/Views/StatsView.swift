@@ -85,6 +85,24 @@ struct StatsView: View {
                             .frame(height: 160)
                         }
                     }
+                    if let ach = stats.achievements, ach.total > 0 {
+                        panel("Achievements") {
+                            Text("\(ach.unlocked) of \(ach.total) unlocked")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            ProgressView(value: Double(ach.unlocked), total: Double(max(ach.total, 1)))
+                            Text("Unlocks per month").font(.footnote.weight(.semibold)).padding(.top, 4)
+                            Chart(ach.byMonth) { month in
+                                BarMark(x: .value("Month", Self.monthLabel(month.month)), y: .value("Unlocks", month.count))
+                                    .foregroundStyle(.tint)
+                            }
+                            .chartXAxis { AxisMarks { AxisValueLabel().font(.caption2) } }
+                            .frame(height: 160)
+                            if !ach.rarest.isEmpty {
+                                Text("Rarest").font(.footnote.weight(.semibold)).padding(.top, 4)
+                                ForEach(ach.rarest) { UnlockRow(unlock: $0) }
+                            }
+                        }
+                    }
                     panel("Most played") {
                         if stats.topPlayed.isEmpty {
                             empty("Nothing played yet.")
@@ -109,6 +127,13 @@ struct StatsView: View {
             .padding()
         }
         .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
+    }
+
+    /// "2026-03" -> "Mar".
+    static func monthLabel(_ month: String) -> String {
+        let parts = month.split(separator: "-")
+        guard parts.count == 2, let m = Int(parts[1]), (1...12).contains(m) else { return month }
+        return Calendar.current.shortMonthSymbols[m - 1]
     }
 
     private func tile(_ label: String, _ value: String, _ note: String) -> some View {

@@ -9,7 +9,6 @@ struct GameDetailView: View {
     @State private var detail: GameDetail?
     @State private var loadError: String?
     @State private var unreachable = false
-    @State private var achievements: [Achievement]?
 
     @State private var notes = ""
     @State private var savedNotes = ""
@@ -49,7 +48,7 @@ struct GameDetailView: View {
                 header(detail)
                 if !detail.stores.isEmpty { storesSection(detail.stores) }
                 if let cardId { cardSection(cardId) } else { notInLibrary }
-                if let achievements, !achievements.isEmpty { AchievementsSection(achievements: achievements) }
+                AchievementsSection(igdbId: igdbId)
                 if !detail.dlc.isEmpty { dlcSection(detail.dlc) }
                 if let summary = detail.igdbData?.summary, !summary.isEmpty {
                     section("About") { Text(summary).font(.body) }
@@ -206,8 +205,6 @@ struct GameDetailView: View {
             loadError = error.userMessage
             unreachable = (error as? APIError)?.isUnreachable ?? false
         }
-        // Per-achievement data comes from a newer endpoint; older servers 404 and the section stays hidden.
-        achievements = try? await api.achievements(igdbId: igdbId)
     }
 
     private func update(_ cardId: Int, userRating: Int?? = nil, finishDate: String?? = nil) async {
@@ -287,28 +284,6 @@ private struct StoreRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack { Text(label).font(.footnote); Spacer(); Text(text).font(.footnote.monospacedDigit()) }
             ProgressView(value: Double(percent ?? 0), total: 100)
-        }
-    }
-}
-
-/// Shown only when the server provides per-achievement data (see `AchievementsProviding`).
-struct AchievementsSection: View {
-    let achievements: [Achievement]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Achievements").font(.headline)
-            ForEach(Array(achievements.enumerated()), id: \.offset) { _, achievement in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: achievement.earned == true ? "checkmark.seal.fill" : "seal")
-                        .foregroundStyle(achievement.earned == true ? Color.green : Color.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(achievement.name ?? "Achievement").font(.subheadline.weight(.semibold))
-                        if let text = achievement.description { Text(text).font(.footnote).foregroundStyle(.secondary) }
-                    }
-                }
-                .accessibilityElement(children: .combine)
-            }
         }
     }
 }
