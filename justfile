@@ -37,3 +37,11 @@ check:
     .venv/bin/python -m unittest discover -s scripts/tests
     cd backend && ../.venv/bin/ruff check . && ../.venv/bin/python -m pytest -q
     cd frontend && corepack pnpm test && corepack pnpm build
+
+# Build the iOS/iPadOS/Mac app for the simulator (needs Xcode).
+ios-build:
+    xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ios/DerivedData build
+
+# Run the iOS unit tests in the simulator.
+ios-test:
+    xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ios/DerivedData test
