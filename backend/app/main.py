@@ -21,6 +21,7 @@ from . import achievements as achievement_data
 from . import activity as activity_data
 from . import gog, psn
 from . import review as review_data
+from . import upcoming as upcoming_data
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .database import SessionLocal, get_db, is_sqlite
@@ -763,6 +764,11 @@ def get_review(
     db: Session = Depends(get_db),
 ):
     return review_data.review(db, profile.id, year)
+
+
+@app.get("/api/v1/upcoming")
+def get_upcoming(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    return upcoming_data.upcoming(db, profile.id)
 
 
 @app.get("/api/v1/achievements/recent")
