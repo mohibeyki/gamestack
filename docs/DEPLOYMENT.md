@@ -30,6 +30,8 @@ A SteamID64 and PlayStation and GOG sign-ins are personal and never shared betwe
 
 To diagnose PSN problems, run the probe inside the container: `python -m app.psn_probe --verbose` (it asks for an NPSSO, or reads `$PSN_NPSSO`). It signs in, calls each endpoint and prints counts and a sample, never tokens. `--save DIR` writes the responses with account ids removed; review them before sharing.
 
+The other integrations have probes too: `python -m app.steam_probe --profile NAME`, `python -m app.gog_probe --profile NAME` and `python -m app.igdb_probe --profile NAME`. Use them when achievements are missing, GOG matches nothing, time-to-beat values look wrong or store images are blocked (README, "Checking the live APIs"). They store nothing and print no secrets.
+
 ## Docker / Compose
 
 ```sh

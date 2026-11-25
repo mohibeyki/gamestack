@@ -53,6 +53,19 @@ Matching tries PlayStation Store IDs known to IGDB, then an IGDB search limited 
 
 This uses Sony's unofficial API, which can change without notice. `just psn-probe --verbose` signs in with your NPSSO, checks each endpoint and prints what it found, without storing anything or printing tokens (`--save DIR` also writes the responses with account IDs removed).
 
+### Checking the live APIs
+
+Steam, PlayStation, GOG and IGDB are used through endpoints whose exact shapes were written from documentation and memory, and the unofficial ones change without notice. Each store has a probe that calls the real service with your account and prints a PASS / WARN / FAIL checklist, every line naming the module and function that depends on it. Nothing is stored, and tokens, keys and account ids are never printed; `--save DIR` writes the responses with account ids removed. The exit code is 1 when anything FAILs.
+
+| Command | Checks |
+| --- | --- |
+| `just psn-probe --verbose` | Sign-in, played/purchased/trophy lists, and the trophy detail endpoints for a PS5, a PS4 and a cross-gen list (which `npServiceName` works, hidden trophy fields, where `trophyEarnedRate` is, paging). Asks for an NPSSO or reads `$PSN_NPSSO`. |
+| `just steam-probe --profile NAME` | Owned games, achievements for a game with and without stats, the private-profile answer, the schema (hidden descriptions, icon hosts against the CSP), global percentages and the wishlist. Or `--steamid ID --key KEY`; `--app APPID` picks games to test. |
+| `just gog-probe --profile NAME` | Token refresh (in memory; the saved sign-in is only read), `userData.json`, the owned-games pages against `totalProducts`, `isGame` values and the cover image suffix. `--code CODE` tests the code exchange with a fresh login code instead. |
+| `just igdb-probe --profile NAME` | That external game source 5 is GOG and its uid is the product id (`--gog-id` to try another), that `game_time_to_beats` is in seconds, and the `date_format` values of upcoming releases. |
+
+Run them after connecting a store for the first time, after upgrading, and whenever a sync starts failing or shows odd data (missing achievements, wrong times, blocked images). The GOG probe refreshes an expired token without saving it; if GOG rotates refresh tokens, the saved sign-in can stop working and the probe warns that you need to reconnect GOG.
+
 ### Achievements
 
 Open a game to see its achievements and trophies per store: a progress bar, trophy counts by type, a filter (all, earned, locked), a sort (recent, rarest, name), greyed icons for locked ones, rarity and unlock dates. Hidden achievements show as "Hidden achievement" until you tick **Reveal hidden achievements** (the server withholds their names, descriptions and icons until then). The **Achievements** page in the sidebar lists your recent unlocks and your rarest ones, linking to the games, and the Stats page adds unlocks per month. The data comes from the Steam and PlayStation syncs; GOG has no achievements. Clients can use the same data through the JSON API in [docs/API.md](docs/API.md).
