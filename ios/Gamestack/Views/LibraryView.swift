@@ -50,7 +50,7 @@ struct LibraryView: View {
     @ViewBuilder private var content: some View {
         let entries = self.entries
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140, maximum: 220), spacing: 16)], spacing: 20) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 200), spacing: 14)], spacing: 20) {
                 ForEach(entries) { entry in
                     GameTile(entry: entry, showStatus: columnId == nil)
                 }
