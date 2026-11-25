@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    select,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -131,6 +132,14 @@ class DismissedGame(Base):
     user_rating: Mapped[int | None] = mapped_column(Integer)
     finish_date: Mapped[date | None] = mapped_column(Date)
     dismissed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # When the card was first added, so that adding the game again does not reset its "added" date.
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+def dismissed_igdb_ids(profile_id: int):
+    """A select of the igdb ids the profile removed from its library, for `not_in` filters. Lists of games
+    (achievements, activity, year in review) use it so a removed game is hidden everywhere."""
+    return select(DismissedGame.igdb_id).where(DismissedGame.profile_id == profile_id)
 
 
 class SteamLibraryItem(Base):

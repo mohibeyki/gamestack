@@ -709,6 +709,7 @@ def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
             db.add(dismissed)
         dismissed.notes, dismissed.user_rating, dismissed.finish_date = card.notes, card.user_rating, card.finish_date
         dismissed.dismissed_at = datetime.now(timezone.utc)
+        dismissed.added_at = card.created_at
         db.delete(card)
     db.flush()
     for column_id in columns:

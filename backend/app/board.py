@@ -119,6 +119,8 @@ def ensure_card(
     )
     if dismissed is not None:
         card.notes, card.user_rating, card.finish_date = dismissed.notes, dismissed.user_rating, dismissed.finish_date
+        if dismissed.added_at is not None:
+            card.created_at = dismissed.added_at
     try:
         # A savepoint, so losing a race against a concurrent sync only undoes this insert, not the whole run.
         with db.begin_nested():
@@ -130,6 +132,9 @@ def ensure_card(
         )
         if existing is None:
             raise
+        if dismissed is not None:  # the winner of the race made the card, so the dismissal must not outlive it
+            db.delete(dismissed)
+            db.flush()
         return existing
     if dismissed is not None:
         db.delete(dismissed)

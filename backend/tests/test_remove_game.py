@@ -208,3 +208,100 @@ def test_migration_0015_matches_create_all(tmp_path):
     alembic("downgrade", "0014_steam_wishlist")
     with sqlite3.connect(db_file) as con:
         assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='dismissed_games'").fetchone()
+
+
+def test_adding_again_restores_the_original_added_date(client, session_factory, monkeypatch):
+    from datetime import datetime, timezone
+
+    _, owned, _ = seed_board(session_factory, client)
+    original = datetime(2024, 5, 6, 7, tzinfo=timezone.utc)
+    with session_factory() as db:
+        db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)).created_at = original
+        db.commit()
+    client.delete(f"/api/v1/cards/{card_id(session_factory, 101)}")
+    with session_factory() as db:
+        assert db.scalar(select(DismissedGame.added_at)).replace(tzinfo=timezone.utc) == original
+    import app.main as main
+
+    monkeypatch.setattr(main, "add_game_by_id", lambda db, profile_id, igdb_id: db.get(IGDBGame, igdb_id))
+    assert client.post("/api/v1/games", json={"igdb_id": 101, "column_id": owned}).status_code == 201
+    with session_factory() as db:
+        card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101))
+        assert card.created_at.replace(tzinfo=timezone.utc) == original
+
+
+def test_a_dismissal_does_not_outlive_its_card_after_a_lost_race(client, session_factory):
+    from app.board import ensure_card
+
+    wishlist, _, _ = seed_board(session_factory, client)
+    client.delete(f"/api/v1/cards/{card_id(session_factory, 101)}")
+    with session_factory() as db:
+        profile_id = db.scalar(select(Profile.id))
+        game = db.get(IGDBGame, 101)
+        # A concurrent request creates the card between our lookup and our insert.
+        db.add(BoardCard(profile_id=profile_id, igdb_id=101, column_id=wishlist, position=9999))
+        db.flush()
+        real = db.scalar
+        calls = []
+
+        def blind_first(*args, **kwargs):
+            calls.append(1)
+            return None if len(calls) == 1 else real(*args, **kwargs)
+
+        db.scalar = blind_first
+        card = ensure_card(db, profile_id, game, wishlist, explicit=True)
+        db.scalar = real
+        assert card is not None and card.position == 9999
+        db.commit()
+        assert db.scalars(select(DismissedGame)).all() == []
+
+
+def _dismissed_game(session_factory, client, igdb_id=101):
+    seed_board(session_factory, client)
+    client.delete(f"/api/v1/cards/{card_id(session_factory, igdb_id)}")
+    with session_factory() as db:
+        return db.scalar(select(Profile.id)), db.get(IGDBGame, igdb_id)
+
+
+def test_a_new_steam_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
+    from app import steam
+
+    profile_id, game = _dismissed_game(session_factory, client)
+    with session_factory() as db:
+        row = SteamLibraryItem(profile_id=profile_id, app_id="77", source_title="Alpha")
+        db.add(row)
+        steam._attach_game(db, profile_id, row, game, "exact_title")
+        db.commit()
+        assert row.igdb_id == 101
+        assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
+        assert db.get(DismissedGame, (profile_id, 101)) is not None
+
+
+def test_a_new_psn_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
+    from app import psn
+    from app.models import PSNLibraryItem
+
+    profile_id, game = _dismissed_game(session_factory, client)
+    with session_factory() as db:
+        row = PSNLibraryItem(profile_id=profile_id, title_id="PPSA1", source_title="Alpha")
+        db.add(row)
+        psn._attach_game(db, profile_id, row, game, "exact_title")
+        db.commit()
+        assert row.igdb_id == 101
+        assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
+        assert db.get(DismissedGame, (profile_id, 101)) is not None
+
+
+def test_a_new_gog_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
+    from app import gog
+    from app.models import GOGLibraryItem
+
+    profile_id, game = _dismissed_game(session_factory, client)
+    with session_factory() as db:
+        row = GOGLibraryItem(profile_id=profile_id, product_id="9", source_title="Alpha")
+        db.add(row)
+        gog._attach_game(db, profile_id, row, game, "exact_title")
+        db.commit()
+        assert row.igdb_id == 101
+        assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
+        assert db.get(DismissedGame, (profile_id, 101)) is not None

@@ -19,6 +19,7 @@ def upgrade() -> None:
         sa.Column("user_rating", sa.Integer),
         sa.Column("finish_date", sa.Date),
         sa.Column("dismissed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("added_at", sa.DateTime(timezone=True)),
     )
 
 
