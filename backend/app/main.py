@@ -4,6 +4,7 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Collection
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -272,21 +273,26 @@ def _gog_item_out(row: GOGLibraryItem) -> dict[str, Any]:
     }
 
 
-def _stores_by_game(db: Session, profile_id: int) -> dict[int, list[dict[str, Any]]]:
-    """Every matched Steam, PlayStation and GOG item of the profile, grouped by IGDB id (one query per table)."""
+def _stores_by_game(
+    db: Session, profile_id: int, igdb_ids: Collection[int] | None = None
+) -> dict[int, list[dict[str, Any]]]:
+    """Every matched Steam, PlayStation and GOG item of the profile, grouped by IGDB id (one query per table).
+    `igdb_ids` limits it to those games; raw_data is only loaded where it is used (PlayStation ownership)."""
     stores: dict[int, list[dict[str, Any]]] = {}
-    for item in db.scalars(
-        select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.igdb_id.is_not(None))
+    if igdb_ids is not None and not igdb_ids:
+        return stores
+    for model, out, keep_raw in (
+        (SteamLibraryItem, _store_out, False),
+        (PSNLibraryItem, _psn_store_out, True),
+        (GOGLibraryItem, _gog_store_out, False),
     ):
-        stores.setdefault(item.igdb_id, []).append(_store_out(item))
-    for item in db.scalars(
-        select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id, PSNLibraryItem.igdb_id.is_not(None))
-    ):
-        stores.setdefault(item.igdb_id, []).append(_psn_store_out(item))
-    for item in db.scalars(
-        select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile_id, GOGLibraryItem.igdb_id.is_not(None))
-    ):
-        stores.setdefault(item.igdb_id, []).append(_gog_store_out(item))
+        query = select(model).where(model.profile_id == profile_id, model.igdb_id.is_not(None))
+        if igdb_ids is not None:
+            query = query.where(model.igdb_id.in_(igdb_ids))
+        if not keep_raw:
+            query = query.options(defer(model.raw_data))
+        for item in db.scalars(query):
+            stores.setdefault(item.igdb_id, []).append(out(item))
     return stores
 
 
@@ -304,8 +310,8 @@ def _card_fields(card: BoardCard) -> dict[str, Any]:
 
 def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict[str, Any] | None]:
     """Board-card JSON for each card (None for a card whose game is missing), in the order given."""
-    stores_by_game = _stores_by_game(db, profile_id)
     card_game_ids = {card.igdb_id for card in cards}
+    stores_by_game = _stores_by_game(db, profile_id, card_game_ids)
     dlc_by_parent: dict[int, list[int]] = {}
     if card_game_ids:
         for rel in db.scalars(

@@ -196,3 +196,30 @@ def test_finished_by_year_lists_only_years_with_data(client, session_factory):
         db.commit()
     years = client.get("/api/v1/stats", headers={HEADER: str(profile.id)}).json()["finished_by_year"]
     assert years == [{"year": 2001, "count": 1}, {"year": 9999, "count": 2}]
+
+
+def test_stores_by_game_can_be_limited_to_some_games(client, session_factory):
+    from app import main
+
+    with session_factory() as db:
+        profile, (backlog, _) = make_profile(db, "Me")
+        add_card(db, profile, backlog, 1, "Alpha")
+        add_card(db, profile, backlog, 2, "Beta")
+        db.add_all(
+            [
+                SteamLibraryItem(
+                    profile_id=profile.id, app_id="a", source_title="Alpha", igdb_id=1, playtime_forever=5
+                ),
+                PSNLibraryItem(
+                    profile_id=profile.id, title_id="p", source_title="Beta", igdb_id=2, raw_data={"owned": True}
+                ),
+            ]
+        )
+        db.commit()
+        everything = main._stores_by_game(db, profile.id)
+        assert set(everything) == {1, 2}
+        only_beta = main._stores_by_game(db, profile.id, {2})
+        assert set(only_beta) == {2} and only_beta[2][0]["owned"] is True  # PlayStation still reads raw_data
+        assert main._stores_by_game(db, profile.id, set()) == {}
+        steam_only = main._stores_by_game(db, profile.id, {1})
+        assert steam_only[1][0]["playtime_forever"] == 5
