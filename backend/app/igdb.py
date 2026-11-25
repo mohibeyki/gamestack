@@ -1,20 +1,23 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
-from sqlalchemy import and_, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import and_, delete, or_, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .integrations import credentials_for
 from .models import BoardCard, GameRelationship, IGDBGame, IGDBQueryCache, utcnow
 from .util import from_timestamp, https_url
+
+logger = logging.getLogger(__name__)
 
 
 class IGDBError(RuntimeError):
@@ -120,20 +123,30 @@ def _request(db: Session, profile_id: int, query: str, endpoint: str = "games") 
             raise IGDBError("IGDB returned invalid JSON") from exc
         if not isinstance(data, list):
             raise IGDBError("IGDB returned an unexpected response")
-        existing = db.get(IGDBQueryCache, key)
-        if existing:
-            existing.raw_data = data
-            existing.query_text = query
-            existing.fetched_at = utcnow()
-        else:
-            db.add(IGDBQueryCache(cache_key=key, query_text=query, raw_data=data, fetched_at=utcnow()))
-        try:
-            db.commit()
-        except IntegrityError:
-            # Another user cached the same query a moment ago. The result is the same; just use it.
-            db.rollback()
+        _remember(db, key, query, data)
         return data
     raise IGDBError(f"IGDB request failed after retries (HTTP {last_status})")
+
+
+def _remember(db: Session, key: str, query: str, data: list[dict[str, Any]]) -> None:
+    """Cache an answer in a short session of its own, so the caller's session is never committed or rolled back.
+    Expired answers are removed on the way. The cache is only a shortcut: a failed write is ignored."""
+    now = utcnow()
+    try:
+        with Session(db.get_bind()) as cache:
+            cache.execute(
+                delete(IGDBQueryCache).where(
+                    IGDBQueryCache.fetched_at < now - timedelta(hours=get_settings().igdb_cache_ttl_hours)
+                )
+            )
+            row = cache.get(IGDBQueryCache, key)
+            if row is None:
+                cache.add(IGDBQueryCache(cache_key=key, query_text=query, raw_data=data, fetched_at=now))
+            else:
+                row.query_text, row.raw_data, row.fetched_at = query, data, now
+            cache.commit()
+    except SQLAlchemyError:
+        logger.info("IGDB answer was not cached (another request may have cached it first)")
 
 
 def test_connection(db: Session, profile_id: int) -> int:
