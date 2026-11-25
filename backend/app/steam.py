@@ -18,10 +18,7 @@ from .config import get_settings
 from .igdb import (
     EXTERNAL_STEAM,
     IGDBError,
-    external_game_map,
-    get_games_by_ids,
-    refresh_time_to_beat,
-    upsert_igdb_games,
+    games_for_store_ids,
 )
 from .integrations import credentials_for
 from .matching import match_exact_title
@@ -495,16 +492,8 @@ def sync_wishlist(
     pending = sorted(app_id for app_id, row in existing.items() if row.igdb_id is None)
     if pending:
         beat()
-        direct = external_game_map(db, profile_id, pending, EXTERNAL_STEAM)
-        igdb_ids = sorted(set(direct.values()))
-        records = get_games_by_ids(db, profile_id, igdb_ids) if igdb_ids else []
-        saved = upsert_igdb_games(db, records) if records else []
-        if saved:
-            refresh_time_to_beat(db, profile_id, [game.igdb_id for game in saved])
-        known = {game.igdb_id for game in saved}
-        for app_id, igdb_id in direct.items():
-            if igdb_id in known:
-                existing[app_id].igdb_id = igdb_id
+        for app_id, game in games_for_store_ids(db, profile_id, pending, EXTERNAL_STEAM).items():
+            existing[app_id].igdb_id = game.igdb_id
         db.commit()
 
     matched = [row for row in existing.values() if row.igdb_id is not None]
@@ -695,20 +684,16 @@ def _sync(
         and existing_rows[app_id].igdb_id is None
         and existing_rows[app_id].app_type != "other"
     ]
-    direct = external_game_map(db, profile_id, pending_ids, EXTERNAL_STEAM) if pending_ids else {}
-    all_igdb_ids = sorted(set(direct.values()))
-    records = get_games_by_ids(db, profile_id, all_igdb_ids) if all_igdb_ids else []
-    saved = upsert_igdb_games(db, records) if records else []
-    if saved:
-        refresh_time_to_beat(db, profile_id, [item.igdb_id for item in saved])
-    models_by_id = {item.igdb_id: item for item in saved}
-    for app_id, igdb_id in direct.items():
-        row = existing_rows.get(app_id)
-        game = models_by_id.get(igdb_id)
-        if row and game:
-            link_item(db, row, game, "steam_app_id")
-            ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
-            counts["matched_by_app_id"] += 1
+    try:
+        by_app_id = games_for_store_ids(db, profile_id, pending_ids, EXTERNAL_STEAM)
+    except IGDBError:
+        by_app_id = {}  # the titles are tried next; the sync itself stays valid
+        counts["igdb_lookup_errors"] += 1
+    for app_id, game in by_app_id.items():
+        row = existing_rows[app_id]
+        link_item(db, row, game, "steam_app_id")
+        ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
+        counts["matched_by_app_id"] += 1
     db.commit()
 
     # Exact normalized-title matching is conservative; ambiguous results remain for manual review.

@@ -17,6 +17,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import gog, main, matching
+from app import igdb as igdb_module
 from app.config import get_settings
 from app.database import Base, get_db
 from app.integrations import credentials_for, save_credentials
@@ -160,10 +161,13 @@ def fake_igdb(monkeypatch, games: dict[str, int], *, ids: dict[str, int] | None 
 
     monkeypatch.setattr(matching, "search_games", search)
     monkeypatch.setattr(matching, "add_game_by_id", add)
-    monkeypatch.setattr(gog, "add_game_by_id", add)
+    monkeypatch.setattr(
+        igdb_module, "get_games_by_ids", lambda db, pid, ids: [{"id": i, "name": f"G{i}", "game_type": 0} for i in ids]
+    )
+    monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
     seen: list[tuple] = []
     monkeypatch.setattr(
-        gog, "external_game_map", lambda db, pid, uids, source: seen.append((uids, source)) or dict(ids or {})
+        igdb_module, "external_game_map", lambda db, pid, uids, source: seen.append((uids, source)) or dict(ids or {})
     )
     return seen
 
@@ -430,7 +434,7 @@ def test_igdb_failure_keeps_the_row_for_a_retry(client, factory, fake, monkeypat
     def boom(*a, **k):
         raise gog.IGDBError("down")
 
-    monkeypatch.setattr(gog, "external_game_map", boom)
+    monkeypatch.setattr(igdb_module, "external_game_map", boom)
     monkeypatch.setattr(matching, "search_games", boom)
     status, summary, _ = run_sync(client, factory, h)
     assert status == "completed" and summary["igdb_lookup_errors"] == 2 and summary["unmatched"] == 1

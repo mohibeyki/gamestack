@@ -10,6 +10,7 @@ import httpx
 import pytest
 from sqlalchemy import create_engine, inspect, select
 
+from app import igdb as igdb_module
 from app import steam
 from app.database import Base
 from app.models import (
@@ -110,13 +111,13 @@ def run_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_map=N
     monkeypatch.setattr(steam, "credentials_for", lambda *_: creds or CREDS)
     monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (list(owned), len(owned)))
     monkeypatch.setattr(steam, "fetch_wishlist", fake_wishlist)
-    monkeypatch.setattr(steam, "external_game_map", fake_map)
+    monkeypatch.setattr(igdb_module, "external_game_map", fake_map)
     monkeypatch.setattr(
-        steam,
+        igdb_module,
         "get_games_by_ids",
         lambda _db, _uid, ids: [{"id": i, "name": (games or {}).get(i, f"Game {i}"), "game_type": 0} for i in ids],
     )
-    monkeypatch.setattr(steam, "refresh_time_to_beat", lambda *a, **k: None)
+    monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
     steam.run_sync(db, run.id)
     db.expire_all()
     return db.get(SyncRun, run.id), calls
@@ -245,7 +246,7 @@ def test_an_igdb_failure_while_matching_is_a_skipped_source(session_factory, mon
             raise IGDBError("IGDB is down")
 
         run_sync(db, uid, monkeypatch, wishlist=[], igdb_map={})  # warm: nothing
-        monkeypatch.setattr(steam, "external_game_map", boom)
+        monkeypatch.setattr(igdb_module, "external_game_map", boom)
         run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
         db.add(run)
         db.commit()

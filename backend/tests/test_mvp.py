@@ -4,6 +4,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app import igdb as igdb_module
 from app import steam
 from app.database import Base, get_db
 from app.database import engine as app_engine
@@ -183,8 +184,12 @@ def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(sessio
                 2,
             ),
         )
-        monkeypatch.setattr(steam, "external_game_map", lambda *_: {"new-app": 701, "same-game-other-source": 701})
-        monkeypatch.setattr(steam, "get_games_by_ids", lambda *_: [{"id": 701, "name": "New Game", "game_type": 0}])
+        monkeypatch.setattr(
+            igdb_module, "external_game_map", lambda *_: {"new-app": 701, "same-game-other-source": 701}
+        )
+        monkeypatch.setattr(
+            igdb_module, "get_games_by_ids", lambda *_: [{"id": 701, "name": "New Game", "game_type": 0}]
+        )
         steam.run_sync(db, run_id)
 
         assert db.get(SyncRun, run_id).status == "completed"
@@ -219,3 +224,28 @@ def test_failed_sync_does_not_remove_existing_rows(session_factory, monkeypatch)
         steam.run_sync(db, run_id)
         assert db.get(SyncRun, run_id).status == "failed"
         assert db.get(SteamLibraryItem, (uid, "keep-me")) is not None
+
+
+def test_igdb_failing_the_app_id_lookup_is_counted_and_does_not_fail_the_sync(session_factory, monkeypatch):
+    with session_factory() as db:
+        user = Profile(name="Me", name_key="me")
+        db.add(user)
+        db.flush()
+        uid = user.id
+        run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
+        db.add(run)
+        db.commit()
+        run_id = run.id
+        monkeypatch.setattr(steam, "credentials_for", lambda *_: {"api_key": "x", "steam_id": "1"})
+        monkeypatch.setattr(steam, "_fetch_owned", lambda *_: ([{"appid": "5", "name": "Five"}], 1))
+
+        def down(*_):
+            raise steam.IGDBError("IGDB is down")
+
+        monkeypatch.setattr(igdb_module, "external_game_map", down)
+        monkeypatch.setattr(steam, "match_exact_title", down)
+        steam.run_sync(db, run_id)
+        run = db.get(SyncRun, run_id)
+        assert run.status == "completed"
+        assert run.summary["igdb_lookup_errors"] == 2 and run.summary["unmatched"] == 1
+        assert db.get(SteamLibraryItem, (uid, "5")).igdb_id is None

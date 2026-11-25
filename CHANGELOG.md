@@ -67,6 +67,7 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 - Backlog hours exclude the Wishlist status.
 - A sync no longer fails because a part of it did: achievements, trophy lists and the wishlist are skipped with a note in the sync history and retried later, with a growing delay (6 hours up to 30 days) for definitions and trophy lists that keep failing.
 - Automatic sync only runs for profiles with IGDB credentials, and failed syncs count toward the interval.
+- A Steam sync no longer fails when IGDB cannot answer the Steam app id lookup: like PlayStation and GOG it counts `igdb_lookup_errors`, tries the titles and leaves the rest for the next sync.
 
 ### Migrations
 

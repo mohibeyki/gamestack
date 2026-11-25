@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app import igdb as igdb_module
 from app import main, matching, psn, steam
 from app.database import Base, get_db
 from app.integrations import credentials_for, save_credentials
@@ -179,7 +180,7 @@ def fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] | Non
         ]
 
     monkeypatch.setattr(matching, "search_games", search)
-    monkeypatch.setattr(psn, "external_game_map", lambda db, pid, uids, source: dict(store or {}))
+    monkeypatch.setattr(igdb_module, "external_game_map", lambda db, pid, uids, source: dict(store or {}))
 
     def add(db, pid, igdb_id):
         game = db.get(IGDBGame, igdb_id)
@@ -190,7 +191,10 @@ def fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] | Non
         return game
 
     monkeypatch.setattr(matching, "add_game_by_id", add)
-    monkeypatch.setattr(psn, "add_game_by_id", add)
+    monkeypatch.setattr(
+        igdb_module, "get_games_by_ids", lambda db, pid, ids: [{"id": i, "name": f"G{i}", "game_type": 0} for i in ids]
+    )
+    monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
 
 
 def run_sync(client, factory, headers):
@@ -435,7 +439,7 @@ def test_igdb_errors_are_counted_and_sync_continues(client, factory, fake, monke
         raise steam.IGDBError("IGDB down")
 
     monkeypatch.setattr(matching, "search_games", boom)
-    monkeypatch.setattr(psn, "external_game_map", lambda *a: {})
+    monkeypatch.setattr(igdb_module, "external_game_map", lambda *a: {})
     fake.titles = [title("CUSA3", "Whatever", "ps4_game", "PT1H")]
     status, summary, _ = run_sync(client, factory, h)
     assert status == "completed" and summary["igdb_lookup_errors"] == 1 and summary["unmatched"] == 1

@@ -230,6 +230,19 @@ def external_game_map(db: Session, profile_id: int, uids: list[str], source: int
     return {uid: next(iter(ids)) for uid, ids in candidates.items() if len(ids) == 1}
 
 
+def games_for_store_ids(db: Session, profile_id: int, uids: list[str], source: int) -> dict[str, IGDBGame]:
+    """The IGDB games that IGDB maps one-to-one to these store ids (one external source), saved to the catalog.
+
+    One lookup of the ids and one fetch of the games, however many ids there are. Raises IGDBError."""
+    mapping = external_game_map(db, profile_id, uids, source) if uids else {}
+    ids = sorted(set(mapping.values()))
+    records = get_games_by_ids(db, profile_id, ids) if ids else []
+    saved = {game.igdb_id: game for game in upsert_igdb_games(db, records)} if records else {}
+    if saved:
+        refresh_time_to_beat(db, profile_id, list(saved))
+    return {uid: saved[igdb_id] for uid, igdb_id in mapping.items() if igdb_id in saved}
+
+
 def upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBGame]:
     """Save IGDB records into the shared catalog, tolerating another user inserting the same game at once."""
     try:

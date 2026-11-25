@@ -26,12 +26,11 @@ from .config import get_settings
 from .igdb import (
     EXTERNAL_GOG,
     IGDBError,
-    add_game_by_id,
-    external_game_map,
+    games_for_store_ids,
 )
 from .integrations import GOG_CLIENT_ID, credentials_for, gog_redirect_uri, gog_status, save_credentials
 from .matching import match_by_title
-from .models import GOGLibraryItem, utcnow
+from .models import GOGLibraryItem, IGDBGame, utcnow
 from .runs import count_rows, remove_absent, run_job, unmatched_games
 from .util import https_url
 
@@ -303,25 +302,19 @@ def _match_rows(
 ) -> None:
     pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
     # 1. GOG product ids that IGDB knows.
-    store_map: dict[str, int] = {}
-    if pending:
-        try:
-            store_map = external_game_map(db, profile_id, [row.product_id for row in pending], EXTERNAL_GOG)
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
+    games: dict[str, IGDBGame] = {}
+    try:
+        games = games_for_store_ids(db, profile_id, [row.product_id for row in pending], EXTERNAL_GOG)
+    except IGDBError:
+        counts["igdb_lookup_errors"] += 1
     for row in pending:
         beat()
-        igdb_id = store_map.get(row.product_id)
-        if igdb_id is None:
-            continue
-        try:
-            game = add_game_by_id(db, profile_id, igdb_id)
+        game = games.get(row.product_id)
+        if game is not None:
             link_item(db, row, game, "gog_id")
             ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
             counts["matched_by_gog_id"] += 1
             db.commit()
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
     # 2. Exact titles.
     for row in pending:
         beat()

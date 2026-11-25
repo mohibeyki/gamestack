@@ -28,12 +28,11 @@ from .igdb import (
     EXTERNAL_PLAYSTATION_STORE_US,
     PLATFORM_IDS,
     IGDBError,
-    add_game_by_id,
-    external_game_map,
+    games_for_store_ids,
 )
 from .integrations import credentials_for, psn_status, save_credentials
 from .matching import clean_title, match_by_title, normalized_title
-from .models import Achievement, PSNLibraryItem, utcnow
+from .models import Achievement, IGDBGame, PSNLibraryItem, utcnow
 from .runs import count_rows, remove_absent, run_job
 from .util import clip, split_list
 
@@ -929,25 +928,22 @@ def _match_rows(
     counts["ps_plus_unplayed"] = sum(1 for row in rows if row.igdb_id is None and unplayed_ps_plus(row))
     # 1. PlayStation Store product ids that IGDB knows.
     product_ids = sorted({pid for row in pending for pid in (row.raw_data or {}).get("product_ids") or []})
-    store_map: dict[str, int] = {}
-    if product_ids:
-        try:
-            store_map = external_game_map(db, profile_id, product_ids, EXTERNAL_PLAYSTATION_STORE_US)
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
+    games: dict[str, IGDBGame] = {}
+    try:
+        games = games_for_store_ids(db, profile_id, product_ids, EXTERNAL_PLAYSTATION_STORE_US)
+    except IGDBError:
+        counts["igdb_lookup_errors"] += 1
     for row in pending:
         beat()
-        ids = {store_map[pid] for pid in (row.raw_data or {}).get("product_ids") or [] if pid in store_map}
-        if len(ids) != 1:
-            continue
-        try:
-            game = add_game_by_id(db, profile_id, next(iter(ids)))
+        found = {
+            games[pid].igdb_id: games[pid] for pid in (row.raw_data or {}).get("product_ids") or [] if pid in games
+        }
+        if len(found) == 1:
+            game = next(iter(found.values()))
             link_item(db, row, game, "store_id")
             ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
             counts["matched_by_store_id"] += 1
             db.commit()
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
     # 2. Titles.
     for row in pending:
         beat()

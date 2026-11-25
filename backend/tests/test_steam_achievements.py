@@ -10,6 +10,7 @@ import httpx
 import pytest
 from sqlalchemy import create_engine, inspect, select
 
+from app import igdb as igdb_module
 from app import steam
 from app.database import Base
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
@@ -117,10 +118,10 @@ def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
         monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, len(owned)))
         igdb = igdb or {}
         monkeypatch.setattr(
-            steam, "external_game_map", lambda _db, _p, ids, _source: {a: igdb[a] for a in ids if a in igdb}
+            igdb_module, "external_game_map", lambda _db, _p, ids, _source: {a: igdb[a] for a in ids if a in igdb}
         )
         monkeypatch.setattr(
-            steam,
+            igdb_module,
             "get_games_by_ids",
             lambda *_: [{"id": i, "name": f"Game {i}", "game_type": 0} for i in set(igdb.values())],
         )
