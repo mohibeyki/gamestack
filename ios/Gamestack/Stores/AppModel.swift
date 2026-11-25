@@ -8,6 +8,39 @@ enum Destination: Hashable {
     case achievements
     case sync
     case settings
+
+    /// A string form for `@SceneStorage`, so each window reopens where it was.
+    var stored: String {
+        switch self {
+        case .library(let id): id.map { "library:\($0)" } ?? "library"
+        case .stats: "stats"
+        case .achievements: "achievements"
+        case .sync: "sync"
+        case .settings: "settings"
+        }
+    }
+
+    init?(stored: String) {
+        switch stored {
+        case "library": self = .library(columnId: nil)
+        case "stats": self = .stats
+        case "achievements": self = .achievements
+        case "sync": self = .sync
+        case "settings": self = .settings
+        default:
+            guard stored.hasPrefix("library:"), let id = Int(stored.dropFirst("library:".count)) else { return nil }
+            self = .library(columnId: id)
+        }
+    }
+}
+
+/// State that belongs to one window: where it is and what it searches and filters. Two windows of the app
+/// can show different statuses at once.
+@Observable @MainActor
+final class WindowState {
+    var destination: Destination? = .library(columnId: nil)
+    var search = ""
+    var filters: Set<FilterKey> = []
 }
 
 /// App-wide state: which server, which profile, and where the user is. Persisted in UserDefaults.
@@ -23,35 +56,15 @@ final class AppModel {
 
     private(set) var serverURL: URL?
     private(set) var profileId: Int?
-    var destination: Destination? = .library(columnId: nil)
     /// Set when a request says the profile is gone (401); the UI then shows the picker.
     var notice: String?
 
-    init(defaults: UserDefaults = .standard, session: URLSession = AppModel.makeSession()) {
+    init(defaults: UserDefaults = .standard, session: URLSession = AppSession.shared) {
         self.defaults = defaults
         self.session = session
         serverURL = defaults.string(forKey: Key.server).flatMap(ServerURL.normalize)
         let id = defaults.integer(forKey: Key.profile)
         profileId = id > 0 ? id : nil
-        #if DEBUG
-        // Screenshot helper: `defaults write <bundle id> debugDestination stats|sync|settings|achievements`.
-        switch defaults.string(forKey: "debugDestination") {
-        case "stats": destination = .stats
-        case "sync": destination = .sync
-        case "settings": destination = .settings
-        case "achievements": destination = .achievements
-        default: break
-        }
-        #endif
-    }
-
-    /// A session with a generous on-disk URLCache, so covers survive relaunches and scrolling is smooth.
-    static func makeSession() -> URLSession {
-        let config = URLSessionConfiguration.default
-        config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
-        config.requestCachePolicy = .useProtocolCachePolicy
-        config.waitsForConnectivity = false
-        return URLSession(configuration: config)
     }
 
     var api: APIClient? {
@@ -81,7 +94,6 @@ final class AppModel {
     func select(profile: Profile) {
         profileId = profile.id
         defaults.set(profile.id, forKey: Key.profile)
-        destination = .library(columnId: nil)
         notice = nil
     }
 

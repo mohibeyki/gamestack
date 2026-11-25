@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 enum APIError: LocalizedError, Equatable {
@@ -58,6 +59,27 @@ enum ServerURL {
         if large { text = text.replacingOccurrences(of: "t_thumb", with: "t_cover_big") }
         return URL(string: text)
     }
+
+    /// IGDB's `t_cover_big` is 227 px wide; for a tile that needs more pixels than that, ask for `t_cover_big_2x`.
+    static func sharper(_ url: URL, pixelWidth: Int) -> URL {
+        guard pixelWidth > 227, url.absoluteString.contains("/t_cover_big/") else { return url }
+        return URL(string: url.absoluteString.replacingOccurrences(of: "/t_cover_big/", with: "/t_cover_big_2x/")) ?? url
+    }
+
+    /// Rounds a pixel size up to a multiple of 64, so small layout changes reuse the cached decode.
+    static func pixelBucket(_ pixels: CGFloat) -> Int { max(64, Int((pixels / 64).rounded(.up)) * 64) }
+}
+
+/// The one URLSession of the app: API calls and cover images share its on-disk cache (512 MB), so covers
+/// survive relaunches and the Settings button clears everything it holds.
+enum AppSession {
+    static let shared: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
+        config.requestCachePolicy = .useProtocolCachePolicy
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
 }
 
 /// Talks to the Gamestack REST API. A value type: build a new one when the server or profile changes.
@@ -66,7 +88,7 @@ struct APIClient: Sendable {
 
     let baseURL: URL
     var profileId: Int?
-    var session: URLSession = .shared
+    var session: URLSession = AppSession.shared
 
     private static let decoder: JSONDecoder = {
         let d = JSONDecoder()
@@ -163,10 +185,17 @@ struct APIClient: Sendable {
 
     // MARK: board and cards
 
-    func board() async throws -> Board { try await get("/api/v1/board") }
+    func board() async throws -> Board { try Self.decode(Board.self, from: try await boardData()) }
 
-    func moveCard(id: Int, toColumn columnId: Int) async throws {
-        try await send("PATCH", "/api/v1/cards/\(id)/move", body: try json(["target_column_id": columnId]))
+    /// The raw board JSON, so the app can keep a copy for the next launch.
+    func boardData() async throws -> Data { try await send("GET", "/api/v1/board") }
+
+    /// Moves a card to the end of a status, or in front of `beforeCardId` (which must be in that status;
+    /// pass the same status to reorder).
+    func moveCard(id: Int, toColumn columnId: Int, before beforeCardId: Int? = nil) async throws -> MoveResult {
+        var body: [String: Any?] = ["target_column_id": columnId]
+        if let beforeCardId { body["before_card_id"] = beforeCardId }
+        return try Self.decode(MoveResult.self, from: try await send("PATCH", "/api/v1/cards/\(id)/move", body: try json(body)))
     }
 
     /// Only the keys passed are sent, so untouched fields are left alone. Pass `.some(nil)` to clear one.
@@ -179,6 +208,9 @@ struct APIClient: Sendable {
     }
 
     func createColumn(name: String) async throws { try await send("POST", "/api/v1/columns", body: try json(["name": name])) }
+    func renameColumn(id: Int, name: String) async throws { try await send("PATCH", "/api/v1/columns/\(id)", body: try json(["name": name])) }
+    func deleteColumn(id: Int) async throws { try await send("DELETE", "/api/v1/columns/\(id)") }
+    func reorderColumns(ids: [Int]) async throws { try await send("PUT", "/api/v1/columns/order", body: try json(["column_ids": ids])) }
 
     // MARK: games
 
