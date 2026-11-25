@@ -178,6 +178,17 @@ class SteamAppSchema(Base):
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class SteamSchemaFailure(Base):
+    """Steam refused (or returned nothing for) one app's definitions; it is not asked again before `retry_at`.
+    The delay grows with `failures`. Deleted as soon as a fetch succeeds."""
+
+    __tablename__ = "steam_schema_failures"
+
+    app_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, default=1)
+    retry_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Achievement(Base):
     """One achievement (Steam) or trophy (PlayStation) of a profile's store item, with the profile's earned state.
 

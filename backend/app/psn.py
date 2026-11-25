@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from .achievements import delete_item, replace_achievements
@@ -33,7 +33,7 @@ from .igdb import (
     search_games,
 )
 from .integrations import credentials_for, psn_status, save_credentials
-from .models import IGDBGame, PSNLibraryItem, SyncRun, utcnow
+from .models import Achievement, IGDBGame, PSNLibraryItem, SyncRun, utcnow
 from .runs import claim_run, heartbeat
 from .steam import match_exact_title
 
@@ -697,21 +697,45 @@ def fetch_trophy_list(token: str, np_id: str, service: str) -> list[dict[str, An
     return out
 
 
+TROPHY_RETRY_BASE = timedelta(hours=6)
+TROPHY_RETRY_MAX = timedelta(days=30)
+
+
+def _retry_after(failures: int) -> datetime:
+    return utcnow() + min(TROPHY_RETRY_BASE * 2 ** min(max(failures, 1) - 1, 12), TROPHY_RETRY_MAX)
+
+
+def _backed_off(failure: Any) -> bool:
+    """Whether a list's failure marker ({"count", "retry_at"} in raw_data) still says to leave it alone."""
+    try:
+        return datetime.fromisoformat(str(failure["retry_at"])) > utcnow()
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def _sync_trophy_details(
     db: Session, profile_id: int, token: str, merged: dict[str, dict[str, Any]], counts: dict[str, Any], beat
 ) -> str | None:
     """Fetch the trophies of lists whose progress changed since they were last read.
 
-    Returns why the rest was skipped, else None. Never raises: a list that fails is simply tried again by
-    the next sync, and three failures in a row (or an expired sign-in) end the pass.
+    Returns why the rest was skipped, else None. Never raises: a list that fails is remembered on its item
+    (`trophy_failures` in raw_data) and tried again once a growing delay (6 hours up to 30 days) has passed,
+    so lists that keep failing cannot block the others; three failures in a row (or an expired sign-in) end
+    the pass.
     """
     todo: list[tuple[str, str, dict[str, Any], str]] = []
+    holders: dict[str, set[str]] = {}  # list id -> items of this profile that hold its marker or failure
+    for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)):
+        for field in ("trophy_markers", "trophy_failures"):
+            for np_id in (row.raw_data or {}).get(field) or {}:
+                holders.setdefault(np_id, set()).add(row.title_id)
     for key, entry in merged.items():
         row = db.get(PSNLibraryItem, (profile_id, key))
         known = (row.raw_data or {}).get("trophy_markers") or {} if row else {}
+        failed = (row.raw_data or {}).get("trophy_failures") or {} if row else {}
         for title in entry["trophies"]:
             np_id = str(title.get("npCommunicationId") or "").strip()
-            if np_id and known.get(np_id) != trophy_marker(title):
+            if np_id and known.get(np_id) != trophy_marker(title) and not _backed_off(failed.get(np_id)):
                 todo.append((key, np_id, title, trophy_marker(title)))
     todo.sort(key=lambda t: str(t[2].get("lastUpdatedDateTime") or ""), reverse=True)
     failures = 0
@@ -723,15 +747,49 @@ def _sync_trophy_details(
             counts["achievements_failed"] += 1
             logger.warning("PSN trophies for %s skipped: %s", np_id, exc)
             failures += 1
+            if str(exc) != EXPIRED:
+                row = db.get(PSNLibraryItem, (profile_id, key))
+                raw = dict(row.raw_data or {})
+                marks = dict(raw.get("trophy_failures") or {})
+                count = int((marks.get(np_id) or {}).get("count") or 0) + 1
+                marks[np_id] = {"count": count, "retry_at": _retry_after(count).isoformat()}
+                row.raw_data = {**raw, "trophy_failures": marks}
             if str(exc) == EXPIRED or failures >= 3:
                 db.commit()
                 return str(exc)
+            db.commit()
             continue
         failures = 0
         replace_achievements(db, profile_id, "psn", key, np_id, items)
+        # A list can move between items (a new title link, a renamed game): the rows follow it, and the item
+        # it left no longer claims it. Rows of lists this item no longer has are dropped.
+        current = {str(t.get("npCommunicationId") or "").strip() for t in merged[key]["trophies"]}
+        db.execute(
+            delete(Achievement).where(
+                Achievement.profile_id == profile_id,
+                Achievement.store == "psn",
+                Achievement.item_key == key,
+                Achievement.game_key.not_in(current),
+            )
+        )
+        for other_key in holders.get(np_id, set()) - {key}:
+            other = db.get(PSNLibraryItem, (profile_id, other_key))
+            if other is None:
+                continue
+            raw = dict(other.raw_data or {})
+            for field in ("trophy_markers", "trophy_failures"):
+                if np_id in (raw.get(field) or {}):
+                    raw[field] = {k: v for k, v in raw[field].items() if k != np_id}
+            other.raw_data = raw
+        holders[np_id] = {key}
         row = db.get(PSNLibraryItem, (profile_id, key))
         raw = dict(row.raw_data or {})
-        row.raw_data = {**raw, "trophy_markers": {**(raw.get("trophy_markers") or {}), np_id: marker}}
+        marks = {k: v for k, v in (raw.get("trophy_failures") or {}).items() if k != np_id}
+        row.raw_data = {
+            **raw,
+            "trophy_markers": {**(raw.get("trophy_markers") or {}), np_id: marker},
+            "trophy_failures": marks,
+        }
         counts["achievements_checked"] += 1
         db.commit()
     return None

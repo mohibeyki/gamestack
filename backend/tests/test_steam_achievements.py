@@ -47,6 +47,9 @@ def api(monkeypatch):
     def fake_get(url, params=None, **_):
         if "GetSchemaForGame" in url or "GetGlobalAchievementPercentages" in url:
             responses["schema_calls"].append(url.rsplit("/", 3)[-3])
+            if "GetSchemaForGame" in url:
+                names = [{"name": f"A{i}", "displayName": f"Achievement {i}"} for i in range(12)]
+                return reply(200, {"game": {"availableGameStats": {"achievements": names}}})
             return reply(200, {})
         assert "GetPlayerAchievements" in url
         calls.append(params["appid"])

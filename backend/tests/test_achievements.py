@@ -22,6 +22,7 @@ from app.models import (
     PSNLibraryItem,
     SteamAppSchema,
     SteamLibraryItem,
+    SteamSchemaFailure,
     SyncRun,
     utcnow,
 )
@@ -147,6 +148,22 @@ def steam_sync(factory, pid, owned, monkeypatch, igdb=None):
         return run.summary
 
 
+def clear_backoff(factory):
+    with factory() as db:
+        for failure in db.scalars(select(SteamSchemaFailure)):
+            failure.retry_at = utcnow() - timedelta(minutes=1)
+        db.commit()
+
+
+def lists(factory, pid, store="steam"):
+    """The (item key, list key) pairs that have stored achievements."""
+    with factory() as db:
+        return {
+            (r.item_key, r.game_key)
+            for r in db.scalars(select(Achievement).where(Achievement.profile_id == pid, Achievement.store == store))
+        }
+
+
 def owned(app="10", minutes=60):
     return [{"appid": app, "name": "Hades", "playtime_forever": minutes}]
 
@@ -222,6 +239,9 @@ def test_failed_definitions_keep_the_progress_and_retry_next_sync(client, factor
         assert item.achievements_playtime is None  # so the next sync looks again
     assert rows(factory, pid) == {}
     steam_fake.schema_fails.clear()
+    summary = steam_sync(factory, pid, owned(), monkeypatch)
+    assert steam_fake.count("schema") == 1  # backing off: the failed app is not asked again right away
+    clear_backoff(factory)
     summary = steam_sync(factory, pid, owned(), monkeypatch)
     assert summary["skipped_sources"] == [] and len(rows(factory, pid)) == 4
 
@@ -339,6 +359,17 @@ def test_unchanged_trophy_lists_are_not_fetched_again(client, factory, fake, mon
     assert rows(factory, pid, "psn")["1"].earned
 
 
+def clear_psn_backoff(factory, pid):
+    with factory() as db:
+        for item in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == pid)):
+            failed = (item.raw_data or {}).get("trophy_failures") or {}
+            item.raw_data = {
+                **item.raw_data,
+                "trophy_failures": {k: {**v, "retry_at": "2000-01-01T00:00:00+00:00"} for k, v in failed.items()},
+            }
+        db.commit()
+
+
 def test_a_failing_trophy_list_does_not_fail_the_sync_and_is_retried(client, factory, fake, monkeypatch):
     monkeypatch.setattr(psn, "_sleep", lambda s: None)
     pid, h = psn_setup(client, factory, fake, monkeypatch)
@@ -347,6 +378,9 @@ def test_a_failing_trophy_list_does_not_fail_the_sync_and_is_retried(client, fac
     assert status == "completed" and summary["achievements_failed"] == 1 and summary["achievements_checked"] == 0
     assert rows(factory, pid, "psn") == {}
     fake.trophy_list_status = 200
+    _, summary, _ = run_sync(client, factory, h)
+    assert summary["achievements_checked"] == 0  # backing off
+    clear_psn_backoff(factory, pid)
     _, summary, _ = run_sync(client, factory, h)
     assert summary["achievements_checked"] == 1 and len(rows(factory, pid, "psn")) == 3
 
@@ -550,6 +584,289 @@ def test_csp_allows_steam_and_playstation_icons(client):
 
 
 # ---------------------------------------------------------------------------------------------------
+# review fixes: backfill, backoff, refresh, concurrency, hidden icons, moving trophy lists
+
+
+def test_hidden_locked_achievements_do_not_leak_their_icons(client, factory):
+    pid, h = new_profile(client)
+    seed_library(factory, pid)
+    put(
+        factory,
+        pid,
+        [
+            ach("e", "Secret", hidden=True, icon_url="https://x/e.jpg", icon_locked_url="https://x/e_gray.jpg"),
+            ach("f", "Done", hidden=True, earned=True, at=t(2), icon_url="https://x/f.jpg", icon_locked_url="https://x/f_gray.jpg"),
+        ],
+    )  # fmt: skip
+    got = {
+        a["id"]: a for a in client.get("/api/v1/games/500/achievements", headers=h).json()["stores"][0]["achievements"]
+    }
+    assert (
+        got["e"]["name"] == "Hidden achievement"
+        and got["e"]["icon_url"] is None
+        and got["e"]["icon_locked_url"] is None
+    )
+    assert got["f"]["icon_url"] == "https://x/f.jpg"
+    shown = client.get("/api/v1/games/500/achievements?reveal=1", headers=h).json()["stores"][0]["achievements"]
+    assert {a["id"]: a for a in shown}["e"]["icon_url"] == "https://x/e.jpg"
+
+
+def test_unlocks_carry_their_list_key(client, factory):
+    pid, h = new_profile(client)
+    seed_library(factory, pid)
+    put(factory, pid, [ach("a", "One", earned=True, at=t(1), rarity=5)])
+    [unlock] = client.get("/api/v1/achievements/recent", headers=h).json()["unlocks"]
+    assert unlock["game_key"] == "10" and unlock["store"] == "steam"
+    assert client.get("/api/v1/stats", headers=h).json()["achievements"]["rarest"][0]["game_key"] == "10"
+
+
+def test_upgraded_installs_are_queued_for_a_backfill(tmp_path):
+    db_file = tmp_path / "up.db"
+    env = {"DATABASE_URL": f"sqlite:///{db_file}", "PATH": "/usr/bin:/bin", "PYTHONPATH": str(BACKEND)}
+
+    def alembic(*args):
+        subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
+
+    alembic("upgrade", "0010_achievements")
+    with sqlite3.connect(db_file) as con:
+        con.execute("INSERT INTO profiles (id,name,name_key,created_at) VALUES (1,'Me','me','2026-01-01')")
+        con.execute(
+            "INSERT INTO steam_library_items (profile_id,app_id,source_title,playtime_forever,achievements_playtime,"
+            "app_type,first_seen_at,last_seen_at,updated_at,achievements_earned,achievements_total,raw_data) VALUES (1,'10','Hades',60,60,'game','2026-01-01','2026-01-01','2026-01-01',2,4,'{}')"
+        )
+    alembic("upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT achievements_playtime, achievements_earned FROM steam_library_items").fetchone() == (
+            None,
+            2,
+        )
+    migrated = create_engine(f"sqlite:///{db_file}")
+    fresh = create_engine("sqlite://")
+    Base.metadata.create_all(fresh)
+
+    def cols(engine):
+        return {
+            c["name"]: (str(c["type"]), c["nullable"]) for c in inspect(engine).get_columns("steam_schema_failures")
+        }
+
+    assert cols(migrated) == cols(fresh)
+    alembic("downgrade", "0010_achievements")
+
+
+def test_failing_schemas_back_off_instead_of_blocking_every_sync(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    apps = [str(i) for i in range(10, 16)]
+    for a in apps:
+        define(steam_fake, a)
+    steam_fake.schema_fails.update(apps[:3])
+    lib = [{"appid": a, "name": a, "playtime_forever": 60, "rtime_last_played": 2000 - int(a)} for a in apps]
+    steam_sync(factory, pid, lib, monkeypatch)
+    # Three failures close the budget: the games behind them are not asked about for nothing.
+    assert steam_fake.count("player") == 3 and steam_fake.count("schema") == 3 and rows(factory, pid) == {}
+    steam_sync(factory, pid, lib, monkeypatch)
+    assert {k for k, _ in lists(factory, pid)} == set(apps[3:])  # progress behind the failing ones
+    assert steam_fake.count("schema") == 6
+    before = len(steam_fake.calls)
+    steam_sync(factory, pid, lib, monkeypatch)
+    assert len(steam_fake.calls) == before  # the failing ones wait for their delay
+    with factory() as db:
+        assert {f.app_id: f.failures for f in db.scalars(select(SteamSchemaFailure))} == dict.fromkeys(apps[:3], 1)
+
+
+def test_the_delay_after_a_schema_failure_doubles_up_to_thirty_days(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    define(steam_fake)
+    steam_fake.schema_fails.add("10")
+    delays = []
+    for _ in range(4):
+        steam_sync(factory, pid, owned(), monkeypatch)
+        with factory() as db:
+            failure = db.get(SteamSchemaFailure, "10")
+            delays.append(round((aware(failure.retry_at) - utcnow()).total_seconds() / 3600))
+        clear_backoff(factory)
+    assert delays == [6, 12, 24, 48]
+    with factory() as db:
+        db.get(SteamSchemaFailure, "10").failures = 40
+        db.commit()
+    steam_sync(factory, pid, owned(), monkeypatch)
+    with factory() as db:
+        assert aware(db.get(SteamSchemaFailure, "10").retry_at) - utcnow() <= steam.SCHEMA_RETRY_MAX
+
+
+def test_a_successful_fetch_forgets_the_failures(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    define(steam_fake)
+    steam_fake.schema_fails.add("10")
+    steam_sync(factory, pid, owned(), monkeypatch)
+    steam_fake.schema_fails.clear()
+    clear_backoff(factory)
+    steam_sync(factory, pid, owned(), monkeypatch)
+    with factory() as db:
+        assert db.scalar(select(SteamSchemaFailure)) is None and len(rows(factory, pid)) == 4
+
+
+def test_an_empty_schema_for_a_game_with_achievements_is_a_failure_not_cached(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    define(steam_fake)
+    steam_fake.schema["10"] = []
+    summary = steam_sync(factory, pid, owned(), monkeypatch)
+    assert summary["achievement_details_failed"] == 1 and rows(factory, pid) == {}
+    with factory() as db:
+        assert db.get(SteamAppSchema, "10") is None and db.get(SteamSchemaFailure, "10") is not None
+    define(steam_fake)
+    clear_backoff(factory)
+    steam_sync(factory, pid, owned(), monkeypatch)
+    assert len(rows(factory, pid)) == 4
+
+
+def test_a_previously_cached_empty_schema_is_fetched_again(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    define(steam_fake)
+    with factory() as db:
+        db.add(SteamAppSchema(app_id="10", achievements=[], fetched_at=utcnow()))
+        db.commit()
+    steam_sync(factory, pid, owned(), monkeypatch)
+    assert len(rows(factory, pid)) == 4 and steam_fake.count("schema") == 1
+
+
+def test_a_concurrent_insert_of_the_same_schema_does_not_fail_the_sync(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    define(steam_fake)
+    real = steam.fetch_schema
+
+    def racing(creds, app_id):
+        definitions = real(creds, app_id)
+        with factory() as other:  # another profile's sync stored it while this one was fetching
+            other.add(SteamAppSchema(app_id=app_id, achievements=[], fetched_at=utcnow() - timedelta(days=40)))
+            other.commit()
+        return definitions
+
+    monkeypatch.setattr(steam, "fetch_schema", racing)
+    summary = steam_sync(factory, pid, owned(), monkeypatch)
+    assert summary["skipped_sources"] == [] and len(rows(factory, pid)) == 4
+    with factory() as db:
+        assert len(db.get(SteamAppSchema, "10").achievements) == 4  # the winner's row was updated
+
+
+def test_old_schemas_are_refreshed_without_a_playtime_change(client, factory, steam_fake, monkeypatch):
+    one, _ = new_profile(client, "One")
+    two, _ = new_profile(client, "Two")
+    define(steam_fake)
+    steam_sync(factory, one, owned(), monkeypatch)
+    steam_sync(factory, two, owned(), monkeypatch)
+    with factory() as db:
+        db.get(SteamAppSchema, "10").fetched_at = utcnow() - timedelta(days=90)
+        db.commit()
+    steam_fake.percents["10"][0]["percent"] = 10
+    steam_fake.schema["10"][0]["displayName"] = "Renamed"
+    steam_sync(factory, one, owned(), monkeypatch)
+    assert steam_fake.count("schema") == 2 and steam_fake.count("player") == 2  # no player call: playtime unchanged
+    for pid in (one, two):  # the shared definitions update every profile's rows
+        assert rows(factory, pid)["A"].rarity == 10.0 and rows(factory, pid)["A"].name == "Renamed"
+    steam_sync(factory, one, owned(), monkeypatch)
+    assert steam_fake.count("schema") == 2  # fresh again
+
+
+def test_the_refresh_pass_is_bounded_oldest_first_and_backs_off(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    monkeypatch.setattr(steam, "SCHEMA_REFRESH_LIMIT", 2)
+    apps = ["10", "20", "30"]
+    for a in apps:
+        define(steam_fake, a)
+    lib = [{"appid": a, "name": a, "playtime_forever": 60} for a in apps]
+    steam_sync(factory, pid, lib, monkeypatch)
+    with factory() as db:
+        for age, a in zip((40, 80, 60), apps):
+            db.get(SteamAppSchema, a).fetched_at = utcnow() - timedelta(days=age)
+        db.commit()
+    steam_fake.calls.clear()
+    steam_fake.schema_fails.add("20")
+    steam_sync(factory, pid, lib, monkeypatch)
+    assert [c[1] for c in steam_fake.calls if c[0] == "schema"] == ["20", "30"]  # the oldest two; 20 failed
+    with factory() as db:
+        assert db.get(SteamSchemaFailure, "20") is not None
+    steam_fake.calls.clear()
+    steam_sync(factory, pid, lib, monkeypatch)
+    assert [c[1] for c in steam_fake.calls if c[0] == "schema"] == ["10"]  # 20 backs off, 30 is fresh
+    assert len(lists(factory, pid)) == 3  # the old data stays while refreshes fail
+
+
+def test_failing_trophy_lists_back_off_and_do_not_block_the_others(client, factory, fake, monkeypatch):
+    monkeypatch.setattr(psn, "_sleep", lambda s: None)
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.titles, fake.links = [], {}
+    fake.trophies = [
+        trophy(f"NPWR{i}_00", f"Game {i}", platform="PS5", progress=1, last=f"2024-0{i}-01T00:00:00Z")
+        for i in range(1, 6)
+    ]
+    for i in range(1, 6):
+        fake.trophy_lists[f"NPWR{i}_00"] = (trophy_defs(), trophy_state())
+    fake.trophy_list_fails = {"NPWR5_00", "NPWR4_00", "NPWR3_00"}  # the most recent three  # fmt: skip
+    _, summary, _ = run_sync(client, factory, h)
+    assert summary["achievements_failed"] == 3 and summary["achievements_checked"] == 0
+    _, summary, _ = run_sync(client, factory, h)  # the failing three are left alone: the others get through
+    assert summary["achievements_failed"] == 0 and summary["achievements_checked"] == 2
+    assert {k for k, _ in lists(factory, pid, "psn")} == {"trophy:NPWR1_00", "trophy:NPWR2_00"}
+    with factory() as db:
+        marks = db.get(PSNLibraryItem, (pid, "trophy:NPWR5_00")).raw_data["trophy_failures"]["NPWR5_00"]
+        assert marks["count"] == 1
+        for key in ("trophy:NPWR3_00", "trophy:NPWR4_00", "trophy:NPWR5_00"):
+            item = db.get(PSNLibraryItem, (pid, key))
+            item.raw_data = {
+                **item.raw_data,
+                "trophy_failures": {
+                    k: {**v, "retry_at": "2000-01-01T00:00:00+00:00"}
+                    for k, v in item.raw_data["trophy_failures"].items()
+                },
+            }
+        db.commit()
+    fake.trophy_list_fails = set()
+    _, summary, _ = run_sync(client, factory, h)
+    assert summary["achievements_checked"] == 3
+    with factory() as db:
+        assert db.get(PSNLibraryItem, (pid, "trophy:NPWR5_00")).raw_data["trophy_failures"] == {}
+
+
+def test_a_trophy_list_that_moves_between_items_takes_its_rows_and_marker_along(client, factory, fake, monkeypatch):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.titles.append(
+        {"titleId": "PPSA2", "name": "Game Two", "category": "ps5_native_game", "playDuration": "PT1H", "concept": {"id": 2},
+         "playCount": 1, "firstPlayedDateTime": "2024-01-01T10:00:00Z", "lastPlayedDateTime": "2024-02-01T10:00:00Z"}
+    )  # fmt: skip
+    run_sync(client, factory, h)
+    assert lists(factory, pid, "psn") == {("concept:1", "NPWR1_00")}
+    # As if the list had been stored under the other game before it was linked to this one.
+    with factory() as db:
+        one, two = db.get(PSNLibraryItem, (pid, "concept:1")), db.get(PSNLibraryItem, (pid, "concept:2"))
+        markers = one.raw_data["trophy_markers"]
+        two.raw_data = {
+            **two.raw_data,
+            "trophy_markers": markers,
+            "trophy_failures": {"NPWR1_00": {"count": 1, "retry_at": "2000-01-01T00:00:00+00:00"}},
+        }
+        one.raw_data = {**one.raw_data, "trophy_markers": {}}
+        for row in db.scalars(select(Achievement).where(Achievement.store == "psn")):
+            row.item_key = "concept:2"
+        db.commit()
+    run_sync(client, factory, h)
+    assert lists(factory, pid, "psn") == {("concept:1", "NPWR1_00")}
+    with factory() as db:
+        two = db.get(PSNLibraryItem, (pid, "concept:2"))
+        assert "NPWR1_00" not in (two.raw_data.get("trophy_markers") or {})
+        assert "NPWR1_00" not in (two.raw_data.get("trophy_failures") or {})
+        assert "NPWR1_00" in db.get(PSNLibraryItem, (pid, "concept:1")).raw_data["trophy_markers"]
+
+
+def test_rows_of_a_list_the_item_no_longer_has_are_dropped(client, factory, fake, monkeypatch):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    put(factory, pid, [ach("9", "Old list trophy")], store="psn", key="concept:1", game_key="NPWR0_00")
+    run_sync(client, factory, h)
+    with factory() as db:
+        keys = {(r.item_key, r.game_key) for r in db.scalars(select(Achievement).where(Achievement.store == "psn"))}
+    assert keys == {("concept:1", "NPWR1_00")}
+
+
+# ---------------------------------------------------------------------------------------------------
 # migration
 
 
@@ -578,7 +895,7 @@ def test_migration_0010_matches_create_all(tmp_path):
             sorted(u["name"] for u in insp.get_unique_constraints(table)),
         )
 
-    for table in ("achievements", "steam_app_schemas"):
+    for table in ("achievements", "steam_app_schemas", "steam_schema_failures"):
         assert shape(migrated, table) == shape(fresh, table)
     with sqlite3.connect(db_file) as con:
         con.execute(
