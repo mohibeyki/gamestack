@@ -64,3 +64,12 @@ def test_move_returns_the_full_card_and_keeps_old_fields(client, session_factory
     expected = next(c for col in board["columns"] for c in col["cards"] if c["id"] == alpha_id)
     assert card == expected
     assert card["position"] == body["position"]
+
+
+def test_unknown_store_is_a_404_on_every_store_route(client, session_factory):
+    seed_board(session_factory, client)
+    assert client.get("/api/v1/sync/nope/items").status_code == 404
+    assert client.get("/api/v1/sync/nope/unmatched").status_code == 404
+    patch = client.patch("/api/v1/sync/nope/items/1/classification", json={"app_type": "game"})
+    assert patch.status_code == 404
+    assert client.post("/api/v1/sync/nope/items/1/match", json={"igdb_id": 1}).status_code == 404

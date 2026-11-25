@@ -41,11 +41,8 @@ from .models import (
     BoardColumn,
     DismissedGame,
     GameRelationship,
-    GOGLibraryItem,
     IGDBGame,
     Profile,
-    PSNLibraryItem,
-    SteamLibraryItem,
     SyncRun,
     aware,
     iso_utc,
@@ -73,7 +70,8 @@ from .schemas import (
 from .security import CredentialError, validate_key
 from .steam import SteamError, run_sync
 from .steam import test_connection as test_steam_connection
-from .util import https_url, split_list
+from .stores import STORES, STORES_BY_NAME, Store
+from .util import https_url
 
 logger = logging.getLogger("gamestack")
 # httpx logs every request URL at INFO, and Steam puts the API key in the query string.
@@ -189,100 +187,6 @@ def _game_summary(game: IGDBGame) -> dict[str, Any]:
     }
 
 
-def _store_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
-    out = {
-        "platform": "Steam",
-        "app_id": item.app_id,
-        "title": item.source_title,
-        "playtime_forever": item.playtime_forever,
-        "last_played_at": iso_utc(item.last_played_at),
-        # Same fields as PlayStation trophies, so a cover shows one progress figure whatever the store.
-        "trophy_progress": None,
-        "platinum": False,
-        "achievements_earned": item.achievements_earned,
-        "achievements_total": item.achievements_total,
-        "perfect": False,
-        "last_trophy_at": iso_utc(item.last_achievement_at),
-    }
-    if item.achievements_total:
-        earned = item.achievements_earned or 0
-        out["trophy_progress"] = min(earned * 100 // item.achievements_total, 100)
-        out["perfect"] = earned >= item.achievements_total
-    if detailed:
-        out["playtime_2weeks"] = item.playtime_2weeks
-    return out
-
-
-def _psn_sources(item: PSNLibraryItem) -> list[str]:
-    return split_list(item.sources) or ["played"]
-
-
-def _psn_owned(item: PSNLibraryItem) -> bool:
-    """Bought, per the purchased list or the played list's "how it was obtained" field."""
-    return "purchased" in _psn_sources(item) or bool((item.raw_data or {}).get("owned"))
-
-
-def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
-    return {
-        "platform": "PlayStation",
-        "app_id": item.title_id,
-        "title": item.source_title,
-        "playtime_forever": item.playtime_forever,
-        "last_played_at": iso_utc(item.last_played_at),
-        "platforms": split_list(item.platforms),
-        "image_url": item.image_url,
-        "trophy_progress": item.trophy_progress,
-        "platinum": bool(item.platinum),
-        "perfect": psn.is_perfect(item.platinum, item.trophy_progress),
-        "ps_plus": bool(item.ps_plus),
-        "owned": _psn_owned(item),
-        "last_trophy_at": iso_utc(item.last_trophy_at),
-    }
-
-
-def _psn_item_out(row: PSNLibraryItem) -> dict[str, Any]:
-    return {
-        "title_id": row.title_id,
-        "title": row.source_title,
-        "app_type": row.app_type,
-        "igdb_id": row.igdb_id,
-        "platforms": split_list(row.platforms),
-        "playtime_forever": row.playtime_forever,
-        "last_played_at": iso_utc(row.last_played_at),
-        "sources": _psn_sources(row),
-        "owned": _psn_owned(row),
-        "ps_plus": bool(row.ps_plus),
-        "image_url": row.image_url,
-        "trophy_progress": row.trophy_progress,
-        "platinum": bool(row.platinum),
-    }
-
-
-def _gog_store_out(item: GOGLibraryItem) -> dict[str, Any]:
-    # No playtime or progress: the same keys as the other stores so covers and stats treat it alike.
-    return {
-        "platform": "GOG",
-        "app_id": item.product_id,
-        "title": item.source_title,
-        "playtime_forever": None,
-        "last_played_at": None,
-        "image_url": item.image_url,
-        "trophy_progress": None,
-        "platinum": False,
-        "perfect": False,
-    }
-
-
-def _gog_item_out(row: GOGLibraryItem) -> dict[str, Any]:
-    return {
-        "product_id": row.product_id,
-        "title": row.source_title,
-        "app_type": row.app_type,
-        "igdb_id": row.igdb_id,
-        "image_url": row.image_url,
-    }
-
-
 def _stores_by_game(
     db: Session, profile_id: int, igdb_ids: Collection[int] | None = None
 ) -> dict[int, list[dict[str, Any]]]:
@@ -291,18 +195,15 @@ def _stores_by_game(
     stores: dict[int, list[dict[str, Any]]] = {}
     if igdb_ids is not None and not igdb_ids:
         return stores
-    for model, out, keep_raw in (
-        (SteamLibraryItem, _store_out, False),
-        (PSNLibraryItem, _psn_store_out, True),
-        (GOGLibraryItem, _gog_store_out, False),
-    ):
+    for store in STORES:
+        model = store.model
         query = select(model).where(model.profile_id == profile_id, model.igdb_id.is_not(None))
         if igdb_ids is not None:
             query = query.where(model.igdb_id.in_(igdb_ids))
-        if not keep_raw:
+        if not store.needs_raw:
             query = query.options(defer(model.raw_data))
         for item in db.scalars(query):
-            stores.setdefault(item.igdb_id, []).append(out(item))
+            stores.setdefault(item.igdb_id, []).append(store.board_out(item))
     return stores
 
 
@@ -799,15 +700,6 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db
     if not game:
         raise HTTPException(404, "IGDB game not found; add it through IGDB search or ID first")
     card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.igdb_id == igdb_id))
-    steam_sources = db.scalars(
-        select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile.id, SteamLibraryItem.igdb_id == igdb_id)
-    ).all()
-    psn_sources = db.scalars(
-        select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile.id, PSNLibraryItem.igdb_id == igdb_id)
-    ).all()
-    gog_sources = db.scalars(
-        select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile.id, GOGLibraryItem.igdb_id == igdb_id)
-    ).all()
     dlc_games = db.scalars(
         select(IGDBGame)
         .join(GameRelationship, GameRelationship.child_igdb_id == IGDBGame.igdb_id)
@@ -818,9 +710,13 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db
         "game": _game_summary(game),
         "igdb_data": game.raw_data,
         "card": {"id": card.id, **_card_fields(card), "column_id": card.column_id} if card else None,
-        "stores": [_store_out(item, detailed=True) for item in steam_sources]
-        + [_psn_store_out(item, detailed=True) for item in psn_sources]
-        + [_gog_store_out(item) for item in gog_sources],
+        "stores": [
+            store.board_out(item, detailed=True)
+            for store in STORES
+            for item in db.scalars(
+                select(store.model).where(store.model.profile_id == profile.id, store.model.igdb_id == igdb_id)
+            )
+        ],
         "dlc": [_game_summary(item) for item in dlc_games],
     }
 
@@ -1130,72 +1026,77 @@ def get_sync_run(run_id: int, profile: Profile = Depends(active_profile), db: Se
     return _run_out(_owned_or_404(db, SyncRun, run_id, profile, "Sync run"))
 
 
-@app.get("/api/v1/sync/steam/items")
-def steam_items(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+def _store_or_404(name: str) -> Store:
+    store = STORES_BY_NAME.get(name)
+    if store is None:
+        raise HTTPException(404, "Unknown store")
+    return store
+
+
+def _item_or_404(db: Session, profile: Profile, store: Store, key: str):
+    row = db.get(store.model, (profile.id, key))
+    if not row:
+        raise HTTPException(404, f"{store.item_label} not found")
+    return row
+
+
+@app.get("/api/v1/sync/{store}/items")
+def store_items(store: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    store = _store_or_404(store)
     rows = db.scalars(
-        select(SteamLibraryItem)
-        .where(SteamLibraryItem.profile_id == profile.id)
-        .order_by(SteamLibraryItem.source_title)
+        select(store.model).where(store.model.profile_id == profile.id).order_by(store.model.source_title)
     ).all()
-    return {
-        "items": [
-            {
-                "app_id": row.app_id,
-                "title": row.source_title,
-                "app_type": row.app_type,
-                "igdb_id": row.igdb_id,
-                "playtime_forever": row.playtime_forever,
-                "last_played_at": iso_utc(row.last_played_at),
-                "achievements_earned": row.achievements_earned,
-                "achievements_total": row.achievements_total,
-            }
-            for row in rows
-        ]
-    }
+    return {"items": [store.item_out(row) for row in rows]}
 
 
-@app.get("/api/v1/sync/steam/unmatched")
-def unmatched_steam(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+@app.get("/api/v1/sync/{store}/unmatched")
+def store_unmatched(store: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    store = _store_or_404(store)
     rows = db.scalars(
-        select(SteamLibraryItem)
-        .where(
-            SteamLibraryItem.profile_id == profile.id,
-            SteamLibraryItem.igdb_id.is_(None),
-            SteamLibraryItem.app_type.in_(["game", "dlc"]),
-        )
-        .order_by(SteamLibraryItem.source_title)
+        select(store.model)
+        .where(store.model.profile_id == profile.id, store.unmatched())
+        .order_by(store.model.source_title)
     ).all()
-    return {
-        "items": [
-            {
-                "app_id": row.app_id,
-                "title": row.source_title,
-                "app_type": row.app_type,
-                "playtime_forever": row.playtime_forever,
-            }
-            for row in rows
-        ]
-    }
+    return {"items": [store.unmatched_out(row) for row in rows]}
 
 
-@app.patch("/api/v1/sync/steam/items/{app_id}/classification")
-def classify_steam_item(
-    app_id: str,
+# PlayStation title ids look like "concept:123", so item keys take the rest of the path (the client may also
+# percent-encode them).
+@app.get("/api/v1/sync/psn/items/{title_id:path}/candidates")
+def psn_candidates(title_id: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    row = _item_or_404(db, profile, STORES_BY_NAME["psn"], title_id)
+    try:
+        return {"candidates": psn.suggestions(db, profile.id, row)}
+    except IGDBError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.patch("/api/v1/sync/{store}/items/{key:path}/classification")
+def classify_store_item(
+    store: str,
+    key: str,
     payload: ItemClassification,
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    row = db.get(SteamLibraryItem, (profile.id, app_id))
-    if not row:
-        raise HTTPException(404, "Steam library item not found")
+    store = _store_or_404(store)
+    row = _item_or_404(db, profile, store, key)
     row.app_type = payload.app_type
     db.commit()
-    return {"app_id": row.app_id, "app_type": row.app_type}
+    return {store.key: getattr(row, store.key), "app_type": row.app_type}
 
 
-def _manual_match(db: Session, profile: Profile, row: SteamLibraryItem | PSNLibraryItem | GOGLibraryItem, igdb_id: int):
+@app.post("/api/v1/sync/{store}/items/{key:path}/match")
+def match_store_item(
+    store: str,
+    key: str,
+    payload: ManualMatch,
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    row = _item_or_404(db, profile, _store_or_404(store), key)
     try:
-        game = add_game_by_id(db, profile.id, igdb_id)
+        game = add_game_by_id(db, profile.id, payload.igdb_id)
     except IGDBError as exc:
         raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
     row.igdb_id = game.igdb_id
@@ -1206,123 +1107,6 @@ def _manual_match(db: Session, profile: Profile, row: SteamLibraryItem | PSNLibr
     link_dlc_parent(db, game)
     db.commit()
     return {"matched": True, "game": _game_summary(game)}
-
-
-@app.post("/api/v1/sync/steam/items/{app_id}/match")
-def match_steam_item(
-    app_id: str, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
-):
-    row = db.get(SteamLibraryItem, (profile.id, app_id))
-    if not row:
-        raise HTTPException(404, "Steam library item not found")
-    return _manual_match(db, profile, row, payload.igdb_id)
-
-
-@app.get("/api/v1/sync/psn/items")
-def psn_items(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile.id).order_by(PSNLibraryItem.source_title)
-    ).all()
-    return {"items": [_psn_item_out(row) for row in rows]}
-
-
-@app.get("/api/v1/sync/psn/unmatched")
-def unmatched_psn(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(PSNLibraryItem)
-        .where(
-            PSNLibraryItem.profile_id == profile.id,
-            psn.listed_unmatched(),
-        )
-        .order_by(PSNLibraryItem.source_title)
-    ).all()
-    keys = ("title_id", "title", "app_type", "platforms", "playtime_forever", "sources", "ps_plus", "image_url")
-    extra = ("trophy_progress", "platinum")
-    return {"items": [{k: v for k, v in _psn_item_out(row).items() if k in keys + extra} for row in rows]}
-
-
-# title_id looks like "concept:123", so these take the rest of the path (the client may also percent-encode it).
-@app.get("/api/v1/sync/psn/items/{title_id:path}/candidates")
-def psn_candidates(title_id: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    row = db.get(PSNLibraryItem, (profile.id, title_id))
-    if not row:
-        raise HTTPException(404, "PlayStation library item not found")
-    try:
-        return {"candidates": psn.suggestions(db, profile.id, row)}
-    except IGDBError as exc:
-        raise HTTPException(502, str(exc)) from exc
-
-
-@app.patch("/api/v1/sync/psn/items/{title_id:path}/classification")
-def classify_psn_item(
-    title_id: str,
-    payload: ItemClassification,
-    profile: Profile = Depends(active_profile),
-    db: Session = Depends(get_db),
-):
-    row = db.get(PSNLibraryItem, (profile.id, title_id))
-    if not row:
-        raise HTTPException(404, "PlayStation library item not found")
-    row.app_type = payload.app_type
-    db.commit()
-    return {"title_id": row.title_id, "app_type": row.app_type}
-
-
-@app.post("/api/v1/sync/psn/items/{title_id:path}/match")
-def match_psn_item(
-    title_id: str, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
-):
-    row = db.get(PSNLibraryItem, (profile.id, title_id))
-    if not row:
-        raise HTTPException(404, "PlayStation library item not found")
-    return _manual_match(db, profile, row, payload.igdb_id)
-
-
-@app.get("/api/v1/sync/gog/items")
-def gog_items(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile.id).order_by(GOGLibraryItem.source_title)
-    ).all()
-    return {"items": [_gog_item_out(row) for row in rows]}
-
-
-@app.get("/api/v1/sync/gog/unmatched")
-def unmatched_gog(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    rows = db.scalars(
-        select(GOGLibraryItem)
-        .where(
-            GOGLibraryItem.profile_id == profile.id,
-            GOGLibraryItem.igdb_id.is_(None),
-            GOGLibraryItem.app_type.in_(["game", "dlc"]),
-        )
-        .order_by(GOGLibraryItem.source_title)
-    ).all()
-    return {"items": [_gog_item_out(row) for row in rows]}
-
-
-@app.patch("/api/v1/sync/gog/items/{product_id}/classification")
-def classify_gog_item(
-    product_id: str,
-    payload: ItemClassification,
-    profile: Profile = Depends(active_profile),
-    db: Session = Depends(get_db),
-):
-    row = db.get(GOGLibraryItem, (profile.id, product_id))
-    if not row:
-        raise HTTPException(404, "GOG library item not found")
-    row.app_type = payload.app_type
-    db.commit()
-    return {"product_id": row.product_id, "app_type": row.app_type}
-
-
-@app.post("/api/v1/sync/gog/items/{product_id}/match")
-def match_gog_item(
-    product_id: str, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
-):
-    row = db.get(GOGLibraryItem, (profile.id, product_id))
-    if not row:
-        raise HTTPException(404, "GOG library item not found")
-    return _manual_match(db, profile, row, payload.igdb_id)
 
 
 # Statuses that count as "finished" even without a finish date, matched case-insensitively.
