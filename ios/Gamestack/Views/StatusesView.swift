@@ -20,6 +20,7 @@ struct StatusesView: View {
                         Text(column.cards.count, format: .number).foregroundStyle(.secondary).monospacedDigit()
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("status-row-\(column.name)")
                     .swipeActions(edge: .trailing) {
                         Button("Delete", role: .destructive) { pendingDelete = column }
                         Button("Rename") { renameText = column.name; editing = column }.tint(.accentColor)

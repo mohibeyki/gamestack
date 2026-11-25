@@ -1,0 +1,89 @@
+import Foundation
+
+/// The seeded throwaway backend (`just ios-uitest` starts it): reads and resets state around the tests,
+/// and checks what the app saved.
+struct Backend {
+    static let baseURL = URL(string: ProcessInfo.processInfo.environment["GAMESTACK_UITEST_SERVER"] ?? "http://127.0.0.1:8765")!
+    static let profileId = 1
+
+    struct Card: Equatable {
+        let id: Int
+        let igdbId: Int
+        let name: String
+        let columnId: Int
+        let notes: String
+        let rating: Int?
+        let finishDate: String?
+    }
+    struct Column: Equatable {
+        let id: Int
+        let name: String
+        let cards: [Card]
+    }
+
+    private final class Box: @unchecked Sendable {
+        var data: Data?
+        var status = 0
+    }
+
+    /// A blocking JSON call; tests run on the main actor and the app is a separate process, so this is fine.
+    @discardableResult
+    static func call(_ method: String, _ path: String, body: [String: Any]? = nil, profile: Bool = true) -> (status: Int, json: Any?) {
+        var request = URLRequest(url: URL(string: baseURL.absoluteString + "/api/v1" + path)!, timeoutInterval: 5)
+        request.httpMethod = method
+        if profile { request.setValue(String(profileId), forHTTPHeaderField: "X-Gamestack-Profile") }
+        if let body {
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let box = Box()
+        let done = DispatchSemaphore(value: 0)
+        URLSession(configuration: .ephemeral).dataTask(with: request) { data, response, _ in
+            box.data = data
+            box.status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            done.signal()
+        }.resume()
+        _ = done.wait(timeout: .now() + 8)
+        let json = box.data.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        return (box.status, json)
+    }
+
+    static var isReachable: Bool { call("GET", "/health", profile: false).status == 200 }
+
+    static func board() -> [Column] {
+        guard let root = call("GET", "/board").json as? [String: Any], let columns = root["columns"] as? [[String: Any]] else { return [] }
+        return columns.map { column in
+            let cards = (column["cards"] as? [[String: Any]] ?? []).map { card -> Card in
+                let game = card["game"] as? [String: Any] ?? [:]
+                return Card(id: card["id"] as? Int ?? 0, igdbId: card["igdb_id"] as? Int ?? 0, name: game["name"] as? String ?? "",
+                            columnId: column["id"] as? Int ?? 0, notes: card["notes"] as? String ?? "",
+                            rating: card["user_rating"] as? Int, finishDate: card["finish_date"] as? String)
+            }
+            return Column(id: column["id"] as? Int ?? 0, name: column["name"] as? String ?? "", cards: cards)
+        }
+    }
+
+    static func column(_ name: String) -> Column? { board().first { $0.name == name } }
+    static func card(_ igdbId: Int) -> Card? { board().flatMap(\.cards).first { $0.igdbId == igdbId } }
+    static func status(of igdbId: Int) -> String? { board().first { $0.cards.contains { $0.igdbId == igdbId } }?.name }
+
+    /// Puts statuses, card placement and the personal fields back as `snapshot` had them.
+    static func restore(_ snapshot: [Column]) {
+        let now = board()
+        if now == snapshot { return }
+        for column in now where !snapshot.contains(where: { $0.id == column.id }) {
+            for card in column.cards { call("PATCH", "/cards/\(card.id)/move", body: ["target_column_id": snapshot[0].id]) }
+        }
+        for column in now where !snapshot.contains(where: { $0.id == column.id }) { call("DELETE", "/columns/\(column.id)") }
+        for column in snapshot { call("PATCH", "/columns/\(column.id)", body: ["name": column.name]) }
+        call("PUT", "/columns/order", body: ["column_ids": snapshot.map(\.id)])
+        for column in snapshot {
+            for card in column.cards {
+                call("PATCH", "/cards/\(card.id)/move", body: ["target_column_id": column.id])
+                call("PATCH", "/cards/\(card.id)", body: [
+                    "notes": card.notes, "user_rating": card.rating as Any? ?? NSNull(), "finish_date": card.finishDate as Any? ?? NSNull(),
+                ])
+            }
+        }
+    }
+}

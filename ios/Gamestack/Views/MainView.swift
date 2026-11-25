@@ -18,7 +18,7 @@ struct MainView: View {
                 switch window.destination ?? .library(columnId: nil) {
                 case .library(let columnId):
                     #if DEBUG
-                    if let id = UserDefaults.standard.object(forKey: "debugGame") as? Int { GameDetailView(igdbId: id) } else { LibraryView(columnId: columnId) }
+                    if UserDefaults.standard.integer(forKey: "debugGame") > 0 { GameDetailView(igdbId: UserDefaults.standard.integer(forKey: "debugGame")) } else { LibraryView(columnId: columnId) }
                     #else
                     LibraryView(columnId: columnId)
                     #endif
@@ -53,8 +53,9 @@ struct MainView: View {
 
     private func restoreDestination() {
         #if DEBUG
-        // Screenshot helper: `defaults write <bundle id> debugDestination stats|sync|settings|achievements`.
+        // Screenshot helper: `defaults write <bundle id> debugDestination library|stats|sync|settings|achievements`.
         switch UserDefaults.standard.string(forKey: "debugDestination") {
+        case "library": window.destination = .library(columnId: nil); return
         case "stats": window.destination = .stats; return
         case "sync": window.destination = .sync; return
         case "settings": window.destination = .settings; return
@@ -95,10 +96,12 @@ struct SidebarView: View {
                 NavigationLink(value: Destination.library(columnId: nil)) {
                     row("All games", systemImage: "square.grid.2x2", count: counts.all)
                 }
+                .accessibilityIdentifier("sidebar-all")
                 ForEach(library.columns) { column in
                     NavigationLink(value: Destination.library(columnId: column.id)) {
                         row(column.name, systemImage: icon(for: column.name), count: counts.byColumn[column.id] ?? 0)
                     }
+                    .accessibilityIdentifier("sidebar-status-\(column.name)")
                     .listRowBackground(dropTarget == column.id ? Color.accentColor.opacity(0.25) : nil)
                     .dropDestination(for: String.self) { items, _ in
                         guard let id = items.compactMap(DragPayload.cardId).first else { return false }
@@ -112,8 +115,10 @@ struct SidebarView: View {
             }
             Section("Insights") {
                 NavigationLink(value: Destination.stats) { Label("Stats", systemImage: "chart.bar.xaxis") }
+                    .accessibilityIdentifier("sidebar-stats")
                 if library.achievementsSupported {
                     NavigationLink(value: Destination.achievements) { Label("Achievements", systemImage: "trophy") }
+                        .accessibilityIdentifier("sidebar-achievements")
                 }
                 NavigationLink(value: Destination.sync) {
                     HStack {
@@ -122,9 +127,11 @@ struct SidebarView: View {
                         if !library.syncing.isEmpty { ProgressView().controlSize(.small) }
                     }
                 }
+                .accessibilityIdentifier("sidebar-sync")
             }
             Section {
                 NavigationLink(value: Destination.settings) { Label("Settings", systemImage: "gearshape") }
+                    .accessibilityIdentifier("sidebar-settings")
             }
         }
         .navigationTitle("Gamestack")

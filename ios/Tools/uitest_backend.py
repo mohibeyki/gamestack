@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""A throwaway, seeded Gamestack backend for the iOS UI tests.
+
+    .venv/bin/python ios/Tools/uitest_backend.py [--dir DIR] [--port 8765]
+
+Creates a brand new SQLite database in DIR (default: a fresh temp directory, never the repo's data/), with a fresh
+encryption key, applies the migrations, seeds one profile ("Ada") with ~30 games across the statuses (covers, store
+rows with playtime, achievements, time to beat, playtime snapshots) plus a second profile, then serves the API and the
+cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
+
+The UI tests (ios/GamestackUITests) skip themselves when http://127.0.0.1:8765 does not answer. Restart this script to
+get a pristine database again. `--seed-only` seeds and exits.
+"""
+
+from __future__ import annotations
+
+import argparse
+import colorsys
+import os
+import struct
+import sys
+import tempfile
+import zlib
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+
+# (igdb_id, title, status, steam minutes | None, steam achievements (earned, total) | None, PlayStation (minutes, trophy %,
+# platinum) | None, rating, time to beat hours (hastily, normally, completely) | None)
+GAMES = [
+    (1001, "Hades", "Playlist", 5400, (38, 49), None, 5, (14, 22, 45)),
+    (1002, "Celeste", "Completed", 2100, (32, 32), None, 5, (6, 8, 17)),
+    (1003, "Disco Elysium: The Final Cut", "Finished", 3300, (20, 54), None, 4, (15, 21, 33)),
+    (1004, "Hollow Knight", "Playlist", 4200, (30, 63), None, 5, (20, 26, 42)),
+    (1005, "Stardew Valley", "Owned", 9000, (15, 49), None, None, (30, 53, 120)),
+    (1006, "The Witcher 3: Wild Hunt - Game of the Year Edition", "Finished", 12000, (40, 78), None, 5, (45, 52, 172)),
+    (1007, "Elden Ring", "Playlist", None, None, (7200, 62, False), 4, (40, 60, 135)),
+    (1008, "Bloodborne", "Completed", None, None, (4800, 100, True), 5, (25, 34, 80)),
+    (1009, "Portal 2", "Finished", 900, (51, 51), None, 5, (6, 8, 22)),
+    (1010, "Hi-Fi Rush", "Owned", 0, (0, 50), None, None, (9, 13, 20)),
+    (1011, "Cyberpunk 2077", "Owned", 600, (4, 44), None, None, (25, 26, 106)),
+    (1012, "Baldur's Gate 3", "Playlist", 21000, (28, 54), None, 5, (50, 75, 180)),
+    (1013, "Outer Wilds", "Wishlist", None, None, None, None, (13, 17, 25)),
+    (1014, "Hades II", "Wishlist", None, None, None, None, None),
+    (1015, "Tunic", "Wishlist", None, None, None, None, (8, 12, 17)),
+    (1016, "Sekiro: Shadows Die Twice", "Gave up", 540, (6, 34), None, 3, (23, 30, 60)),
+    (1017, "Death Stranding", "Gave up", 1300, (10, 66), None, 2, (28, 38, 62)),
+    (1018, "A Plague Tale: Innocence", "Finished", None, None, (1100, 70, False), 4, (9, 11, 15)),
+    (1019, "God of War Ragnarok", "Owned", None, None, (0, None, False), None, (24, 33, 60)),
+    (1020, "Return of the Obra Dinn", "Completed", 1020, (14, 14), None, 5, (7, 10, 15)),
+    (1021, "Slay the Spire", "Owned", 7800, (20, 40), None, 4, None),
+    (1022, "Control: Ultimate Edition", "Owned", 0, None, None, None, (11, 15, 24)),
+    (1023, "Nier: Automata", "Playlist", 2400, (12, 38), None, 4, (22, 26, 57)),
+    (1024, "Dead Cells", "Owned", 3000, (24, 48), None, 4, (15, 22, 60)),
+    (1025, "Spelunky 2", "Not gonna bother", None, None, None, None, None),
+    (1026, "Inscryption", "Owned", 780, (8, 31), None, None, (10, 15, 20)),
+    (1027, "Persona 5 Royal", "Playlist", None, None, (9000, 35, False), None, (80, 102, 145)),
+    (1028, "Neon White", "Wishlist", None, None, None, None, (4, 5, 15)),
+    (1029, "Pentiment", "Finished", 1200, (25, 36), None, 4, (14, 16, 24)),
+    (1030, "Ghost of Tsushima Director's Cut", "Owned", None, None, (0, 5, False), None, (22, 29, 51)),
+]
+# Known to the database but not in the library: the game detail offers "Add to library".
+NOT_IN_LIBRARY = [(9001, "Sifu"), (9002, "Journey")]
+GOG_ITEMS = {1002: "1207666353", 1021: "1207665603"}
+
+STEAM_ACHIEVEMENTS = {  # igdb_id -> [(api name, name, description, hidden, rarity)]
+    1001: [
+        ("ACH_ESCAPE", "Escaped!", "Escape from the Underworld.", False, 82.4),
+        ("ACH_WEAPON", "Arsenal", "Unlock every weapon aspect.", False, 12.1),
+        ("ACH_HEART", "Heart of the House", "Befriend every resident.", False, 7.3),
+        ("ACH_SECRET", "The Real Ending", "Reach the true ending.", True, 3.2),
+        ("ACH_FISH", "Gone Fishing", "Catch a fish.", False, 41.0),
+    ],
+    1004: [
+        ("H_MANTIS", "Mantis Lords", "Defeat the Mantis Lords.", False, 25.5),
+        ("H_RADIANCE", "Radiant", "Defeat the Radiance.", True, 2.1),
+        ("H_CHARM", "Charmed", "Equip a charm.", False, 90.0),
+    ],
+    1002: [
+        ("C_SUMMIT", "Summit", "Reach the summit.", False, 76.0),
+        ("C_BERRY", "Strawberries", "Collect every strawberry.", False, 5.4),
+    ],
+}
+PSN_TROPHIES = [  # (id, name, description, type, rarity, earned)
+    ("1", "Platinum Trophy", "Earn every trophy.", "platinum", 4.2, True),
+    ("2", "Hunter of Dreams", "Defeat the Cleric Beast.", "gold", 40.2, True),
+    ("3", "Moonlit Hunt", "Defeat Vicar Amelia.", "silver", 28.0, True),
+    ("4", "First Steps", "Leave the clinic.", "bronze", 95.1, True),
+    ("5", "Old Hunters", "Complete the DLC.", "gold", 11.0, False),
+]
+
+
+def png(width: int, height: int, hue: float) -> bytes:
+    """A small gradient PNG, no imaging library needed."""
+    rows = bytearray()
+    for y in range(height):
+        shade = 0.35 + 0.45 * (1 - y / height)
+        r, g, b = (int(c * 255) for c in colorsys.hsv_to_rgb(hue, 0.55, shade))
+        rows += b"\x00" + bytes((r, g, b)) * width
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
+
+
+def seed(base: str) -> None:
+    from sqlalchemy import select
+
+    from app.achievements import replace_achievements
+    from app.board import seed_profile_board
+    from app.database import SessionLocal
+    from app.models import (
+        BoardCard, BoardColumn, GameRelationship, GOGLibraryItem, IGDBGame, PlaytimeSnapshot, Profile,
+        PSNLibraryItem, SteamLibraryItem, SyncRun,
+    )
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    with SessionLocal() as db:
+        for name in ("Ada", "Grace"):
+            profile = Profile(name=name, name_key=name.casefold())
+            db.add(profile)
+            db.flush()
+            seed_profile_board(db, profile.id)
+        db.flush()
+        ada = db.scalar(select(Profile).where(Profile.name_key == "ada"))
+        columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == ada.id))}
+
+        def make_game(igdb_id: int, title: str, ttb=None, **extra) -> IGDBGame:
+            hue = (igdb_id * 0.137) % 1
+            game = IGDBGame(
+                igdb_id=igdb_id, name=title, slug=title.lower().replace(" ", "-"),
+                cover_url=f"{base}/covers/{igdb_id}.png",
+                aggregated_rating=70 + (igdb_id % 25), release_date=date(2015 + igdb_id % 9, 1 + igdb_id % 12, 1 + igdb_id % 27),
+                raw_data={
+                    "summary": f"{title} is a made-up game used by the UI tests. " + "It has a summary long enough to wrap over a few lines on a phone. " * 2,
+                    "genres": [{"name": "Adventure"}, {"name": "Role-playing (RPG)"}],
+                    "platforms": [{"name": "PC (Microsoft Windows)"}, {"name": "PlayStation 5"}],
+                    "involved_companies": [{"developer": True, "company": {"name": "Seed Studio"}}],
+                    "hue": hue,
+                    **extra,
+                },
+            )
+            if ttb:
+                game.ttb_hastily, game.ttb_normally, game.ttb_completely = (int(h * 3600) for h in ttb)
+                game.ttb_count = 120
+                game.ttb_checked_at = now
+            else:
+                game.ttb_checked_at = now
+            db.add(game)
+            return game
+
+        positions: dict[str, int] = {}
+        for igdb_id, title, status, steam, ach, psn, rating, ttb in GAMES:
+            make_game(igdb_id, title, ttb)
+            db.flush()
+            column = columns[status]
+            positions[status] = positions.get(status, 0) + 1024
+            db.add(BoardCard(
+                profile_id=ada.id, igdb_id=igdb_id, column_id=column.id, position=positions[status], user_rating=rating,
+                finish_date=date(2025, 1 + igdb_id % 12, 3 + igdb_id % 20) if status in ("Finished", "Completed") else None,
+                notes="Loved the second act." if igdb_id == 1004 else "",
+            ))
+            if steam is not None or ach is not None:
+                app_id = str(igdb_id * 10)
+                db.add(SteamLibraryItem(
+                    profile_id=ada.id, app_id=app_id, source_title=title, igdb_id=igdb_id, match_method="steam_app_id",
+                    playtime_forever=steam, last_played_at=now - timedelta(days=igdb_id % 40) if steam else None,
+                    achievements_earned=ach[0] if ach else None, achievements_total=ach[1] if ach else None,
+                    last_achievement_at=now - timedelta(days=3) if ach and ach[0] else None, achievements_playtime=steam,
+                ))
+                if steam:
+                    # Two snapshots weeks apart so the activity endpoint has something to show.
+                    for offset, minutes in ((40, max(steam - 600, 0)), (12, max(steam - 240, 0)), (1, steam)):
+                        db.add(PlaytimeSnapshot(profile_id=ada.id, store="steam", item_key=app_id, igdb_id=igdb_id,
+                                                captured_at=now - timedelta(days=offset), playtime_minutes=minutes))
+            if psn is not None:
+                minutes, trophy, platinum = psn
+                title_id = f"PPSA{igdb_id:05d}_00"
+                db.add(PSNLibraryItem(
+                    profile_id=ada.id, title_id=title_id, source_title=title, platforms="PS5", igdb_id=igdb_id,
+                    match_method="title", playtime_forever=minutes, play_count=3, last_played_at=now - timedelta(days=9) if minutes else None,
+                    sources="purchased,played", ps_plus=igdb_id == 1018, trophy_progress=trophy, platinum=platinum,
+                    last_trophy_at=now - timedelta(days=5) if trophy else None, raw_data={"owned": True},
+                ))
+                if minutes:
+                    for offset, value in ((30, max(minutes - 500, 0)), (2, minutes)):
+                        db.add(PlaytimeSnapshot(profile_id=ada.id, store="psn", item_key=title_id, igdb_id=igdb_id,
+                                                captured_at=now - timedelta(days=offset), playtime_minutes=value))
+            if igdb_id in GOG_ITEMS:
+                db.add(GOGLibraryItem(profile_id=ada.id, product_id=GOG_ITEMS[igdb_id], source_title=title, igdb_id=igdb_id, match_method="title"))
+
+        for igdb_id, title in NOT_IN_LIBRARY:
+            make_game(igdb_id, title, (6, 9, 14))
+        # A DLC under Hades.
+        make_game(9100, "Hades: Cosmetic Pack", None, game_type=1)
+        db.flush()
+        db.add(GameRelationship(parent_igdb_id=1001, child_igdb_id=9100, kind="dlc"))
+
+        for igdb_id, rows in STEAM_ACHIEVEMENTS.items():
+            earned_n = {1001: 3, 1004: 2, 1002: 2}[igdb_id]
+            replace_achievements(db, ada.id, "steam", str(igdb_id * 10), str(igdb_id * 10), [
+                {"achievement_id": api, "name": name, "description": desc, "hidden": hidden, "rarity": rarity,
+                 "earned": i < earned_n, "earned_at": now - timedelta(days=4 + i * 20),
+                 "icon_url": f"{base}/covers/{igdb_id}.png", "icon_locked_url": f"{base}/covers/{igdb_id}.png"}
+                for i, (api, name, desc, hidden, rarity) in enumerate(rows)
+            ])
+        replace_achievements(db, ada.id, "psn", "PPSA01008_00", "NPWR01008_00", [
+            {"achievement_id": tid, "name": name, "description": desc, "trophy_type": kind, "rarity": rarity, "group_id": "default",
+             "earned": earned, "earned_at": now - timedelta(days=10 + int(tid)), "icon_url": f"{base}/covers/1008.png"}
+            for tid, name, desc, kind, rarity, earned in PSN_TROPHIES
+        ])
+        db.add(SyncRun(profile_id=ada.id, platform="steam", status="completed", started_at=now - timedelta(hours=5),
+                       finished_at=now - timedelta(hours=5) + timedelta(seconds=40), summary={"matched": 18, "unmatched": 2}))
+        db.commit()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--dir", help="where the database and covers go (default: a new temp directory)")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--seed-only", action="store_true")
+    args = parser.parse_args()
+
+    work = Path(args.dir or tempfile.mkdtemp(prefix="gamestack-uitest-")).resolve()
+    if work == REPO / "data" or REPO / "data" in work.parents:
+        sys.exit("refusing to use the repository's data directory")
+    work.mkdir(parents=True, exist_ok=True)
+    db_file = work / "uitest.db"
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(db_file) + suffix).unlink(missing_ok=True)
+    covers = work / "web" / "covers"
+    covers.mkdir(parents=True, exist_ok=True)
+    (work / "web" / "index.html").write_text("<!doctype html><title>Gamestack UI test backend</title>")
+    ids = [g[0] for g in GAMES] + [g[0] for g in NOT_IN_LIBRARY]
+    for igdb_id in ids:
+        (covers / f"{igdb_id}.png").write_bytes(png(120, 160, (igdb_id * 0.137) % 1))
+
+    from cryptography.fernet import Fernet
+
+    # Everything the app reads is set here, before it is imported; .env is ignored by overriding what matters.
+    os.environ.update({
+        "DATABASE_URL": f"sqlite:///{db_file}", "FRONTEND_DIST": str(work / "web"),
+        "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(), "AUTO_SYNC_HOURS": "0",
+        "IGDB_CLIENT_ID": "", "IGDB_CLIENT_SECRET": "", "STEAM_API_KEY": "", "ENABLE_DOCS": "false",
+    })
+    sys.path.insert(0, str(REPO / "backend"))
+    os.chdir(REPO / "backend")
+    from app.migrate import migrate
+
+    migrate()
+    seed(f"http://127.0.0.1:{args.port}")
+    print(f"seeded {db_file}", flush=True)
+    if args.seed_only:
+        return
+    import uvicorn
+
+    print(f"serving http://127.0.0.1:{args.port} (Ctrl-C to stop)", flush=True)
+    uvicorn.run("app.main:app", host="127.0.0.1", port=args.port, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

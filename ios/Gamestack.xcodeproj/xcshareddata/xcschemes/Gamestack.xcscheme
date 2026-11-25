@@ -40,6 +40,17 @@
                ReferencedContainer = "container:Gamestack.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "A10000000000000000000034"
+               BuildableName = "GamestackUITests.xctest"
+               BlueprintName = "GamestackUITests"
+               ReferencedContainer = "container:Gamestack.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

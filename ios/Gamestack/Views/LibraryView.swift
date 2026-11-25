@@ -209,6 +209,7 @@ struct GameTile: View {
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the game")
         .accessibilityAddTraits(.isLink)
+        .accessibilityIdentifier("tile-\(card.igdbId)")
         .accessibilityActions {
             ForEach(library.columns.filter { $0.id != entry.columnId }) { column in
                 Button("Move to \(column.name)") { Task { await library.move(cardId: card.id, toColumn: column.id) } }

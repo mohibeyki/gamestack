@@ -1,0 +1,130 @@
+import XCTest
+
+/// Base class: skips when the seeded backend is not running, launches the app against it with profile Ada,
+/// puts the backend back as it was after each test, and offers the navigation helpers the tests share.
+@MainActor
+class GamestackUITestCase: XCTestCase {
+    var app: XCUIApplication!
+
+    var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        try XCTSkipUnless(Backend.isReachable, "No seeded backend at \(Backend.baseURL). Start it with `just ios-uitest` (see ios/Tools/uitest_backend.py).")
+        let board = Backend.board()
+        try XCTSkipIf(board.isEmpty, "The backend at \(Backend.baseURL) has no board for profile \(Backend.profileId); is it the seeded one?")
+        addTeardownBlock { Backend.restore(board) }
+        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
+    }
+
+    /// Launches the app signed in as the seeded profile, opened on All games.
+    @discardableResult
+    func launch(destination: String = "library", game: Int = 0, offline: Bool = false, dark: Bool = false, textSize: String? = nil,
+                profile: Int = Backend.profileId, server: String = Backend.baseURL.absoluteString) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-serverURL", server, "-profileId", String(profile), "-debugDestination", destination, "-debugGame", String(game),
+                                "-debugOffline", offline ? "YES" : "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if dark { app.launchArguments += ["-AppleInterfaceStyle", "Dark"] }
+        if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
+        app.launch()
+        self.app = app
+        return app
+    }
+
+    // MARK: elements
+
+    func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    func tile(_ igdbId: Int) -> XCUIElement { element("tile-\(igdbId)") }
+
+    /// A menu or sheet button by label. The sidebar behind a menu can have a row with the same name, but a menu or
+    /// popover is last in the hierarchy; (asking each match whether it is hittable takes minutes under a context menu).
+    func visibleButton(_ label: String, timeout: TimeInterval = 8) -> XCUIElement {
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        _ = matches.firstMatch.waitForExistence(timeout: timeout)
+        let count = matches.count
+        return count > 1 ? matches.element(boundBy: count - 1) : matches.firstMatch
+    }
+
+    @discardableResult
+    func expect(_ element: XCUIElement, timeout: TimeInterval = 10, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(element.waitForExistence(timeout: timeout), message.isEmpty ? "Missing \(element)" : message, file: file, line: line)
+        return element
+    }
+
+    func waitUntil(_ timeout: TimeInterval = 10, _ message: String = "", file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if condition() { return }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertTrue(condition(), message, file: file, line: line)
+    }
+
+    /// Scrolls a tile into view if needed.
+    func reveal(_ element: XCUIElement, maxSwipes: Int = 12) {
+        var swipes = 0
+        while !(element.exists && element.isHittable) && swipes < maxSwipes {
+            app.swipeUp(velocity: .slow)
+            swipes += 1
+        }
+    }
+
+    // MARK: navigation
+
+    /// Brings the sidebar (status list) on screen: iPhone has it behind the back button, iPad portrait behind a toggle.
+    func showSidebar() {
+        if element("sidebar-all").exists && element("sidebar-all").isHittable { return }
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        if !isPad, back.exists, back.isHittable { back.tap() } else {
+            for label in ["Show Sidebar", "Toggle Sidebar", "Sidebar"] where app.buttons[label].exists {
+                app.buttons[label].tap()
+                break
+            }
+        }
+        expect(element("sidebar-all"), "The sidebar did not appear")
+    }
+
+    func openStatus(_ name: String) {
+        showSidebar()
+        element("sidebar-status-\(name)").tap()
+        expect(app.navigationBars[name].firstMatch, "\(name) did not open")
+    }
+
+    func openAll() {
+        showSidebar()
+        element("sidebar-all").tap()
+        expect(app.navigationBars["All games"].firstMatch)
+    }
+
+    func openGame(_ igdbId: Int) {
+        let tile = tile(igdbId)
+        expect(tile)
+        reveal(tile)
+        tile.tap()
+    }
+
+    // MARK: screenshots
+
+    /// Attaches a screenshot to the test result and, when `GAMESTACK_SHOT_DIR` is set (pass it as
+    /// `TEST_RUNNER_GAMESTACK_SHOT_DIR`), also writes it there as a PNG.
+    func shot(_ name: String) {
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let dir = ProcessInfo.processInfo.environment["GAMESTACK_SHOT_DIR"], !dir.isEmpty {
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try? screenshot.pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+        }
+    }
+}
+
+extension GamestackUITestCase {
+    /// Press-and-drag, the way SwiftUI's `draggable` wants it: a long press lifts the cover, then it is held over the target.
+    func dragCover(_ source: XCUIElement, onto target: XCUIElement) {
+        let from = source.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        let to = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        from.press(forDuration: 0.7, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+    }
+}

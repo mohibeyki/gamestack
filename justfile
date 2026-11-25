@@ -44,4 +44,12 @@ ios-build:
 
 # Run the iOS unit tests in the simulator.
 ios-test:
-    xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ios/DerivedData test
+    xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ios/DerivedData test -only-testing:GamestackTests
+
+# Start the seeded throwaway backend the iOS UI tests talk to (127.0.0.1:8765, fresh temp database, Ctrl-C to stop). Run `just ios-uitest` in another terminal.
+ios-uitest-backend:
+    .venv/bin/python ios/Tools/uitest_backend.py
+
+# Run the iOS UI tests (needs `just ios-uitest-backend` running; without it they skip). Screenshots: SHOTS=dir just ios-uitest
+ios-uitest device='iPhone 17 Pro':
+    TEST_RUNNER_GAMESTACK_SHOT_DIR="${SHOTS:-}" xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name={{device}}' -derivedDataPath ios/DerivedData test -only-testing:GamestackUITests
