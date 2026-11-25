@@ -88,6 +88,15 @@ export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
+export type Store = 'steam' | 'psn' | 'gog';
+export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem };
+// What the game page gets: the game, and the library card (with its status) when it is in the library.
+export type GameDetailResponse = {
+  game: GameSummary;
+  card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null } | null;
+  stores: SteamSource[];
+  dlc: DLC[];
+};
 
 // The chosen profile is remembered in localStorage, so the app opens straight into it. "Switch profile"
 // forgets it (back to the picker); the last one used is still kept to highlight it there.
@@ -144,23 +153,26 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-export async function request<T>(url: string, init?: RequestInit): Promise<T> {
+// Every request carries the chosen profile. A 401 means that profile is missing or was deleted (maybe from another
+// device): go back to the picker.
+async function send(url: string, init: RequestInit = {}): Promise<Response> {
   const profile = getProfileId();
   let response: Response;
   try {
-    response = await fetch(url, {
-      ...init,
-      headers: { 'Content-Type': 'application/json', ...(profile ? { 'X-Gamestack-Profile': String(profile) } : {}), ...(init?.headers ?? {}) },
-    });
+    response = await fetch(url, { ...init, headers: { ...(profile ? { 'X-Gamestack-Profile': String(profile) } : {}), ...(init.headers ?? {}) } });
   } catch {
     throw new Error(UNREACHABLE);
   }
   if (response.status === 401) {
-    // The chosen profile is missing or was deleted (maybe from another device): go back to the picker.
     clearProfile();
     window.dispatchEvent(new Event(PROFILE_REQUIRED_EVENT));
     throw new Error(PROFILE_REQUIRED);
   }
+  return response;
+}
+
+export async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await send(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     try {
@@ -176,18 +188,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
 // The profile is chosen by a header, not a cookie or URL, so a plain link cannot be used: fetch the file
 // as a blob and click a temporary anchor to save it under the name the server suggests.
 export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
-  const profile = getProfileId();
-  let response: Response;
-  try {
-    response = await fetch(`/api/v1/export.${format}`, { headers: profile ? { 'X-Gamestack-Profile': String(profile) } : {} });
-  } catch {
-    throw new Error(UNREACHABLE);
-  }
-  if (response.status === 401) {
-    clearProfile();
-    window.dispatchEvent(new Event(PROFILE_REQUIRED_EVENT));
-    throw new Error(PROFILE_REQUIRED);
-  }
+  const response = await send(`/api/v1/export.${format}`);
   if (!response.ok) throw new Error(`Export failed (${response.status} ${response.statusText})`);
   const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? `gamestack-export.${format}`;
   const url = URL.createObjectURL(await response.blob());
@@ -224,7 +225,7 @@ export const api = {
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),
   addGame: (igdb_id: number, column_id?: number) => request<{ game: GameSummary; card_id: number | null; is_dlc: boolean }>('/api/v1/games', { method: 'POST', body: JSON.stringify({ igdb_id, column_id }) }),
-  gameDetail: (id: number) => request<any>(`/api/v1/games/${id}`),
+  gameDetail: (id: number) => request<GameDetailResponse>(`/api/v1/games/${id}`),
   gameAchievements: (id: number, reveal = false) => request<GameAchievements>(`/api/v1/games/${id}/achievements${reveal ? '?reveal=1' : ''}`),
   recentAchievements: (limit = 50) => request<{ unlocks: Unlock[] }>(`/api/v1/achievements/recent?limit=${limit}`),
   integrations: () => request<IntegrationStatuses>('/api/v1/integrations'),
@@ -233,28 +234,18 @@ export const api = {
   saveSteam: (api_key?: string, steam_id?: string) => request('/api/v1/integrations/steam', { method: 'PUT', body: JSON.stringify({ api_key, steam_id }) }),
   setSteamSettings: (settings: { import_wishlist?: boolean }) => request<{ import_wishlist: boolean }>('/api/v1/integrations/steam/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   testSteam: () => request<{ connected: boolean; persona_name: string }>('/api/v1/integrations/steam/test', { method: 'POST' }),
-  startSteamSync: () => request<{ id: number; status: string }>('/api/v1/sync/steam', { method: 'POST' }),
+  startSync: (store: Store) => request<{ id: number; status: string }>(`/api/v1/sync/${store}`, { method: 'POST' }),
   syncRuns: () => request<{ runs: SyncRun[] }>('/api/v1/sync/runs'),
   syncRun: (id: number) => request<SyncRun>(`/api/v1/sync/runs/${id}`),
-  unmatched: () => request<{ items: UnmatchedSteamItem[] }>('/api/v1/sync/steam/unmatched'),
-  matchSteam: (app_id: string, igdb_id: number) => request(`/api/v1/sync/steam/items/${encodeURIComponent(app_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
-  classifySteam: (app_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/steam/items/${encodeURIComponent(app_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
-  steamItems: () => request<{ items: UnmatchedSteamItem[] }>('/api/v1/sync/steam/items'),
   savePSN: (npsso: string) => request<{ configured: boolean; online_id: string | null }>('/api/v1/integrations/psn', { method: 'PUT', body: JSON.stringify({ npsso }) }),
   testPSN: () => request<{ connected: boolean; online_id: string | null }>('/api/v1/integrations/psn/test', { method: 'POST' }),
   disconnectPSN: () => request<void>('/api/v1/integrations/psn', { method: 'DELETE' }),
-  startPSNSync: () => request<{ id: number; status: string }>('/api/v1/sync/psn', { method: 'POST' }),
-  psnItems: () => request<{ items: PSNItem[] }>('/api/v1/sync/psn/items'),
-  psnUnmatched: () => request<{ items: PSNItem[] }>('/api/v1/sync/psn/unmatched'),
-  matchPSN: (title_id: string, igdb_id: number) => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
+  storeItems: <S extends Store>(store: S) => request<{ items: StoreItem[S][] }>(`/api/v1/sync/${store}/items`),
+  storeUnmatched: <S extends Store>(store: S) => request<{ items: StoreItem[S][] }>(`/api/v1/sync/${store}/unmatched`),
+  matchItem: (store: Store, id: string, igdb_id: number) => request(`/api/v1/sync/${store}/items/${encodeURIComponent(id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
+  classifyItem: (store: Store, id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/${store}/items/${encodeURIComponent(id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
   psnCandidates: (title_id: string) => request<{ candidates: GameSummary[] }>(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/candidates`),
   saveGOG: (code: string) => request<{ configured: boolean; username: string | null }>('/api/v1/integrations/gog', { method: 'PUT', body: JSON.stringify({ code }) }),
   testGOG: () => request<{ connected: boolean; username: string | null }>('/api/v1/integrations/gog/test', { method: 'POST' }),
   disconnectGOG: () => request<void>('/api/v1/integrations/gog', { method: 'DELETE' }),
-  startGOGSync: () => request<{ id: number; status: string }>('/api/v1/sync/gog', { method: 'POST' }),
-  gogItems: () => request<{ items: GOGItem[] }>('/api/v1/sync/gog/items'),
-  gogUnmatched: () => request<{ items: GOGItem[] }>('/api/v1/sync/gog/unmatched'),
-  matchGOG: (product_id: string, igdb_id: number) => request(`/api/v1/sync/gog/items/${encodeURIComponent(product_id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
-  classifyGOG: (product_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/gog/items/${encodeURIComponent(product_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
-  classifyPSN: (title_id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
 };

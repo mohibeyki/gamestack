@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Award, BarChart3, Cable, CalendarClock, Check, Download, Gamepad2, Library, LoaderCircle, RefreshCw, Repeat2, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
-import { api, downloadExport, Card, GameSummary, IntegrationStatuses, SyncRun } from './api';
+import { api, downloadExport, GameDetailResponse, GameSummary, IntegrationStatuses, Store, SyncRun } from './api';
 import { Modal } from './modal';
 import { ProfileGate, useProfile } from './profiles';
 import './style.css';
@@ -14,7 +14,6 @@ import UpcomingPage from './upcoming';
 import { daysUntil, errorText, STORE_NAME } from './format';
 
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
-type Store = 'steam' | 'psn' | 'gog';
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
 // Polls one in-flight sync run until it finishes; there is at most one poller per store.
@@ -54,7 +53,7 @@ function SyncPage() {
   const [notice, setNotice] = useState('');
   const reload = useCallback(async () => {
     try {
-      const [status, history, steamQueue, steamItems, psnQueue, psnItems, gogQueue, gogItems] = await Promise.all([api.integrations(), api.syncRuns(), api.unmatched(), api.steamItems(), api.psnUnmatched(), api.psnItems(), api.gogUnmatched(), api.gogItems()]);
+      const [status, history, steamQueue, steamItems, psnQueue, psnItems, gogQueue, gogItems] = await Promise.all([api.integrations(), api.syncRuns(), api.storeUnmatched('steam'), api.storeItems('steam'), api.storeUnmatched('psn'), api.storeItems('psn'), api.storeUnmatched('gog'), api.storeItems('gog')]);
       setStatuses(status); setRuns(history.runs); setCounts({ steam: steamItems.items.length, psn: psnItems.items.length, gog: gogItems.items.length });
       setUnmatched([
         ...steamQueue.items.map(item => ({ store: 'steam' as const, id: item.app_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever })),
@@ -78,7 +77,7 @@ function SyncPage() {
   useRunPoller(activeRun.gog, finished('gog'));
   async function startSync(store: Store) {
     setBusy(current => ({ ...current, [store]: true })); setError(''); setNotice('');
-    try { const run = await ({ steam: api.startSteamSync, psn: api.startPSNSync, gog: api.startGOGSync })[store](); setActiveRun(current => ({ ...current, [store]: run.id })); }
+    try { const run = await api.startSync(store); setActiveRun(current => ({ ...current, [store]: run.id })); }
     catch (e) { setBusy(current => ({ ...current, [store]: false })); setError(errorText(e, 'Could not start sync')); }
   }
   async function setWishlist(on: boolean) {
@@ -286,7 +285,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
   }
   async function choose(game: GameSummary) {
     setBusy(true); setError('');
-    try { await ({ steam: api.matchSteam, psn: api.matchPSN, gog: api.matchGOG })[item.store](item.id, game.igdb_id); await onMatched(); }
+    try { await api.matchItem(item.store, item.id, game.igdb_id); await onMatched(); }
     catch (e) { setError(errorText(e, 'Could not save match')); }
     finally { setBusy(false); }
   }
@@ -305,7 +304,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
   }, [item.store, item.id]);
   async function markOther() {
     setBusy(true); setError('');
-    try { await ({ steam: api.classifySteam, psn: api.classifyPSN, gog: api.classifyGOG })[item.store](item.id, 'other'); await onMatched(); }
+    try { await api.classifyItem(item.store, item.id, 'other'); await onMatched(); }
     catch (e) { setError(errorText(e, 'Could not classify item')); }
     finally { setBusy(false); }
   }
@@ -352,11 +351,11 @@ function Workspace() {
 function DetailRoute() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<GameDetailResponse | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { if (id) api.gameDetail(Number(id)).then(setData).catch(e => setError(e.message)); }, [id]);
+  useEffect(() => { if (id) api.gameDetail(Number(id)).then(setData).catch(e => setError(errorText(e, 'Could not load the game'))); }, [id]);
   if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
   if (!data) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
-  const card = data.card ? { ...data.card, id: data.card.id, game: data.game, stores: data.stores, dlc: data.dlc, position: 0 } as Card : null;
+  const card = data.card && { ...data.card, igdb_id: data.game.igdb_id, position: 0, game: data.game, stores: data.stores, dlc: data.dlc };
   return <main className="page"><button className="button button-secondary" onClick={() => navigate(-1)}>← Back</button><h1>{data.game.name}</h1>{card ? <GameDetail card={card} onClose={() => navigate(-1)} onSaved={async () => { setData(await api.gameDetail(Number(id))); }} /> : <p>This game is not in your library.</p>}</main>;
 }
