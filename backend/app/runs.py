@@ -9,10 +9,13 @@ from typing import Any
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
+from . import igdb
 from .achievements import delete_item
 from .models import SyncRun, utcnow
 
 logger = logging.getLogger(__name__)
+
+TTB_BACKFILL_LIMIT = 500  # games per sync; IGDB answers 200 per request
 
 def claim_run(db: Session, run_id: int) -> SyncRun | None:
     """Atomically move a queued run to running; None when it is gone or no longer queued.
@@ -52,6 +55,7 @@ def run_job(
     skipped: list[dict[str, str]] = []
     try:
         extra = work(profile_id, counts, skipped)
+        _backfill_time_to_beat(db, profile_id, counts)
         run = db.get(SyncRun, run_id)
         run.status = "completed"
         run.summary = {**counts, **extra, "skipped_sources": skipped}
@@ -69,6 +73,16 @@ def run_job(
             run.summary = {**counts, "skipped_sources": skipped}
             run.finished_at = utcnow()
             db.commit()
+
+
+def _backfill_time_to_beat(db: Session, profile_id: int, counts: dict[str, Any]) -> None:
+    """After a successful sync, look up the time to beat of the profile's due games. IGDB errors are only counted."""
+    try:
+        igdb.backfill_time_to_beat(db, profile_id, TTB_BACKFILL_LIMIT)
+    except Exception as exc:
+        db.rollback()
+        counts["time_to_beat_errors"] = counts.get("time_to_beat_errors", 0) + 1
+        logger.warning("Time-to-beat backfill after the sync of profile %s skipped: %s", profile_id, exc)
 
 
 def unmatched_games(model: Any) -> Any:

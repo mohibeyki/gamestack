@@ -44,7 +44,7 @@ Backend
 - Steam: achievement progress, per-achievement data with names, icons, hidden flags and global rarity (cached 30 days, shared by profiles), wishlist import.
 - PlayStation: per-trophy data (type, group, hidden flag, rarity).
 - GOG library sync (unofficial Galaxy sign-in), with GOG cover images allowed by the CSP.
-- IGDB time to beat, fetched on add and on Steam match and backfilled lazily after a board load.
+- IGDB time to beat, fetched on add and on Steam match and backfilled at the end of each store sync.
 - Playtime snapshots and the activity API (`GET /activity`, `GET /games/{igdb_id}/activity`).
 - Year in review (`GET /review/{year}`), upcoming releases (`GET /upcoming`), achievements (`GET /games/{igdb_id}/achievements`, `GET /achievements/recent`), stats expanded (`GET /stats`).
 - Bulk move (`POST /cards/move`, with data for an exact undo) and removal (`DELETE /cards/{id}`, `POST /cards/delete`).
@@ -59,6 +59,7 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 
 ### Changed
 
+- **Time to beat is backfilled after each sync**, not on board load: the `GET /board` background lookup and its throttle are gone; every successful store sync looks up up to 500 of the profile's due games, counting IGDB errors as `time_to_beat_errors` in the run summary.
 - **Simpler sync bookkeeping**: no heartbeat or stale-run timeout. Runs still queued or running when the server starts are marked failed (their process died), and the check for an active sync is a lock inside the one process.
 - **Removed PostgreSQL support.** Gamestack is SQLite-only and single-process: the `postgres` Compose profile, the Kubernetes `overlays/postgres`, the `psycopg` dependency, `POSTGRES_PASSWORD` and `RUN_MIGRATIONS` (the image always migrates on start) are gone. `DATABASE_URL` still points at a SQLite file.
 - **Timestamps are timezone-aware**: every timestamp the API returns is ISO 8601 in UTC with an explicit offset (`2026-11-25T02:51:07+00:00`); before, some had no offset. Date-only fields stay `YYYY-MM-DD`. Clients that parsed the old format must accept an offset.

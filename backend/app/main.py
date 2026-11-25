@@ -26,7 +26,7 @@ from .board import ensure_card, is_dlc, link_item
 from .config import get_settings
 from .database import SessionLocal, get_db
 from .export import build_export, export_csv, filename_for
-from .igdb import IGDBError, add_game_by_id, backfill_time_to_beat, search_games
+from .igdb import IGDBError, add_game_by_id, search_games
 from .igdb import test_connection as test_igdb_connection
 from .integrations import (
     credentials_for,
@@ -345,38 +345,6 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
     return queued
 
 
-TTB_BACKFILL_EVERY = 900  # seconds between backfill attempts per profile and process
-TTB_BACKFILL_BATCH = 100  # games per attempt: one IGDB request
-_ttb_next: dict[int, float] = {}
-
-
-def _run_ttb_backfill(profile_id: int) -> None:
-    with SessionLocal() as db:
-        try:
-            backfill_time_to_beat(db, profile_id, TTB_BACKFILL_BATCH)
-        except IGDBError:
-            _ttb_next[profile_id] = time.monotonic() + 4 * TTB_BACKFILL_EVERY  # IGDB is unhappy: back off for an hour
-        except Exception:
-            db.rollback()
-            logger.exception("Time-to-beat backfill failed for profile %s", profile_id)
-
-
-def maybe_backfill_time_to_beat(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> bool:
-    """Queue a bounded IGDB lookup of missing time to beat after a board load. The response itself reads only the
-    local database; this runs afterwards, at most every TTB_BACKFILL_EVERY seconds per profile. Never raises."""
-    if not _throttle(_ttb_next, profile.id, TTB_BACKFILL_EVERY):
-        return False
-    try:
-        if not integration_status(db, profile.id)["igdb"]["configured"]:
-            return False
-        background_tasks.add_task(_run_ttb_backfill, profile.id)
-        return True
-    except Exception:
-        db.rollback()
-        logger.exception("Time-to-beat backfill check failed for profile %s", profile.id)
-        return False
-
-
 def active_profile(
     background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
 ) -> Profile:
@@ -408,9 +376,7 @@ def ready(db: Session = Depends(get_db)):
 
 
 @app.get("/api/v1/board")
-def get_board(
-    background_tasks: BackgroundTasks, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
-):
+def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     columns = db.scalars(
         select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
     ).all()
@@ -420,7 +386,6 @@ def get_board(
         .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
         .order_by(BoardCard.column_id, BoardCard.position, BoardCard.id)
     ).all()
-    maybe_backfill_time_to_beat(background_tasks, profile, db)
     cards_by_column: dict[int, list[dict[str, Any]]] = {column.id: [] for column in columns}
     for card, out in zip(cards, _cards_out(db, profile.id, cards)):
         if out:
