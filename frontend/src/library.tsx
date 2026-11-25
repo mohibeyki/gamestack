@@ -3,7 +3,7 @@ import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, Tou
 import { ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, Board, Card, Column, IntegrationStatuses } from './api';
-import { AddGameModal, GameDetail, useEscape } from './game';
+import { AddGameModal, GameDetail, useDialogFocus, useEscape } from './game';
 import './library.css';
 
 const ALL = 'all';
@@ -166,9 +166,10 @@ function PickModal({ candidates, source, onClose, onOpen }: { candidates: Card[]
   }, [candidates]);
   const [card, setCard] = useState<Card>(() => draw());
   useEscape(onClose);
+  const dialogRef = useDialogFocus<HTMLElement>();
   const hours = hoursPlayed(card);
   const cover = coverOf(card);
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section className="modal pick-modal" role="dialog" aria-label="What should I play next?">
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} tabIndex={-1} className="modal pick-modal" role="dialog" aria-modal="true" aria-label="What should I play next?">
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="eyebrow">FROM YOUR {source.toUpperCase()}</div><h2>How about…</h2>
     <div className="pick-card">
@@ -263,6 +264,8 @@ export default function LibraryPage() {
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
+  const boardRef = useRef<Board | null>(null);
+  boardRef.current = board;
   const searchRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState<Entry | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -356,20 +359,32 @@ export default function LibraryPage() {
   const selectTab = (id: string) => { setTab(id); remember('tab', id); setShown(PAGE_SIZE); setMenuFor(null); };
   const toggleFilter = (key: FilterKey) => { setFilters(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); setShown(PAGE_SIZE); };
 
-  async function moveCard(card: Card, target: Column, from?: Column) {
+  // Moves a card to the end of `target`, or before `before`. The board is always read from the ref and
+  // updated functionally, so a move that finishes later (or an Undo from a toast) never works on a stale copy.
+  async function moveCard(card: Card, target: Column, { undo = false, before = null }: { undo?: boolean; before?: number | null } = {}) {
     setMenuFor(null);
-    if (!board) return;
-    const previous = board;
-    const origin = from ?? board.columns.find(column => column.cards.some(item => item.id === card.id));
+    const current = boardRef.current;
+    if (!current) return;
+    const origin = current.columns.find(column => column.cards.some(item => item.id === card.id));
+    // The card that followed it, so Undo can put it back in the same place.
+    const following = origin ? origin.cards[origin.cards.findIndex(item => item.id === card.id) + 1]?.id ?? null : null;
     // Show the move straight away; the server answer replaces it.
-    setBoard({ ...board, columns: board.columns.map(column => column.id === target.id
-      ? { ...column, cards: [...column.cards.filter(item => item.id !== card.id), card] }
-      : { ...column, cards: column.cards.filter(item => item.id !== card.id) }) });
+    setBoard(latest => latest && { ...latest, columns: latest.columns.map(column => {
+      const rest = column.cards.filter(item => item.id !== card.id);
+      if (column.id !== target.id) return { ...column, cards: rest };
+      const at = before == null ? -1 : rest.findIndex(item => item.id === before);
+      return { ...column, cards: at < 0 ? [...rest, card] : [...rest.slice(0, at), card, ...rest.slice(at)] };
+    }) });
     try {
-      await api.moveCard(card.id, target.id, null); await refresh();
-      if (origin && origin.id !== target.id && !from) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void moveCard(card, origin, target); } });
+      await api.moveCard(card.id, target.id, before); await refresh();
+      if (origin && origin.id !== target.id && !undo) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => {
+        setToast(null);
+        const column = boardRef.current?.columns.find(item => item.id === origin.id);
+        const stillThere = following != null && column?.cards.some(item => item.id === following);
+        void moveCard(card, origin, { undo: true, before: stillThere ? following : null });
+      } });
     }
-    catch (e) { setBoard(previous); setError(e instanceof Error ? e.message : 'Could not move game'); }
+    catch (e) { await refresh(); setError(e instanceof Error ? e.message : 'Could not move game'); }
   }
   function onDragStart(event: DragStartEvent) {
     setMenuFor(null);

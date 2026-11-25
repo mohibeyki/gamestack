@@ -231,6 +231,46 @@ describe('Keyboard, picking and undo', () => {
     expect(screen.queryByText('Moved Hades to Owned')).toBeNull();
   });
 
+  const moves = () => calls.filter(call => call.url.includes('/move')).map(call => JSON.parse(String(call.init?.body)));
+  const moveCelesteToPlaying = async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Hades' });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Celeste' }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Playing' }));
+    await screen.findByText('Moved Celeste to Playing');
+  };
+
+  it('undoes a move back to the original position', async () => {
+    await moveCelesteToPlaying();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(moves()).toHaveLength(2));
+    expect(moves()[0]).toEqual({ target_column_id: 1, before_card_id: null });
+    expect(moves()[1]).toEqual({ target_column_id: 2, before_card_id: 3 }); // Celeste was followed by Zelda
+  });
+
+  it('undoes a later move to the card that followed it, too', async () => {
+    await moveCelesteToPlaying();
+    columns = [columns[0], { ...columns[1], cards: columns[1].cards.filter(item => item.id !== 3) }];
+    fireEvent.click(screen.getByRole('button', { name: 'Move Zelda' }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Playing' }));
+    await screen.findByText('Moved Zelda to Playing');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' })); // this undoes Zelda's move
+    await waitFor(() => expect(moves()).toHaveLength(3));
+    expect(moves()[2].before_card_id).toBe(100); // the card after Zelda in Owned
+  });
+
+  it('reloads the board when a move fails instead of restoring an old copy', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Hades' });
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => url.toString().includes('/move') ? new Response(JSON.stringify({ detail: 'Nope' }), { status: 500 }) : base(url, init));
+    const before = calls.filter(call => call.url === '/api/v1/board').length;
+    fireEvent.click(screen.getByRole('button', { name: 'Move Celeste' }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Playing' }));
+    await waitFor(() => expect(calls.filter(call => call.url === '/api/v1/board').length).toBe(before + 1));
+    expect(await screen.findByText('Nope')).toBeTruthy();
+  });
+
   it('picks a game from the Playlist, else Owned, skipping finished ones', () => {
     const col = (name: string, cards: Card[]): Column => ({ id: name.length, name, position: 1, cards });
     const done = card(3, 'Done', { stores: [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 1, last_played_at: null, perfect: true }] });
@@ -239,12 +279,30 @@ describe('Keyboard, picking and undo', () => {
     expect(pickCandidates([col('Wishlist', [card(1, 'A')])])).toEqual([]);
   });
 
+  it('moves focus into the game dialog, keeps Tab inside and returns focus on close', async () => {
+    render(<App />);
+    const opener = await screen.findByRole('button', { name: 'Hades' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole('dialog', { name: 'Hades' });
+    expect(document.activeElement).toBe(dialog);
+    const buttons = within(dialog).getAllByRole('button');
+    buttons[buttons.length - 1].focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(dialog.contains(document.activeElement) && document.activeElement !== dialog).toBe(true);
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(opener);
+  });
+
   it('opens the pick dialog from the Pick for me button', async () => {
     columns = [{ id: 1, name: 'Playlist', position: 1, cards: [card(1, 'Only One')] }];
     render(<App />);
     await screen.findByRole('button', { name: 'Only One' });
     fireEvent.click(screen.getByRole('button', { name: /Pick for me/ }));
     const dialog = screen.getByRole('dialog', { name: 'What should I play next?' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(within(dialog).getByText('Only One')).toBeTruthy();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Open game' }));
     expect(screen.getByRole('dialog', { name: 'Only One' })).toBeTruthy();

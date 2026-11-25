@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Gamepad2, Plus, Search, Star, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
@@ -10,6 +10,32 @@ export function useEscape(onClose: () => void) {
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
   }, [onClose]);
+}
+
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+// Moves focus into a modal dialog when it opens, keeps Tab inside it and gives focus back to what opened it.
+// Put the returned ref and tabIndex={-1} on the dialog element.
+export function useDialogFocus<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !dialog) return;
+      const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const first = items[0], last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!first || !last) { event.preventDefault(); return; }
+      if (!dialog.contains(active)) { event.preventDefault(); first.focus(); }
+      else if (event.shiftKey && (active === first || active === dialog)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('keydown', onKey); if (opener?.isConnected) opener.focus(); };
+  }, []);
+  return ref;
 }
 
 export function Cover({ game, small = false }: { game: GameSummary; small?: boolean }) {
@@ -51,6 +77,7 @@ export function GameDetail({ card, status, onClose, onSaved }: { card: Card; sta
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEscape(onClose);
+  const dialogRef = useDialogFocus<HTMLElement>();
   async function save() {
     setSaving(true); setError('');
     try { await api.updateCard(card.id, { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null }); await onSaved(); onClose(); }
@@ -64,7 +91,7 @@ export function GameDetail({ card, status, onClose, onSaved }: { card: Card; sta
     card.game.aggregated_rating != null ? `IGDB ${Math.round(card.game.aggregated_rating)}/100` : '',
   ].filter(Boolean);
   const stores = [...new Set(card.stores.map(item => item.platform))];
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal detail-modal" role="dialog" aria-modal="true" aria-label={card.game.name}>
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section ref={dialogRef} tabIndex={-1} className="modal detail-modal" role="dialog" aria-modal="true" aria-label={card.game.name}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="detail-header">
       <Cover game={card.game} />
