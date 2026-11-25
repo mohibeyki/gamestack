@@ -23,7 +23,7 @@ Steam achievements and PlayStation trophies share one shape. `store` is `"steam"
 
 ### `GET /games/{igdb_id}/achievements`
 
-Query: `reveal=1` shows the real name and description of hidden achievements that are still locked (otherwise `"name": "Hidden achievement"` and `"description": null`). `404` for an unknown IGDB game; a game without achievements returns `"stores": []`.
+Query: `reveal=1` shows the real name and description of hidden achievements that are still locked (otherwise `"name": "Hidden achievement"`, `"description": null`, and `icon_url` and `icon_locked_url` are `null` too, so the icon cannot give it away). `404` for an unknown IGDB game; a game without achievements returns `"stores": []`.
 
 ```json
 {
@@ -61,12 +61,12 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 
 ### `GET /achievements/recent?limit=50`
 
-`limit` is 1 to 200 (default 50). Latest unlocks across the profile's library (only items matched to a game), newest first:
+`limit` is 1 to 200 (default 50). Latest unlocks across the profile's library (only items matched to a game), newest first. `game_key` is the list the achievement belongs to (see above); `store`, `game_key` and `id` together identify an unlock, since the same `id` can occur in several lists:
 
 ```json
 {"unlocks": [
   {"igdb_id": 113112, "game_name": "Hades", "cover_url": "//images.igdb.com/.../t_thumb/x.jpg",
-   "store": "steam", "id": "ACH_FIRST_ESCAPE", "name": "Escaped!", "description": "...",
+   "store": "steam", "game_key": "1145360", "id": "ACH_FIRST_ESCAPE", "name": "Escaped!", "description": "...",
    "icon_url": "https://...", "trophy_type": null, "earned_at": "2026-03-01T12:00:00+00:00", "rarity": 42.5}
 ]}
 ```
@@ -87,6 +87,6 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 
 ### How the data is collected
 
-- **Steam**: for a game whose playtime changed since the last check (the same gating as the progress figures, at most 750 games per sync), `GetPlayerAchievements` supplies the unlock state and time. Names, descriptions, icons, hidden flags and global percentages (`GetSchemaForGame/v2`, `GetGlobalAchievementPercentagesForApp/v2`) are cached per app, shared by all profiles and refetched after 30 days; at most 300 apps per sync are fetched (two requests each).
-- **PlayStation**: a trophy list is read (two requests: its definitions and the account's earned state) only when Sony reports different progress than at the last read, at most 150 lists per sync, most recently updated first.
-- A failure never fails a sync: it is listed in `summary.skipped_sources` and retried by the next sync.
+- **Steam**: for a game whose playtime changed since the last check (the same gating as the progress figures, at most 750 games per sync), `GetPlayerAchievements` supplies the unlock state and time. Names, descriptions, icons, hidden flags and global percentages (`GetSchemaForGame/v2`, `GetGlobalAchievementPercentagesForApp/v2`) are cached per app, shared by all profiles and refetched after 30 days; at most 300 apps per sync are fetched (two requests each). Cached definitions that are older than 30 days are also refreshed without a playtime change, for games the profile has achievements in (at most 50 per sync, oldest first), and the stored names, descriptions, icons, hidden flags and rarity of every profile are updated. An app whose definitions cannot be fetched (or come back empty) is skipped for 6 hours after the first failure, doubling per consecutive failure up to 30 days, so it cannot hold up other games.
+- **PlayStation**: a trophy list is read (two requests: its definitions and the account's earned state) only when Sony reports different progress than at the last read, at most 150 lists per sync, most recently updated first. A list that fails is skipped with the same growing delay (6 hours up to 30 days).
+- A failure never fails a sync: it is listed in `summary.skipped_sources` and retried by a later sync (after the delay above for definitions and trophy lists).
