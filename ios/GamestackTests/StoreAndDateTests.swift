@@ -242,6 +242,22 @@ struct LibraryStoreTests {
         #expect(store.actionError == "boom")
     }
 
+    @Test func twoQuickRatingsAreSentInOrder() async throws {
+        let (store, _) = try makeStore()
+        store.install(Board(columns: [Column(id: 1, name: "A", position: 1, cards: [card(1, rating: 2)])], syncing: nil))
+        StubProtocol.requests = []
+        StubProtocol.bodies = []
+        StubProtocol.handler = { _ in (200, #"{"id":1,"notes":"","user_rating":null,"finish_date":null}"#) }
+        store.setRating(cardId: 1, 3)
+        store.setRating(cardId: 1, 4)
+        #expect(store.card(igdbId: 1)?.card.userRating == 4)
+        for _ in 0..<50 where StubProtocol.requests.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(StubProtocol.requests == ["PATCH /api/v1/cards/1", "PATCH /api/v1/cards/1"])
+        #expect(StubProtocol.bodies.map { $0.contains("3") } == [true, false])
+        #expect(StubProtocol.bodies.map { $0.contains("4") } == [false, true])
+        #expect(store.card(igdbId: 1)?.card.userRating == 4)
+    }
+
     @Test func unreachableServerKeepsTheBoardAndShowsTheOfflineBanner() async throws {
         let (store, _) = try makeStore()
         store.install(board)

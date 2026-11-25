@@ -380,55 +380,37 @@ final class LibraryStore {
 
     // MARK: editing cards
 
-    private struct PendingEdit {
-        var token = UUID()
-        var task: Task<Void, Never>?
-        var sendsRating = false, rating: Int?
-        var sendsFinish = false, finish: String?
-        /// The server's values before the first unconfirmed edit, to go back to on failure.
-        var before: (rating: Int?, finish: String?)
-    }
-    private var pending: [Int: PendingEdit] = [:]
+    /// The last rating or finish-date request; the next one waits for it, so they reach the server in order.
+    private var editChain: Task<Void, Never>?
 
-    func setRating(cardId: Int, _ rating: Int?) { edit(cardId) { $0.sendsRating = true; $0.rating = rating } }
-    func setFinishDate(cardId: Int, _ day: String?) { edit(cardId) { $0.sendsFinish = true; $0.finish = day } }
+    func setRating(cardId: Int, _ rating: Int?) { edit(cardId, rating: .some(rating)) }
+    func setFinishDate(cardId: Int, _ day: String?) { edit(cardId, finishDate: .some(day)) }
 
-    /// Applies the change to the board right away and sends it; a newer edit of the same card cancels the
-    /// previous request (and carries its fields), and a failure restores the values from before.
-    private func edit(_ id: Int, _ change: (inout PendingEdit) -> Void) {
+    /// Changes the card on the board right away and sends the change after any earlier one. A failure puts this
+    /// call's own previous values back, unless a newer edit has changed them since, and reports the error.
+    private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil) {
         guard let api = app.api, let current = card(id: id) else { return }
-        var edit = pending[id] ?? PendingEdit(before: (current.userRating, current.finishDate))
-        edit.task?.cancel()
-        edit.token = UUID()
-        change(&edit)
+        let before = (rating: current.userRating, finishDate: current.finishDate)
         modify(id) {
-            if edit.sendsRating { $0.userRating = edit.rating }
-            if edit.sendsFinish { $0.finishDate = edit.finish }
+            if let rating { $0.userRating = rating }
+            if let finishDate { $0.finishDate = finishDate }
         }
-        let token = edit.token
-        let snapshot = edit
-        edit.task = Task { [weak self] in
+        let previous = editChain
+        editChain = Task { [weak self] in
+            await previous?.value
             do {
-                let result = try await api.updateCard(
-                    id: id,
-                    userRating: snapshot.sendsRating ? .some(snapshot.rating) : nil,
-                    finishDate: snapshot.sendsFinish ? .some(snapshot.finish) : nil)
-                guard let self, self.pending[id]?.token == token else { return }
-                self.pending[id] = nil
-                self.apply(result)
+                _ = try await api.updateCard(id: id, userRating: rating, finishDate: finishDate)
             } catch is CancellationError {
             } catch {
-                guard let self, self.pending[id]?.token == token else { return }
-                self.pending[id] = nil
-                self.app.handle(error)
-                self.modify(id) {
-                    if snapshot.sendsRating { $0.userRating = snapshot.before.rating }
-                    if snapshot.sendsFinish { $0.finishDate = snapshot.before.finish }
+                guard let self else { return }
+                app.handle(error)
+                modify(id) {
+                    if let rating, $0.userRating == rating { $0.userRating = before.rating }
+                    if let finishDate, $0.finishDate == finishDate { $0.finishDate = before.finishDate }
                 }
-                self.actionError = error.userMessage
+                actionError = error.userMessage
             }
         }
-        pending[id] = edit
     }
 
     private func modify(_ id: Int, _ change: (inout Card) -> Void) {
@@ -439,17 +421,9 @@ final class LibraryStore {
         self.board = board
     }
 
-    /// Reflects a server answer for a card on the board. Rating and finish date are left alone while an
-    /// edit of them is still on its way.
+    /// Reflects a saved note on the board.
     func apply(_ update: CardUpdateResult) {
-        let editing = pending[update.id] != nil
-        modify(update.id) {
-            $0.notes = update.notes
-            if !editing {
-                $0.userRating = update.userRating
-                $0.finishDate = update.finishDate
-            }
-        }
+        modify(update.id) { $0.notes = update.notes }
     }
 
     /// Saves notes; false (and `actionError` set) when the server refused.
@@ -514,8 +488,8 @@ final class LibraryStore {
     // MARK: reset
 
     func reset() {
-        for edit in pending.values { edit.task?.cancel() }
-        pending = [:]
+        editChain?.cancel()
+        editChain = nil
         board = nil
         phase = .idle
         integrations = nil
