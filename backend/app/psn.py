@@ -21,7 +21,7 @@ from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from . import activity
-from .achievements import delete_item, replace_achievements
+from .achievements import replace_achievements
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .igdb import (
@@ -34,8 +34,8 @@ from .igdb import (
     search_games,
 )
 from .integrations import credentials_for, psn_status, save_credentials
-from .models import Achievement, IGDBGame, PSNLibraryItem, SyncRun, utcnow
-from .runs import claim_run, heartbeat
+from .models import Achievement, IGDBGame, PSNLibraryItem, utcnow
+from .runs import count_rows, remove_absent, run_job
 from .steam import match_exact_title
 from .util import clip, from_timestamp, https_url, split_list
 
@@ -1066,126 +1066,109 @@ def _match_rows(
 
 
 def run_sync(db: Session, run_id: int) -> None:
-    run = claim_run(db, run_id)
-    if not run:
-        return
-    profile_id = run.profile_id
-    beat = heartbeat(db, run_id)
-    counts: dict[str, Any] = {
-        "psn_items": 0,
-        "purchased_items": 0,
-        "played_items": 0,
-        "trophy_titles": 0,
-        "linked_trophies": 0,
-        "already_matched": 0,
-        "matched_by_store_id": 0,
-        "matched_by_platform_search": 0,
-        "matched_by_title": 0,
-        "igdb_lookup_errors": 0,
-        "unmatched": 0,
-        "ps_plus_unplayed": 0,
-        "removed": 0,
-        "achievements_checked": 0,
-        "achievements_failed": 0,
+    defaults = dict.fromkeys(
+        (
+            "psn_items",
+            "purchased_items",
+            "played_items",
+            "trophy_titles",
+            "linked_trophies",
+            "already_matched",
+            "matched_by_store_id",
+            "matched_by_platform_search",
+            "matched_by_title",
+            "igdb_lookup_errors",
+            "unmatched",
+            "ps_plus_unplayed",
+            "removed",
+            "achievements_checked",
+            "achievements_failed",
+        ),
+        0,
+    )
+    run_job(db, run_id, (IGDBError, PSNError), defaults, lambda *args: _sync(db, *args))
+
+
+def _sync(
+    db: Session,
+    profile_id: int,
+    counts: dict[str, Any],
+    skipped: list[dict[str, str]],
+    beat: Callable[[], None],
+) -> dict[str, Any]:
+    token = _access_token(db, profile_id)
+    failed: set[str] = set()
+    errors: list[PSNError] = []
+
+    def optional(source: str, fetch):
+        try:
+            return fetch()
+        except PSNError as exc:
+            if str(exc) == EXPIRED:
+                raise
+            failed.add(source)
+            errors.append(exc)
+            skipped.append({"source": source, "error": str(exc)})
+            logger.warning("PSN %s list skipped: %s", source, exc)
+            return []
+
+    played = optional("played", lambda: fetch_played(token))
+    beat()
+    purchased = optional("purchased", lambda: fetch_purchased(token))
+    beat()
+    trophies = optional("trophies", lambda: fetch_trophy_titles(token))
+    beat()
+    if failed >= set(SOURCES):
+        raise errors[0]
+    counts.update(played_items=len(played), purchased_items=len(purchased), trophy_titles=len(trophies))
+
+    merged = merge_titles(played, purchased)
+    existing = {
+        row.title_id: row
+        for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
     }
-    skipped: list[dict[str, str]] = []
-    try:
-        token = _access_token(db, profile_id)
-        failed: set[str] = set()
-        errors: list[PSNError] = []
+    if trophies:
+        # Title id -> trophy list links are cached on the rows; only ask Sony about new title ids.
+        known: dict[str, list[str]] = {}
+        for row in existing.values():
+            known.update((row.raw_data or {}).get("trophy_links") or {})
+        unknown = sorted({tid for entry in merged.values() for tid in entry["title_ids"]} - set(known))
+        fresh = optional("trophy_links", lambda: fetch_trophy_links(token, unknown)) if unknown else {}
+        failed.discard("trophy_links")
+        links = {**known, **(fresh or {})}
+        counts["linked_trophies"] = attach_trophies(merged, trophies, links)
+        for entry in merged.values():
+            entry["trophy_links"] = {tid: links[tid] for tid in entry["title_ids"] if tid in links}
 
-        def optional(source: str, fetch):
-            try:
-                return fetch()
-            except PSNError as exc:
-                if str(exc) == EXPIRED:
-                    raise
-                failed.add(source)
-                errors.append(exc)
-                skipped.append({"source": source, "error": str(exc)})
-                logger.warning("PSN %s list skipped: %s", source, exc)
-                return []
+    # Only reconcile once every list that answered has been validated.
+    _store_rows(db, profile_id, merged, failed)
+    for key, entry in merged.items():
+        if entry.get("trophy_links"):
+            row = db.get(PSNLibraryItem, (profile_id, key))
+            row.raw_data = {**(row.raw_data or {}), "trophy_links": entry["trophy_links"]}
+    counts["psn_items"] = len(merged)
+    db.commit()
 
-        played = optional("played", lambda: fetch_played(token))
-        beat()
-        purchased = optional("purchased", lambda: fetch_purchased(token))
-        beat()
-        trophies = optional("trophies", lambda: fetch_trophy_titles(token))
-        beat()
-        if failed >= set(SOURCES):
-            raise errors[0]
-        counts.update(played_items=len(played), purchased_items=len(purchased), trophy_titles=len(trophies))
+    if "trophies" not in failed:
+        reason = _sync_trophy_details(db, profile_id, token, merged, counts, beat)
+        if reason:
+            skipped.append({"source": "trophy details", "error": reason})
 
-        merged = merge_titles(played, purchased)
-        existing = {
-            row.title_id: row
-            for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
-        }
-        if trophies:
-            # Title id -> trophy list links are cached on the rows; only ask Sony about new title ids.
-            known: dict[str, list[str]] = {}
-            for row in existing.values():
-                known.update((row.raw_data or {}).get("trophy_links") or {})
-            unknown = sorted({tid for entry in merged.values() for tid in entry["title_ids"]} - set(known))
-            fresh = optional("trophy_links", lambda: fetch_trophy_links(token, unknown)) if unknown else {}
-            failed.discard("trophy_links")
-            links = {**known, **(fresh or {})}
-            counts["linked_trophies"] = attach_trophies(merged, trophies, links)
-            for entry in merged.values():
-                entry["trophy_links"] = {tid: links[tid] for tid in entry["title_ids"] if tid in links}
+    rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
+    current = [row for row in rows if row.title_id in merged]
+    counts["already_matched"] = sum(1 for row in current if row.igdb_id is not None)
+    _match_rows(db, profile_id, current, counts, beat)
 
-        # Only reconcile once every list that answered has been validated.
-        _store_rows(db, profile_id, merged, failed)
-        for key, entry in merged.items():
-            if entry.get("trophy_links"):
-                row = db.get(PSNLibraryItem, (profile_id, key))
-                row.raw_data = {**(row.raw_data or {}), "trophy_links": entry["trophy_links"]}
-        counts["psn_items"] = len(merged)
-        db.commit()
-
-        if "trophies" not in failed:
-            reason = _sync_trophy_details(db, profile_id, token, merged, counts, beat)
-            if reason:
-                skipped.append({"source": "trophy details", "error": reason})
-
-        rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
-        current = [row for row in rows if row.title_id in merged]
-        counts["already_matched"] = sum(1 for row in current if row.igdb_id is not None)
-        _match_rows(db, profile_id, current, counts, beat)
-
-        # Remove items that every list which answered no longer has. An item known only from a list that
-        # failed this time stays. A verified IGDB game/card always survives.
-        for row in rows:
-            if row.title_id not in merged and not (_sources_of(row) & failed):
-                delete_item(db, profile_id, "psn", row.title_id)
-                db.delete(row)
-                counts["removed"] += 1
-        db.commit()
-        counts["unmatched"] = len(
-            db.scalars(
-                select(PSNLibraryItem.title_id).where(PSNLibraryItem.profile_id == profile_id, listed_unmatched())
-            ).all()
-        )
-        counts["other_items"] = len(
-            db.scalars(
-                select(PSNLibraryItem.title_id).where(
-                    PSNLibraryItem.profile_id == profile_id, PSNLibraryItem.app_type == "other"
-                )
-            ).all()
-        )
-        run.status = "completed"
-        run.summary = {**counts, "psn_reported_count": counts["played_items"], "skipped_sources": skipped}
-        run.finished_at = utcnow()
-        db.commit()
-    except Exception as exc:
-        logger.exception("PSN sync run %s failed", run_id)
-        db.rollback()
-        run = db.get(SyncRun, run_id)
-        if run:
-            run.status = "failed"
-            run.error_message = (
-                str(exc) if isinstance(exc, (IGDBError, PSNError)) else "Sync failed unexpectedly; check server logs."
-            )
-            run.summary = {**counts, "skipped_sources": skipped}
-            run.finished_at = utcnow()
-            db.commit()
+    # Remove items that every list which answered no longer has. An item known only from a list that
+    # failed this time stays. A verified IGDB game/card always survives.
+    counts["removed"] = remove_absent(
+        db,
+        profile_id,
+        "psn",
+        "title_id",
+        rows,
+        lambda row: row.title_id not in merged and not (_sources_of(row) & failed),
+    )
+    counts["unmatched"] = count_rows(db, PSNLibraryItem, profile_id, listed_unmatched())
+    counts["other_items"] = count_rows(db, PSNLibraryItem, profile_id, PSNLibraryItem.app_type == "other")
+    return {"psn_reported_count": counts["played_items"]}

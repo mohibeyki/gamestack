@@ -35,10 +35,9 @@ from .models import (
     SteamLibraryItem,
     SteamSchemaFailure,
     SteamWishlistItem,
-    SyncRun,
     utcnow,
 )
-from .runs import claim_run, heartbeat
+from .runs import count_rows, remove_absent, run_job, unmatched_games
 from .util import clip, from_timestamp
 
 logger = logging.getLogger(__name__)
@@ -658,137 +657,110 @@ def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDB
 
 
 def run_sync(db: Session, run_id: int) -> None:
-    run = claim_run(db, run_id)
-    if not run:
-        return
-    profile_id = run.profile_id
-    beat = heartbeat(db, run_id)
-    counts = {
-        "steam_items": 0,
-        "already_matched": 0,
-        "matched_by_app_id": 0,
-        "matched_by_title": 0,
-        "igdb_lookup_errors": 0,
-        "unmatched": 0,
-        "removed": 0,
-        "achievements_checked": 0,
-        "achievements_failed": 0,
-        "achievement_details_failed": 0,
+    defaults = dict.fromkeys(
+        (
+            "steam_items",
+            "already_matched",
+            "matched_by_app_id",
+            "matched_by_title",
+            "igdb_lookup_errors",
+            "unmatched",
+            "removed",
+            "achievements_checked",
+            "achievements_failed",
+            "achievement_details_failed",
+        ),
+        0,
+    )
+    run_job(db, run_id, (IGDBError, SteamError), defaults, lambda *args: _sync(db, *args))
+
+
+def _sync(
+    db: Session,
+    profile_id: int,
+    counts: dict[str, Any],
+    skipped: list[dict[str, str]],
+    beat: Callable[[], None],
+) -> dict[str, Any]:
+    creds = credentials_for(db, profile_id, "steam")
+    if not creds.get("api_key") or not creds.get("steam_id"):
+        raise SteamError("Steam credentials are not configured")
+    apps, reported_count = _fetch_owned(creds)
+    # Only reconcile deletions once the complete response has been validated.
+    current = _store_source_rows(db, profile_id, apps)
+    counts["steam_items"] = len(current)
+    db.commit()
+
+    # Before matching, so a newly matched game with every achievement can go to Completed.
+    reason = _sync_achievements(db, profile_id, creds, counts, beat)
+    if reason:
+        skipped.append({"source": "achievements", "error": reason})
+    elif counts["achievement_details_failed"]:
+        skipped.append(
+            {"source": "achievement details", "error": "Steam did not return some achievement names and icons"}
+        )
+
+    existing_rows = {
+        row.app_id: row
+        for row in db.scalars(select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id)).all()
     }
-    skipped: list[dict[str, str]] = []
-    try:
-        creds = credentials_for(db, profile_id, "steam")
-        if not creds.get("api_key") or not creds.get("steam_id"):
-            raise SteamError("Steam credentials are not configured")
-        apps, reported_count = _fetch_owned(creds)
-        # Only reconcile deletions once the complete response has been validated.
-        current = _store_source_rows(db, profile_id, apps)
-        counts["steam_items"] = len(current)
+    app_ids = list(current)
+    counts["already_matched"] = sum(
+        1 for app_id in app_ids if existing_rows.get(app_id) and existing_rows[app_id].igdb_id is not None
+    )
+    pending_ids = [
+        app_id
+        for app_id in app_ids
+        if existing_rows.get(app_id)
+        and existing_rows[app_id].igdb_id is None
+        and existing_rows[app_id].app_type != "other"
+    ]
+    direct = external_game_map(db, profile_id, pending_ids, EXTERNAL_STEAM) if pending_ids else {}
+    all_igdb_ids = sorted(set(direct.values()))
+    records = get_games_by_ids(db, profile_id, all_igdb_ids) if all_igdb_ids else []
+    saved = upsert_igdb_games(db, records) if records else []
+    if saved:
+        refresh_time_to_beat(db, profile_id, [item.igdb_id for item in saved])
+    models_by_id = {item.igdb_id: item for item in saved}
+    for app_id, igdb_id in direct.items():
+        row = existing_rows.get(app_id)
+        game = models_by_id.get(igdb_id)
+        if row and game:
+            _attach_game(db, profile_id, row, game, "steam_app_id")
+            counts["matched_by_app_id"] += 1
+    db.commit()
+
+    # Exact normalized-title matching is conservative; ambiguous results remain for manual review.
+    for app_id in pending_ids:
+        beat()
+        row = existing_rows.get(app_id)
+        if not row or row.igdb_id or row.app_type == "other":
+            continue
+        try:
+            game = match_exact_title(db, profile_id, row.source_title)
+        except IGDBError:
+            # Keep the source row for a future retry; don't invalidate an otherwise successful Steam fetch.
+            counts["igdb_lookup_errors"] += 1
+            continue
+        if game:
+            _attach_game(db, profile_id, row, game, "exact_title")
+            counts["matched_by_title"] += 1
+        else:
+            counts["unmatched"] += 1
         db.commit()
 
-        # Before matching, so a newly matched game with every achievement can go to Completed.
-        reason = _sync_achievements(db, profile_id, creds, counts, beat)
-        if reason:
-            skipped.append({"source": "achievements", "error": reason})
-        elif counts["achievement_details_failed"]:
-            skipped.append(
-                {"source": "achievement details", "error": "Steam did not return some achievement names and icons"}
-            )
-
-        existing_rows = {
-            row.app_id: row
-            for row in db.scalars(select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id)).all()
-        }
-        app_ids = list(current)
-        counts["already_matched"] = sum(
-            1 for app_id in app_ids if existing_rows.get(app_id) and existing_rows[app_id].igdb_id is not None
-        )
-        pending_ids = [
-            app_id
-            for app_id in app_ids
-            if existing_rows.get(app_id)
-            and existing_rows[app_id].igdb_id is None
-            and existing_rows[app_id].app_type != "other"
-        ]
-        direct = external_game_map(db, profile_id, pending_ids, EXTERNAL_STEAM) if pending_ids else {}
-        all_igdb_ids = sorted(set(direct.values()))
-        records = get_games_by_ids(db, profile_id, all_igdb_ids) if all_igdb_ids else []
-        saved = upsert_igdb_games(db, records) if records else []
-        if saved:
-            refresh_time_to_beat(db, profile_id, [item.igdb_id for item in saved])
-        models_by_id = {item.igdb_id: item for item in saved}
-        for app_id, igdb_id in direct.items():
-            row = existing_rows.get(app_id)
-            game = models_by_id.get(igdb_id)
-            if row and game:
-                _attach_game(db, profile_id, row, game, "steam_app_id")
-                counts["matched_by_app_id"] += 1
-        db.commit()
-
-        # Exact normalized-title matching is conservative; ambiguous results remain for manual review.
-        for app_id in pending_ids:
-            beat()
-            row = existing_rows.get(app_id)
-            if not row or row.igdb_id or row.app_type == "other":
-                continue
-            try:
-                game = match_exact_title(db, profile_id, row.source_title)
-            except IGDBError:
-                # Keep the source row for a future retry; don't invalidate an otherwise successful Steam fetch.
-                counts["igdb_lookup_errors"] += 1
-                continue
-            if game:
-                _attach_game(db, profile_id, row, game, "exact_title")
-                counts["matched_by_title"] += 1
-            else:
-                counts["unmatched"] += 1
-            db.commit()
-
-        # Remove only items absent from a complete response. A verified IGDB game/card survives.
-        for app_id, row in existing_rows.items():
-            if app_id not in current:
-                delete_item(db, profile_id, "steam", app_id)
-                db.delete(row)
-                counts["removed"] += 1
-        db.commit()
-        counts["unmatched"] = len(
-            db.scalars(
-                select(SteamLibraryItem.app_id).where(
-                    SteamLibraryItem.profile_id == profile_id,
-                    SteamLibraryItem.igdb_id.is_(None),
-                    SteamLibraryItem.app_type.in_(["game", "dlc"]),
-                )
-            ).all()
-        )
-        counts["other_items"] = len(
-            db.scalars(
-                select(SteamLibraryItem.app_id).where(
-                    SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.app_type == "other"
-                )
-            ).all()
-        )
-        if creds.get("import_wishlist", True):
-            beat()
-            try:
-                sync_wishlist(db, profile_id, creds, set(current), counts, skipped, beat)
-            except (SteamError, IGDBError) as exc:
-                db.rollback()
-                logger.warning("Steam wishlist skipped: %s", exc)
-                skipped.append({"source": "wishlist", "error": str(exc)})
-        run = db.get(SyncRun, run_id)
-        run.status = "completed"
-        run.summary = {**counts, "steam_reported_count": reported_count, "skipped_sources": skipped}
-        run.finished_at = utcnow()
-        db.commit()
-    except Exception as exc:
-        logger.exception("Steam sync run %s failed", run_id)
-        db.rollback()
-        run = db.get(SyncRun, run_id)
-        if run:
-            run.status = "failed"
-            run.error_message = (
-                str(exc) if isinstance(exc, (IGDBError, SteamError)) else "Sync failed unexpectedly; check server logs."
-            )
-            run.summary = {**counts, "skipped_sources": skipped}
-            run.finished_at = utcnow()
-            db.commit()
+    # Remove only items absent from a complete response.
+    counts["removed"] = remove_absent(
+        db, profile_id, "steam", "app_id", existing_rows.values(), lambda row: row.app_id not in current
+    )
+    counts["unmatched"] = count_rows(db, SteamLibraryItem, profile_id, unmatched_games(SteamLibraryItem))
+    counts["other_items"] = count_rows(db, SteamLibraryItem, profile_id, SteamLibraryItem.app_type == "other")
+    if creds.get("import_wishlist", True):
+        beat()
+        try:
+            sync_wishlist(db, profile_id, creds, set(current), counts, skipped, beat)
+        except (SteamError, IGDBError) as exc:
+            db.rollback()
+            logger.warning("Steam wishlist skipped: %s", exc)
+            skipped.append({"source": "wishlist", "error": str(exc)})
+    return {"steam_reported_count": reported_count}

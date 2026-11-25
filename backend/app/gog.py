@@ -30,9 +30,9 @@ from .igdb import (
     external_game_map,
 )
 from .integrations import GOG_CLIENT_ID, credentials_for, gog_redirect_uri, gog_status, save_credentials
-from .models import GOGLibraryItem, IGDBGame, SyncRun, utcnow
+from .models import GOGLibraryItem, IGDBGame, utcnow
 from .psn import title_variants
-from .runs import claim_run, heartbeat
+from .runs import count_rows, remove_absent, run_job, unmatched_games
 from .steam import match_exact_title
 from .util import https_url
 
@@ -360,79 +360,50 @@ def _match_rows(
 
 
 def run_sync(db: Session, run_id: int) -> None:
-    run = claim_run(db, run_id)
-    if not run:
-        return
-    profile_id = run.profile_id
-    beat = heartbeat(db, run_id)
-    counts: dict[str, Any] = {
-        "gog_items": 0,
-        "already_matched": 0,
-        "matched_by_gog_id": 0,
-        "matched_by_title": 0,
-        "igdb_lookup_errors": 0,
-        "unmatched": 0,
-        "removed": 0,
-    }
+    defaults = dict.fromkeys(
+        (
+            "gog_items",
+            "already_matched",
+            "matched_by_gog_id",
+            "matched_by_title",
+            "igdb_lookup_errors",
+            "unmatched",
+            "removed",
+        ),
+        0,
+    )
+    run_job(db, run_id, (IGDBError, GOGError), defaults, lambda *args: _sync(db, *args))
+
+
+def _sync(
+    db: Session,
+    profile_id: int,
+    counts: dict[str, Any],
+    _skipped: list[dict[str, str]],
+    beat: Callable[[], None],
+) -> dict[str, Any]:
+    token = _access_token(db, profile_id)
     try:
-        token = _access_token(db, profile_id)
-        try:
-            products, reported_count = fetch_owned(token)
-        except GOGAuthError:
-            latest = credentials_for(db, profile_id, "gog")
-            if latest.get("access_token") == token:  # not already replaced by a concurrent refresh
-                _flag_reconnect(db, profile_id, latest)
-            raise
-        # Only reconcile once the complete list has been received and validated.
-        current = _store_rows(db, profile_id, products)
-        counts["gog_items"] = len(current)
-        db.commit()
+        products, reported_count = fetch_owned(token)
+    except GOGAuthError:
+        latest = credentials_for(db, profile_id, "gog")
+        if latest.get("access_token") == token:  # not already replaced by a concurrent refresh
+            _flag_reconnect(db, profile_id, latest)
+        raise
+    # Only reconcile once the complete list has been received and validated.
+    current = _store_rows(db, profile_id, products)
+    counts["gog_items"] = len(current)
+    db.commit()
 
-        rows = db.scalars(select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile_id)).all()
-        present = [row for row in rows if row.product_id in current]
-        counts["already_matched"] = sum(1 for row in present if row.igdb_id is not None)
-        _match_rows(db, profile_id, present, counts, beat)
+    rows = db.scalars(select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile_id)).all()
+    present = [row for row in rows if row.product_id in current]
+    counts["already_matched"] = sum(1 for row in present if row.igdb_id is not None)
+    _match_rows(db, profile_id, present, counts, beat)
 
-        # Remove items absent from a complete response. A verified IGDB game/card survives.
-        for row in rows:
-            if row.product_id not in current:
-                db.delete(row)
-                counts["removed"] += 1
-        db.commit()
-        counts["unmatched"] = len(
-            db.scalars(
-                select(GOGLibraryItem.product_id).where(
-                    GOGLibraryItem.profile_id == profile_id,
-                    GOGLibraryItem.igdb_id.is_(None),
-                    GOGLibraryItem.app_type.in_(["game", "dlc"]),
-                )
-            ).all()
-        )
-        counts["other_items"] = len(
-            db.scalars(
-                select(GOGLibraryItem.product_id).where(
-                    GOGLibraryItem.profile_id == profile_id, GOGLibraryItem.app_type == "other"
-                )
-            ).all()
-        )
-        run.status = "completed"
-        run.summary = {
-            **counts,
-            "gog_reported_count": reported_count,
-            "gog_unique_count": len(current),
-            "skipped_sources": [],
-        }
-        run.finished_at = utcnow()
-        db.commit()
-    except Exception as exc:
-        logger.exception("GOG sync run %s failed", run_id)
-        db.rollback()
-        run = db.get(SyncRun, run_id)
-        if run:
-            run.status = "failed"
-            run.error_message = (
-                str(exc) if isinstance(exc, (IGDBError, GOGError)) else "Sync failed unexpectedly; check server logs."
-            )
-            run.summary = {**counts, "skipped_sources": []}
-            run.finished_at = utcnow()
-            db.commit()
+    # Remove items absent from a complete response. A verified IGDB game/card survives.
+    counts["removed"] = remove_absent(
+        db, profile_id, "gog", "product_id", rows, lambda row: row.product_id not in current
+    )
+    counts["unmatched"] = count_rows(db, GOGLibraryItem, profile_id, unmatched_games(GOGLibraryItem))
+    counts["other_items"] = count_rows(db, GOGLibraryItem, profile_id, GOGLibraryItem.app_type == "other")
+    return {"gog_reported_count": reported_count, "gog_unique_count": len(current)}

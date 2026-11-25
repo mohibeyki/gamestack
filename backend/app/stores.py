@@ -7,11 +7,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from . import gog, psn, steam
 from .models import GOGLibraryItem, PSNLibraryItem, SteamLibraryItem, iso_utc
+from .runs import unmatched_games
 from .util import split_list
 
 
@@ -32,10 +32,6 @@ class Store:
     @property
     def item_label(self) -> str:
         return f"{self.label} library item"
-
-
-def _game_or_dlc_without_match(model: Any) -> Callable[[], Any]:
-    return lambda: and_(model.igdb_id.is_(None), model.app_type.in_(["game", "dlc"]))
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -192,7 +188,7 @@ STORES = (
         SteamLibraryItem,
         "app_id",
         steam.run_sync,
-        _game_or_dlc_without_match(SteamLibraryItem),
+        lambda: unmatched_games(SteamLibraryItem),
         _steam_item_out,
         _steam_unmatched_out,
         _steam_board_out,
@@ -217,7 +213,7 @@ STORES = (
         GOGLibraryItem,
         "product_id",
         gog.run_sync,
-        _game_or_dlc_without_match(GOGLibraryItem),
+        lambda: unmatched_games(GOGLibraryItem),
         _gog_item_out,
         _gog_item_out,
         _gog_board_out,

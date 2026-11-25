@@ -183,9 +183,7 @@ def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(sessio
                 2,
             ),
         )
-        monkeypatch.setattr(
-            steam, "external_game_map", lambda *_: {"new-app": 701, "same-game-other-source": 701}
-        )
+        monkeypatch.setattr(steam, "external_game_map", lambda *_: {"new-app": 701, "same-game-other-source": 701})
         monkeypatch.setattr(steam, "get_games_by_ids", lambda *_: [{"id": 701, "name": "New Game", "game_type": 0}])
         steam.run_sync(db, run_id)
 

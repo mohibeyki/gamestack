@@ -150,9 +150,7 @@ def window_start(days: int, now: datetime) -> datetime:
     return datetime.combine(today - timedelta(days=days - 1), time.min, tzinfo=timezone.utc)
 
 
-def gains(
-    db: Session, profile_id: int, start: datetime, end: datetime | None = None, now: datetime | None = None
-):
+def gains(db: Session, profile_id: int, start: datetime, end: datetime | None = None, now: datetime | None = None):
     """(snapshot, minutes gained, igdb_id or None) for every increase captured from `start` (until `end`, when given,
     exclusive) and not after `now`, oldest first. Increases are measured against each item's high-water mark before
     `start`. Games the profile removed from its library are left out."""

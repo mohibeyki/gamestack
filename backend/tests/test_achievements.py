@@ -124,7 +124,9 @@ def define(f, app="10"):
 def steam_sync(factory, pid, owned, monkeypatch, igdb=None):
     igdb = igdb or {}
     monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, len(owned)))
-    monkeypatch.setattr(steam, "external_game_map", lambda _db, _p, ids, _source: {a: igdb[a] for a in ids if a in igdb})
+    monkeypatch.setattr(
+        steam, "external_game_map", lambda _db, _p, ids, _source: {a: igdb[a] for a in ids if a in igdb}
+    )
     monkeypatch.setattr(
         steam,
         "get_games_by_ids",
