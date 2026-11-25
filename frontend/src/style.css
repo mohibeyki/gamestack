@@ -217,7 +217,10 @@ input::placeholder, textarea::placeholder { color: #778298; }
 @media (max-width: 520px) {
   .brand-name, .badge-name { display: none; }
   .app-header { gap: 8px; padding: 10px 12px; }
-  .profile-switch { gap: 6px; padding: 6px; }
+  .app-header nav { flex: 1; min-width: 0; margin-left: 0; overflow-x: auto; scrollbar-width: none; }
+  .app-header nav a { flex: none; padding: 8px 8px; }
+  .profile-switch { flex: none; gap: 6px; padding: 5px; border-radius: 99px; }
+  .profile-switch > svg { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
