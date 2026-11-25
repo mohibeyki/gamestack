@@ -10,6 +10,12 @@ export function formatPlaytime(minutes: number): string {
   return hours < 10 ? `${hours.toFixed(1)} h` : `${Math.round(hours).toLocaleString()} h`;
 }
 
+// Backlog = games outside Finished, Completed, Gave up and Not gonna bother (and without a finish date).
+export function backlogNote(backlog: { games: number; unknown: number }): string {
+  const known = `To beat ${backlog.games} game${backlog.games === 1 ? '' : 's'} not finished`;
+  return backlog.unknown > 0 ? `${known}; ${backlog.unknown} without an estimate` : known;
+}
+
 function Tile({ label, value, note }: { label: string; value: string; note: string }) {
   return <div className="stats-tile"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>;
 }
@@ -46,6 +52,7 @@ export function StatsView({ stats }: { stats: Stats }) {
       <Tile label="Games" value={String(stats.game_count)} note="In your library" />
       <Tile label="Playtime" value={formatPlaytime(playtime.total_minutes)} note={`Across ${playtime.played_games} played game${playtime.played_games === 1 ? '' : 's'}`} />
       <Tile label="Finished" value={String(stats.finished_count)} note="Finished or completed" />
+      {stats.backlog && <Tile label="Backlog hours" value={formatPlaytime(stats.backlog.hours * 60)} note={backlogNote(stats.backlog)} />}
       <Tile label="Platinum / 100%" value={String(stats.perfect_count)} note="Every trophy or achievement" />
       <Tile label="Average rating" value={ratings.average == null ? '—' : `${ratings.average.toFixed(1)} / 5`} note={`${ratings.rated} rated`} />
     </div>

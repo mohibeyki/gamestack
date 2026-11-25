@@ -133,3 +133,6 @@
 /* Phones: keep the move button from covering the status label, and give pinned labels room. */
 @media (hover: none) { .tile-status { max-width: calc(100% - 16px); top: auto; bottom: 8px; left: 8px; } .tile-rating { bottom: auto; top: 44px; right: 8px; } .tile-badges { top: 8px; } .is-compact .tile-badges { top: 8px; } }
 @media (max-width: 820px) { .library-head { flex-wrap: wrap; } .recent-item { width: 210px; } }
+.tile-beat { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick-short { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; color: var(--muted); font-size: 13px; }
+.pick-beat { display: block; }

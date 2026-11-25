@@ -1,3 +1,5 @@
+// IGDB time to beat in hours; the whole object is null when IGDB has no figure, single fields can be null too.
+export type TimeToBeat = { hastily: number | null; normally: number | null; completely: number | null; count: number | null };
 export type GameSummary = {
   igdb_id: number;
   name: string;
@@ -5,6 +7,7 @@ export type GameSummary = {
   cover_url?: string | null;
   aggregated_rating?: number | null;
   release_date?: string | null;
+  time_to_beat?: TimeToBeat | null;
 };
 
 export type DLC = GameSummary;
@@ -49,6 +52,8 @@ export type Stats = {
   store_counts: { steam: number; playstation: number; gog: number };
   finished_count: number;
   perfect_count: number;
+  // Estimated hours to beat everything not finished or closed; `unknown` games have no estimate yet.
+  backlog?: { hours: number; games: number; unknown: number };
   ratings: { average: number | null; rated: number; unrated: number; distribution: { stars: number; count: number }[] };
   finished_by_year: { year: number; count: number }[];
   achievements: AchievementStats;

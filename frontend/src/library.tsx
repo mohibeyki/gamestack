@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Dices, Gamepad2, Layers
 import { Link } from 'react-router-dom';
 import { api, Board, Card, Column, IntegrationStatuses } from './api';
 import { AddGameModal, GameDetail, useDialogFocus, useEscape } from './game';
+import { beatHours, isShort, SHORT_HOURS, timeToBeatText } from './timetobeat';
 import './library.css';
 
 const ALL = 'all';
@@ -11,8 +12,8 @@ const PAGE_SIZE = 60;
 const SYNC_POLL_MS = 4000;
 const STORE_NAMES: Record<string, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG' };
 
-type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating';
-type FilterKey = 'unplayed' | 'steam' | 'psn' | 'gog' | 'platinum' | 'rated' | 'dlc';
+type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating' | 'beat';
+type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'platinum' | 'rated' | 'dlc';
 const SORTS: { key: SortKey; label: string }[] = [
   { key: 'manual', label: 'My order' },
   { key: 'title', label: 'Title A–Z' },
@@ -20,8 +21,10 @@ const SORTS: { key: SortKey; label: string }[] = [
   { key: 'recent', label: 'Recently played' },
   { key: 'release', label: 'Newest release' },
   { key: 'rating', label: 'My rating' },
+  { key: 'beat', label: 'Shortest to beat' },
 ];
 const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[] = [
+  { key: 'short', label: `Short (< ${SHORT_HOURS} h)`, test: card => isShort(card.game) }, // unknown time to beat is not short
   { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 }, // unknown playtime is not unplayed
   { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
   { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
@@ -97,6 +100,7 @@ function sortEntries(entries: Entry[], sort: SortKey): Entry[] {
     recent: (a, b) => lastPlayed(b.card) - lastPlayed(a.card),
     release: (a, b) => (b.card.game.release_date ?? '').localeCompare(a.card.game.release_date ?? ''),
     rating: (a, b) => (b.card.user_rating ?? -1) - (a.card.user_rating ?? -1),
+    beat: (a, b) => (beatHours(a.card.game) ?? Infinity) - (beatHours(b.card.game) ?? Infinity) || a.card.game.name.localeCompare(b.card.game.name), // unknown last
   };
   return sort === 'manual' ? entries : [...entries].sort(by[sort]);
 }
@@ -131,6 +135,7 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
   const trophies = trophyProgress(card);
   const hue = hueOf(card.game.name);
   const year = card.game.release_date?.slice(0, 4);
+  const beat = timeToBeatText(card.game);
   return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''}`}>
     <div className="tile-art" style={{ '--hue': hue } as CSSProperties}>
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} title={card.game.name}>
@@ -154,31 +159,36 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
         <span>{trophies != null ? <><Trophy size={11} aria-label="Trophy progress" />{trophies}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>
         <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours == null ? '—' : hours > 0 ? `${formatHours(hours)} played` : 'Unplayed'}</span>
       </div>}
+      {!compact && beat && <div className="tile-beat" title="IGDB time to beat">{beat}</div>}
       {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}
     </div>
   </article>;
 }
 
 function PickModal({ candidates, source, onClose, onOpen }: { candidates: Card[]; source: string; onClose: () => void; onOpen: (card: Card) => void }) {
+  const [shortOnly, setShortOnly] = useState(false);
+  const pool = useMemo(() => shortOnly ? candidates.filter(card => isShort(card.game)) : candidates, [candidates, shortOnly]);
   const draw = useCallback((avoid?: number) => {
-    const others = candidates.length > 1 ? candidates.filter(card => card.id !== avoid) : candidates;
-    return others[Math.floor(Math.random() * others.length)];
-  }, [candidates]);
-  const [card, setCard] = useState<Card>(() => draw());
+    const others = pool.length > 1 ? pool.filter(card => card.id !== avoid) : pool;
+    return others[Math.floor(Math.random() * others.length)] as Card | undefined;
+  }, [pool]);
+  const [card, setCard] = useState<Card | undefined>(() => draw());
   useEscape(onClose);
   const dialogRef = useDialogFocus<HTMLElement>();
-  const hours = hoursPlayed(card);
-  const cover = coverOf(card);
+  useEffect(() => { setCard(current => current && pool.includes(current) ? current : draw()); }, [pool, draw]);
+  const hours = card ? hoursPlayed(card) : null;
+  const cover = card ? coverOf(card) : undefined;
   return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} tabIndex={-1} className="modal pick-modal" role="dialog" aria-modal="true" aria-label="What should I play next?">
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="eyebrow">FROM YOUR {source.toUpperCase()}</div><h2>How about…</h2>
-    <div className="pick-card">
+    <label className="pick-short"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)} /> Short games only (under {SHORT_HOURS} h)</label>
+    {card ? <div className="pick-card">
       {cover ? <img className="cover" src={cover} alt="" /> : <div className="cover cover-placeholder"><Gamepad2 /></div>}
-      <div><strong>{card.game.name}</strong><span>{[card.game.release_date?.slice(0, 4), storeLabel(card), hours ? `${formatHours(hours)} played` : hours === 0 ? 'Unplayed' : ''].filter(Boolean).join(' · ')}</span></div>
-    </div>
+      <div><strong>{card.game.name}</strong><span>{[card.game.release_date?.slice(0, 4), storeLabel(card), hours ? `${formatHours(hours)} played` : hours === 0 ? 'Unplayed' : ''].filter(Boolean).join(' · ')}{timeToBeatText(card.game) && <small className="pick-beat">Time to beat: {timeToBeatText(card.game)}</small>}</span></div>
+    </div> : <p className="muted pick-empty">No short games here yet. Time to beat comes from IGDB and fills in over time.</p>}
     <div className="modal-actions">
-      <button className="button button-secondary" onClick={() => setCard(draw(card.id))} disabled={candidates.length < 2}><Dices size={15} /> Another</button>
-      <button className="button button-primary" onClick={() => onOpen(card)}>Open game</button>
+      <button className="button button-secondary" onClick={() => card && setCard(draw(card.id))} disabled={pool.length < 2}><Dices size={15} /> Another</button>
+      <button className="button button-primary" disabled={!card} onClick={() => card && onOpen(card)}>Open game</button>
     </div>
   </section></div>;
 }

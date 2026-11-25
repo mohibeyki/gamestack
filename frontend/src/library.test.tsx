@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import type { Card, Column } from './api';
+import { beatHours, isShort, timeToBeatText } from './timetobeat';
 import { hoursPlayed, joinList, pickCandidates, recentlyPlayed } from './library';
 
 function card(id: number, name: string, extra: Partial<Card> = {}): Card {
@@ -318,5 +319,76 @@ describe('Keyboard, picking and undo', () => {
     columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Fresh', { stores: played('2026-01-01T00:00:00Z') })] }];
     render(<App />);
     expect(await screen.findByRole('region', { name: 'Continue playing' })).toBeTruthy();
+  });
+});
+
+const withBeat = (id: number, name: string, ttb: Card['game']['time_to_beat']) =>
+  card(id, name, { game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01', time_to_beat: ttb } });
+
+describe('Time to beat', () => {
+  const long = { hastily: 20, normally: 40, completely: 90, count: 5 };
+  const short = { hastily: 3, normally: 5.5, completely: 9, count: 2 };
+
+  it('formats the estimate and treats a missing one as unknown', () => {
+    expect(timeToBeatText(withBeat(1, 'A', { hastily: 8, normally: 12, completely: 20.3, count: 4 }).game)).toBe('~12 h main · 20 h complete');
+    expect(timeToBeatText(withBeat(1, 'A', { hastily: 4.25, normally: null, completely: null, count: 1 }).game)).toBe('~4.3 h rushed');
+    expect(timeToBeatText(withBeat(1, 'A', null).game)).toBe('');
+    expect(timeToBeatText(card(1, 'A').game)).toBe('');
+    expect(beatHours(withBeat(1, 'A', { hastily: 4, normally: null, completely: 30, count: 1 }).game)).toBe(4);
+    expect(isShort(withBeat(1, 'A', { hastily: null, normally: 9.9, completely: null, count: 1 }).game)).toBe(true);
+    expect(isShort(withBeat(1, 'A', { hastily: null, normally: 10, completely: null, count: 1 }).game)).toBe(false);
+    expect(isShort(withBeat(1, 'A', null).game)).toBe(false);
+  });
+
+  it('shows it on the tile and the game detail, and nothing when unknown', async () => {
+    columns = [{ id: 1, name: 'Owned', position: 1, cards: [withBeat(1, 'Quick', short), withBeat(2, 'Mystery', null)] }];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Quick' });
+    expect(screen.getAllByText('~5.5 h main · 9 h complete')).toHaveLength(1);
+    expect(document.querySelectorAll('.tile-beat')).toHaveLength(1); // only the game with a figure
+    fireEvent.click(screen.getByRole('button', { name: 'Quick' }));
+    expect(within(screen.getByRole('dialog', { name: 'Quick' })).getByText('Time to beat: ~5.5 h main · 9 h complete')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Quick' })).getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mystery' }));
+    expect(within(screen.getByRole('dialog', { name: 'Mystery' })).queryByText(/Time to beat/)).toBeNull();
+  });
+
+  it('sorts shortest first with unknown last, and filters to short games', async () => {
+    columns = [{ id: 1, name: 'Owned', position: 1, cards: [withBeat(1, 'Long', long), withBeat(2, 'Unknown', null), withBeat(3, 'Short', short), withBeat(4, 'Tiny', { hastily: 1, normally: 2, completely: 3, count: 1 })] }];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Long' });
+    const order = () => screen.getAllByRole('button').map(button => button.getAttribute('aria-label')).filter(label => label && /^(Long|Unknown|Short|Tiny)$/.test(label));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort by' }), { target: { value: 'beat' } });
+    expect(order()).toEqual(['Tiny', 'Short', 'Long', 'Unknown']);
+    fireEvent.click(screen.getByRole('button', { name: 'Short (< 10 h)' }));
+    expect(order()).toEqual(['Tiny', 'Short']);
+  });
+
+  it('can limit Pick for me to short games', async () => {
+    columns = [{ id: 1, name: 'Playlist', position: 1, cards: [withBeat(1, 'Long', long), withBeat(2, 'Short', short), withBeat(3, 'Unknown', null)] }];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Long' });
+    fireEvent.click(screen.getByRole('button', { name: /Pick for me/ }));
+    const dialog = screen.getByRole('dialog', { name: 'What should I play next?' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
+    for (let i = 0; i < 5; i++) {
+      expect(within(dialog).getByText('Short')).toBeTruthy();
+      expect((within(dialog).getByRole('button', { name: /Another/ }) as HTMLButtonElement).disabled).toBe(true); // a single candidate
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open game' }));
+    expect(screen.getByRole('dialog', { name: 'Short' })).toBeTruthy();
+  });
+
+  it('says so when no short game is known', async () => {
+    columns = [{ id: 1, name: 'Playlist', position: 1, cards: [withBeat(1, 'Long', long)] }];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Long' });
+    fireEvent.click(screen.getByRole('button', { name: /Pick for me/ }));
+    const dialog = screen.getByRole('dialog', { name: 'What should I play next?' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
+    expect(within(dialog).getByText(/No short games here yet/)).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Open game' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
+    expect(within(dialog).getByText('Long')).toBeTruthy();
   });
 });

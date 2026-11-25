@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Gamepad2, Plus, Search, Star, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
+import { timeToBeatText } from './timetobeat';
 
 // Closes the topmost dialog on Escape.
 export function useEscape(onClose: () => void) {
@@ -85,6 +86,7 @@ export function GameDetail({ card, status, onClose, onSaved }: { card: Card; sta
     finally { setSaving(false); }
   }
   const hours = totalHours(card);
+  const beat = timeToBeatText(card.game);
   const facts = [
     card.game.release_date?.slice(0, 4),
     hours != null ? (hours > 0 ? `${hours < 10 ? hours.toFixed(1) : Math.round(hours)} h played` : 'Not played yet') : '',
@@ -99,6 +101,7 @@ export function GameDetail({ card, status, onClose, onSaved }: { card: Card; sta
         <div className="detail-chips">{status && <span className="status-chip">{status}</span>}{stores.map(name => <span className="pill" key={name}>{name}</span>)}<span className="pill" title="IGDB ID">IGDB #{card.igdb_id}</span></div>
         <h2>{card.game.name}</h2>
         {facts.length > 0 && <p className="detail-facts">{facts.join(' · ')}</p>}
+        {beat && <p className="detail-facts detail-beat">Time to beat: {beat}</p>}
         <div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">{[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}><Star size={20} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div>
       </div>
     </div>

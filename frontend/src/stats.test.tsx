@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import App from './App';
 import { Stats } from './api';
-import { formatPlaytime } from './stats';
+import { backlogNote, formatPlaytime } from './stats';
 
 const stats: Stats = {
   game_count: 12,
@@ -11,6 +11,7 @@ const stats: Stats = {
   playtime: { total_minutes: 4500, steam_minutes: 3000, playstation_minutes: 1500, played_games: 5 },
   finished_count: 3,
   perfect_count: 2,
+  backlog: { hours: 142.4, games: 9, unknown: 3 },
   ratings: { average: 4.25, rated: 4, unrated: 8, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: stars === 4 ? 3 : stars === 5 ? 1 : 0 })) },
   finished_by_year: [{ year: 2001, count: 1 }, { year: 2024, count: 2 }],
   achievements: {
@@ -24,7 +25,7 @@ const empty: Stats = {
   store_counts: { steam: 0, playstation: 0, gog: 0 },
   game_count: 0, column_counts: [{ id: 1, name: 'Wishlist', count: 0 }],
   playtime: { total_minutes: 0, steam_minutes: 0, playstation_minutes: 0, played_games: 0 },
-  finished_count: 0, perfect_count: 0,
+  finished_count: 0, perfect_count: 0, backlog: { hours: 0, games: 0, unknown: 0 },
   ratings: { average: null, rated: 0, unrated: 0, distribution: [1, 2, 3, 4, 5].map(stars => ({ stars, count: 0 })) },
   finished_by_year: [], top_played: [],
   achievements: { total: 0, unlocked: 0, by_month: [], rarest: [] },
@@ -61,6 +62,9 @@ describe('Stats page', () => {
     expect(tiles.getByText('12')).toBeTruthy();
     expect(tiles.getByText('75 h')).toBeTruthy();
     expect(tiles.getByText('4.3 / 5')).toBeTruthy();
+    expect(tiles.getByText('Backlog hours')).toBeTruthy();
+    expect(tiles.getByText('142 h')).toBeTruthy();
+    expect(tiles.getByText('To beat 9 games not finished; 3 without an estimate')).toBeTruthy();
     expect(tiles.getByText('Across 5 played games')).toBeTruthy();
     const statuses = within(screen.getByLabelText('Games per status'));
     expect(statuses.getByText('Done & dusted')).toBeTruthy();
@@ -97,5 +101,12 @@ describe('Stats page', () => {
   it('formats playtime in hours', () => {
     expect(formatPlaytime(90)).toBe('1.5 h');
     expect(formatPlaytime(60000)).toBe('1,000 h');
+  });
+});
+
+describe('backlogNote', () => {
+  it('only mentions unknown games when there are some', () => {
+    expect(backlogNote({ games: 1, unknown: 0 })).toBe('To beat 1 game not finished');
+    expect(backlogNote({ games: 0, unknown: 2 })).toBe('To beat 0 games not finished; 2 without an estimate');
   });
 });
