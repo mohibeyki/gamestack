@@ -9,12 +9,24 @@ A native SwiftUI client for a Gamestack server. One app target runs on iPhone, i
 3. On the **Mac**, choose **My Mac (Designed for iPad)** as the destination.
 4. On first launch enter the server address (for example `http://192.168.1.10:8080`); it is checked against `/api/v1/health`. Then choose "Who's playing?". Both are remembered; change them in Settings.
 
-From the command line (from the repo root): `just ios-build`, `just ios-test`, or
+From the command line (from the repo root): `just ios-build`, `just ios-test` (unit tests only), or
 
 ```sh
 xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' build
 xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=macOS,variant=Designed for iPad' CODE_SIGNING_ALLOWED=NO build
 ```
+
+## UI tests
+
+`GamestackUITests` drives the real app in the simulator against a throwaway backend, so nothing touches your library:
+
+```sh
+just ios-uitest-backend          # terminal 1: fresh temp SQLite + new encryption key, ~30 seeded games, API and covers on 127.0.0.1:8765
+just ios-uitest                  # terminal 2: iPhone 17 Pro; `just ios-uitest 'iPad Pro 13-inch (M5)'` for the iPad tests
+SHOTS=/tmp/shots just ios-uitest # also writes a PNG of every main screen (light, dark, large text, landscape)
+```
+
+`ios/Tools/uitest_backend.py` seeds the profile "Ada" (a second one, "Grace", is there for the picker) through the ORM; restart it for a pristine database. Without the backend every UI test skips (`XCTSkip`), so running the whole scheme still passes. The tests put statuses, placement, ratings and notes back after each run, except that "Add to library" leaves a card behind until the backend restarts. The app reads `-serverURL`, `-profileId` and, in Debug builds, `-debugDestination`, `-debugGame <igdb id>` and `-debugOffline YES` (every API call fails as if the network were down) from the launch arguments.
 
 ## Features
 
