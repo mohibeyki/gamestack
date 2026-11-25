@@ -24,7 +24,7 @@ from . import review as review_data
 from . import upcoming as upcoming_data
 from .board import ensure_card, is_dlc, link_item
 from .config import get_settings
-from .database import SessionLocal, get_db, is_sqlite
+from .database import SessionLocal, get_db
 from .export import build_export, export_csv, filename_for
 from .igdb import IGDBError, add_game_by_id, backfill_time_to_beat, search_games
 from .igdb import test_connection as test_igdb_connection
@@ -32,7 +32,6 @@ from .integrations import (
     credentials_for,
     delete_credentials,
     integration_status,
-    lock_credentials,
     merge_credentials,
     save_credentials,
 )
@@ -89,15 +88,14 @@ async def lifespan(_: FastAPI):
         validate_key()
     except CredentialError as exc:
         logger.warning("%s. Profiles will not be able to save or use stored credentials.", exc)
-    if is_sqlite:
-        # SQLite means one process: any run still marked active belongs to a previous, dead process.
-        with SessionLocal() as db:
-            db.execute(
-                update(SyncRun)
-                .where(SyncRun.status.in_(["queued", "running"]))
-                .values(status="failed", error_message="Interrupted by a server restart", finished_at=utcnow())
-            )
-            db.commit()
+    # One process: any run still marked active belongs to a previous, dead process.
+    with SessionLocal() as db:
+        db.execute(
+            update(SyncRun)
+            .where(SyncRun.status.in_(["queued", "running"]))
+            .values(status="failed", error_message="Interrupted by a server restart", finished_at=utcnow())
+        )
+        db.commit()
     yield
 
 
@@ -813,7 +811,6 @@ def test_igdb(profile: Profile = Depends(active_profile), db: Session = Depends(
 def set_steam_credentials(
     payload: SteamCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
-    lock_credentials(db, profile.id, "steam")  # held until save_credentials commits: no lost import_wishlist change
     existing = credentials_for(db, profile.id, "steam")
     api_key = payload.api_key or existing.get("api_key", "")
     steam_id = (payload.steam_id or "").strip() or existing.get("steam_id", "")

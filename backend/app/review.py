@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import DateTime, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, defer, joinedload
 
 from . import activity
@@ -45,13 +45,11 @@ def _genres(game: IGDBGame) -> list[str]:
 
 
 def _years(db: Session, column, query=None, *where) -> set[int]:
-    """Distinct UTC years of a date or timestamp column, computed by the database (SQLite and PostgreSQL).
+    """Distinct years of a date or timestamp column (stored in UTC), computed by the database.
     `query` is a select to narrow (default: the column's table); NULLs are skipped."""
-    expr = column
-    if db.get_bind().dialect.name == "postgresql" and isinstance(column.type, DateTime):
-        expr = func.timezone("UTC", column)  # extract() would otherwise use the session's time zone
     base = select(column) if query is None else query
-    rows = db.execute(base.with_only_columns(func.extract("year", expr)).where(column.is_not(None), *where).distinct())
+    year = func.extract("year", column)
+    rows = db.execute(base.with_only_columns(year).where(column.is_not(None), *where).distinct())
     return {int(year) for (year,) in rows}
 
 

@@ -17,14 +17,14 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 |---|---|
 | `APP_ENCRYPTION_KEY` | **Required.** Encrypts saved connections in the database. Back it up with the database. A missing or wrong key is reported as a clear `503`. |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `STEAM_API_KEY` | Optional, set once for the whole instance so profiles only need their own SteamID64. A profile may override them in the Sync tab. |
-| `DATABASE_URL` | SQLite file by default; PostgreSQL via `postgresql+psycopg://…`. |
+| `DATABASE_URL` | A SQLite URL (`sqlite:////path/to/gamestack.db`); SQLite is the only supported database. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
 | `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). |
 | `ENABLE_DOCS` | `true` serves `/docs` and `/openapi.json` (off by default). |
 | `AUTO_SYNC_HOURS` | Any request for a profile starts a background sync of each connected store (Steam, PlayStation, GOG) whose last sync started longer ago than this, for profiles with IGDB credentials; default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once per interval, not on every request. |
 | `IGDB_CACHE_TTL_HOURS` | How long IGDB search results are cached; default `168`. |
 | `FRONTEND_DIST` | Folder of the built web app that the API serves; the image sets it up, a source checkout uses `frontend/dist`. |
 | `IGDB_BASE_URL`, `TWITCH_TOKEN_URL`, `STEAM_API_URL`, `PSN_AUTH_URL`, `PSN_API_URL`, `PSN_GRAPHQL_URL`, `PSN_PROFILE_URL`, `GOG_AUTH_URL`, `GOG_EMBED_URL` | Provider endpoints. The defaults are the real services; override only for tests or a proxy. |
-| `GAMESTACK_BIND`, `GAMESTACK_PORT`, `POSTGRES_PASSWORD`, `RUN_MIGRATIONS` | Used by Compose and the container entrypoint, see below. |
+| `GAMESTACK_BIND`, `GAMESTACK_PORT` | Used by Compose, see below. |
 
 A SteamID64 and PlayStation and GOG sign-ins are personal and never shared between profiles; credentials are stored per profile.
 
@@ -44,8 +44,7 @@ docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-
 ```
 
 * `GAMESTACK_BIND` / `GAMESTACK_PORT` change the published address (default `127.0.0.1:8080`). Publishing on a LAN address means everyone on that network can open every profile.
-* PostgreSQL: set `POSTGRES_PASSWORD` and `DATABASE_URL=postgresql+psycopg://gamestack:<pw>@postgres:5432/gamestack` in `.env`, then `docker compose --profile postgres up -d`.
-* The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. Migrations run automatically at start (`RUN_MIGRATIONS=false` to disable, as the PostgreSQL Kubernetes overlay does).
+* The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. Migrations run automatically at start.
 * Back up the volume: `docker run --rm -v gamestack_gamestack-data:/d -v "$PWD":/b alpine tar czf /b/gamestack-data.tgz -C /d .` (the volume name is prefixed by your Compose project name).
 * **Export library** (Sync page) downloads one profile's library as JSON or CSV. It complements the volume backup and does not replace it: it holds games, statuses, ratings, notes, store progress and achievement data, but not IGDB metadata, sync history, saved connections or `.env`. It never includes credentials, so it is safe to keep alongside other files, though it does contain your notes.
 
@@ -60,8 +59,7 @@ kubectl -n gamestack apply -k deploy/k8s/base
 
 * `base`: one replica, `Recreate` strategy, SQLite on a 1Gi PVC, `ClusterIP` service, a `NetworkPolicy` admitting only `ingress-nginx`, and restricted pod security (non-root, read-only rootfs, no capabilities, seccomp).
 * `ingress.example.yaml`: an ingress-nginx example restricted by source IP (or basic auth). Not applied by the base. For private access you can skip the ingress and use `kubectl port-forward` or a VPN.
-* `overlays/postgres`: PostgreSQL (`DATABASE_URL` in the Secret), 2 replicas, rolling updates and a migration `Job` to run once per release.
-* **SQLite means exactly one pod.** Do not raise `replicas` on the base. Keep the SQLite volume on local/block storage (not NFS/SMB): WAL mode needs working file locking. Use Postgres if you only have network file storage.
+* **SQLite means exactly one pod.** Do not raise `replicas` on the base. Keep the SQLite volume on local/block storage (not NFS/SMB): WAL mode needs working file locking.
 
 ## Moving a local database into Compose
 
@@ -69,4 +67,4 @@ kubectl -n gamestack apply -k deploy/k8s/base
 
 ## What CI covers
 
-CI runs the backend and frontend tests and builds the Docker image. The tests cover the application, the database migrations on SQLite and profile isolation. The Kubernetes manifests and the PostgreSQL setup are not exercised by CI.
+CI runs the backend and frontend tests and builds the Docker image. The tests cover the application, the database migrations on SQLite and profile isolation. The Kubernetes manifests are not exercised by CI.

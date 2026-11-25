@@ -13,7 +13,7 @@ docker compose up --build -d
 
 Open <http://127.0.0.1:8080>. The port is published on localhost only, and data lives in the `gamestack-data` volume. Back up the volume **and** `.env` together: `.env` holds the key that decrypts saved credentials.
 
-IGDB needs a Twitch Client ID and Client Secret, either in `.env` for the whole install or per profile on the Sync page. Configuration, Kubernetes manifests, PostgreSQL and backups are covered in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+IGDB needs a Twitch Client ID and Client Secret, either in `.env` for the whole install or per profile on the Sync page. Configuration, Kubernetes manifests and backups are covered in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Features
 

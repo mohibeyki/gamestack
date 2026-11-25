@@ -12,25 +12,21 @@ class Base(DeclarativeBase):
 
 
 settings = get_settings()
-is_sqlite = settings.database_url.startswith("sqlite")
-connect_args = {"check_same_thread": False, "timeout": 30} if is_sqlite else {}
-if is_sqlite and ":memory:" not in settings.database_url:
-    db_path = settings.database_url.removeprefix("sqlite:///")
-    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+if ":memory:" not in settings.database_url:
+    Path(settings.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
 
-engine = create_engine(settings.database_url, connect_args=connect_args, pool_pre_ping=True)
+engine = create_engine(settings.database_url, connect_args={"check_same_thread": False, "timeout": 30})
 
-if is_sqlite:
 
-    @event.listens_for(engine, "connect")
-    def _configure_sqlite(connection, _record):
-        cursor = connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        # Several users read while a sync writes: WAL avoids readers blocking on the writer.
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute("PRAGMA busy_timeout=30000")
-        cursor.close()
+@event.listens_for(engine, "connect")
+def _configure_sqlite(connection, _record):
+    cursor = connection.cursor()
+    cursor.execute("PRAGMA foreign_keys=ON")
+    # Several users read while a sync writes: WAL avoids readers blocking on the writer.
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA synchronous=NORMAL")
+    cursor.execute("PRAGMA busy_timeout=30000")
+    cursor.close()
 
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

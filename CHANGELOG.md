@@ -59,6 +59,7 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 
 ### Changed
 
+- **Removed PostgreSQL support.** Gamestack is SQLite-only and single-process: the `postgres` Compose profile, the Kubernetes `overlays/postgres`, the `psycopg` dependency, `POSTGRES_PASSWORD` and `RUN_MIGRATIONS` (the image always migrates on start) are gone. `DATABASE_URL` still points at a SQLite file.
 - **Timestamps are timezone-aware**: every timestamp the API returns is ISO 8601 in UTC with an explicit offset (`2026-11-25T02:51:07+00:00`); before, some had no offset. Date-only fields stay `YYYY-MM-DD`. Clients that parsed the old format must accept an offset.
 - **Wishlist promotion**: when a store sync first matches an owned game whose card is in the Wishlist status, the card moves to Owned (or Completed when it is perfect and that status exists). Cards in other statuses never move.
 - **Removed games are hidden**: a game removed from the library is remembered as dismissed; syncs and the wishlist import do not re-add it, and it is left out of the board, stats, export, year in review, upcoming and activity until you add it again.

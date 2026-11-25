@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -112,23 +111,8 @@ def save_credentials(db: Session, profile_id: int, platform: str, values: dict[s
     db.commit()
 
 
-def lock_credentials(db: Session, profile_id: int, platform: str) -> None:
-    """Lock the credentials row until the next commit and reload it, so a read-modify-write cannot lose an update.
-
-    Call before reading the stored values. The lock is a no-op on SQLite (writers are serialised anyway) and
-    does nothing when the row does not exist yet.
-    """
-    db.scalar(
-        select(IntegrationCredential)
-        .where(IntegrationCredential.profile_id == profile_id, IntegrationCredential.platform == platform)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-
-
 def merge_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any]) -> None:
     """Change some stored values of a profile's credentials row and keep the rest."""
-    lock_credentials(db, profile_id, platform)
     save_credentials(db, profile_id, platform, {**_stored(db, profile_id, platform), **values})
 
 

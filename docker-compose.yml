@@ -1,7 +1,6 @@
 # Gamestack: one container (API + UI) with SQLite on a named volume. Reads settings from .env.
 #
 #   docker compose up --build -d                        # single user, http://127.0.0.1:8080
-#   docker compose --profile postgres up --build -d     # PostgreSQL instead of SQLite (see below)
 #
 # The port is published on 127.0.0.1 only. Gamestack has no login (you pick a profile on startup), so keep
 # it on a private network or VPN; change GAMESTACK_BIND only if you understand who can then reach it.
@@ -28,24 +27,5 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # Optional: `docker compose --profile postgres up`, then set in .env:
-  #   DATABASE_URL=postgresql+psycopg://gamestack:${POSTGRES_PASSWORD}@postgres:5432/gamestack
-  postgres:
-    profiles: [postgres]
-    image: postgres:17-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: gamestack
-      POSTGRES_DB: gamestack
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}  # must be set in .env; the image refuses to start with an empty one
-    volumes:
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U gamestack -d gamestack"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
 volumes:
   gamestack-data:
-  postgres-data:

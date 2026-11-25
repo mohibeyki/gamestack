@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
 
-    # SQLite by default; any SQLAlchemy URL works (e.g. postgresql+psycopg://user:pass@host/db).
+    # A SQLite URL (sqlite:////path/to/file.db); SQLite is the only supported database.
     database_url: str = f"sqlite:///{ROOT / 'data' / 'gamestack.db'}"
     frontend_dist: str = str(ROOT / "frontend" / "dist")
     app_encryption_key: str = ""

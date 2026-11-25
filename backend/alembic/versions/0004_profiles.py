@@ -30,13 +30,6 @@ def _copy(table: str, columns: list[str], profile_id: int) -> None:
     )
 
 
-def _reset_sequence(table: str) -> None:
-    if op.get_bind().dialect.name == "postgresql":
-        op.execute(
-            f"SELECT setval(pg_get_serial_sequence('{table}__new', 'id'), COALESCE((SELECT MAX(id) FROM {table}__new), 0) + 1, false)"
-        )
-
-
 LEGACY_TABLES = ("board_columns", "board_cards", "steam_library_items", "sync_runs", "integration_credentials")
 
 
@@ -144,8 +137,6 @@ def upgrade() -> None:
         )  # fmt: skip
         _copy("sync_runs", ["id", "platform", "status", "started_at", "finished_at", "summary", "error_message"], pid)
         _copy("integration_credentials", ["platform", "encrypted_payload", "updated_at"], pid)
-        for table in ("board_columns", "board_cards", "sync_runs"):
-            _reset_sequence(table)
 
     # Children before parents.
     for table in ("board_cards", "board_columns", "steam_library_items", "sync_runs", "integration_credentials"):

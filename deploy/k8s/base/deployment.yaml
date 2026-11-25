@@ -5,7 +5,6 @@ metadata:
   labels: {app.kubernetes.io/name: gamestack}
 spec:
   # SQLite lives on a ReadWriteOnce volume: exactly one pod, and never two at once during a rollout.
-  # For more replicas use the postgres overlay.
   replicas: 1
   strategy:
     type: Recreate
