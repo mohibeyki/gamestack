@@ -15,7 +15,8 @@ The web app and other clients use the same JSON API under `/api/v1`. There is no
 | `GET /games/{igdb_id}/activity` | Cumulative playtime of one game over time (see below). |
 | `GET /review/{year}` | Year in review of the profile (see below). |
 | `GET /stats` | Library statistics, including the `achievements` block below. |
-| `GET /integrations` | Which stores are connected (never secrets). |
+| `GET /integrations` | Which stores are connected (never secrets). `steam.import_wishlist` (boolean, default `true`) is the profile's wishlist setting. |
+| `PUT /integrations/steam/settings` | `{"import_wishlist": bool}` (fields left out are unchanged; credentials are kept) returns `{"import_wishlist"}`. |
 | `POST /sync/steam`, `/sync/psn`, `/sync/gog` | Start a sync: `202 {"id", "status"}`; `409` when one is running or the store is not connected. |
 | `GET /sync/runs`, `GET /sync/runs/{id}` | `{"id", "platform", "status": "queued/running/completed/failed", "started_at", "finished_at", "summary", "error_message"}`; `summary.skipped_sources` lists parts that were skipped (`{"source", "error"}`). |
 | `GET /export.json`, `GET /export.csv` | Download the library. |
@@ -170,3 +171,13 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 - **Steam**: for a game whose playtime changed since the last check (the same gating as the progress figures, at most 750 games per sync), `GetPlayerAchievements` supplies the unlock state and time. Names, descriptions, icons, hidden flags and global percentages (`GetSchemaForGame/v2`, `GetGlobalAchievementPercentagesForApp/v2`) are cached per app, shared by all profiles and refetched after 30 days; at most 300 apps per sync are fetched (two requests each). Cached definitions that are older than 30 days are also refreshed without a playtime change, for games the profile has achievements in (at most 50 per sync, oldest first), and the stored names, descriptions, icons, hidden flags and rarity of every profile are updated. An app whose definitions cannot be fetched (or come back empty) is skipped for 6 hours after the first failure, doubling per consecutive failure up to 30 days, so it cannot hold up other games.
 - **PlayStation**: a trophy list is read (two requests: its definitions and the account's earned state) only when Sony reports different progress than at the last read, at most 150 lists per sync, most recently updated first. A list that fails is skipped with the same growing delay (6 hours up to 30 days).
 - A failure never fails a sync: it is listed in `summary.skipped_sources` and retried by a later sync (after the delay above for definitions and trophy lists).
+
+## Steam wishlist
+
+A Steam sync (after the owned games, unless the profile switched `import_wishlist` off) reads `IWishlistService/GetWishlist/v1` for the profile's SteamID, matches the apps to IGDB by Steam app id, and adds matched games that have no card yet to the status named "Wishlist" (case-insensitive). Existing cards are never moved or removed. Its figures are in the run's `summary`, present only when the wishlist was read:
+
+```json
+{"wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2, "wishlist_in_library": 3, "wishlist_added": 7}
+```
+
+`wishlist_items` is the wishlist size (apps the profile already owns on Steam are left out), `wishlist_in_library` the matched games that already had a card, `wishlist_added` the cards created. A failure, or a missing Wishlist status, adds `{"source": "wishlist", "error": "..."}` to `skipped_sources`; the sync still completes.

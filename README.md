@@ -34,6 +34,8 @@ Achievement progress (earned of total) is fetched for each game you have played 
 
 A complete Steam response removes games you no longer own from the stored list; a game already in your library keeps its card. A failed or partial sync removes nothing. Steam's API does not reliably report DLC ownership: DLC shown under a game comes from IGDB's catalog, not from Steam.
 
+**Wishlist.** A Steam sync also reads your Steam wishlist (it must be public) and adds its games to your **Wishlist** status, matched to IGDB by Steam app ID like owned games. Games already in your library are never moved, a game that leaves the wishlist keeps its card, and wishlist items IGDB does not know are only counted (they are not owned, so they do not appear under Unmatched titles). The sync history shows "N wishlisted on Steam, M added". If the profile has no status named Wishlist (any capitalisation) nothing is added and the history says so. A failure (a private wishlist, for example) never fails the sync; it is listed as skipped. The **Import Steam wishlist** checkbox in the Steam panel on the Sync page switches this off per profile (on by default).
+
 ### PlayStation
 
 Connect on the Sync page with an NPSSO token: sign in at playstation.com, open <https://ca.account.sony.com/api/v1/ssocookie> and paste the `npsso` value (or the whole JSON). The NPSSO is exchanged once and never stored; only the resulting tokens are kept, encrypted. The sign-in lasts about two months, after which the library shows a banner with a Reconnect link.
