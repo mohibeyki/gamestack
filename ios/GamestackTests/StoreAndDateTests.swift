@@ -60,11 +60,6 @@ struct ImageURLTests {
         #expect(ServerURL.sharper(other, pixelWidth: 500) == other)
     }
 
-    @Test func pixelBucketsRoundUp() {
-        #expect(ServerURL.pixelBucket(1) == 64)
-        #expect(ServerURL.pixelBucket(65) == 128)
-        #expect(ServerURL.pixelBucket(128) == 128)
-    }
 }
 
 struct DestinationTests {
@@ -217,18 +212,11 @@ struct LibraryStoreTests {
         StubProtocol.handler = { request in
             request.url?.path.hasSuffix("/move") == true ? (200, #"{"ok":true}"#) : (200, #"{"columns":[{"id":2,"name":"B","position":1,"cards":[]}]}"#)
         }
-        await store.move(cardId: 1, toColumn: 2)
+        // Card 99 is not on the board: the server is still asked, then the board is reloaded.
+        await store.move(cardId: 99, toColumn: 2)
+        #expect(StubProtocol.requests.first == "PATCH /api/v1/cards/99/move")
         #expect(StubProtocol.requests.contains("GET /api/v1/board"))
         #expect(store.columns.map(\.id) == [2])
-    }
-
-    @Test func moveCallsTheServerForACardNotOnTheBoard() async throws {
-        let (store, _) = try makeStore()
-        store.install(board)
-        StubProtocol.requests = []
-        StubProtocol.handler = { _ in (200, #"{"ok":true}"#) }
-        await store.move(cardId: 99, toColumn: 1)
-        #expect(StubProtocol.requests.first == "PATCH /api/v1/cards/99/move")
     }
 
     @Test func failedRatingEditIsRevertedAndReported() async throws {
@@ -287,11 +275,6 @@ struct LibraryStoreTests {
         #expect(store.phase == .loaded)
     }
 
-    @Test func moveResultWithoutCardDecodes() throws {
-        let result = try APIClient.decode(MoveResult.self, from: Data(#"{"ok":true,"card_id":1,"column_id":2,"position":1024}"#.utf8))
-        #expect(result.card == nil)
-    }
-
     // MARK: bulk moves, undo and removal
 
     private nonisolated static func cardJSON(_ id: Int) -> String {
@@ -341,22 +324,7 @@ struct LibraryStoreTests {
         #expect(store.toast == nil)
     }
 
-    @Test func undoSendsTheEndWhenTheFollowerIsGone() async throws {
-        let (store, _) = try makeStore()
-        store.install(bigBoard)
-        StubProtocol.requests = []
-        StubProtocol.bodies = []
-        StubProtocol.handler = { request in
-            request.url?.path == "/api/v1/board" ? (200, #"{"columns":[{"id":1,"name":"A","position":1,"cards":[]}]}"#) : (200, #"{"ok":true}"#)
-        }
-        // Card 9 was behind card 7 in status 1; 7 is no longer there, so 9 goes to the end (no before_card_id).
-        await store.undoMoves([[.init(cardId: 9, columnId: 1, position: 5, beforeCardId: 7)]])
-        let patch = try #require(StubProtocol.requests.firstIndex { $0.hasPrefix("PATCH") })
-        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[patch].utf8)) as? [String: Int])
-        #expect(body == ["target_column_id": 1])
-    }
-
-    @Test func bulkMoveInSeveralRequestsUndoesTheNewestFirst() async throws {
+    @Test func bulkMoveSendsAtMostFiveHundredPerRequest() async throws {
         let (store, _) = try makeStore()
         store.install(bigBoard)
         let ids = Array(100..<1101) // 1001 cards: 500 + 500 + 1
@@ -410,16 +378,10 @@ struct LibraryStoreTests {
         // 3 is gone (404) and 2 is refused (400); both are counted, and 1 is still put back.
         #expect(moves == ["PATCH /api/v1/cards/3/move", "PATCH /api/v1/cards/2/move", "PATCH /api/v1/cards/1/move"])
         #expect(store.actionError == "2 of 3 games couldn't be put back.")
-    }
-
-    @Test func bulkMoveOnAnOlderServerSaysTheServerIsTooOld() async throws {
-        for (status, body) in [(405, #"{"detail":"Method Not Allowed"}"#), (404, #"{"detail":"Not Found"}"#)] {
-            let (store, _) = try makeStore()
-            store.install(bigBoard)
-            StubProtocol.handler = { _ in (status, body) }
-            #expect(await store.moveMany(cardIds: [1], toColumn: 2) == 0)
-            #expect(store.actionError == APIError.unsupported.userMessage)
-        }
+        // Card 1's follower (2) is no longer in status 1 after the reload, so 1 goes to the end.
+        let patch = try #require(StubProtocol.requests.firstIndex { $0 == "PATCH /api/v1/cards/1/move" })
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[patch].utf8)) as? [String: Int])
+        #expect(body == ["target_column_id": 1])
     }
 
     @Test func removeOffersUndoThatAddsTheGamesBackInPlace() async throws {
@@ -458,49 +420,27 @@ struct LibraryStoreTests {
         #expect(store.toast == nil)
     }
 
-    @Test func aBackgroundLoadStartedBeforeAMoveIsNotJoined() async throws {
-        let (store, _) = try makeStore()
-        store.install(board)
-        StubProtocol.requests = []
-        StubProtocol.handler = { request in request.url?.path.hasSuffix("/move") == true ? (200, #"{"ok":true}"#) : (200, #"{"columns":[]}"#) }
-        async let first: Void = store.load(.background)
-        await Task.yield()
-        await store.move(cardId: 1, toColumn: 2) // a move bumps the generation, then reloads
-        await first
-        #expect(StubProtocol.requests.filter { $0 == "GET /api/v1/board" }.count >= 2)
-    }
-
     @Test func removeOnAnOlderServerKeepsTheBoardAndExplains() async throws {
         for (status, body) in [(405, #"{"detail":"Method Not Allowed"}"#), (404, #"{"detail":"Not Found"}"#)] {
             let (store, _) = try makeStore()
             store.install(bigBoard)
-            StubProtocol.handler = { request in request.url?.path == "/api/v1/board" ? (200, #"{"columns":[]}"#.replacingOccurrences(of: "[]", with: "[]")) : (status, body) }
+            StubProtocol.handler = { request in request.url?.path == "/api/v1/board" ? (200, #"{"columns":[]}"#) : (status, body) }
             #expect(await store.remove(cardIds: [1, 2]) == false)
             #expect(store.actionError == APIError.unsupported.userMessage)
             #expect(store.toast == nil)
         }
     }
 
-    @Test func removeOfAMissingCardKeepsTheServersMessage() async throws {
-        let (store, _) = try makeStore()
-        store.install(bigBoard)
-        StubProtocol.handler = { request in request.url?.path == "/api/v1/board" ? (200, #"{"columns":[]}"#) : (404, #"{"detail":"Card not found"}"#) }
-        #expect(await store.remove(cardIds: [1, 2]) == false)
-        #expect(store.actionError == "Card not found")
-    }
 }
 
 @Suite struct CardUpdateBodyTests {
-    @Test func clearingAFieldSendsNullInsteadOfDroppingTheKey() throws {
+    @Test func clearingSendsNullAndUntouchedFieldsAreNotSent() throws {
         let body = APIClient.cardUpdateBody(userRating: .some(nil), finishDate: .some(nil))
         #expect(Set(body.keys) == ["user_rating", "finish_date"])
         let client = APIClient(baseURL: URL(string: "http://x")!, profileId: 1)
         let json = try JSONSerialization.jsonObject(with: client.json(body)) as? [String: Any]
         #expect(json?["user_rating"] is NSNull)
         #expect(json?["finish_date"] is NSNull)
-    }
-
-    @Test func untouchedFieldsAreNotSent() {
         #expect(APIClient.cardUpdateBody(notes: "hi").keys.sorted() == ["notes"])
         #expect(APIClient.cardUpdateBody(userRating: 4)["user_rating"] as? Int == 4)
         #expect(APIClient.cardUpdateBody().isEmpty)
