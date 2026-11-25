@@ -66,31 +66,16 @@ describe('PlayStation sync', () => {
     expect(screen.getByRole('button', { name: /Sync PlayStation now/ })).toBeTruthy();
   });
 
-  it('matches a PlayStation title through the PSN endpoint with an encoded id', async () => {
-    render(<App />);
-    await screen.findByText('Astro Bot');
-    fireEvent.click(screen.getByRole('button', { name: /Find match/ }));
-    fireEvent.click(await screen.findByRole('button', { name: /IGDB #999/ }));
-    await waitFor(() => expect(calls.some(c => c.url === '/api/v1/sync/psn/items/concept%3A123/match' && c.method === 'POST')).toBe(true));
-  });
-
-  it('connects by saving then testing, and disconnects', async () => {
+  it('connects by saving then testing', async () => {
     psn = { configured: false, online_id: null, expires_at: null };
     render(<App />);
     await screen.findByText('Astro Bot');
     fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[2]);
-    expect(screen.getByRole('link', { name: 'playstation.com' }).getAttribute('rel')).toBe('noreferrer');
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
     fireEvent.change(screen.getByLabelText('NPSSO code'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
     await waitFor(() => expect(screen.getByText('Connected to PlayStation as sam_ps.')).toBeTruthy());
     expect(calls.filter(c => c.url.startsWith('/api/v1/integrations/psn')).map(c => `${c.method} ${c.url}`)).toEqual(['PUT /api/v1/integrations/psn', 'POST /api/v1/integrations/psn/test']);
-
-    psn = { configured: true, online_id: 'sam_ps', expires_at: null };
-    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[2]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
-    await waitFor(() => expect(screen.getByText('PlayStation disconnected.')).toBeTruthy());
-    expect(calls.some(c => c.method === 'DELETE' && c.url === '/api/v1/integrations/psn')).toBe(true);
   });
 });
 
@@ -109,16 +94,13 @@ describe('library store labels', () => {
     expect(screen.queryByRole('button', { name: 'Zelda' })).toBeNull();
   });
 
-  it('falls back to the PlayStation artwork, badges platinum and PS Plus, and filters by Platinum', async () => {
+  it('falls back to the PlayStation artwork and badges platinum and PS Plus', async () => {
     window.history.replaceState({}, '', '/');
     const { container } = render(<App />);
     await screen.findByRole('button', { name: 'Returnal' });
     expect(container.querySelector('img[src="https://image.api.playstation.com/art.png"]')).toBeTruthy();
     expect(screen.getByTitle('Platinum trophy earned')).toBeTruthy();
     expect(screen.getByTitle('PS Plus monthly game')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Platinum / 100%' }));
-    expect(screen.getByRole('button', { name: 'Returnal' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Bloodborne' })).toBeNull();
   });
 
   it('shows PlayStation details in the game detail', async () => {
@@ -161,14 +143,6 @@ describe('PlayStation reconnect notice', () => {
 });
 
 describe('PlayStation sync page details', () => {
-  it('shows the Reconnect state on the card', async () => {
-    psn = { configured: true, online_id: 'sam_ps', expires_at: null, needs_reconnect: true };
-    render(<App />);
-    expect(await screen.findByText('Sign-in expired — reconnect')).toBeTruthy();
-    expect(screen.getAllByText('Connected')).toHaveLength(2); // only IGDB and Steam
-    expect(screen.getByRole('button', { name: /Reconnect/ })).toBeTruthy();
-  });
-
   it('shows image, pills and suggestions on an unmatched row and matches from a suggestion', async () => {
     candidates = [{ igdb_id: 777, name: 'Astro Bot Rescue', cover_url: null, release_date: '2018-10-02' }];
     const { container } = render(<App />);

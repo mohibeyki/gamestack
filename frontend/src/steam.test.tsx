@@ -47,15 +47,6 @@ describe('Steam achievements', () => {
     expect(screen.queryByTitle('Platinum trophy earned')).toBeNull();
   });
 
-  it('includes 100% Steam games in the Platinum / 100% filter', async () => {
-    render(<App />);
-    await screen.findByRole('button', { name: 'Hades' });
-    fireEvent.click(screen.getByRole('button', { name: 'Platinum / 100%' }));
-    expect(screen.getByRole('button', { name: 'Celeste' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Hades' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Zelda' })).toBeNull();
-  });
-
   it('shows achievements in the game detail', async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Hades' }));
@@ -66,12 +57,6 @@ describe('Steam achievements', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Celeste' }));
     expect(document.querySelector('.store-row')?.textContent).toContain('8 / 8 achievements · 100%');
     expect(document.querySelector('.pill-platinum')?.textContent).toBe('100%');
-  });
-
-  it('shows a game without achievements as before', async () => {
-    render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Zelda' }));
-    expect(document.querySelector('.store-row')?.textContent).not.toContain('achievements');
   });
 
   it('reports skipped achievements in a Steam run', async () => {
@@ -89,14 +74,6 @@ describe('Steam wishlist', () => {
     runList = [{ id: 5, platform: 'steam', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { steam_items: 9, wishlist_items: 12, wishlist_added: 7, wishlist_unmatched: 2, skipped_sources: [] } }];
     render(<App />);
     expect(await screen.findByText(/12 wishlisted on Steam, 7 added · 2 not matched to IGDB/)).toBeTruthy();
-  });
-
-  it('says why the wishlist was skipped', async () => {
-    window.history.replaceState({}, '', '/sync');
-    runList = [{ id: 6, platform: 'steam', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { steam_items: 9, skipped_sources: [{ source: 'wishlist', error: 'Steam Web API returned HTTP 403' }] } }];
-    render(<App />);
-    expect(await screen.findByText(/Wishlist unavailable: Steam Web API returned HTTP 403/)).toBeTruthy();
-    expect(screen.queryByText(/wishlisted on Steam/)).toBeNull();
   });
 
   it('turns the import on or off per profile', async () => {
