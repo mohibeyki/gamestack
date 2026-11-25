@@ -60,7 +60,7 @@ struct MainView: View {
 
     private func restoreDestination() {
         #if DEBUG
-        // Screenshot helper: `defaults write <bundle id> debugDestination library|stats|sync|settings|achievements`.
+        // Screenshot helper: `-debugDestination library|stats|sync|settings|achievements|upcoming` as a launch argument.
         switch UserDefaults.standard.string(forKey: "debugDestination") {
         case "library": window.destination = .library(columnId: nil); return
         case "stats": window.destination = .stats; return

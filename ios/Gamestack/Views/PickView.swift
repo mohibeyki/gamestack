@@ -25,9 +25,10 @@ struct PickView: View {
                         suggestion(card)
                     } else {
                         ContentUnavailableView {
-                            Label("No short games here yet", systemImage: "hourglass")
+                            Label(shortOnly ? "No short games here yet" : "Nothing to pick yet", systemImage: shortOnly ? "hourglass" : "dice")
                         } description: {
-                            Text("Time to beat comes from IGDB and fills in over time.")
+                            Text(shortOnly ? "Time to beat comes from IGDB and fills in over time."
+                                           : "There are no unfinished games in your Playlist or Owned.")
                         }
                         .accessibilityIdentifier("pick-empty")
                     }

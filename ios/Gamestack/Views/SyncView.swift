@@ -12,6 +12,10 @@ struct SyncView: View {
     @State private var unreachable = false
     @State private var starting: UnmatchedItem.Store?
     @State private var matching: UnmatchedItem?
+    /// The newest wishlist switch position not yet sent, and whether a PUT is in flight (they go out one at a time).
+    @State private var wishlistWanted: Bool?
+    @State private var wishlistWriting = false
+    @State private var wishlistSent: Bool?
 
     private var activeStores: Set<String> {
         Set(runs.filter(\.isActive).map(\.platform)).union(library.syncing)
@@ -142,7 +146,10 @@ struct SyncView: View {
             async let integrations = api.integrations()
             async let runs = api.syncRuns()
             async let unmatched = api.unmatched()
-            (self.integrations, self.runs, self.unmatched) = try await (integrations, runs, unmatched)
+            let fresh = try await (integrations, runs, unmatched)
+            (self.integrations, self.runs, self.unmatched) = fresh
+            // An answer read before the last switch change reached the server must not undo it.
+            if wishlistWriting || wishlistWanted != nil, let wanted = wishlistWanted ?? wishlistSent { self.integrations?.steam.importWishlist = wanted }
             error = nil
             loaded = true
         } catch is CancellationError {
@@ -185,17 +192,30 @@ struct SyncView: View {
         }
     }
 
-    /// Shows the new value at once; goes back to the old one when the server refuses.
+    /// Shows the new value at once and sends it; changes made while a request is out are sent after it, one at a time,
+    /// so an older answer can never overwrite a newer choice. On failure the switch goes back to the server's value.
     private func setWishlist(_ on: Bool) async {
         guard let api = app.api, integrations?.steam.importWishlist != nil else { return }
         let before = integrations?.steam.importWishlist
         integrations?.steam.importWishlist = on
-        do {
-            try await api.setSteamWishlistImport(on)
-        } catch {
-            app.handle(error)
-            integrations?.steam.importWishlist = before
-            self.error = error.userMessage
+        wishlistWanted = on
+        guard !wishlistWriting else { return }
+        wishlistWriting = true
+        defer { wishlistWriting = false; wishlistSent = nil }
+        var confirmed = before ?? !on
+        while let wanted = wishlistWanted {
+            wishlistWanted = nil
+            wishlistSent = wanted
+            do {
+                try await api.setSteamWishlistImport(wanted)
+                confirmed = wanted
+            } catch {
+                app.handle(error)
+                wishlistWanted = nil
+                integrations?.steam.importWishlist = confirmed
+                self.error = error.userMessage
+                return
+            }
         }
     }
 
