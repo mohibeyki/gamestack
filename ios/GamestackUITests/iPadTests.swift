@@ -54,7 +54,8 @@ final class iPadTests: GamestackUITestCase {
 
     /// Cmd-R, Cmd-P and Cmd-Shift-S sit on invisible buttons, so they work before the toolbar's More menu was ever opened.
     func testCommandRRefreshesWithoutOpeningTheMoreMenu() {
-        let id = 9003
+        let id = 9001
+        if let card = Backend.card(id) { Backend.call("DELETE", "/cards/\(card.id)") }
         launch()
         expect(tile(1013))
         XCTAssertTrue(Backend.addGame(id)) // behind the app's back: only a refresh brings it in
