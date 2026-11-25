@@ -1,9 +1,7 @@
-import { Link } from 'react-router-dom';
-import { Gamepad2 } from 'lucide-react';
 import { Activity, api, PlaytimePoint } from './api';
 import './activity.css';
-import { coverUrl } from './format';
 import { useLoad } from './hooks';
+import { StatTile, TopList } from './ui';
 
 export const CHART_WEEKS = 26;
 
@@ -29,10 +27,6 @@ export function weeklyBuckets(byDay: { date: string; minutes: number }[], weeks 
   return buckets;
 }
 
-function ActivityTile({ label, value, note }: { label: string; value: string; note: string }) {
-  return <div className="stats-tile"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>;
-}
-
 // `long` covers the chart and the totals (26 weeks), `recent` the "most played lately" list (30 days).
 export function ActivitySections({ long, recent }: { long: Activity; recent: Activity }) {
   const weeks = weeklyBuckets(long.by_day);
@@ -45,8 +39,8 @@ export function ActivitySections({ long, recent }: { long: Activity; recent: Act
       {long.total_minutes > 0 || recent.total_minutes > 0
         ? <>
           <div className="activity-tiles" aria-label="Recent playtime">
-            <ActivityTile label="Last 7 days" value={formatHours(week)} note="Played" />
-            <ActivityTile label="Last 30 days" value={formatHours(month)} note="Played" />
+            <StatTile label="Last 7 days" value={formatHours(week)} note="Played" />
+            <StatTile label="Last 30 days" value={formatHours(month)} note="Played" />
           </div>
           <ul className="week-bars" aria-label="Playtime per week">
             {weeks.map(w => <li key={w.start} title={`Week of ${w.start}: ${formatHours(w.minutes)}`} aria-label={`Week of ${w.start}: ${formatHours(w.minutes)}`}>
@@ -58,17 +52,7 @@ export function ActivitySections({ long, recent }: { long: Activity; recent: Act
         : <p className="stats-empty">No activity yet. Gamestack records playtime at every Steam and PlayStation sync, so it shows up after a game gains playtime between two syncs.</p>}
     </section>
     <section className="stats-panel stats-top" aria-label="Most played lately"><h2>Most played lately</h2>
-      {games.length > 0
-        ? <ol className="top-list">
-          {games.map(game => <li key={game.igdb_id}>
-            <Link to={`/games/${game.igdb_id}`}>
-              {game.cover_url ? <img src={coverUrl(game.cover_url)} alt="" loading="lazy" /> : <span className="top-fallback"><Gamepad2 size={18} aria-hidden="true" /></span>}
-              <span className="top-name">{game.title}</span>
-              <span className="top-hours">{formatHours(game.minutes)}</span>
-            </Link>
-          </li>)}
-        </ol>
-        : <p className="stats-empty">Nothing played in the last 30 days.</p>}
+      <TopList games={games.map(game => ({ ...game, time: formatHours(game.minutes) }))} empty="Nothing played in the last 30 days." />
     </section>
   </>;
 }

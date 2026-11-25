@@ -5,7 +5,7 @@ import { daysUntil, errorText, STORE_NAME } from './format';
 import { Cover } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
-import { Notice } from './ui';
+import { Notice, StatTile } from './ui';
 
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
@@ -93,9 +93,9 @@ export default function SyncPage() {
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
     {notice && <Notice kind="success" onDismiss={() => setNotice('')}><Check size={17} />{notice}</Notice>}
     <div className="sync-overview" aria-label="Sync overview">
-      <div><span>Library entries</span><strong>{statuses ? total : '—'}</strong><small>Stored in your library</small></div>
-      <div><span>Needs a match</span><strong>{statuses ? unmatched.length : '—'}</strong><small>Ready for your review</small></div>
-      <div><span>Recent syncs</span><strong>{statuses ? runs.length : '—'}</strong><small>Recorded sync attempts</small></div>
+      <StatTile label="Library entries" value={statuses ? String(total) : '—'} note="Stored in your library" />
+      <StatTile label="Needs a match" value={statuses ? String(unmatched.length) : '—'} note="Ready for your review" />
+      <StatTile label="Recent syncs" value={statuses ? String(runs.length) : '—'} note="Recorded sync attempts" />
     </div>
     <div className="section-title"><div><h2>Your integrations</h2><p>A game catalog and your stores, connected.</p></div></div>
     <section className="integration-grid">

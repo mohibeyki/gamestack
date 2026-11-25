@@ -72,6 +72,8 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .search-clear { display: grid; place-items: center; padding: 3px; border: 0; background: transparent; color: #9fabc0; }
 .count-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 21px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: #ffffff05; color: #9ca7ba; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .pill { padding: 4px 8px; border-radius: 6px; background: #ffffff08; color: #9ca8bd; font-size: 11px; }
+.pill-trophy { display: inline-flex; align-items: center; gap: 4px; }
+.pill-platinum { display: inline-flex; align-items: center; gap: 4px; background: #dfe6f2e6; color: #1b2230; font-weight: 650; }
 .rating-chip { flex-shrink: 0; padding: 4px 7px; border-radius: 5px; background: #f0c46b12; color: #e5c48a; font-size: 11px; }
 .cover { flex-shrink: 0; width: 60px; height: 82px; object-fit: cover; border-radius: 8px; background: #282d3a; }
 .cover-small { width: 38px; height: 50px; }
@@ -87,9 +89,22 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .notice-info { margin-top: 16px; background: #b3a1ff08; border-color: #b3a1ff22; color: #bfb4dd; }
 .empty-state { display: flex; align-items: center; gap: 12px; padding: 28px; border: 1px dashed #ffffff12; border-radius: 12px; background: #ffffff02; color: #9aa7bb; font-size: 12px; }
 .empty-state svg { color: #8bbca9; }
+.library-empty { display: flex; flex-direction: column; align-items: center; max-width: 420px; margin: 56px auto 0; text-align: center; color: var(--muted); }
+.library-empty > svg { margin-bottom: 14px; color: #8f82ff; }
+.library-empty h2 { margin: 0 0 8px; color: #f0f1fa; font-size: 18px; font-weight: 650; }
+.library-empty p { margin: 0 0 22px; font-size: 14px; line-height: 1.6; }
 .page-loading { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 70vh; margin-left: var(--sidebar); color: var(--muted); font-size: 13px; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Panels and number tiles, shared by Stats, Activity and Sync. */
+.stats-tile { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 22px 24px; }
+.stats-tile + .stats-tile { border-left: 1px solid var(--line); }
+.stats-tile span { color: #b0b8cb; font-size: 11px; }
+.stats-tile strong { color: #eae8f6; font-size: 26px; font-weight: 550; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.stats-tile small { color: #8491a7; font-size: 10px; }
+.stats-panel { min-width: 0; padding: 20px 24px 22px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); }
+.stats-panel h2 { margin: 0 0 18px; color: #f0f1fa; font-size: 15px; font-weight: 650; }
 
 /* Dialogs and editable fields. */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: #060911bd; backdrop-filter: blur(8px); }
@@ -143,15 +158,33 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .muted, .help-text { color: var(--muted); font-size: 11px; line-height: 1.7; }
 .inline-error { color: #f1a1a1 !important; font-size: 12px; }
 
+.store-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.store-row + .store-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.store-row-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; color: #9daac0; font-size: 12px; }
+.store-row-main strong { color: #e4e8f3; font-size: 13px; font-weight: 600; }
+.store-row-main small { color: #7d879c; font-size: 11.5px; }
+.store-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.wishlist-toggle { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: #b9c2d4; font-size: 12px; cursor: pointer; }
+.remove-button { margin-right: auto; color: #ff9aa2; }
+/* Pill switches for the Pick for me and Steam wishlist toggles. */
+.switch-row { display: inline-flex; align-items: center; gap: 10px; color: #c8d0e1; font-size: 13px; cursor: pointer; }
+.switch-row input { appearance: none; position: relative; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 99px; background: #ffffff1c; cursor: pointer; transition: background 140ms; }
+.switch-row input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 140ms; }
+.switch-row input:checked { background: var(--purple2); }
+.switch-row input:checked::after { transform: translateX(14px); }
+/* Forced colors (Windows high contrast) drops backgrounds, so show the state with system colors and the knob position. */
+@media (forced-colors: active) {
+  .switch-row input { border: 2px solid ButtonText; background: Canvas; forced-color-adjust: none; }
+  .switch-row input::after { top: 1px; left: 1px; background: ButtonText; }
+  .switch-row input:checked { border-color: Highlight; background: Highlight; }
+  .switch-row input:checked::after { background: HighlightText; transform: translateX(14px); }
+  .switch-row input:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
+}
+
 /* Integrations, matching queue and history. */
 .privacy-note { display: flex; align-items: center; gap: 8px; color: #8d9baf; font-size: 11px; white-space: nowrap; }
 .privacy-note svg { color: #91b4a9; }
 .sync-overview { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 36px; border: 1px solid var(--line); border-radius: 15px; background: #171c26; }
-.sync-overview > div { display: flex; flex-direction: column; gap: 10px; padding: 24px 28px; }
-.sync-overview > div + div { border-left: 1px solid var(--line); }
-.sync-overview span { color: #b0b8cb; font-size: 11px; }
-.sync-overview strong { color: #eae8f6; font-size: 28px; font-weight: 550; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
-.sync-overview small { color: #8491a7; font-size: 10px; }
 .section-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 .section-title h2, .sync-action-panel h2 { margin: 0; color: #dfe2ef; font-size: 15px; font-weight: 550; letter-spacing: -.2px; }
 .section-title p, .sync-action-panel p { margin: 8px 0 0; color: #929fb6; font-size: 12px; line-height: 1.7; }
@@ -190,6 +223,13 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .run-description strong { color: #c9d2e3; font-size: 12px; font-weight: 500; }
 .run-description small { color: #909eb4; font-size: 11px; line-height: 1.6; }
 
+.unmatched-thumb { flex: none; width: 44px; height: 44px; margin-right: 6px; border-radius: 8px; object-fit: cover; }
+.suggestions { margin-top: 14px; }
+.suggestions > small, .suggestions-empty { color: #8d9ab0; font-size: 11px; }
+.suggestions-empty { margin: 12px 0 0; }
+.unmatched-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.inline-warning { color: #e8cf94 !important; font-size: 12px; }
+
 @media (max-width: 1150px) {
   .page { padding: 28px 24px 48px; }
   .privacy-note { display: none; }
@@ -209,7 +249,7 @@ input::placeholder, textarea::placeholder { color: #778298; }
   .page { padding: 20px 16px calc(84px + env(safe-area-inset-bottom)); }
   .page-title-row { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
   .sync-overview { grid-template-columns: 1fr; }
-  .sync-overview > div + div { border-left: 0; border-top: 1px solid var(--line); }
+  .sync-overview > .stats-tile + .stats-tile { border-left: 0; border-top: 1px solid var(--line); }
   .sync-action-panel { flex-direction: column; align-items: flex-start; }
   .unmatched-search { flex-wrap: wrap; }
   .unmatched-search input { flex-basis: 100%; }
@@ -227,6 +267,11 @@ input::placeholder, textarea::placeholder { color: #778298; }
   .app-header { gap: 8px; padding: 10px 12px; }
   .profile-switch { flex: none; margin-left: auto; gap: 6px; padding: 5px; border-radius: 99px; }
   .profile-switch > svg { display: none; }
+  .detail-hero-main .rating-star { width: 28px; height: 28px; }
+  .detail-hero-main .rating-control { gap: 3px; }
+  .detail-footer .modal-actions { flex-wrap: wrap; }
+  .detail-footer .remove-button { flex: 1 0 100%; order: 3; justify-content: center; margin-right: 0; }
+  .detail-footer .modal-actions .button:not(.remove-button) { flex: 1; justify-content: center; }
 }
 
 /* Five tabs on a 320 px phone get about 60 px each: a smaller label keeps "Achievements" whole (it ellipsizes if still too wide). */
@@ -235,40 +280,3 @@ input::placeholder, textarea::placeholder { color: #778298; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
-
-
-.unmatched-thumb { flex: none; width: 44px; height: 44px; margin-right: 6px; border-radius: 8px; object-fit: cover; }
-.pill-trophy { display: inline-flex; align-items: center; gap: 4px; }
-.suggestions { margin-top: 14px; }
-.suggestions > small, .suggestions-empty { color: #8d9ab0; font-size: 11px; }
-.suggestions-empty { margin: 12px 0 0; }
-
-.unmatched-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.inline-warning { color: #e8cf94 !important; font-size: 12px; }
-.store-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
-.store-row + .store-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
-.store-row-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; color: #9daac0; font-size: 12px; }
-.store-row-main strong { color: #e4e8f3; font-size: 13px; font-weight: 600; }
-.store-row-main small { color: #7d879c; font-size: 11.5px; }
-.store-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.pill-platinum { display: inline-flex; align-items: center; gap: 4px; background: #dfe6f2e6; color: #1b2230; font-weight: 650; }
-@media (max-width: 520px) { .detail-hero-main .rating-star { width: 28px; height: 28px; } .detail-hero-main .rating-control { gap: 3px; } }
-.wishlist-toggle { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: #b9c2d4; font-size: 12px; cursor: pointer; }
-
-.remove-button { margin-right: auto; color: #ff9aa2; }
-
-/* Pill switches for the Pick for me and Steam wishlist toggles. */
-.switch-row { display: inline-flex; align-items: center; gap: 10px; color: #c8d0e1; font-size: 13px; cursor: pointer; }
-.switch-row input { appearance: none; position: relative; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 99px; background: #ffffff1c; cursor: pointer; transition: background 140ms; }
-.switch-row input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 140ms; }
-.switch-row input:checked { background: var(--purple2); }
-.switch-row input:checked::after { transform: translateX(14px); }
-/* Forced colors (Windows high contrast) drops backgrounds, so show the state with system colors and the knob position. */
-@media (forced-colors: active) {
-  .switch-row input { border: 2px solid ButtonText; background: Canvas; forced-color-adjust: none; }
-  .switch-row input::after { top: 1px; left: 1px; background: ButtonText; }
-  .switch-row input:checked { border-color: Highlight; background: Highlight; }
-  .switch-row input:checked::after { background: HighlightText; transform: translateX(14px); }
-  .switch-row input:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
-}
-@media (max-width: 520px) { .detail-footer .modal-actions { flex-wrap: wrap; } .detail-footer .remove-button { flex: 1 0 100%; order: 3; justify-content: center; margin-right: 0; } .detail-footer .modal-actions .button:not(.remove-button) { flex: 1; justify-content: center; } }

@@ -1,21 +1,16 @@
 import { Link } from 'react-router-dom';
-import { Gamepad2, Sparkles } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { Activity, api, Stats } from './api';
 import { ActivitySections, CHART_WEEKS, formatHours } from './activity';
 import { RarestList } from './achievements';
 import './stats.css';
-import { coverUrl } from './format';
 import { useLoad } from './hooks';
-import { Loading, Notice } from './ui';
+import { Loading, Notice, StatTile, TopList } from './ui';
 
 // Backlog = games outside Wishlist, Finished, Completed, Gave up and Not gonna bother (and without a finish date).
 export function backlogNote(backlog: { games: number; unknown: number }): string {
   const known = `To beat ${backlog.games} game${backlog.games === 1 ? '' : 's'} not finished`;
   return backlog.unknown > 0 ? `${known}; ${backlog.unknown} without an estimate` : known;
-}
-
-function Tile({ label, value, note }: { label: string; value: string; note: string }) {
-  return <div className="stats-tile"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>;
 }
 
 // One horizontal bar per row, scaled to the largest value.
@@ -47,12 +42,12 @@ export function StatsView({ stats, activity }: { stats: Stats; activity?: { long
   const yearMax = Math.max(1, ...stats.finished_by_year.map(y => y.count));
   return <>
     <div className="stats-tiles" aria-label="Library totals">
-      <Tile label="Games" value={String(stats.game_count)} note="In your library" />
-      <Tile label="Playtime" value={formatHours(playtime.total_minutes)} note={`Across ${playtime.played_games} played game${playtime.played_games === 1 ? '' : 's'}`} />
-      <Tile label="Finished" value={String(stats.finished_count)} note="Finished or completed" />
-      {stats.backlog && <Tile label="Backlog hours" value={formatHours(stats.backlog.hours * 60)} note={backlogNote(stats.backlog)} />}
-      <Tile label="Platinum / 100%" value={String(stats.perfect_count)} note="Every trophy or achievement" />
-      <Tile label="Average rating" value={ratings.average == null ? '—' : `${ratings.average.toFixed(1)} / 5`} note={`${ratings.rated} rated`} />
+      <StatTile label="Games" value={String(stats.game_count)} note="In your library" />
+      <StatTile label="Playtime" value={formatHours(playtime.total_minutes)} note={`Across ${playtime.played_games} played game${playtime.played_games === 1 ? '' : 's'}`} />
+      <StatTile label="Finished" value={String(stats.finished_count)} note="Finished or completed" />
+      {stats.backlog && <StatTile label="Backlog hours" value={formatHours(stats.backlog.hours * 60)} note={backlogNote(stats.backlog)} />}
+      <StatTile label="Platinum / 100%" value={String(stats.perfect_count)} note="Every trophy or achievement" />
+      <StatTile label="Average rating" value={ratings.average == null ? '—' : `${ratings.average.toFixed(1)} / 5`} note={`${ratings.rated} rated`} />
     </div>
     <div className="stats-grid">
       <section className="stats-panel"><h2>Games per status</h2><BarRows label="Games per status" rows={statuses} /></section>
@@ -93,17 +88,7 @@ export function StatsView({ stats, activity }: { stats: Stats; activity?: { long
         : <p className="stats-empty">Sync Steam or PlayStation to see your achievements and trophies here.</p>}
     </section>
     <section className="stats-panel stats-top"><h2>Most played</h2>
-      {stats.top_played.length > 0
-        ? <ol className="top-list">
-          {stats.top_played.map(game => <li key={game.igdb_id}>
-            <Link to={`/games/${game.igdb_id}`}>
-              {game.cover_url ? <img src={coverUrl(game.cover_url)} alt="" loading="lazy" /> : <span className="top-fallback"><Gamepad2 size={18} aria-hidden="true" /></span>}
-              <span className="top-name">{game.name}</span>
-              <span className="top-hours">{formatHours(game.minutes)}</span>
-            </Link>
-          </li>)}
-        </ol>
-        : <p className="stats-empty">Games you have played will be ranked here.</p>}
+      <TopList games={stats.top_played.map(game => ({ ...game, title: game.name, time: formatHours(game.minutes) }))} empty="Games you have played will be ranked here." />
     </section>
   </>;
 }

@@ -71,10 +71,6 @@
 .tile-ghost { padding: 10px 14px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 12px 30px #000a; cursor: grabbing; }
 
 .load-more { display: flex; justify-content: center; margin-top: 32px; }
-.library-empty { display: flex; flex-direction: column; align-items: center; max-width: 420px; margin: 56px auto 0; text-align: center; color: var(--muted); }
-.library-empty > svg { margin-bottom: 14px; color: #8f82ff; }
-.library-empty h2 { margin: 0 0 8px; color: #f0f1fa; font-size: 18px; font-weight: 650; }
-.library-empty p { margin: 0 0 22px; font-size: 14px; line-height: 1.6; }
 
 .status-modal { width: min(520px, 100%); }
 .status-list { display: flex; flex-direction: column; gap: 6px; margin: 0 0 18px; padding: 0; list-style: none; }
