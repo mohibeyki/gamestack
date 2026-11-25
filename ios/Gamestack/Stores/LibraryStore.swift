@@ -11,7 +11,7 @@ final class LibraryStore {
 
     /// How a load was asked for. Only the board is re-read in the background; the rest (integrations, the
     /// achievements probe) is fetched on the first and manual loads.
-    enum LoadMode { case initial, manual, background }
+    enum LoadMode { case manual, background }
 
     private let app: AppModel
     private let cacheDirectory: URL
@@ -109,7 +109,7 @@ final class LibraryStore {
     /// Loads the board. Concurrent calls never overwrite newer state with older: each load takes a generation
     /// number and its result is dropped if anything newer (another load, a move) happened meanwhile. The work
     /// runs in its own task, so cancelling a pull-to-refresh does not abort the request.
-    func load(_ mode: LoadMode = .initial) async {
+    func load(_ mode: LoadMode = .manual) async {
         if mode == .background {
             if let running = backgroundLoad, running.generation == generation { await running.task.value; return }
             generation += 1

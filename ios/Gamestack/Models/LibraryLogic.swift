@@ -212,19 +212,6 @@ enum LibraryLogic {
     }
 }
 
-extension Array {
-    /// `sorted` is not guaranteed stable; ties must keep the user's order.
-    func stableSorted(by areInIncreasingOrder: (Element, Element) -> Bool) -> [Element] {
-        enumerated()
-            .sorted { lhs, rhs in
-                if areInIncreasingOrder(lhs.element, rhs.element) { return true }
-                if areInIncreasingOrder(rhs.element, lhs.element) { return false }
-                return lhs.offset < rhs.offset
-            }
-            .map(\.element)
-    }
-}
-
 enum Format {
     static func hours(_ hours: Double) -> String {
         hours == 0 ? "" : hours < 10 ? String(format: "%.1fh", hours) : "\(Int(hours.rounded()))h"

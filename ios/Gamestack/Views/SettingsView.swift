@@ -21,7 +21,7 @@ struct SettingsView: View {
                     Text(app.serverURL?.absoluteString ?? "—").textSelection(.enabled).foregroundStyle(.secondary)
                 }
                 Button("Change server…", systemImage: "server.rack") { showingServer = true }
-                if let url = app.webURL { Link(destination: url) { Label("Open web app", systemImage: "safari") } }
+                if let url = app.serverURL { Link(destination: url) { Label("Open web app", systemImage: "safari") } }
             }
             Section {
                 Button(cacheCleared ? "Cache cleared" : "Clear cover cache", systemImage: "photo.stack") {

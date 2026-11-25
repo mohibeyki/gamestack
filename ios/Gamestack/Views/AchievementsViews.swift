@@ -121,7 +121,7 @@ struct AchievementListView: View {
         let items = list.achievements.filter { filter == .all || (filter == .earned) == $0.earned }
         switch order {
         case .standard: return items
-        case .rarest: return items.stableSorted { ($0.rarity ?? 101) < ($1.rarity ?? 101) }
+        case .rarest: return items.sorted { ($0.rarity ?? 101) < ($1.rarity ?? 101) }
         case .name: return items.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         }
     }

@@ -133,8 +133,6 @@ final class AppModel {
             notice = "That profile is gone. Choose who's playing."
         }
     }
-
-    var webURL: URL? { serverURL }
 }
 
 extension Error {

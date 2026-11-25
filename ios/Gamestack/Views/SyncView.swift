@@ -72,7 +72,7 @@ struct SyncView: View {
             } header: { Text("Stores") } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Connecting a store (Steam API key, PlayStation NPSSO, GOG code) and exporting your library are done in the web app.")
-                    if let url = app.webURL { Link("Open Gamestack on the web", destination: url) }
+                    if let url = app.serverURL { Link("Open Gamestack on the web", destination: url) }
                 }
             }
             Section("Unmatched titles") {

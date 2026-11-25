@@ -99,7 +99,6 @@ struct IGDBData: Codable, Hashable, Sendable {
     var involvedCompanies: [Company]?
 
     var genreNames: [String] { (genres ?? []).compactMap(\.name) }
-    var platformNames: [String] { (platforms ?? []).compactMap(\.name) }
     var developerNames: [String] {
         (involvedCompanies ?? []).filter { $0.developer == true }.compactMap { $0.company?.name }
     }
