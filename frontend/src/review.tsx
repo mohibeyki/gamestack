@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Gamepad2, LoaderCircle } from 'lucide-react';
 import { api, ReviewGame, YearReview } from './api';
-import { formatPlaytime } from './stats';
+import { formatHours } from './activity';
 import './review.css';
+import { coverUrl, errorText } from './format';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function Cover({ game, size = 'cover_big' }: { game: ReviewGame; size?: string }) {
   return <Link className="review-cover" to={`/games/${game.igdb_id}`} title={game.title}>
     {game.cover_url
-      ? <img src={game.cover_url.replace(/t_thumb/, `t_${size}`)} alt={game.title} loading="lazy" />
+      ? <img src={coverUrl(game.cover_url, size)} alt={game.title} loading="lazy" />
       : <span className="review-cover-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{game.title}</span></span>}
   </Link>;
 }
@@ -22,7 +23,7 @@ function Big({ label, value, note }: { label: string; value: string; note?: stri
 export function ReviewView({ review }: { review: YearReview }) {
   const { finished, perfect, achievements, playtime, added, genres, by_month } = review;
   const max = Math.max(1, ...by_month.map(m => m.finished));
-  const hours = playtime.available && playtime.total_minutes != null ? formatPlaytime(playtime.total_minutes) : '—';
+  const hours = playtime.available && playtime.total_minutes != null ? formatHours(playtime.total_minutes) : '—';
   const playNote = !playtime.available ? 'History starts when you first sync' : playtime.partial ? 'From when history began' : 'Played this year';
   return <>
     <div className="review-bigs" aria-label="Year totals">
@@ -50,7 +51,7 @@ export function ReviewView({ review }: { review: YearReview }) {
       {playtime.top_games.length > 0 && <section className="review-block" aria-label="Most played">
         <h2>Most played</h2>
         <ol className="review-ranked">{playtime.top_games.slice(0, 5).map(g => <li key={g.igdb_id}>
-          <Cover game={g} size="thumb" /><Link to={`/games/${g.igdb_id}`} className="review-name">{g.title}</Link><span>{formatPlaytime(g.minutes)}</span>
+          <Cover game={g} size="thumb" /><Link to={`/games/${g.igdb_id}`} className="review-name">{g.title}</Link><span>{formatHours(g.minutes)}</span>
         </li>)}</ol>
       </section>}
       {achievements.rarest && <section className="review-block" aria-label="Rarest unlock">
@@ -85,7 +86,7 @@ export default function ReviewPage() {
     setReview(null); setError('');
     if (!Number.isInteger(year) || year < 1970 || year > 2100) { setError('That is not a year we can show.'); return; }
     let live = true;
-    api.review(year).then(r => { if (live) setReview(r); }).catch(e => { if (live) setError(e instanceof Error ? e.message : 'Could not load your year'); });
+    api.review(year).then(r => { if (live) setReview(r); }).catch(e => { if (live) setError(errorText(e, 'Could not load your year')); });
     return () => { live = false; };
   }, [year]);
   const years = Array.from(new Set([thisYear, year, ...(review?.years ?? [])])).sort((a, b) => b - a);

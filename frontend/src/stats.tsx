@@ -2,14 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2, LoaderCircle, Sparkles } from 'lucide-react';
 import { Activity, api, Stats } from './api';
-import { ActivitySections, CHART_WEEKS } from './activity';
+import { ActivitySections, CHART_WEEKS, formatHours } from './activity';
 import { RarestList } from './achievements';
 import './stats.css';
-
-export function formatPlaytime(minutes: number): string {
-  const hours = minutes / 60;
-  return hours < 10 ? `${hours.toFixed(1)} h` : `${Math.round(hours).toLocaleString()} h`;
-}
+import { coverUrl, errorText } from './format';
 
 // Backlog = games outside Wishlist, Finished, Completed, Gave up and Not gonna bother (and without a finish date).
 export function backlogNote(backlog: { games: number; unknown: number }): string {
@@ -36,8 +32,8 @@ function BarRows({ rows, label }: { rows: { key: string; label: string; value: n
 export function StatsView({ stats, activity }: { stats: Stats; activity?: { long: Activity; recent: Activity } | null }) {
   const { playtime, ratings } = stats;
   const stores = [
-    { key: 'steam', label: 'Steam', value: playtime.steam_minutes, text: formatPlaytime(playtime.steam_minutes) },
-    { key: 'psn', label: 'PlayStation', value: playtime.playstation_minutes, text: formatPlaytime(playtime.playstation_minutes) },
+    { key: 'steam', label: 'Steam', value: playtime.steam_minutes, text: formatHours(playtime.steam_minutes) },
+    { key: 'psn', label: 'PlayStation', value: playtime.playstation_minutes, text: formatHours(playtime.playstation_minutes) },
   ];
   const storeGames = [
     { key: 'steam', label: 'Steam', value: stats.store_counts.steam, text: String(stats.store_counts.steam) },
@@ -51,9 +47,9 @@ export function StatsView({ stats, activity }: { stats: Stats; activity?: { long
   return <>
     <div className="stats-tiles" aria-label="Library totals">
       <Tile label="Games" value={String(stats.game_count)} note="In your library" />
-      <Tile label="Playtime" value={formatPlaytime(playtime.total_minutes)} note={`Across ${playtime.played_games} played game${playtime.played_games === 1 ? '' : 's'}`} />
+      <Tile label="Playtime" value={formatHours(playtime.total_minutes)} note={`Across ${playtime.played_games} played game${playtime.played_games === 1 ? '' : 's'}`} />
       <Tile label="Finished" value={String(stats.finished_count)} note="Finished or completed" />
-      {stats.backlog && <Tile label="Backlog hours" value={formatPlaytime(stats.backlog.hours * 60)} note={backlogNote(stats.backlog)} />}
+      {stats.backlog && <Tile label="Backlog hours" value={formatHours(stats.backlog.hours * 60)} note={backlogNote(stats.backlog)} />}
       <Tile label="Platinum / 100%" value={String(stats.perfect_count)} note="Every trophy or achievement" />
       <Tile label="Average rating" value={ratings.average == null ? '—' : `${ratings.average.toFixed(1)} / 5`} note={`${ratings.rated} rated`} />
     </div>
@@ -100,9 +96,9 @@ export function StatsView({ stats, activity }: { stats: Stats; activity?: { long
         ? <ol className="top-list">
           {stats.top_played.map(game => <li key={game.igdb_id}>
             <Link to={`/games/${game.igdb_id}`}>
-              {game.cover_url ? <img src={game.cover_url.replace(/t_thumb/, 't_cover_big')} alt="" loading="lazy" /> : <span className="top-fallback"><Gamepad2 size={18} aria-hidden="true" /></span>}
+              {game.cover_url ? <img src={coverUrl(game.cover_url)} alt="" loading="lazy" /> : <span className="top-fallback"><Gamepad2 size={18} aria-hidden="true" /></span>}
               <span className="top-name">{game.name}</span>
-              <span className="top-hours">{formatPlaytime(game.minutes)}</span>
+              <span className="top-hours">{formatHours(game.minutes)}</span>
             </Link>
           </li>)}
         </ol>
@@ -117,7 +113,7 @@ export default function StatsPage() {
   const [error, setError] = useState('');
   // Activity is optional: if it cannot be loaded the rest of the page still works.
   useEffect(() => { Promise.all([api.activity(CHART_WEEKS * 7), api.activity(30)]).then(([long, recent]) => setActivity({ long, recent })).catch(() => setActivity(null)); }, []);
-  useEffect(() => { api.stats().then(setStats).catch(e => setError(e instanceof Error ? e.message : 'Could not load stats')); }, []);
+  useEffect(() => { api.stats().then(setStats).catch(e => setError(errorText(e, 'Could not load stats'))); }, []);
   if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
   if (!stats) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
   return <main className="page stats-page">

@@ -10,10 +10,10 @@ import LibraryPage from './library';
 import StatsPage from './stats';
 import ReviewPage from './review';
 import UpcomingPage from './upcoming';
+import { daysUntil, errorText, STORE_NAME } from './format';
 
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
 type Store = 'steam' | 'psn' | 'gog';
-const STORE_NAME: Record<Store, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG' };
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
 // Polls one in-flight sync run until it finishes; there is at most one poller per store.
@@ -36,9 +36,8 @@ function useRunPoller(runId: number | null, onDone: (status: string) => void) {
 }
 
 function expiryHint(expiresAt?: string | null): string | null {
-  if (!expiresAt) return null;
-  const days = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000);
-  if (Number.isNaN(days) || days > 14) return null;
+  const days = daysUntil(expiresAt);
+  if (days == null || days > 14) return null;
   return days <= 0 ? 'Sign-in has expired' : `Sign-in expires in ${days} day${days === 1 ? '' : 's'}`;
 }
 
@@ -66,7 +65,7 @@ function SyncPage() {
         const inFlight = history.runs.find(run => run.platform === store && (run.status === 'queued' || run.status === 'running'));
         if (inFlight) { setActiveRun(current => current[store] == null ? { ...current, [store]: inFlight.id } : current); setBusy(current => ({ ...current, [store]: true })); }
       }
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load sync status'); }
+    } catch (e) { setError(errorText(e, 'Could not load sync status')); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
   const finished = (store: Store) => (status: string) => {
@@ -79,12 +78,12 @@ function SyncPage() {
   async function startSync(store: Store) {
     setBusy(current => ({ ...current, [store]: true })); setError(''); setNotice('');
     try { const run = await ({ steam: api.startSteamSync, psn: api.startPSNSync, gog: api.startGOGSync })[store](); setActiveRun(current => ({ ...current, [store]: run.id })); }
-    catch (e) { setBusy(current => ({ ...current, [store]: false })); setError(e instanceof Error ? e.message : 'Could not start sync'); }
+    catch (e) { setBusy(current => ({ ...current, [store]: false })); setError(errorText(e, 'Could not start sync')); }
   }
   async function setWishlist(on: boolean) {
     setError('');
     try { await api.setSteamSettings({ import_wishlist: on }); setStatuses(current => current && { ...current, steam: { ...current.steam, import_wishlist: on } }); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not save the setting'); }
+    catch (e) { setError(errorText(e, 'Could not save the setting')); }
   }
   const igdbReady = !!statuses?.igdb.configured;
   const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured };
@@ -124,7 +123,7 @@ function ExportSection() {
   async function save(format: 'json' | 'csv') {
     setBusy(format); setMessage(null);
     try { setMessage({ ok: true, text: `Saved ${await downloadExport(format)}.` }); }
-    catch (e) { setMessage({ ok: false, text: e instanceof Error ? e.message : 'Export failed' }); }
+    catch (e) { setMessage({ ok: false, text: errorText(e, 'Export failed') }); }
     finally { setBusy(null); }
   }
   return <section className="sync-section"><div className="section-title"><div><h2>Export library</h2><p>Download this profile's games, statuses, ratings, notes and store progress as a portable copy (not a full backup). Connections and credentials are never included.</p></div></div>
@@ -161,13 +160,13 @@ function PSNModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
       const successMessage = result.online_id ? `Connected to PlayStation as ${result.online_id}.` : 'Connected to PlayStation.';
       setMessage(successMessage);
       await onSaved(successMessage);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not connect to PlayStation'); }
+    } catch (e) { setError(errorText(e, 'Could not connect to PlayStation')); }
     finally { setBusy(false); }
   }
   async function disconnect() {
     setBusy(true); setError('');
     try { await api.disconnectPSN(); await onSaved('PlayStation disconnected.'); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not disconnect'); }
+    catch (e) { setError(errorText(e, 'Could not disconnect')); }
     finally { setBusy(false); }
   }
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal credentials-modal">
@@ -202,13 +201,13 @@ function GOGModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
       const successMessage = result.username ? `Connected to GOG as ${result.username}.` : 'Connected to GOG.';
       setMessage(successMessage);
       await onSaved(successMessage);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not connect to GOG'); }
+    } catch (e) { setError(errorText(e, 'Could not connect to GOG')); }
     finally { setBusy(false); }
   }
   async function disconnect() {
     setBusy(true); setError('');
     try { await api.disconnectGOG(); await onSaved('GOG disconnected.'); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not disconnect'); }
+    catch (e) { setError(errorText(e, 'Could not disconnect')); }
     finally { setBusy(false); }
   }
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal credentials-modal">
@@ -261,7 +260,7 @@ function CredentialsModal({ name, onClose, onSaved }: { name: 'steam' | 'igdb'; 
       }
       setMessage(successMessage);
       await onSaved(successMessage);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save or test the connection'); }
+    } catch (e) { setError(errorText(e, 'Could not save or test the connection')); }
     finally { setBusy(false); }
   }
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal credentials-modal">
@@ -281,13 +280,13 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
   async function search() {
     setBusy(true); setError('');
     try { setResults((await api.searchIGDB(query.trim())).results); }
-    catch (e) { setError(e instanceof Error ? e.message : 'IGDB search failed'); }
+    catch (e) { setError(errorText(e, 'IGDB search failed')); }
     finally { setBusy(false); }
   }
   async function choose(game: GameSummary) {
     setBusy(true); setError('');
     try { await ({ steam: api.matchSteam, psn: api.matchPSN, gog: api.matchGOG })[item.store](item.id, game.igdb_id); await onMatched(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not save match'); }
+    catch (e) { setError(errorText(e, 'Could not save match')); }
     finally { setBusy(false); }
   }
   // Suggestions for PlayStation titles load once the row scrolls into view (straight away without IntersectionObserver).
@@ -306,7 +305,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
   async function markOther() {
     setBusy(true); setError('');
     try { await ({ steam: api.classifySteam, psn: api.classifyPSN, gog: api.classifyGOG })[item.store](item.id, 'other'); await onMatched(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not classify item'); }
+    catch (e) { setError(errorText(e, 'Could not classify item')); }
     finally { setBusy(false); }
   }
   const sourceNames: Record<string, string> = { purchased: 'Owned', played: 'Played', trophies: 'Trophies' };

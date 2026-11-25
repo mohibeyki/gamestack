@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import { Stats } from './api';
-import { backlogNote, formatPlaytime } from './stats';
+import { backlogNote } from './stats';
 
 const stats: Stats = {
   game_count: 12,
@@ -146,10 +146,6 @@ describe('Stats page', () => {
     expect(within(screen.getByLabelText('Library totals')).getByText('—')).toBeTruthy();
   });
 
-  it('formats playtime in hours', () => {
-    expect(formatPlaytime(90)).toBe('1.5 h');
-    expect(formatPlaytime(60000)).toBe('1,000 h');
-  });
 });
 
 describe('backlogNote', () => {

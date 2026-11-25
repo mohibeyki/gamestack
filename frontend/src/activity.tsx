@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
 import { Activity, api, PlaytimePoint } from './api';
 import './activity.css';
+import { coverUrl } from './format';
 
 export const CHART_WEEKS = 26;
 
@@ -61,7 +62,7 @@ export function ActivitySections({ long, recent }: { long: Activity; recent: Act
         ? <ol className="top-list">
           {games.map(game => <li key={game.igdb_id}>
             <Link to={`/games/${game.igdb_id}`}>
-              {game.cover_url ? <img src={game.cover_url.replace(/t_thumb/, 't_cover_big')} alt="" loading="lazy" /> : <span className="top-fallback"><Gamepad2 size={18} aria-hidden="true" /></span>}
+              {game.cover_url ? <img src={coverUrl(game.cover_url)} alt="" loading="lazy" /> : <span className="top-fallback"><Gamepad2 size={18} aria-hidden="true" /></span>}
               <span className="top-name">{game.title}</span>
               <span className="top-hours">{formatHours(game.minutes)}</span>
             </Link>

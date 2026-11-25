@@ -4,6 +4,8 @@ import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
+import { coverUrl, errorText } from './format';
+import { hoursPlayed } from './library';
 
 // Closes the topmost dialog on Escape.
 export function useEscape(onClose: () => void) {
@@ -41,7 +43,7 @@ export function useDialogFocus<T extends HTMLElement>() {
 }
 
 export function Cover({ game, small = false }: { game: GameSummary; small?: boolean }) {
-  const src = game.cover_url?.replace(/t_thumb/, 't_cover_big');
+  const src = coverUrl(game.cover_url);
   return src ? <img className={small ? 'cover cover-small' : 'cover'} src={src} alt="" loading="lazy" /> : <div className={small ? 'cover cover-small cover-placeholder' : 'cover cover-placeholder'}><Gamepad2 /></div>;
 }
 
@@ -67,11 +69,6 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
   </div>;
 }
 
-function totalHours(card: Card): number | null {
-  const known = card.stores.map(item => item.playtime_forever).filter((minutes): minutes is number => minutes != null);
-  return known.length ? known.reduce((sum, minutes) => sum + minutes, 0) / 60 : null;
-}
-
 export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void>; onRemove?: (saveEdits: () => Promise<void>) => void }) {
   const [notes, setNotes] = useState(card.notes ?? '');
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
@@ -83,7 +80,7 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
   async function save() {
     setSaving(true); setError('');
     try { await api.updateCard(card.id, { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null }); await onSaved(); onClose(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Save failed'); }
+    catch (e) { setError(errorText(e, 'Save failed')); }
     finally { setSaving(false); }
   }
   // Unsaved edits are saved just before a removal (once it is confirmed), so the server keeps them with the
@@ -92,7 +89,7 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
     const dirty = notes !== (card.notes ?? '') || rating !== (card.user_rating == null ? '' : String(card.user_rating)) || finishDate !== (card.finish_date ?? '');
     if (dirty) await api.updateCard(card.id, { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null });
   }
-  const hours = totalHours(card);
+  const hours = hoursPlayed(card);
   const beat = timeToBeatText(card.game);
   const facts = [
     card.game.release_date?.slice(0, 4),
@@ -139,13 +136,13 @@ export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { c
     if (!query.trim()) return;
     setBusy(true); setError('');
     try { setResults((await api.searchIGDB(query.trim())).results); }
-    catch (e) { setError(e instanceof Error ? e.message : 'IGDB search failed'); }
+    catch (e) { setError(errorText(e, 'IGDB search failed')); }
     finally { setBusy(false); }
   }
   async function add(igdbId: number) {
     setBusy(true); setError('');
     try { const result = await api.addGame(igdbId, columnId); if (result.is_dlc) setError('This is DLC/expansion content; it is stored under its main game and does not create a board card.'); else await onAdded(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not add game'); }
+    catch (e) { setError(errorText(e, 'Could not add game')); }
     finally { setBusy(false); }
   }
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal add-modal" role="dialog" aria-modal="true" aria-label="Add a game">

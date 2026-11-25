@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom';
 import { CalendarClock, Gamepad2, LoaderCircle } from 'lucide-react';
 import { api, Upcoming, UpcomingGame } from './api';
 import './upcoming.css';
+import { coverUrl, errorText } from './format';
 
 function UpcomingRow({ game }: { game: UpcomingGame }) {
-  const cover = game.cover_url?.replace(/t_thumb/, 't_cover_big');
+  const cover = coverUrl(game.cover_url);
   return <li className="upcoming-item">
     <Link to={`/games/${game.igdb_id}`} className="upcoming-cover" aria-label={game.title}>
       {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="upcoming-cover-fallback"><Gamepad2 size={20} aria-hidden="true" /></span>}
@@ -36,7 +37,7 @@ export default function UpcomingPage() {
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
-    api.upcoming().then(u => { if (live) setUpcoming(u); }).catch(e => { if (live) setError(e instanceof Error ? e.message : 'Could not load upcoming releases'); });
+    api.upcoming().then(u => { if (live) setUpcoming(u); }).catch(e => { if (live) setError(errorText(e, 'Could not load upcoming releases')); });
     return () => { live = false; };
   }, []);
   return <main className="page upcoming-page">

@@ -2,6 +2,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useState 
 import { Check, Gamepad2, LoaderCircle, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api, clearProfile, getLastProfileId, getProfileId, PROFILE_REQUIRED_EVENT, Profile, setProfileId } from './api';
 import './profiles.css';
+import { errorText } from './format';
 
 const ProfileContext = createContext<{ profile: Profile; switchProfile: () => void } | null>(null);
 
@@ -19,7 +20,7 @@ export function ProfileGate({ children }: { children: ReactNode }) {
 
   const load = useCallback(async () => {
     try { setProfiles((await api.profiles()).profiles); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load profiles'); }
+    catch (e) { setError(errorText(e, 'Could not load profiles')); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -61,7 +62,7 @@ function NameForm({ initial = '', label, onSave, onCancel }: { initial?: string;
     if (!name.trim() || busy) return;
     setBusy(true); setError('');
     try { await onSave(name.trim()); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not save'); setBusy(false); }
+    catch (e) { setError(errorText(e, 'Could not save')); setBusy(false); }
   }}>
     <label>{label}<input autoFocus maxLength={40} value={name} disabled={busy} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') onCancel(); }} /></label>
     <div className="profile-form-actions"><button type="submit" className="button button-primary" disabled={busy || !name.trim()}><Check size={14} /> Save</button><button type="button" className="button button-secondary" onClick={onCancel} disabled={busy}><X size={14} /> Cancel</button></div>
@@ -79,7 +80,7 @@ function ProfilePicker({ profiles, onChoose, onChanged, onDeleted }: { profiles:
   async function remove(profile: Profile) {
     if (!window.confirm(`Delete “${profile.name}” and everything in it (board, notes, ratings, Steam library, saved connections)? This cannot be undone.`)) return;
     try { await api.deleteProfile(profile.id); onDeleted(profile.id); await onChanged(); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not delete profile'); }
+    catch (e) { setError(errorText(e, 'Could not delete profile')); }
   }
 
   return <main className="profile-gate">

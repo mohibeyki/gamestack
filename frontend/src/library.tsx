@@ -6,13 +6,13 @@ import { api, ApiError, Board, BulkPrevious, Card, Column, IntegrationStatuses }
 import { AddGameModal, GameDetail, useDialogFocus, useEscape } from './game';
 import { beatHours, isShort, SHORT_HOURS, timeToBeatText } from './timetobeat';
 import './library.css';
+import { coverUrl, errorText, STORE_NAME, daysUntil } from './format';
 
 const ALL = 'all';
 const PAGE_SIZE = 60;
 // The server accepts at most 500 cards per bulk move.
 const BULK_BATCH = 500;
 const SYNC_POLL_MS = 4000;
-const STORE_NAMES: Record<string, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG' };
 
 type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating' | 'beat';
 type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'platinum' | 'rated' | 'dlc';
@@ -48,7 +48,7 @@ function trophyProgress(card: Card): number | null {
 }
 // The IGDB cover when there is one, else a store's artwork (PlayStation or GOG; used as is: it is not an IGDB thumbnail URL).
 function coverOf(card: Card): string | undefined {
-  return card.game.cover_url?.replace(/t_thumb/, 't_cover_big') ?? card.stores.find(store => store.image_url)?.image_url ?? undefined;
+  return coverUrl(card.game.cover_url) ?? card.stores.find(store => store.image_url)?.image_url ?? undefined;
 }
 
 // Why the PlayStation sign-in needs attention, or null when it is fine (or was never connected).
@@ -56,8 +56,8 @@ export function reconnectNotice(psn: IntegrationStatuses['psn'] | undefined, now
   if (!psn) return null;
   if (psn.needs_reconnect) return 'Your PlayStation sign-in has expired.';
   if (!psn.configured || !psn.expires_at) return null;
-  const days = Math.ceil((Date.parse(psn.expires_at) - now) / 86400000);
-  if (Number.isNaN(days) || days > REAUTH_DAYS) return null;
+  const days = daysUntil(psn.expires_at, now);
+  if (days == null || days > REAUTH_DAYS) return null;
   return days <= 0 ? 'Your PlayStation sign-in has expired.' : `Your PlayStation sign-in expires in ${days} day${days === 1 ? '' : 's'}.`;
 }
 
@@ -229,7 +229,7 @@ function StatusManager({ columns, onClose, onChanged, onError }: { columns: Colu
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     try { await action(); await onChanged(); setEditing(null); }
-    catch (e) { onError(e instanceof Error ? e.message : 'Could not update statuses'); }
+    catch (e) { onError(errorText(e, 'Could not update statuses')); }
     finally { setBusy(false); }
   }
   async function swap(index: number, direction: -1 | 1) {
@@ -293,7 +293,7 @@ export default function LibraryPage() {
 
   const refresh = useCallback(async () => {
     try { setBoard(await api.board()); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load your library'); }
+    catch (e) { setError(errorText(e, 'Could not load your library')); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -308,7 +308,7 @@ export default function LibraryPage() {
     const timer = window.setInterval(() => void refresh(), SYNC_POLL_MS);
     return () => window.clearInterval(timer);
   }, [isSyncing, refresh]);
-  const syncing = syncingStores.map(store => STORE_NAMES[store] ?? store);
+  const syncing = syncingStores.map(store => STORE_NAME[store] ?? store);
 
   // A PlayStation sign-in that is about to expire (or already has) is worth a nudge; the notice is optional.
   const [psnNotice, setPsnNotice] = useState<string | null>(null);
@@ -402,7 +402,7 @@ export default function LibraryPage() {
         void moveCard(card, origin, { undo: true, before: stillThere ? following : null });
       } });
     }
-    catch (e) { await refresh(); setError(e instanceof Error ? e.message : 'Could not move game'); }
+    catch (e) { await refresh(); setError(errorText(e, 'Could not move game')); }
   }
   // Removes games from the library after a confirmation. Undo adds each one back to its old status (the
   // server restores rating, notes and finish date) and places it before the game that followed it.
@@ -425,7 +425,7 @@ export default function LibraryPage() {
         removed += batch.length;
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not remove games');
+      setError(errorText(e, 'Could not remove games'));
     }
     const done = info.slice(0, removed);
     await refresh();
@@ -454,7 +454,7 @@ export default function LibraryPage() {
         const column = boardRef.current?.columns.find(c => c.id === columnId);
         const before = item.followingIgdb == null ? null : restored.get(item.followingIgdb) ?? column?.cards.find(c => c.game.igdb_id === item.followingIgdb)?.id ?? null;
         if (before != null) await api.moveCard(result.card_id, columnId, before).catch(() => undefined); // restored, just not in its old place
-      } catch (e) { failed++; reason ||= e instanceof Error ? e.message : 'Could not undo the removal'; }
+      } catch (e) { failed++; reason ||= errorText(e, 'Could not undo the removal'); }
     }
     await refresh();
     if (failed > 0) setError(`${failed} of ${items.length} ${items.length === 1 ? 'game' : 'games'} could not be added back: ${reason}`);
@@ -499,7 +499,7 @@ export default function LibraryPage() {
     } catch (e) {
       await refresh();
       const done = batches.reduce((sum, batch) => sum + batch.length, 0);
-      const message = e instanceof Error ? e.message : 'Could not move games';
+      const message = errorText(e, 'Could not move games');
       setError(done > 0 ? `${message} (${done} of ${ids.length} games were moved)` : message);
       if (done > 0) setToast({ message: `Moved ${done} of ${ids.length} games to ${target.name}`, undo: () => { setToast(null); void undoBulk(batches); } });
     }
@@ -519,7 +519,7 @@ export default function LibraryPage() {
           restored.add(item.card_id);
         }
       }
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not undo the move'); }
+    } catch (e) { setError(errorText(e, 'Could not undo the move')); }
     await refresh();
   }
   useEffect(() => {

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Award, LoaderCircle, Trophy } from 'lucide-react';
 import { Achievement, AchievementList, api, GameAchievements, TrophyType, Unlock } from './api';
 import './achievements.css';
+import { coverUrl, errorText, STORE_NAME } from './format';
 
 export const TROPHY_LABEL: Record<TrophyType, string> = { platinum: 'Platinum', gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };
 
@@ -31,7 +32,7 @@ export function UnlockRow({ unlock, showGame = true }: { unlock: Unlock; showGam
     <div className="ach-text">
       <strong>{unlock.trophy_type && <><TrophyGlyph type={unlock.trophy_type} />{' '}</>}{unlock.name}</strong>
       {unlock.description && <small>{unlock.description}</small>}
-      {showGame && <Link className="ach-game" to={`/games/${unlock.igdb_id}`}><small>{unlock.game_name} · {unlock.store === 'psn' ? 'PlayStation' : 'Steam'}</small></Link>}
+      {showGame && <Link className="ach-game" to={`/games/${unlock.igdb_id}`}><small>{unlock.game_name} · {STORE_NAME[unlock.store]}</small></Link>}
     </div>
     <div className="ach-meta">{unlock.rarity != null && <span title="Share of players who earned it">{rarityText(unlock.rarity)}</span>}<small>{dateText(unlock.earned_at)}</small></div>
   </li>;
@@ -92,8 +93,8 @@ function RecentFeed({ unlocks }: { unlocks: Unlock[] }) {
         ? <div className="ach-group" key={game.key}><ol className="ach-list"><UnlockRow unlock={game.unlocks[0]} /></ol></div>
         : <div className="ach-group" key={game.key}>
           <Link className="ach-group-head" to={`/games/${game.igdb_id}`}>
-            {game.cover_url ? <img src={game.cover_url.replace(/t_thumb/, 't_cover_big')} alt="" loading="lazy" /> : <span className="ach-group-art" aria-hidden="true" />}
-            <span>{game.game_name}<small> · {game.store === 'psn' ? 'PlayStation' : 'Steam'}</small></span>
+            {game.cover_url ? <img src={coverUrl(game.cover_url)} alt="" loading="lazy" /> : <span className="ach-group-art" aria-hidden="true" />}
+            <span>{game.game_name}<small> · {STORE_NAME[game.store]}</small></span>
             <em>{game.unlocks.length}</em>
           </Link>
           <ol className="ach-list">{game.unlocks.map(u => <UnlockRow key={`${u.store}:${u.game_key}:${u.id}`} unlock={u} showGame={false} />)}</ol>
@@ -115,7 +116,7 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
   const shown = list.achievements
     .filter(a => filter === 'all' || (filter === 'earned') === a.earned)
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'rarest' ? (a.rarity ?? 101) - (b.rarity ?? 101) : 0);
-  const label = `${list.store === 'psn' ? 'PlayStation' : 'Steam'} ${list.title}`;
+  const label = `${STORE_NAME[list.store]} ${list.title}`;
   return <div className="ach-section" role="group" aria-label={`${label} achievements`}>
     <div>
       <div className="ach-head">
@@ -151,7 +152,7 @@ export function AchievementsSection({ igdbId }: { igdbId: number }) {
   const [error, setError] = useState('');
   useEffect(() => {
     let stale = false;
-    api.gameAchievements(igdbId, reveal).then(d => { if (!stale) setData(d); }).catch(e => { if (!stale) setError(e instanceof Error ? e.message : 'Could not load achievements'); });
+    api.gameAchievements(igdbId, reveal).then(d => { if (!stale) setData(d); }).catch(e => { if (!stale) setError(errorText(e, 'Could not load achievements')); });
     return () => { stale = true; };
   }, [igdbId, reveal]);
   if (error) return <div className="detail-section"><h3>Achievements</h3><div className="notice notice-error">{error}</div></div>;
@@ -171,7 +172,7 @@ export default function AchievementsPage() {
   useEffect(() => {
     Promise.all([api.recentAchievements(200), api.stats()])
       .then(([feed, stats]) => { setRecent(feed.unlocks); setRarest(stats.achievements?.rarest ?? []); })
-      .catch(e => setError(e instanceof Error ? e.message : 'Could not load achievements'));
+      .catch(e => setError(errorText(e, 'Could not load achievements')));
   }, []);
   if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
   if (!recent) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
