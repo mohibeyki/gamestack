@@ -41,17 +41,24 @@ struct CoverImage: View {
         .accessibilityHidden(true)
     }
 
+    /// The tint is the only thing that sizes the cover; the icon and title sit in an overlay (so they can never push a
+    /// small thumbnail bigger) and are left out when the cover is too narrow to read them.
     private var placeholder: some View {
         let hue = Double(title.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 360 }) / 360
-        return ZStack {
-            Color(hue: hue, saturation: 0.35, brightness: 0.45)
-            VStack(spacing: 6) {
-                Image(systemName: "gamecontroller").font(.title2)
-                Text(title).font(.caption2).multilineTextAlignment(.center).lineLimit(4)
+        return Color(hue: hue, saturation: 0.35, brightness: 0.45)
+            .overlay {
+                GeometryReader { proxy in
+                    if proxy.size.width >= 80 {
+                        VStack(spacing: 6) {
+                            Image(systemName: "gamecontroller").font(.title2)
+                            Text(title).font(.caption2).multilineTextAlignment(.center).lineLimit(4)
+                        }
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(8)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                    }
+                }
             }
-            .foregroundStyle(.white.opacity(0.85))
-            .padding(8)
-        }
     }
 }
 
