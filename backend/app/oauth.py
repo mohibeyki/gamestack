@@ -27,18 +27,14 @@ def access_token(
 
     `refresh(creds)` asks the store for new tokens and returns them as the values to store. When it raises
     `auth_error` the store rejected the sign-in itself: that is remembered (the UI asks to reconnect and the
-    automatic sync stops trying) unless a concurrent sync already refreshed it."""
+    automatic sync stops trying)."""
     expires = parse_time(creds.get("access_expires_at"))
     if creds.get("access_token") and expires and expires - REFRESH_MARGIN > utcnow():
         return creds["access_token"]
     try:
         payload = refresh(creds)
     except auth_error:
-        latest = credentials_for(db, profile_id, platform)
-        if latest.get("refresh_token") == creds["refresh_token"]:
-            save_credentials(db, profile_id, platform, {**latest, "needs_reconnect": True})
-        elif latest.get("access_token"):
-            return latest["access_token"]
+        save_credentials(db, profile_id, platform, {**creds, "needs_reconnect": True})
         raise
     save_credentials(db, profile_id, platform, {**creds, **payload})
     return payload["access_token"]

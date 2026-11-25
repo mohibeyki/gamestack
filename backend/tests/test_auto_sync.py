@@ -186,10 +186,10 @@ def test_board_reports_the_stores_it_queued_and_the_ones_still_running(client, f
     assert client.get("/api/v1/board", headers=h).json()["syncing"] == []
 
 
-def test_board_does_not_report_a_stale_run_or_another_profiles(client, factory, started):
+def test_board_does_not_report_another_profiles_or_finished_runs(client, factory, started):
     pid, h = new_profile(client, factory)
     other, _ = new_profile(client, factory, "Bob")
-    add_run(factory, pid, hours_ago=1, status="running")  # no heartbeat for an hour: dead
+    add_run(factory, pid, hours_ago=0)  # a recent Steam sync, so no automatic one starts
     add_run(factory, other, hours_ago=0, status="running", platform="psn")
     add_run(factory, pid, hours_ago=0, status="completed", platform="gog")
     assert client.get("/api/v1/board", headers=h).json()["syncing"] == []

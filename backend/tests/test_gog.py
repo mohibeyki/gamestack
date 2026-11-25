@@ -610,32 +610,6 @@ def test_a_transient_refresh_failure_does_not_flag_reconnect(client, factory, fa
         assert client.get("/api/v1/integrations", headers=h).json()["gog"]["needs_reconnect"] is False
 
 
-def test_a_concurrent_refresh_is_not_overwritten_by_the_reconnect_flag(client, factory, fake):
-    pid, h = new_profile(client)
-    connect(client, h)
-    expire_access(factory, pid)
-    fake.refresh_status = 400
-
-    def rejected_but_someone_else_refreshed(params):
-        with factory() as other:  # another sync stores a successful refresh while ours is rejected
-            save_credentials(
-                other,
-                pid,
-                "gog",
-                {"access_token": "newer", "access_expires_at": "2999-01-01T00:00:00+00:00", "refresh_token": "r-new"},
-            )
-        raise gog.GOGAuthError(gog.EXPIRED)
-
-    gog._token_request, original = rejected_but_someone_else_refreshed, gog._token_request
-    try:
-        with factory() as db:
-            assert gog._access_token(db, pid) == "newer"
-            creds = credentials_for(db, pid, "gog")
-            assert creds["refresh_token"] == "r-new" and "needs_reconnect" not in creds
-    finally:
-        gog._token_request = original
-
-
 @pytest.mark.parametrize("total", ["many", [1], {"n": 1}])
 def test_a_garbled_total_is_a_clear_error_not_a_crash(client, factory, fake, monkeypatch, total):
     pid, h = new_profile(client)

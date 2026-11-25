@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -15,19 +14,16 @@ from .models import SyncRun, utcnow
 
 logger = logging.getLogger(__name__)
 
-HEARTBEAT_EVERY = 15  # seconds between database writes from a busy loop
-
-
 def claim_run(db: Session, run_id: int) -> SyncRun | None:
     """Atomically move a queued run to running; None when it is gone or no longer queued.
 
-    A run that was marked stale and failed (or is already running elsewhere) must not start again.
+    A run that already failed (the server restarted) or is already running must not start again.
     """
     now = utcnow()
     claimed = db.execute(
         update(SyncRun)
         .where(SyncRun.id == run_id, SyncRun.status == "queued")
-        .values(status="running", started_at=now, heartbeat_at=now)
+        .values(status="running", started_at=now)
     )
     db.commit()
     if claimed.rowcount != 1:
@@ -35,33 +31,16 @@ def claim_run(db: Session, run_id: int) -> SyncRun | None:
     return db.get(SyncRun, run_id, populate_existing=True)
 
 
-def heartbeat(db: Session, run_id: int) -> Callable[[], None]:
-    """A function to call from long loops; it records progress at most every HEARTBEAT_EVERY seconds."""
-    last = time.monotonic()
-
-    def beat() -> None:
-        nonlocal last
-        if time.monotonic() - last < HEARTBEAT_EVERY:
-            return
-        last = time.monotonic()
-        db.execute(
-            update(SyncRun).where(SyncRun.id == run_id, SyncRun.status == "running").values(heartbeat_at=utcnow())
-        )
-        db.commit()
-
-    return beat
-
-
 def run_job(
     db: Session,
     run_id: int,
     user_errors: tuple[type[Exception], ...],
     defaults: dict[str, int],
-    work: Callable[[int, dict[str, Any], list[dict[str, str]], Callable[[], None]], dict[str, Any]],
+    work: Callable[[int, dict[str, Any], list[dict[str, str]]], dict[str, Any]],
 ) -> None:
     """Run one queued sync and record how it ended.
 
-    `work(profile_id, counts, skipped, beat)` does the sync, fills `counts` (starting from `defaults`) and `skipped`,
+    `work(profile_id, counts, skipped)` does the sync, fills `counts` (starting from `defaults`) and `skipped`,
     and returns extra summary figures. An exception of a type in `user_errors` shows its message on the failed run;
     any other one only says to check the server logs.
     """
@@ -72,7 +51,7 @@ def run_job(
     counts: dict[str, Any] = dict(defaults)
     skipped: list[dict[str, str]] = []
     try:
-        extra = work(profile_id, counts, skipped, heartbeat(db, run_id))
+        extra = work(profile_id, counts, skipped)
         run = db.get(SyncRun, run_id)
         run.status = "completed"
         run.summary = {**counts, **extra, "skipped_sources": skipped}

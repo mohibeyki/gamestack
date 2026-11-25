@@ -304,7 +304,7 @@ def _store_details(
 
 
 def _refresh_stale_schemas(
-    db: Session, profile_id: int, creds: dict[str, str], counts: dict[str, int], beat: Callable[[], None]
+    db: Session, profile_id: int, creds: dict[str, str], counts: dict[str, int]
 ) -> None:
     """Refetch up to SCHEMA_REFRESH_LIMIT definitions older than the TTL, oldest first.
 
@@ -328,7 +328,6 @@ def _refresh_stale_schemas(
     for cached in stale:
         if not budget.open:
             break
-        beat()
         definitions = _fetch_definitions(db, creds, cached.app_id, budget, counts)
         if definitions is not None:
             apply_schema(db, cached.app_id, definitions)
@@ -340,7 +339,6 @@ def _sync_achievements(
     profile_id: int,
     creds: dict[str, str],
     counts: dict[str, int],
-    beat: Callable[[], None] = lambda: None,
 ) -> str | None:
     """Fetch achievements for played games whose playtime changed since the last check.
 
@@ -384,7 +382,6 @@ def _sync_achievements(
         return reason
 
     for row in rows:
-        beat()
         # Without definitions to show (and none to be fetched now) the player's list would be fetched for nothing;
         # the game stays queued for a sync where its definitions can be fetched.
         if (not budget.open or _backed_off(db, row.app_id)) and not _has_schema(db, row.app_id):
@@ -421,7 +418,7 @@ def _sync_achievements(
         counts["achievements_checked"] += 1
         db.commit()
     db.commit()
-    _refresh_stale_schemas(db, profile_id, creds, counts, beat)
+    _refresh_stale_schemas(db, profile_id, creds, counts)
     return None
 
 
@@ -457,7 +454,6 @@ def sync_wishlist(
     owned_app_ids: set[str],
     counts: dict[str, int],
     skipped: list[dict[str, str]],
-    beat: Callable[[], None] = lambda: None,
 ) -> None:
     """Store the Steam wishlist and add its matched games to the profile's Wishlist status.
 
@@ -491,7 +487,6 @@ def sync_wishlist(
 
     pending = sorted(app_id for app_id, row in existing.items() if row.igdb_id is None)
     if pending:
-        beat()
         for app_id, game in games_for_store_ids(db, profile_id, pending, EXTERNAL_STEAM).items():
             existing[app_id].igdb_id = game.igdb_id
         db.commit()
@@ -649,7 +644,6 @@ def _sync(
     profile_id: int,
     counts: dict[str, Any],
     skipped: list[dict[str, str]],
-    beat: Callable[[], None],
 ) -> dict[str, Any]:
     creds = credentials_for(db, profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
@@ -661,7 +655,7 @@ def _sync(
     db.commit()
 
     # Before matching, so a newly matched game with every achievement can go to Completed.
-    reason = _sync_achievements(db, profile_id, creds, counts, beat)
+    reason = _sync_achievements(db, profile_id, creds, counts)
     if reason:
         skipped.append({"source": "achievements", "error": reason})
     elif counts["achievement_details_failed"]:
@@ -698,7 +692,6 @@ def _sync(
 
     # Exact normalized-title matching is conservative; ambiguous results remain for manual review.
     for app_id in pending_ids:
-        beat()
         row = existing_rows.get(app_id)
         if not row or row.igdb_id or row.app_type == "other":
             continue
@@ -723,9 +716,8 @@ def _sync(
     counts["unmatched"] = count_rows(db, SteamLibraryItem, profile_id, unmatched_games(SteamLibraryItem))
     counts["other_items"] = count_rows(db, SteamLibraryItem, profile_id, SteamLibraryItem.app_type == "other")
     if creds.get("import_wishlist", True):
-        beat()
         try:
-            sync_wishlist(db, profile_id, creds, set(current), counts, skipped, beat)
+            sync_wishlist(db, profile_id, creds, set(current), counts, skipped)
         except (SteamError, IGDBError) as exc:
             db.rollback()
             logger.warning("Steam wishlist skipped: %s", exc)

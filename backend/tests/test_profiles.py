@@ -1,7 +1,6 @@
 import sqlite3
 import subprocess
 import sys
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -23,7 +22,6 @@ from app.models import (
     Profile,
     SteamLibraryItem,
     SyncRun,
-    utcnow,
 )
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -217,23 +215,15 @@ def test_steam_id_is_personal_but_the_api_key_can_be_shared(client, factory, set
         }
 
 
-def test_stale_sync_does_not_block_new_syncs_but_fresh_one_does(client, factory, settings_env, monkeypatch):
+def test_a_second_sync_is_refused_while_one_is_active_and_runs_are_per_profile(client, factory, settings_env, monkeypatch):
     settings_env(steam_api_key="shared-key")
     monkeypatch.setattr(main, "_run_sync_task", lambda run_id: None)
     pid, alice = new_profile(client, "Alice")
     _, bob = new_profile(client, "Bob")
     client.put("/api/v1/integrations/steam", json={"steam_id": "76561198000000000"}, headers=alice)
-    with factory() as db:
-        stale = SyncRun(profile_id=pid, platform="steam", status="running", summary={})
-        stale.started_at = utcnow() - timedelta(hours=2)
-        db.add(stale)
-        db.commit()
-        stale_id = stale.id
     first = client.post("/api/v1/sync/steam", headers=alice)
     assert first.status_code == 202
     assert client.post("/api/v1/sync/steam", headers=alice).status_code == 409
-    runs = {r["id"]: r for r in client.get("/api/v1/sync/runs", headers=alice).json()["runs"]}
-    assert runs[stale_id]["status"] == "failed"
     assert client.get(f"/api/v1/sync/runs/{first.json()['id']}", headers=bob).status_code == 404
     assert client.get("/api/v1/sync/runs", headers=bob).json()["runs"] == []
 

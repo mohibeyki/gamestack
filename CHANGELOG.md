@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: nine new migrations are included.
+Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: ten new migrations are included.
 
 ### Needs live verification
 
@@ -48,7 +48,7 @@ Backend
 - Playtime snapshots and the activity API (`GET /activity`, `GET /games/{igdb_id}/activity`).
 - Year in review (`GET /review/{year}`), upcoming releases (`GET /upcoming`), achievements (`GET /games/{igdb_id}/achievements`, `GET /achievements/recent`), stats expanded (`GET /stats`).
 - Bulk move (`POST /cards/move`, with data for an exact undo) and removal (`DELETE /cards/{id}`, `POST /cards/delete`).
-- Sync heartbeat so a long sync is not called stale, and sync that keeps user choices (hidden items, manual matches).
+- Sync that keeps user choices (hidden items, manual matches).
 - Live-API probes: `just psn-probe`, `steam-probe`, `gog-probe`, `igdb-probe`.
 - [docs/API.md](docs/API.md), a reference for the JSON API.
 
@@ -59,6 +59,7 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 
 ### Changed
 
+- **Simpler sync bookkeeping**: no heartbeat or stale-run timeout. Runs still queued or running when the server starts are marked failed (their process died), and the check for an active sync is a lock inside the one process.
 - **Removed PostgreSQL support.** Gamestack is SQLite-only and single-process: the `postgres` Compose profile, the Kubernetes `overlays/postgres`, the `psycopg` dependency, `POSTGRES_PASSWORD` and `RUN_MIGRATIONS` (the image always migrates on start) are gone. `DATABASE_URL` still points at a SQLite file.
 - **Timestamps are timezone-aware**: every timestamp the API returns is ISO 8601 in UTC with an explicit offset (`2026-11-25T02:51:07+00:00`); before, some had no offset. Date-only fields stay `YYYY-MM-DD`. Clients that parsed the old format must accept an offset.
 - **Wishlist promotion**: when a store sync first matches an owned game whose card is in the Wishlist status, the card moves to Owned (or Completed when it is perfect and that status exists). Cards in other statuses never move.
@@ -81,3 +82,4 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 - `0013_playtime_snapshots`: playtime snapshots per store item.
 - `0014_steam_wishlist`: the profile's Steam wishlist items.
 - `0015_dismissed_games`: games a profile removed from its library.
+- `0016_drop_sync_heartbeat`: removes the heartbeat column from sync runs.

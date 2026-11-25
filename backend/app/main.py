@@ -78,9 +78,6 @@ logger = logging.getLogger("gamestack")
 for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
-# A sync that has not finished after this long is assumed to have died with its process.
-STALE_SYNC = timedelta(minutes=30)
-
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -303,14 +300,12 @@ def _throttle(bucket: dict[int, float], profile_id: int, seconds: float) -> bool
 
 
 def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
-    """Platforms with a queued or running sync that is not stale, in the order they are listed in the UI."""
-    now = utcnow()
-    active = db.execute(
-        select(SyncRun.platform, SyncRun.started_at, SyncRun.heartbeat_at).where(
-            SyncRun.profile_id == profile_id, SyncRun.status.in_(["queued", "running"])
+    """Platforms with a queued or running sync, in the order they are listed in the UI."""
+    platforms = set(
+        db.scalars(
+            select(SyncRun.platform).where(SyncRun.profile_id == profile_id, SyncRun.status.in_(["queued", "running"]))
         )
-    ).all()
-    platforms = {p for p, started, beat in active if now - aware(beat or started) <= STALE_SYNC}
+    )
     return [store.name for store in STORES if store.name in platforms]
 
 
@@ -910,48 +905,25 @@ def disconnect_gog(profile: Profile = Depends(active_profile), db: Session = Dep
 # sync
 
 
+_start_sync_lock = threading.Lock()  # the check for an active run and the insert of the new one are one step
+
+
 def _start_sync(
     background_tasks: BackgroundTasks,
     profile: Profile,
     db: Session,
     store: Store,
 ) -> dict[str, Any]:
-    """Queue a sync for one store, refusing a second one while another is active (stale runs are failed)."""
+    """Queue a sync for one store, refusing a second one while another is queued or running."""
     platform = store.name
-    active_states = ["queued", "running"]
-    active = db.scalars(
-        select(SyncRun).where(
-            SyncRun.profile_id == profile.id, SyncRun.platform == platform, SyncRun.status.in_(active_states)
-        )
-    ).all()
-    now = utcnow()
-    for old in active:
-        # Stale means no sign of life: a running sync beats while it works, a queued one never started.
-        if now - aware(old.heartbeat_at or old.started_at) > STALE_SYNC:
-            old.status, old.finished_at = "failed", now
-            old.error_message = "Timed out; the sync process most likely stopped"
-    db.commit()
-    busy = f"A {store.label} sync is already in progress"
-    if any(run.status in active_states for run in active):
-        raise HTTPException(409, busy)
-    if not integration_status(db, profile.id)[platform]["configured"]:
-        raise HTTPException(409, store.not_configured)
-    run = SyncRun(profile_id=profile.id, platform=platform, status="queued", summary={})
-    db.add(run)
-    db.commit()
-    # Two simultaneous requests can both pass the check above; the one with the higher id backs off.
-    earlier = db.scalar(
-        select(SyncRun.id).where(
-            SyncRun.profile_id == profile.id,
-            SyncRun.platform == platform,
-            SyncRun.status.in_(active_states),
-            SyncRun.id < run.id,
-        )
-    )
-    if earlier:
-        db.delete(run)
+    with _start_sync_lock:
+        if platform in _syncing_platforms(db, profile.id):
+            raise HTTPException(409, f"A {store.label} sync is already in progress")
+        if not integration_status(db, profile.id)[platform]["configured"]:
+            raise HTTPException(409, store.not_configured)
+        run = SyncRun(profile_id=profile.id, platform=platform, status="queued", summary={})
+        db.add(run)
         db.commit()
-        raise HTTPException(409, busy)
     background_tasks.add_task(_run_sync_task, run.id)
     return {"id": run.id, "status": run.status}
 

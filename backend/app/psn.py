@@ -11,7 +11,6 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
@@ -679,7 +678,7 @@ def _backed_off(failure: Any) -> bool:
 
 
 def _sync_trophy_details(
-    db: Session, profile_id: int, token: str, merged: dict[str, dict[str, Any]], counts: dict[str, Any], beat
+    db: Session, profile_id: int, token: str, merged: dict[str, dict[str, Any]], counts: dict[str, Any]
 ) -> str | None:
     """Fetch the trophies of lists whose progress changed since they were last read.
 
@@ -705,7 +704,6 @@ def _sync_trophy_details(
     todo.sort(key=lambda t: str(t[2].get("lastUpdatedDateTime") or ""), reverse=True)
     failures = 0
     for key, np_id, title, marker in todo[:ACHIEVEMENT_LIST_LIMIT]:
-        beat()
         try:
             items = fetch_trophy_list(token, np_id, trophy_service(title.get("trophyTitlePlatform")))
         except PSNError as exc:
@@ -903,7 +901,6 @@ def _match_rows(
     profile_id: int,
     rows: list[PSNLibraryItem],
     counts: dict[str, int],
-    beat: Callable[[], None] = lambda: None,
 ) -> None:
     pending = [row for row in rows if row.igdb_id is None and row.app_type != "other" and not unplayed_ps_plus(row)]
     counts["ps_plus_unplayed"] = sum(1 for row in rows if row.igdb_id is None and unplayed_ps_plus(row))
@@ -915,7 +912,6 @@ def _match_rows(
     except IGDBError:
         counts["igdb_lookup_errors"] += 1
     for row in pending:
-        beat()
         found = {
             games[pid].igdb_id: games[pid] for pid in (row.raw_data or {}).get("product_ids") or [] if pid in games
         }
@@ -927,7 +923,6 @@ def _match_rows(
             db.commit()
     # 2. Titles.
     for row in pending:
-        beat()
         if row.igdb_id is not None:
             continue
         try:
@@ -975,7 +970,6 @@ def _sync(
     profile_id: int,
     counts: dict[str, Any],
     skipped: list[dict[str, str]],
-    beat: Callable[[], None],
 ) -> dict[str, Any]:
     token = _access_token(db, profile_id)
     failed: set[str] = set()
@@ -994,11 +988,8 @@ def _sync(
             return []
 
     played = optional("played", lambda: fetch_played(token))
-    beat()
     purchased = optional("purchased", lambda: fetch_purchased(token))
-    beat()
     trophies = optional("trophies", lambda: fetch_trophy_titles(token))
-    beat()
     if failed >= set(SOURCES):
         raise errors[0]
     counts.update(played_items=len(played), purchased_items=len(purchased), trophy_titles=len(trophies))
@@ -1031,14 +1022,14 @@ def _sync(
     db.commit()
 
     if "trophies" not in failed:
-        reason = _sync_trophy_details(db, profile_id, token, merged, counts, beat)
+        reason = _sync_trophy_details(db, profile_id, token, merged, counts)
         if reason:
             skipped.append({"source": "trophy details", "error": reason})
 
     rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
     current = [row for row in rows if row.title_id in merged]
     counts["already_matched"] = sum(1 for row in current if row.igdb_id is not None)
-    _match_rows(db, profile_id, current, counts, beat)
+    _match_rows(db, profile_id, current, counts)
 
     # Remove items that every list which answered no longer has. An item known only from a list that
     # failed this time stays. A verified IGDB game/card always survives.

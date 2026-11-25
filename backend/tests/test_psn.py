@@ -555,10 +555,9 @@ def test_double_start_is_refused_per_platform(client, factory, fake):
         db.commit()
     runs = client.get("/api/v1/sync/runs", headers=h).json()["runs"]
     assert {r["platform"] for r in runs} == {"psn", "steam"}
-    # A stale one is failed and replaced.
+    # Once it finishes, a new one can start.
     with factory() as db:
-        run = db.get(SyncRun, first.json()["id"])
-        run.started_at = utcnow() - timedelta(hours=2)
+        db.get(SyncRun, first.json()["id"]).status = "completed"
         db.commit()
     assert client.post("/api/v1/sync/psn", headers=h).status_code == 202
 

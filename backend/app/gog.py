@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -271,7 +270,6 @@ def _match_rows(
     profile_id: int,
     rows: list[GOGLibraryItem],
     counts: dict[str, int],
-    beat: Callable[[], None] = lambda: None,
 ) -> None:
     pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
     # 1. GOG product ids that IGDB knows.
@@ -281,7 +279,6 @@ def _match_rows(
     except IGDBError:
         counts["igdb_lookup_errors"] += 1
     for row in pending:
-        beat()
         game = games.get(row.product_id)
         if game is not None:
             link_item(db, row, game, "gog_id")
@@ -290,7 +287,6 @@ def _match_rows(
             db.commit()
     # 2. Exact titles.
     for row in pending:
-        beat()
         if row.igdb_id is not None:
             continue
         try:
@@ -330,7 +326,6 @@ def _sync(
     profile_id: int,
     counts: dict[str, Any],
     _skipped: list[dict[str, str]],
-    beat: Callable[[], None],
 ) -> dict[str, Any]:
     products, reported_count = fetch_owned(_access_token(db, profile_id))
     # Only reconcile once the complete list has been received and validated.
@@ -341,7 +336,7 @@ def _sync(
     rows = db.scalars(select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile_id)).all()
     present = [row for row in rows if row.product_id in current]
     counts["already_matched"] = sum(1 for row in present if row.igdb_id is not None)
-    _match_rows(db, profile_id, present, counts, beat)
+    _match_rows(db, profile_id, present, counts)
 
     # Remove items absent from a complete response. A verified IGDB game/card survives.
     counts["removed"] = remove_absent(
