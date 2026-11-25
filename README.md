@@ -92,6 +92,10 @@ docker compose exec -T gamestack python -m app.import_csv /dev/stdin --profile N
 
 Add `--dry-run` first to check it. Leave out `--status` to use each row's own `status` column, as in a Gamestack CSV export.
 
+## iOS, iPad and Mac app
+
+`ios/` holds a native SwiftUI client (iPhone, iPad and Apple Silicon Macs as a "Designed for iPad" app). Open `ios/Gamestack.xcodeproj` in Xcode, set your team, and enter your server address on first launch. See [ios/README.md](ios/README.md); `just ios-build` and `just ios-test` build and test it.
+
 ## Local development
 
 Requires `just`, Python 3, `uv` and Node with Corepack. From the project root:

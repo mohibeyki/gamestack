@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	Gamestack is a self-hosted app reached over plain HTTP on a private network: a LAN address
+	(http://192.168.1.10:8080), a .local name, or a tailnet hostname or IP. NSAllowsLocalNetworking covers
+	local addresses; iOS cannot tell that a tailnet/VPN hostname is private, so arbitrary loads are allowed
+	too. The user types the server address, and only that server is contacted (plus cover images).
+	-->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Gamestack connects to the server on your network that holds your game library.</string>
+</dict>
+</plist>

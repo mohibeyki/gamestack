@@ -1,0 +1,34 @@
+# Gamestack for iPhone, iPad and Mac
+
+A native SwiftUI client for a Gamestack server. One app target runs on iPhone, iPad and Apple Silicon Macs (as the iOS app, "Designed for iPad"). No third-party dependencies; iOS 18+, Swift 6, Xcode 16 or later.
+
+## Run it
+
+1. `open ios/Gamestack.xcodeproj`
+2. Pick the **Gamestack** scheme and a simulator, or your device. For a device (or My Mac), set your team under Signing & Capabilities.
+3. On the **Mac**, choose **My Mac (Designed for iPad)** as the destination.
+4. On first launch enter the server address (for example `http://192.168.1.10:8080`); it is checked against `/api/v1/health`. Then choose "Who's playing?". Both are remembered; change them in Settings.
+
+From the command line (from the repo root): `just ios-build`, `just ios-test`, or
+
+```sh
+xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' build
+xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=macOS,variant=Designed for iPad' CODE_SIGNING_ALLOWED=NO build
+```
+
+## Features
+
+Library with status sidebar and counts, adaptive cover grid, search (Cmd-F), filters, sorts, move via context menu or by dragging a cover onto a status (iPad/Mac), the "Updating from ..." sync indicator, game detail (rating, finish date, notes, stores, DLC), IGDB add, stats (Swift Charts), and a Sync screen (Sync now, history, link or hide unmatched titles). Cmd-R refreshes, Cmd-N adds a game. Connecting stores (Steam key, PlayStation NPSSO, GOG code) and exporting stay in the web app.
+
+Per-achievement details appear on a game only when the server has `GET /api/v1/games/{igdb_id}/achievements`; on a 404 the section is hidden.
+
+## Layout
+
+- `Gamestack/Networking`: `APIClient` (async/await, snake_case Codable), server URL and cover URL normalization.
+- `Gamestack/Models`: JSON models and pure library logic (filters, sorts, counts) mirroring the web UI.
+- `Gamestack/Stores`: `@Observable` `AppModel` (server, profile) and `LibraryStore` (board, polling).
+- `Gamestack/Views`: small SwiftUI views. `GamestackTests`: tests with fixtures captured from the real backend.
+- `Config/Info.plist`: App Transport Security. The server is plain HTTP on a private network, so local networking and arbitrary loads (tailnet names) are allowed.
+- `Tools/make-icon.swift` regenerates the app icon.
+
+The project uses synchronized folders, so new files are picked up without editing the `.xcodeproj`.

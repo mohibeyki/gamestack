@@ -1,0 +1,251 @@
+import Foundation
+
+enum APIError: LocalizedError, Equatable {
+    /// The server could not be reached at all (offline, wrong address, server down).
+    case unreachable(String)
+    /// 401: no profile chosen, or the chosen one no longer exists.
+    case profileRequired
+    case notFound(String)
+    case server(status: Int, message: String)
+    case decoding(String)
+    case invalidURL
+
+    var errorDescription: String? {
+        switch self {
+        case .unreachable: "Can't reach your Gamestack server. Check that you're on the right network and the server is running."
+        case .profileRequired: "Choose a profile to continue."
+        case .notFound(let message): message
+        case .server(_, let message): message
+        case .decoding: "The server sent a response this app doesn't understand. Is the app up to date?"
+        case .invalidURL: "That server address doesn't look right."
+        }
+    }
+
+    var isUnreachable: Bool { if case .unreachable = self { return true } else { return false } }
+    var isNotFound: Bool { if case .notFound = self { return true } else { return false } }
+}
+
+enum ServerURL {
+    /// Turns what a person typed into a base URL: adds `http://` when no scheme is given and strips
+    /// trailing slashes, paths, queries and whitespace. Returns nil when it can't be a server address.
+    static func normalize(_ input: String) -> URL? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.contains(" ") else { return nil }
+        if !text.lowercased().hasPrefix("http://") && !text.lowercased().hasPrefix("https://") {
+            if text.contains("://") { return nil } // some other scheme
+            text = "http://" + text
+        }
+        guard var parts = URLComponents(string: text), let host = parts.host, !host.isEmpty,
+              parts.scheme == "http" || parts.scheme == "https" else { return nil }
+        parts.query = nil
+        parts.fragment = nil
+        // Keep a reverse-proxy sub-path (https://nas/gamestack) but drop trailing slashes.
+        var path = parts.path
+        while path.hasSuffix("/") { path.removeLast() }
+        parts.path = path
+        return parts.url
+    }
+
+    /// IGDB returns protocol-relative image URLs (`//images.igdb.com/...`); make them https and, for
+    /// thumbnails, ask for the larger cover size.
+    static func image(_ raw: String?, large: Bool = true) -> URL? {
+        guard var text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        if text.hasPrefix("//") { text = "https:" + text }
+        else if text.hasPrefix("http://") && text.contains("igdb.com") { text = "https://" + text.dropFirst(7) }
+        if large { text = text.replacingOccurrences(of: "t_thumb", with: "t_cover_big") }
+        return URL(string: text)
+    }
+}
+
+/// Talks to the Gamestack REST API. A value type: build a new one when the server or profile changes.
+struct APIClient: Sendable {
+    static let profileHeader = "X-Gamestack-Profile"
+
+    let baseURL: URL
+    var profileId: Int?
+    var session: URLSession = .shared
+
+    private static let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return d
+    }()
+
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        do { return try decoder.decode(type, from: data) }
+        catch { throw APIError.decoding(String(describing: error)) }
+    }
+
+    // MARK: core
+
+    func makeRequest(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) throws -> URLRequest {
+        guard var parts = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { throw APIError.invalidURL }
+        // Percent-encode here so ids like "concept:123" survive as one path segment.
+        let basePath = parts.percentEncodedPath
+        parts.percentEncodedPath = basePath + path
+        if !query.isEmpty { parts.queryItems = query }
+        guard let url = parts.url else { throw APIError.invalidURL }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let profileId { request.setValue(String(profileId), forHTTPHeaderField: Self.profileHeader) }
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return request
+    }
+
+    @discardableResult
+    private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
+        let request = try makeRequest(method, path, query: query, body: body)
+        let data: Data
+        let response: URLResponse
+        do { (data, response) = try await session.data(for: request) }
+        catch is CancellationError { throw CancellationError() }
+        catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+        catch { throw APIError.unreachable(error.localizedDescription) }
+        guard let http = response as? HTTPURLResponse else { throw APIError.unreachable("No HTTP response") }
+        guard (200..<300).contains(http.statusCode) else {
+            let message = Self.detail(from: data) ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode).capitalized
+            switch http.statusCode {
+            case 401: throw APIError.profileRequired
+            case 404: throw APIError.notFound(message)
+            default: throw APIError.server(status: http.statusCode, message: message)
+            }
+        }
+        return data
+    }
+
+    /// FastAPI errors are `{"detail": "text"}` or `{"detail": [{"msg": ...}]}` for validation failures.
+    static func detail(from data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let text = object["detail"] as? String { return text }
+        if let list = object["detail"] as? [[String: Any]] {
+            return list.compactMap { $0["msg"] as? String }.joined(separator: " ")
+        }
+        return nil
+    }
+
+    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        try Self.decode(T.self, from: try await send("GET", path, query: query))
+    }
+
+    private func json(_ object: [String: Any?]) throws -> Data {
+        let cleaned = object.mapValues { $0 ?? NSNull() }
+        return try JSONSerialization.data(withJSONObject: cleaned)
+    }
+
+    private func call<T: Decodable>(_ method: String, _ path: String, _ object: [String: Any?]) async throws -> T {
+        try Self.decode(T.self, from: try await send(method, path, body: try json(object)))
+    }
+
+    // MARK: server and profiles
+
+    /// Checks that a server answers `/api/v1/health` with `{"ok": true}`.
+    func health() async throws {
+        let result: HealthResponse = try await get("/api/v1/health")
+        guard result.ok else { throw APIError.server(status: 200, message: "That server is not a healthy Gamestack.") }
+    }
+
+    func profiles() async throws -> [Profile] {
+        let list: ProfileList = try await get("/api/v1/profiles")
+        return list.profiles
+    }
+
+    func createProfile(name: String) async throws -> Profile { try await call("POST", "/api/v1/profiles", ["name": name]) }
+    func renameProfile(id: Int, name: String) async throws -> Profile { try await call("PATCH", "/api/v1/profiles/\(id)", ["name": name]) }
+    func deleteProfile(id: Int) async throws { try await send("DELETE", "/api/v1/profiles/\(id)") }
+
+    // MARK: board and cards
+
+    func board() async throws -> Board { try await get("/api/v1/board") }
+
+    func moveCard(id: Int, toColumn columnId: Int) async throws {
+        try await send("PATCH", "/api/v1/cards/\(id)/move", body: try json(["target_column_id": columnId]))
+    }
+
+    /// Only the keys passed are sent, so untouched fields are left alone. Pass `.some(nil)` to clear one.
+    func updateCard(id: Int, notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil) async throws -> CardUpdateResult {
+        var body: [String: Any?] = [:]
+        if let notes { body["notes"] = notes }
+        if let userRating { body["user_rating"] = userRating }
+        if let finishDate { body["finish_date"] = finishDate }
+        return try await call("PATCH", "/api/v1/cards/\(id)", body)
+    }
+
+    func createColumn(name: String) async throws { try await send("POST", "/api/v1/columns", body: try json(["name": name])) }
+
+    // MARK: games
+
+    func game(igdbId: Int) async throws -> GameDetail { try await get("/api/v1/games/\(igdbId)") }
+
+    func searchIGDB(_ query: String) async throws -> [IGDBSearchResult] {
+        let response: IGDBSearchResponse = try await get("/api/v1/igdb/search", query: [URLQueryItem(name: "q", value: query)])
+        return response.results
+    }
+
+    func addGame(igdbId: Int, columnId: Int?) async throws -> AddGameResponse {
+        try await call("POST", "/api/v1/games", ["igdb_id": igdbId, "column_id": columnId])
+    }
+
+    // MARK: stats and integrations
+
+    func stats() async throws -> Stats { try await get("/api/v1/stats") }
+    func integrations() async throws -> IntegrationStatuses { try await get("/api/v1/integrations") }
+
+    // MARK: sync
+
+    func startSync(_ store: UnmatchedItem.Store) async throws -> SyncStarted {
+        try Self.decode(SyncStarted.self, from: try await send("POST", "/api/v1/sync/\(store.rawValue)"))
+    }
+
+    func syncRuns(limit: Int = 20) async throws -> [SyncRun] {
+        let list: SyncRunList = try await get("/api/v1/sync/runs", query: [URLQueryItem(name: "limit", value: String(limit))])
+        return list.runs
+    }
+
+    func unmatched() async throws -> [UnmatchedItem] {
+        async let steam: SteamUnmatchedResponse = get("/api/v1/sync/steam/unmatched")
+        async let psn: PSNUnmatchedResponse = get("/api/v1/sync/psn/unmatched")
+        async let gog: GOGUnmatchedResponse = get("/api/v1/sync/gog/unmatched")
+        let (s, p, g) = try await (steam, psn, gog)
+        return s.items.map { UnmatchedItem(store: .steam, itemId: $0.appId, title: $0.title, playtimeMinutes: $0.playtimeForever) }
+            + p.items.map { UnmatchedItem(store: .psn, itemId: $0.titleId, title: $0.title, imageUrl: $0.imageUrl, playtimeMinutes: $0.playtimeForever) }
+            + g.items.map { UnmatchedItem(store: .gog, itemId: $0.productId, title: $0.title, imageUrl: $0.imageUrl) }
+    }
+
+    func itemPath(_ item: UnmatchedItem, _ suffix: String) -> String {
+        // PlayStation ids look like "concept:123" and must be one encoded path segment.
+        let id = item.itemId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? item.itemId
+        return "/api/v1/sync/\(item.store.rawValue)/items/\(id)/\(suffix)"
+    }
+
+    func match(_ item: UnmatchedItem, igdbId: Int) async throws {
+        try await send("POST", itemPath(item, "match"), body: try json(["igdb_id": igdbId]))
+    }
+
+    /// "Not a game / hide": the choice is kept by later syncs.
+    func hide(_ item: UnmatchedItem) async throws {
+        try await send("PATCH", itemPath(item, "classification"), body: try json(["app_type": "other"]))
+    }
+
+    func candidates(for item: UnmatchedItem) async throws -> [GameSummary] {
+        guard item.store == .psn else { return [] }
+        let response: CandidatesResponse = try await get(itemPath(item, "candidates"))
+        return response.candidates
+    }
+}
+
+extension APIClient: AchievementsProviding {
+    /// `GET /api/v1/games/{igdb_id}/achievements`: nil when the server doesn't have the endpoint (404) or
+    /// answers with a shape we can't read, so the UI simply hides the section.
+    func achievements(igdbId: Int) async throws -> [Achievement]? {
+        let data: Data
+        do { data = try await send("GET", "/api/v1/games/\(igdbId)/achievements") }
+        catch APIError.notFound { return nil }
+        struct Wrapped: Decodable { let achievements: [Achievement] }
+        if let wrapped = try? Self.decode(Wrapped.self, from: data) { return wrapped.achievements }
+        return try? Self.decode([Achievement].self, from: data)
+    }
+}
