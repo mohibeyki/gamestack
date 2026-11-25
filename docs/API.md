@@ -28,13 +28,13 @@ Every game summary (`game` in board cards, `GET /games/{igdb_id}`, DLC entries a
 {"hastily": 8.5, "normally": 12.0, "completely": 20.3, "count": 14}
 ```
 
-Values are **hours** (one decimal); each of `hastily` (rushed), `normally` (main story) and `completely` can be `null`, and `count` is IGDB's number of submissions (or `null`). Clients that need one number use `normally`, else `hastily`, else `completely`. The figures are read from the local database; they are fetched from IGDB (`game_time_to_beats`) when a game is added or a Steam sync matches it, and filled in for existing games by a bounded background lookup that a `GET /board` queues (at most 100 games, every 15 minutes per profile). Seconds are stored; the API rounds to 0.1 h.
+Values are **hours** (one decimal); each of `hastily` (rushed), `normally` (main story) and `completely` can be `null`, and `count` is IGDB's number of submissions (or `null`). Clients that need one number use `normally`, else `hastily`, else `completely`. The figures are read from the local database; they are fetched from IGDB (`game_time_to_beats`) when a game is added or a Steam sync matches it, and filled in for existing games by a bounded background lookup that a `GET /board` queues (at most 100 games, every 15 minutes per profile; the throttle is in memory per server process). Seconds are stored; the API rounds to 0.1 h.
 
-`GET /stats` has `"backlog": {"hours": 142.4, "games": 9, "unknown": 3}`: the estimated hours to beat (main-story estimate as above) of every game without a finish date in a status other than Finished, Completed, Gave up and Not gonna bother (matched case-insensitively), `games` being how many of those have an estimate and `unknown` how many do not.
+`GET /stats` has `"backlog": {"hours": 142.4, "games": 9, "unknown": 3}`: the estimated hours to beat (main-story estimate as above) of every game without a finish date in a status other than Wishlist, Finished, Completed, Gave up and Not gonna bother (matched case-insensitively), `games` being how many of those have an estimate and `unknown` how many do not.
 
 ## Playtime history
 
-Steam and PlayStation report cumulative playtime only, so each Steam or PlayStation sync stores a snapshot per store item whose playtime changed since the item's last snapshot (an item's first snapshot is a baseline). Activity is each **positive** difference between consecutive snapshots of an item, attributed to the **UTC date of the later snapshot**. This is an approximation: with the daily automatic sync the granularity is about a day, and playtime from several days between two syncs lands on the day of the second one. Negative differences (resets) are ignored. Playtime of a game owned on several stores is added up. Baselines are not activity, so history starts at the second observation of a game (a game first seen with 5 h counts nothing; 2 h more at the next sync counts 2 h).
+Steam and PlayStation report cumulative playtime only, so each Steam or PlayStation sync stores a snapshot per store item whose playtime changed since the item's last snapshot. Activity is each **increase over the item's highest total seen so far** (its high-water mark), attributed to the **UTC date of the snapshot** that reached it. This is an approximation: with the daily automatic sync the granularity is about a day, and playtime from several days between two syncs lands on the day of the second one. Decreases (resets) are ignored, and playtime counts again only once it passes the earlier high, so a dip and recovery is never counted twice. Playtime of a game owned on several stores is added up. A game already in a store's first sync is a baseline, not activity (first seen with 5 h counts nothing; 2 h more at the next sync counts 2 h). A game that first appears in a later sync of a store that already had history (a new purchase) counts from zero: its first sync records a 0-minute snapshot just before the real one, so the playtime it had then is activity. Snapshots are kept when a store drops an item, and attribution is **retroactive**: each snapshot belongs to the game its item is matched to now, or, when the item no longer exists, to the game recorded when the snapshot was taken. Activity of an item matched later therefore moves to the game for the whole window, not only from the match on.
 
 ### `GET /activity?days=90`
 
@@ -51,11 +51,11 @@ Steam and PlayStation report cumulative playtime only, so each Steam or PlayStat
 }
 ```
 
-`games` has the games matched to the library with activity in the window, most minutes first; `last_active` is the time of the latest snapshot that gained playtime. `total_minutes` and `by_day` also count store items that are not matched to a game yet, so they can exceed the sum of `games`. Activity of an item that is matched later is attributed to the game from then on.
+`games` has the games matched to the library with activity in the window, most minutes first; `last_active` is the time of the latest snapshot that gained playtime. `total_minutes` and `by_day` also count store items that are not matched to a game yet, so they can exceed the sum of `games`.
 
 ### `GET /games/{igdb_id}/activity`
 
-`404` for an unknown IGDB game. `playtime_history` has one point per snapshot of the game's store items, oldest first: `date` is the ISO 8601 UTC time of the sync and `minutes` the game's cumulative playtime then (all its store items added up, each at its latest snapshot so far). It is empty or has one point until a game's playtime has changed once; clients draw a chart from two points.
+`404` for an unknown IGDB game. `playtime_history` has one point per capture time (sync) at which one of the game's store items changed, oldest first: `date` is the ISO 8601 UTC time and `minutes` the game's cumulative playtime then, all its store items added up with each carried forward at its latest value. The series starts at the first capture where every one of the game's items has a snapshot, so a store whose history began later does not make the line climb; it is empty or has one point until a game's playtime has changed once, and clients draw a chart from two points.
 
 ```json
 {"igdb_id": 113112, "playtime_history": [
@@ -90,7 +90,7 @@ Steam and PlayStation report cumulative playtime only, so each Steam or PlayStat
 }
 ```
 
-- `years` lists the years (ascending) with a finish date, an unlock, an added game or playtime activity; it need not contain the requested year.
+- `years` lists the years (ascending) with a finish date, an unlock, an added game or at least one playtime snapshot (a sync that saw playtime change); it need not contain the requested year.
 - `finished` is the cards whose **finish date** falls in the year (a status alone does not count), oldest first. `genres` are the most common IGDB genres of those games (at most 6), when IGDB data is stored.
 - `perfect` is one entry per achievement or trophy list finished in the year: `kind` `"platinum"` (the platinum trophy was earned) or `"complete"` (every achievement earned; the date is the last unlock). Only games matched to the library are listed. `platinums` is how many are platinums.
 - `achievements.unlocked` counts unlocks dated in the year; `rarest` is the one with the lowest global rarity, `null` if none has a rarity.
