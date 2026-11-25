@@ -181,14 +181,14 @@ struct LibraryView: View {
     }
 
     /// Cmd-Shift-S, Cmd-P and Cmd-R. Shortcuts of buttons inside a toolbar Menu may not register until the menu has
-    /// been opened, so the keys live on invisible buttons (like the status shortcuts in MainView).
+    /// been opened, so the keys live on invisible buttons (like the status shortcuts in MainView). Their titles differ from the menu items', so a menu item is never ambiguous.
     private var menuShortcuts: some View {
         Group {
-            Button("Select") { if !window.selecting { window.selecting = true } }
+            Button("Select games") { if !window.selecting { window.selecting = true } }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-            Button("Pick for me") { if !pickIsEmpty { showingPick = true } }
+            Button("Pick a game") { if !pickIsEmpty { showingPick = true } }
                 .keyboardShortcut("p", modifiers: .command)
-            Button("Refresh") { Task { await library.load(.manual) } }
+            Button("Refresh library") { Task { await library.load(.manual) } }
                 .keyboardShortcut("r", modifiers: .command)
         }
         .opacity(0)
