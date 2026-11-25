@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Gamepad2, Plus, Search, Star, Trash2, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
@@ -6,41 +6,7 @@ import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
 import { coverUrl, errorText } from './format';
 import { hoursPlayed } from './library';
-
-// Closes the topmost dialog on Escape.
-export function useEscape(onClose: () => void) {
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [onClose]);
-}
-
-const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
-
-// Moves focus into a modal dialog when it opens, keeps Tab inside it and gives focus back to what opened it.
-// Put the returned ref and tabIndex={-1} on the dialog element.
-export function useDialogFocus<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialog?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Tab' || !dialog) return;
-      const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      const first = items[0], last = items[items.length - 1];
-      const active = document.activeElement;
-      if (!first || !last) { event.preventDefault(); return; }
-      if (!dialog.contains(active)) { event.preventDefault(); first.focus(); }
-      else if (event.shiftKey && (active === first || active === dialog)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); if (opener?.isConnected) opener.focus(); };
-  }, []);
-  return ref;
-}
+import { Modal } from './modal';
 
 export function Cover({ game, small = false }: { game: GameSummary; small?: boolean }) {
   const src = coverUrl(game.cover_url);
@@ -75,8 +41,6 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  useEscape(onClose);
-  const dialogRef = useDialogFocus<HTMLElement>();
   async function save() {
     setSaving(true); setError('');
     try { await api.updateCard(card.id, { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null }); await onSaved(); onClose(); }
@@ -97,7 +61,7 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
     card.game.aggregated_rating != null ? `IGDB ${Math.round(card.game.aggregated_rating)}/100` : '',
   ].filter(Boolean);
   const stores = [...new Set(card.stores.map(item => item.platform))];
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section ref={dialogRef} tabIndex={-1} className="modal detail-modal" role="dialog" aria-modal="true" aria-label={card.game.name}>
+  return <Modal label={card.game.name} className="detail-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="detail-header">
       <Cover game={card.game} />
@@ -121,7 +85,7 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
       {error && <div className="notice notice-error">{error}</div>}
       <div className="modal-actions">{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}><Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
     </div>
-  </section></div>;
+  </Modal>;
 }
 
 export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { columns: Column[]; initialColumnId?: number; onClose: () => void; onAdded: () => Promise<void> }) {
@@ -131,7 +95,6 @@ export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { c
   const [results, setResults] = useState<GameSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEscape(onClose);
   async function search() {
     if (!query.trim()) return;
     setBusy(true); setError('');
@@ -145,7 +108,7 @@ export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { c
     catch (e) { setError(errorText(e, 'Could not add game')); }
     finally { setBusy(false); }
   }
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal add-modal" role="dialog" aria-modal="true" aria-label="Add a game">
+  return <Modal label="Add a game" className="add-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">IGDB CATALOG</div><h2>Add a game</h2><p className="modal-intro">Search by title or enter an IGDB ID. Only IGDB-verified games appear on the board.</p>
     <form className="search-form" onSubmit={e => { e.preventDefault(); void search(); }}><div className="search-box"><Search size={17} /><input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search game titles…" /></div><button className="button button-primary" disabled={busy || !query.trim()}>{busy ? 'Searching…' : 'Search'}</button></form>
     <div className="id-add-row"><span>Or add by IGDB ID</span><input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} placeholder="IGDB ID" /><button className="button button-secondary" disabled={busy || !/^\d+$/.test(id)} onClick={() => void add(Number(id))}>Add ID</button></div>
@@ -153,5 +116,5 @@ export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { c
     {error && <div className="notice notice-error">{error}</div>}
     <div className="igdb-results">{results.map(game => <button className="igdb-result" key={game.igdb_id} onClick={() => void add(game.igdb_id)} disabled={busy}><Cover game={game} small /><span className="result-name">{game.name}<small>IGDB #{game.igdb_id}</small></span>{game.aggregated_rating != null && <span className="rating-chip">IGDB {Math.round(game.aggregated_rating)}/100</span>}<Plus size={17} /></button>)}{!results.length && query && !busy && <p className="muted">No results yet. Search IGDB to choose a verified game.</p>}</div>
     <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Close</button></div>
-  </section></div>;
+  </Modal>;
 }

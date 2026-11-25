@@ -3,7 +3,8 @@ import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, Tou
 import { ArrowDown, ArrowUp, Check, CheckSquare, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column, IntegrationStatuses } from './api';
-import { AddGameModal, GameDetail, useDialogFocus, useEscape } from './game';
+import { AddGameModal, GameDetail } from './game';
+import { Modal } from './modal';
 import { beatHours, isShort, SHORT_HOURS, timeToBeatText } from './timetobeat';
 import './library.css';
 import { coverUrl, errorText, STORE_NAME, daysUntil } from './format';
@@ -176,12 +177,10 @@ export function PickModal({ candidates, source, onClose, onOpen }: { candidates:
     return others[Math.floor(Math.random() * others.length)] as Card | undefined;
   }, [pool]);
   const [card, setCard] = useState<Card | undefined>(() => draw());
-  useEscape(onClose);
-  const dialogRef = useDialogFocus<HTMLElement>();
   useEffect(() => { setCard(current => (current && pool.find(c => c.id === current.id)) ?? draw()); }, [pool, draw]);
   const hours = card ? hoursPlayed(card) : null;
   const cover = card ? coverOf(card) : undefined;
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} tabIndex={-1} className="modal pick-modal" role="dialog" aria-modal="true" aria-label="What should I play next?">
+  return <Modal label="What should I play next?" className="pick-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="eyebrow">FROM YOUR {source.toUpperCase()}</div><h2>How about…</h2>
     <label className="pick-short switch-row"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)} /> Short games only (under {SHORT_HOURS} h)</label>
@@ -193,7 +192,7 @@ export function PickModal({ candidates, source, onClose, onOpen }: { candidates:
       <button className="button button-secondary" onClick={() => card && setCard(draw(card.id))} disabled={pool.length < 2}><Dices size={15} /> Another</button>
       <button className="button button-primary" disabled={!card} onClick={() => card && onOpen(card)}>Open game</button>
     </div>
-  </section></div>;
+  </Modal>;
 }
 
 function RecentStrip({ entries, onOpen }: { entries: Entry[]; onOpen: (card: Card) => void }) {
@@ -224,7 +223,6 @@ function StatusManager({ columns, onClose, onChanged, onError }: { columns: Colu
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  useEscape(onClose);
   const sorted = [...columns].sort((a, b) => a.position - b.position);
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -242,7 +240,7 @@ function StatusManager({ columns, onClose, onChanged, onError }: { columns: Colu
     <button className="button button-primary" disabled={busy || !name.trim()}>Save</button>
     <button type="button" className="button button-secondary" onClick={() => setEditing(null)}>Cancel</button>
   </form>;
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section className="modal status-modal" role="dialog" aria-label="Manage statuses">
+  return <Modal label="Manage statuses" className="status-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="eyebrow">LIBRARY</div><h2>Manage statuses</h2>
     <p className="modal-intro">Statuses are the tabs along the top. Rename them, change their order, or add your own.</p>
@@ -258,7 +256,7 @@ function StatusManager({ columns, onClose, onChanged, onError }: { columns: Colu
       </li>)}
     </ul>
     {editing === 'new' ? editor(() => api.createColumn(name.trim())) : <button className="button button-secondary" onClick={() => { setName(''); setEditing('new'); }}><Plus size={15} /> Add status</button>}
-  </section></div>;
+  </Modal>;
 }
 
 export default function LibraryPage() {

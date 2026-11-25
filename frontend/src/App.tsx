@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Award, BarChart3, Cable, CalendarClock, Check, Download, Gamepad2, Library, LoaderCircle, RefreshCw, Repeat2, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { api, downloadExport, Card, GameSummary, IntegrationStatuses, SyncRun } from './api';
+import { Modal } from './modal';
 import { ProfileGate, useProfile } from './profiles';
 import './style.css';
 import { Cover, GameDetail } from './game';
@@ -169,7 +170,7 @@ function PSNModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
     catch (e) { setError(errorText(e, 'Could not disconnect')); }
     finally { setBusy(false); }
   }
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal credentials-modal">
+  return <Modal label="Connect PlayStation" className="credentials-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect PlayStation</h2>
     <p className="modal-intro">PlayStation has no public sign-in for apps, so you hand Gamestack a one-time code from your own browser session.</p>
     <ol className="help-text">
@@ -181,7 +182,7 @@ function PSNModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
     <p className="help-text">Gamestack swaps the code for an expiring sign-in and does not keep the NPSSO itself, so you will need to reconnect from time to time. This uses an unofficial PlayStation API that may stop working.</p>
     {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
     <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnect()}>Disconnect</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void connect()}>{busy ? 'Connecting…' : 'Connect & test'}</button></div>
-  </section></div>;
+  </Modal>;
 }
 
 function GOGModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
@@ -210,7 +211,7 @@ function GOGModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
     catch (e) { setError(errorText(e, 'Could not disconnect')); }
     finally { setBusy(false); }
   }
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal credentials-modal">
+  return <Modal label="Connect GOG" className="credentials-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect GOG</h2>
     <p className="modal-intro">GOG has no public API for apps, so you sign in on GOG's own page and hand Gamestack the one-time code it ends with.</p>
     <ol className="help-text">
@@ -222,7 +223,7 @@ function GOGModal({ onClose, onSaved }: { onClose: () => void; onSaved: (msg: st
     <p className="help-text">Gamestack swaps the code for a sign-in and does not keep the code itself. Only your owned games and their titles are synced. This uses GOG's unofficial Galaxy sign-in, which may stop working.</p>
     {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
     <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnect()}>Disconnect</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void connect()}>{busy ? 'Connecting…' : 'Connect & test'}</button></div>
-  </section></div>;
+  </Modal>;
 }
 
 function IntegrationModal({ name, onClose, onSaved }: { name: IntegrationName; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
@@ -263,13 +264,13 @@ function CredentialsModal({ name, onClose, onSaved }: { name: 'steam' | 'igdb'; 
     } catch (e) { setError(errorText(e, 'Could not save or test the connection')); }
     finally { setBusy(false); }
   }
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal credentials-modal">
+  return <Modal label={`Connect ${name === 'igdb' ? 'IGDB' : 'Steam'}`} className="credentials-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect {name === 'igdb' ? 'IGDB' : 'Steam'}</h2>
     <p className="modal-intro">Credentials are encrypted in the server database and never sent back to the browser. They are used only by the backend.</p>
     {name === 'igdb' ? <><label className="field-label">Twitch Client ID<input autoComplete="off" value={clientId} onChange={e => setClientId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : ''} /></label><label className="field-label">Twitch Client Secret<input type="password" autoComplete="new-password" value={clientSecret} onChange={e => setClientSecret(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : ''} /></label><p className="help-text">IGDB credentials are created in the Twitch developer console.</p></> : <><label className="field-label">SteamID64<input autoComplete="off" inputMode="numeric" value={steamId} onChange={e => setSteamId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : '17-digit SteamID64'} /></label><label className="field-label">Steam Web API key{sharedKey ? ' (optional)' : ''}<input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : sharedKey ? 'This server already provides one' : ''} /></label><p className="help-text">Your Steam game details must be visible to the Steam Web API.</p></>}
     {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
     <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void saveAndTest()}>{busy ? 'Saving & testing…' : 'Save & test connection'}</button></div>
-  </section></div>;
+  </Modal>;
 }
 
 function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () => Promise<void> }) {
