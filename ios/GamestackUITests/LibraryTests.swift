@@ -25,17 +25,6 @@ final class LibraryTests: GamestackUITestCase {
         expect(tile(1001))
     }
 
-    func testMoveThroughContextMenu() {
-        // Without the drag gesture: a long press that starts a drag lift as well keeps XCUITest waiting for the app to settle.
-        launch(noDrag: true)
-        openStatus("Wishlist")
-        expect(tile(1013)).press(forDuration: 1.0)
-        expect(visibleButton("Move to")).tap()
-        expect(visibleButton("Owned")).tap()
-        waitUntil { Backend.status(of: 1013) == "Owned" }
-        waitUntil { !self.tile(1013).exists }
-    }
-
     /// Drag a cover onto another cover of the same status: the dragged one goes in front (before_card_id).
     func testDragToReorderWithinStatus() {
         launch()

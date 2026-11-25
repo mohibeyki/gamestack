@@ -1,19 +1,13 @@
 import SwiftUI
 
-/// Makes a cover draggable (onto a status or another cover). UI tests that open the context menu launch with
-/// `-debugNoDrag YES`: XCUITest's long press starts the drag lift and the menu together, and the app then never
-/// reports its animations as complete (a 60 s wait per step).
+/// Makes a cover draggable (onto a status or another cover).
 private struct CoverDrag: ViewModifier {
     let cardId: Int
     let url: URL?
     let title: String
 
-    @ViewBuilder func body(content: Content) -> some View {
-        if !Debug.noDrag {
-            content.draggable(DragPayload.text(cardId: cardId)) { CoverImage(url: url, title: title).frame(width: 90) }
-        } else {
-            content
-        }
+    func body(content: Content) -> some View {
+        content.draggable(DragPayload.text(cardId: cardId)) { CoverImage(url: url, title: title).frame(width: 90) }
     }
 }
 

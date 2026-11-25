@@ -29,8 +29,6 @@ enum Debug {
     static var destination: Destination? { defaults.string(forKey: "debugDestination").flatMap(Destination.init(stored:)) }
     /// `-debugGame <igdb id>`: shows that game's detail instead of the library.
     static var game: Int? { defaults.integer(forKey: "debugGame") > 0 ? defaults.integer(forKey: "debugGame") : nil }
-    /// `-debugNoDrag YES`: XCUITest's long press on a draggable cover never lets the app settle.
-    static var noDrag: Bool { defaults.bool(forKey: "debugNoDrag") }
     /// `-debugOffline YES`: every API call fails as if the network were down (covers still load).
     static var offlineSession: URLSession? { defaults.bool(forKey: "debugOffline") ? DebugOffline.session : nil }
 }
@@ -39,7 +37,6 @@ enum Debug {
     static let appearance: ColorScheme? = nil
     static let destination: Destination? = nil
     static let game: Int? = nil
-    static let noDrag = false
     static let offlineSession: URLSession? = nil
 }
 #endif
