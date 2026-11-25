@@ -219,6 +219,31 @@ struct LibraryView: View {
     }
 }
 
+/// Makes a cover draggable (onto a status or another cover). UI tests that open the context menu launch with
+/// `-debugNoDrag YES`: XCUITest's long press starts the drag lift and the menu together, and the app then never
+/// reports its animations as complete (a 60 s wait per step).
+private struct CoverDrag: ViewModifier {
+    let cardId: Int
+    let url: URL?
+    let title: String
+
+    private var enabled: Bool {
+        #if DEBUG
+        !UserDefaults.standard.bool(forKey: "debugNoDrag")
+        #else
+        true
+        #endif
+    }
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.draggable(DragPayload.text(cardId: cardId)) { CoverImage(url: url, title: title).frame(width: 90) }
+        } else {
+            content
+        }
+    }
+}
+
 /// One cover in the grid.
 struct GameTile: View {
     let entry: Entry
@@ -236,9 +261,7 @@ struct GameTile: View {
     var body: some View {
         Button { tapped() } label: { tileContent }
         .buttonStyle(.plain)
-        .draggable(DragPayload.text(cardId: card.id)) {
-            CoverImage(url: card.coverURL, title: card.game.name).frame(width: 90)
-        }
+        .modifier(CoverDrag(cardId: card.id, url: card.coverURL, title: card.game.name))
         .dropDestination(for: String.self) { items, _ in
             guard let id = items.compactMap(DragPayload.cardId).first, id != card.id else { return false }
             Task { await library.move(cardId: id, toColumn: entry.columnId, before: card.id) }
