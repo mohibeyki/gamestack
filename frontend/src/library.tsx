@@ -80,19 +80,27 @@ export default function LibraryPage() {
     { key: 'gog', text: gogReconnectNotice(integrations?.gog), label: 'Dismiss GOG reconnect notice' },
   ].filter(item => item.text && !dismissed.includes(item.key));
 
-  // "/" jumps to the search box, as on most sites, unless you are already typing somewhere.
+  // Keyboard: "/" jumps to the search box, as on most sites, unless you are already typing somewhere. Escape closes the
+  // innermost thing first: a cover's Move menu, then the bulk "Move to…" menu, then select mode. Dialogs handle their own.
+  const modalOpen = detailId != null || adding || managing || picking;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (modalOpen) return;
+      if (event.key === 'Escape') {
+        if (menuFor != null) setMenuFor(null);
+        else if (bulkMenu) setBulkMenu(false);
+        else if (selecting) endSelecting();
+        return;
+      }
       if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target;
       if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-      if (document.querySelector('.modal-backdrop')) return;
       event.preventDefault();
       searchRef.current?.focus();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [modalOpen, menuFor, bulkMenu, selecting]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 6000);
@@ -105,10 +113,8 @@ export default function LibraryPage() {
       if (event.target instanceof Element && event.target.closest('.tile-menu, .tile-move')) return;
       setMenuFor(null);
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuFor(null); };
     document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', escape);
-    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', escape); };
+    return () => document.removeEventListener('pointerdown', close);
   }, [menuFor]);
 
   const columns = useMemo(() => [...(board?.columns ?? [])].sort((a, b) => a.position - b.position), [board]);
@@ -253,16 +259,6 @@ export default function LibraryPage() {
     }
     setBulkBusy(false);
   }
-  useEffect(() => {
-    if (!selecting) return;
-    // With the "Move to…" menu open, Escape closes only the menu; a second one leaves select mode.
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
-      if (bulkMenu) setBulkMenu(false); else endSelecting();
-    };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [selecting, bulkMenu]);
   function onDragStart(event: DragStartEvent) {
     setMenuFor(null);
     setDragging(entries.find(entry => `card-${entry.card.id}` === String(event.active.id)) ?? null);
