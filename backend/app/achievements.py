@@ -12,15 +12,12 @@ from typing import Any
 from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session
 
-from .models import Achievement, PSNLibraryItem, SteamLibraryItem, aware, dismissed_igdb_ids, iso_utc, utcnow
+from .models import Achievement, IGDBGame, PSNLibraryItem, SteamLibraryItem, aware, dismissed_igdb_ids, iso_utc, utcnow
+from .util import clip
 
 HIDDEN_NAME = "Hidden achievement"
 TROPHY_TYPES = ("platinum", "gold", "silver", "bronze")
 MAX_RECENT = 200
-
-
-def _iso(value: datetime | None) -> str | None:
-    return iso_utc(value)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -52,8 +49,8 @@ def replace_achievements(
         row.item_key = item_key
         row.name = (str(item.get("name") or key))[:500]
         row.description = item.get("description") or None
-        row.icon_url = (item.get("icon_url") or None) and str(item["icon_url"])[:1000]
-        row.icon_locked_url = (item.get("icon_locked_url") or None) and str(item["icon_locked_url"])[:1000]
+        row.icon_url = clip(item.get("icon_url"), 1000)
+        row.icon_locked_url = clip(item.get("icon_locked_url"), 1000)
         row.hidden = bool(item.get("hidden"))
         row.earned = bool(item.get("earned"))
         row.earned_at = item.get("earned_at") if row.earned else None
@@ -89,7 +86,7 @@ def achievement_out(row: Achievement, *, reveal: bool = False) -> dict[str, Any]
         "icon_locked_url": None if masked else row.icon_locked_url,
         "hidden": bool(row.hidden),
         "earned": bool(row.earned),
-        "earned_at": _iso(row.earned_at),
+        "earned_at": iso_utc(row.earned_at),
         "rarity": row.rarity,
         "trophy_type": row.trophy_type,
         "group": row.group_id,
@@ -201,14 +198,12 @@ def _unlock_out(row: Achievement, game: Any) -> dict[str, Any]:
         "description": row.description,
         "icon_url": row.icon_url,
         "trophy_type": row.trophy_type,
-        "earned_at": _iso(row.earned_at),
+        "earned_at": iso_utc(row.earned_at),
         "rarity": row.rarity,
     }
 
 
 def recent_unlocks(db: Session, profile_id: int, limit: int) -> list[dict[str, Any]]:
-    from .models import IGDBGame
-
     query = (
         library_achievements(profile_id)
         .where(Achievement.earned.is_(True), Achievement.earned_at.is_not(None))
@@ -222,8 +217,6 @@ def recent_unlocks(db: Session, profile_id: int, limit: int) -> list[dict[str, A
 
 def stats_summary(db: Session, profile_id: int, now: datetime | None = None) -> dict[str, Any]:
     """Totals, unlocks per month for the last 12 months (UTC, oldest first) and the five rarest unlocks."""
-    from .models import IGDBGame
-
     now = now or utcnow()
     months = []
     year, month = now.year, now.month

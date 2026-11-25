@@ -34,6 +34,7 @@ from .models import GOGLibraryItem, IGDBGame, SyncRun, utcnow
 from .psn import title_variants
 from .runs import claim_run, heartbeat
 from .steam import match_exact_title
+from .util import https_url
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +257,7 @@ def _image_url(item: dict[str, Any]) -> str | None:
     image = str(item.get("image") or "")
     if not image:
         return None
-    return ("https:" + image if image.startswith("//") else image) + "_product_card_v2_thumbnail_271.jpg"
+    return https_url(image) + "_product_card_v2_thumbnail_271.jpg"
 
 
 def _is_game(item: dict[str, Any]) -> bool:

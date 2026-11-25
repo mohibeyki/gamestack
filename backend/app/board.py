@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -88,11 +87,7 @@ def ensure_card(
     None. Callers acting on the user's own request pass explicit=True, which creates the card, restores its
     rating, notes and finish date, and clears the dismissal.
     """
-    column: BoardColumn | None = None
-    if column_id is not None:
-        column = db.get(BoardColumn, column_id)
-        if not column or column.profile_id != profile_id:
-            raise HTTPException(status_code=400, detail="Choose a valid board column")
+    column = db.get(BoardColumn, column_id) if column_id is not None else None  # the caller checked it is theirs
     if is_dlc(game):
         return None
     card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile_id, BoardCard.igdb_id == game.igdb_id))

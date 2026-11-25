@@ -44,7 +44,7 @@ class ManualMatch(BaseModel):
     igdb_id: int = Field(gt=0)
 
 
-class SteamItemClassification(BaseModel):
+class ItemClassification(BaseModel):
     app_type: str
 
     @field_validator("app_type")

@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .integrations import credentials_for
-from .models import BoardCard, GameRelationship, IGDBGame, IGDBQueryCache, aware, utcnow
+from .models import BoardCard, GameRelationship, IGDBGame, IGDBQueryCache, utcnow
+from .util import from_timestamp, https_url
 
 
 class IGDBError(RuntimeError):
@@ -211,10 +212,6 @@ EXTERNAL_GOG = 5
 EXTERNAL_PLAYSTATION_STORE_US = 36
 
 
-def steam_external_game_map(db: Session, profile_id: int, app_ids: list[str]) -> dict[str, int]:
-    return external_game_map(db, profile_id, app_ids, EXTERNAL_STEAM)
-
-
 def external_game_map(db: Session, profile_id: int, uids: list[str], source: int) -> dict[str, int]:
     """Store ids (uids) that IGDB maps to exactly one game, for one external source."""
     candidates: dict[str, set[int]] = {}
@@ -239,15 +236,6 @@ def normalized_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", text)
 
 
-def _as_date(value: Any):
-    if isinstance(value, (int, float)):
-        try:
-            return datetime.fromtimestamp(value, timezone.utc).date()
-        except (ValueError, OSError, OverflowError):
-            return None
-    return None
-
-
 def upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBGame]:
     """Save IGDB records into the shared catalog, tolerating another user inserting the same game at once."""
     try:
@@ -265,14 +253,12 @@ def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBG
             continue
         igdb_id = int(record["id"])
         cover = record.get("cover") or {}
-        cover_url = cover.get("url") if isinstance(cover, dict) else None
-        if cover_url and cover_url.startswith("//"):
-            cover_url = "https:" + cover_url
+        cover_url = https_url(cover.get("url") if isinstance(cover, dict) else None)
         release_dates = record.get("release_dates") or []
         release_date = None
         if isinstance(release_dates, list):
-            timestamps = [_as_date(x.get("date")) for x in release_dates if isinstance(x, dict) and x.get("date")]
-            release_date = min((x for x in timestamps if x), default=None)
+            stamps = [from_timestamp(x.get("date")) for x in release_dates if isinstance(x, dict)]
+            release_date = min((x.date() for x in stamps if x), default=None)
         game = db.get(IGDBGame, igdb_id)
         if game is None:
             game = IGDBGame(igdb_id=igdb_id, name=record["name"])
@@ -417,16 +403,8 @@ def refresh_time_to_beat(db: Session, profile_id: int, ids: list[int]) -> None:
         db.rollback()
 
 
-def ttb_due(game: IGDBGame, now: datetime | None = None) -> bool:
-    checked = aware(game.ttb_checked_at)
-    if checked is None:
-        return True
-    known = any((game.ttb_hastily, game.ttb_normally, game.ttb_completely))
-    return (now or utcnow()) - checked > (TTB_RECHECK_KNOWN if known else TTB_RECHECK_UNKNOWN)
-
-
 def _ttb_due_clause(now: datetime):
-    """SQL twin of ttb_due: never asked, or no figure and asked before the short recheck, or asked before the long."""
+    """Never asked, or no figure and asked before the short recheck, or asked before the long."""
     no_figure = and_(
         *(
             or_(column.is_(None), column == 0)

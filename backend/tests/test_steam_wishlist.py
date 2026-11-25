@@ -103,14 +103,14 @@ def run_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_map=N
             raise wishlist
         return wishlist
 
-    def fake_map(_db, _uid, app_ids):
+    def fake_map(_db, _uid, app_ids, _source):
         calls["maps"].append(list(app_ids))
         return {app_id: (igdb_map or {})[app_id] for app_id in app_ids if app_id in (igdb_map or {})}
 
     monkeypatch.setattr(steam, "credentials_for", lambda *_: creds or CREDS)
     monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (list(owned), len(owned)))
     monkeypatch.setattr(steam, "fetch_wishlist", fake_wishlist)
-    monkeypatch.setattr(steam, "steam_external_game_map", fake_map)
+    monkeypatch.setattr(steam, "external_game_map", fake_map)
     monkeypatch.setattr(
         steam,
         "get_games_by_ids",
@@ -245,7 +245,7 @@ def test_an_igdb_failure_while_matching_is_a_skipped_source(session_factory, mon
             raise IGDBError("IGDB is down")
 
         run_sync(db, uid, monkeypatch, wishlist=[], igdb_map={})  # warm: nothing
-        monkeypatch.setattr(steam, "steam_external_game_map", boom)
+        monkeypatch.setattr(steam, "external_game_map", boom)
         run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
         db.add(run)
         db.commit()

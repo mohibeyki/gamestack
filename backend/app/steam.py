@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -16,13 +16,14 @@ from .achievements import aware, delete_item, replace_achievements
 from .board import column_by_name, ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .igdb import (
+    EXTERNAL_STEAM,
     IGDBError,
     add_game_by_id,
+    external_game_map,
     get_games_by_ids,
     normalized_title,
     refresh_time_to_beat,
     search_games,
-    steam_external_game_map,
     upsert_igdb_games,
 )
 from .integrations import credentials_for
@@ -38,6 +39,7 @@ from .models import (
     utcnow,
 )
 from .runs import claim_run, heartbeat
+from .util import clip, from_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -104,13 +106,8 @@ def summarize_achievements(achievements: list[dict[str, Any]] | None) -> tuple[i
         return None
     unlocked = [item.get("unlocktime") for item in achievements if item.get("achieved") == 1]
     times = [int(t) for t in unlocked if isinstance(t, int) and t > 0]
-    last = datetime.fromtimestamp(max(times), timezone.utc) if times else None
+    last = from_timestamp(max(times)) if times else None
     return sum(1 for item in achievements if item.get("achieved") == 1), len(achievements), last
-
-
-def fetch_achievements(creds: dict[str, str], app_id: str) -> tuple[int, int, datetime | None] | None:
-    """(earned, total, last unlock) for one game, or None when it has no achievements."""
-    return summarize_achievements(fetch_player_achievements(creds, app_id))
 
 
 # Definitions (names, descriptions, icons, global percentages) are the same for everyone, so they are cached
@@ -261,8 +258,8 @@ def apply_schema(db: Session, app_id: str, definitions: list[dict[str, Any]]) ->
             continue
         row.name = (definition.get("name") or row.name)[:500]
         row.description = definition.get("description") or None
-        row.icon_url = (definition.get("icon_url") or None) and str(definition["icon_url"])[:1000]
-        row.icon_locked_url = (definition.get("icon_locked_url") or None) and str(definition["icon_locked_url"])[:1000]
+        row.icon_url = clip(definition.get("icon_url"), 1000)
+        row.icon_locked_url = clip(definition.get("icon_locked_url"), 1000)
         row.hidden = bool(definition.get("hidden"))
         row.rarity = definition.get("percent")
 
@@ -304,9 +301,7 @@ def _store_details(
                 "icon_locked_url": definition.get("icon_locked_url"),
                 "hidden": definition.get("hidden", False),
                 "earned": unlocked,
-                "earned_at": datetime.fromtimestamp(stamp, timezone.utc)
-                if unlocked and isinstance(stamp, int) and stamp > 0
-                else None,
+                "earned_at": from_timestamp(stamp) if unlocked else None,
                 "rarity": definition.get("percent"),
             }
         )
@@ -461,15 +456,6 @@ def fetch_wishlist(creds: dict[str, Any]) -> list[dict[str, Any]]:
     return list(unique.values())
 
 
-def _timestamp(value: Any) -> datetime | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
-        return None
-    try:
-        return datetime.fromtimestamp(value, timezone.utc)
-    except (ValueError, OSError, OverflowError):
-        return None
-
-
 def sync_wishlist(
     db: Session,
     profile_id: int,
@@ -501,7 +487,7 @@ def sync_wishlist(
             db.add(row)
         priority = item.get("priority")
         row.priority = priority if isinstance(priority, int) and not isinstance(priority, bool) else None
-        row.date_added = _timestamp(item.get("date_added"))
+        row.date_added = from_timestamp(item.get("date_added"))
         row.last_seen_at = now
     for app_id in set(existing) - current:  # the response is complete, so these left the wishlist
         db.delete(existing.pop(app_id))
@@ -512,7 +498,7 @@ def sync_wishlist(
     pending = sorted(app_id for app_id, row in existing.items() if row.igdb_id is None)
     if pending:
         beat()
-        direct = steam_external_game_map(db, profile_id, pending)
+        direct = external_game_map(db, profile_id, pending, EXTERNAL_STEAM)
         igdb_ids = sorted(set(direct.values()))
         records = get_games_by_ids(db, profile_id, igdb_ids) if igdb_ids else []
         saved = upsert_igdb_games(db, records) if records else []
@@ -630,15 +616,13 @@ def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]])
                 app_id=app_id,
                 source_title=name,
                 app_type=_initial_app_type(name),
-                raw_data=app,
                 first_seen_at=now,
             )
             db.add(row)
         row.source_title = name
         row.playtime_forever = app.get("playtime_forever")
         row.playtime_2weeks = app.get("playtime_2weeks")
-        last_played = app.get("rtime_last_played")
-        row.last_played_at = datetime.fromtimestamp(last_played, timezone.utc) if last_played else None
+        row.last_played_at = from_timestamp(app.get("rtime_last_played"))
         row.raw_data = app
         row.last_seen_at = now
         rows.append(row)
@@ -660,10 +644,6 @@ def match_exact_title(db: Session, profile_id: int, title: str) -> IGDBGame | No
     if len(unique) != 1:
         return None
     return add_game_by_id(db, profile_id, next(iter(unique)))
-
-
-def _match_exact_title(db: Session, profile_id: int, row: SteamLibraryItem) -> IGDBGame | None:
-    return match_exact_title(db, profile_id, row.source_title)
 
 
 def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDBGame, match_method: str) -> None:
@@ -730,7 +710,7 @@ def run_sync(db: Session, run_id: int) -> None:
             and existing_rows[app_id].igdb_id is None
             and existing_rows[app_id].app_type != "other"
         ]
-        direct = steam_external_game_map(db, profile_id, pending_ids) if pending_ids else {}
+        direct = external_game_map(db, profile_id, pending_ids, EXTERNAL_STEAM) if pending_ids else {}
         all_igdb_ids = sorted(set(direct.values()))
         records = get_games_by_ids(db, profile_id, all_igdb_ids) if all_igdb_ids else []
         saved = upsert_igdb_games(db, records) if records else []
@@ -752,7 +732,7 @@ def run_sync(db: Session, run_id: int) -> None:
             if not row or row.igdb_id or row.app_type == "other":
                 continue
             try:
-                game = _match_exact_title(db, profile_id, row)
+                game = match_exact_title(db, profile_id, row.source_title)
             except IGDBError:
                 # Keep the source row for a future retry; don't invalidate an otherwise successful Steam fetch.
                 counts["igdb_lookup_errors"] += 1

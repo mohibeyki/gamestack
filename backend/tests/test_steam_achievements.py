@@ -65,7 +65,7 @@ def api(monkeypatch):
 
 
 def fetch(api_, app_id):
-    return steam.fetch_achievements(CREDS, app_id)
+    return steam.summarize_achievements(steam.fetch_player_achievements(CREDS, app_id))
 
 
 def test_counts_earned_and_total_with_last_unlock(api):
@@ -117,7 +117,7 @@ def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
         monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, len(owned)))
         igdb = igdb or {}
         monkeypatch.setattr(
-            steam, "steam_external_game_map", lambda _db, _p, ids: {a: igdb[a] for a in ids if a in igdb}
+            steam, "external_game_map", lambda _db, _p, ids, _source: {a: igdb[a] for a in ids if a in igdb}
         )
         monkeypatch.setattr(
             steam,

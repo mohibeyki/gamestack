@@ -8,13 +8,14 @@ is the earliest date over all platforms and regions, and the precision of that e
 from __future__ import annotations
 
 import calendar
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from .models import BoardCard, BoardColumn, IGDBGame, utcnow
+from .util import from_timestamp
 
 RECENT_DAYS = 30  # games released within this many days still show, so a launch does not vanish on its day
 TBD_FORMAT = 7
@@ -36,12 +37,8 @@ def today() -> date:
 
 
 def _to_date(value: Any) -> date | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        return datetime.fromtimestamp(value, timezone.utc).date()
-    except (ValueError, OSError, OverflowError):
-        return None
+    moment = from_timestamp(value)
+    return moment.date() if moment else None
 
 
 def _format_id(entry: dict[str, Any]) -> int | None:

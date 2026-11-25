@@ -7,7 +7,6 @@ A probe never stores anything: credentials are read from a profile or the enviro
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -168,13 +167,6 @@ def check_hosts(report: Checklist, urls: list[str], where: str, what: str) -> No
         )
     else:
         report.passed(f"{what}: image hosts allowed by the CSP", where, ", ".join(hosts))
-
-
-_NUMERIC = re.compile(r"^\d+$")
-
-
-def looks_numeric(value: Any) -> bool:
-    return bool(_NUMERIC.match(str(value)))
 
 
 def profile_credentials(name: str, platform: str) -> dict[str, Any]:

@@ -28,6 +28,7 @@ from .models import (
     SteamLibraryItem,
     iso_utc,
 )
+from .util import split_list
 
 EXPORT_FORMAT = "gamestack-export"
 EXPORT_VERSION = 1
@@ -93,7 +94,7 @@ def _psn_out(item: PSNLibraryItem, trophies: list[dict[str, Any]]) -> dict[str, 
     return {
         "title_id": item.title_id,
         "title": item.source_title,
-        "platforms": [p for p in (item.platforms or "").split(",") if p],
+        "platforms": split_list(item.platforms),
         "playtime_minutes": item.playtime_forever,
         "last_played_at": _iso(item.last_played_at),
         "trophy_progress": item.trophy_progress,

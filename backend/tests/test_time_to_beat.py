@@ -199,9 +199,14 @@ def test_unknown_games_are_asked_again_only_after_a_month(factory, fake):
         assert igdb.backfill_time_to_beat(db, pid) == 0
         assert len(fake.ttb_calls()) == 1
         one, two = db.get(IGDBGame, 1), db.get(IGDBGame, 2)
-        later = utcnow() + igdb.TTB_RECHECK_UNKNOWN + timedelta(days=1)
-        assert igdb.ttb_due(one, later) and not igdb.ttb_due(two, later)
-        assert igdb.ttb_due(two, utcnow() + igdb.TTB_RECHECK_KNOWN + timedelta(days=1))
+        one.ttb_checked_at = two.ttb_checked_at = utcnow() - igdb.TTB_RECHECK_UNKNOWN - timedelta(days=1)
+        db.commit()
+        assert igdb.backfill_time_to_beat(db, pid) == 0  # the unknown game is asked again, the known one is not
+        assert len(fake.ttb_calls()) == 2 and "game_id = (1);" in fake.ttb_calls()[1]
+        two.ttb_checked_at = utcnow() - igdb.TTB_RECHECK_KNOWN - timedelta(days=1)
+        db.commit()
+        igdb.backfill_time_to_beat(db, pid)
+        assert "game_id = (2);" in fake.ttb_calls()[2]
 
 
 def test_only_the_profiles_own_games_are_backfilled(factory, fake):

@@ -47,6 +47,7 @@ from .models import (
     PSNLibraryItem,
     SteamLibraryItem,
     SyncRun,
+    aware,
     iso_utc,
     utcnow,
 )
@@ -63,15 +64,16 @@ from .schemas import (
     ColumnUpdate,
     GOGCredentials,
     IGDBCredentials,
+    ItemClassification,
     ManualMatch,
     PSNCredentials,
     SteamCredentials,
-    SteamItemClassification,
     SteamSettings,
 )
 from .security import CredentialError, validate_key
 from .steam import SteamError, run_sync
 from .steam import test_connection as test_steam_connection
+from .util import https_url, split_list
 
 logger = logging.getLogger("gamestack")
 # httpx logs every request URL at INFO, and Steam puts the API key in the query string.
@@ -80,10 +82,6 @@ for _noisy in ("httpx", "httpcore"):
 
 # A sync that has not finished after this long is assumed to have died with its process.
 STALE_SYNC = timedelta(minutes=30)
-
-
-def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 @asynccontextmanager
@@ -216,7 +214,7 @@ def _store_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, A
 
 
 def _psn_sources(item: PSNLibraryItem) -> list[str]:
-    return [part for part in (item.sources or "").split(",") if part] or ["played"]
+    return split_list(item.sources) or ["played"]
 
 
 def _psn_owned(item: PSNLibraryItem) -> bool:
@@ -231,7 +229,7 @@ def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str,
         "title": item.source_title,
         "playtime_forever": item.playtime_forever,
         "last_played_at": iso_utc(item.last_played_at),
-        "platforms": _platform_list(item.platforms),
+        "platforms": split_list(item.platforms),
         "image_url": item.image_url,
         "trophy_progress": item.trophy_progress,
         "platinum": bool(item.platinum),
@@ -248,7 +246,7 @@ def _psn_item_out(row: PSNLibraryItem) -> dict[str, Any]:
         "title": row.source_title,
         "app_type": row.app_type,
         "igdb_id": row.igdb_id,
-        "platforms": _platform_list(row.platforms),
+        "platforms": split_list(row.platforms),
         "playtime_forever": row.playtime_forever,
         "last_played_at": iso_utc(row.last_played_at),
         "sources": _psn_sources(row),
@@ -306,10 +304,6 @@ def _stores_by_game(
         for item in db.scalars(query):
             stores.setdefault(item.igdb_id, []).append(out(item))
     return stores
-
-
-def _platform_list(value: str | None) -> list[str]:
-    return [part for part in (value or "").split(",") if part]
 
 
 def _card_fields(card: BoardCard) -> dict[str, Any]:
@@ -407,7 +401,7 @@ def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
             SyncRun.profile_id == profile_id, SyncRun.status.in_(["queued", "running"])
         )
     ).all()
-    platforms = {p for p, started, beat in active if now - _aware(beat or started) <= STALE_SYNC}
+    platforms = {p for p, started, beat in active if now - aware(beat or started) <= STALE_SYNC}
     return [platform for platform, _ in AUTO_SYNC_PLATFORMS if platform in platforms]
 
 
@@ -444,7 +438,7 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
                     SyncRun.profile_id == profile.id, SyncRun.platform == platform
                 )
             )
-            if last is not None and _aware(last) > cutoff:
+            if last is not None and aware(last) > cutoff:
                 continue
             try:
                 _start_sync(background_tasks, profile, db, platform, label, True, "")
@@ -771,9 +765,7 @@ def igdb_search(
         if not record.get("id") or not record.get("name"):
             continue
         cover = record.get("cover") or {}
-        cover_url = cover.get("url") if isinstance(cover, dict) else None
-        if cover_url and cover_url.startswith("//"):
-            cover_url = "https:" + cover_url
+        cover_url = https_url(cover.get("url") if isinstance(cover, dict) else None)
         output.append(
             {
                 "igdb_id": int(record["id"]),
@@ -792,6 +784,10 @@ def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), d
         game = add_game_by_id(db, profile.id, payload.igdb_id)
     except IGDBError as exc:
         raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
+    if payload.column_id is not None:
+        column = db.get(BoardColumn, payload.column_id)
+        if not column or column.profile_id != profile.id:
+            raise HTTPException(status_code=400, detail="Choose a valid board column")
     card = ensure_card(db, profile.id, game, payload.column_id, explicit=True)
     db.commit()
     return {"game": _game_summary(game), "card_id": card.id if card else None, "is_dlc": is_dlc(game)}
@@ -1043,7 +1039,7 @@ def _start_sync(
     now = utcnow()
     for old in active:
         # Stale means no sign of life: a running sync beats while it works, a queued one never started.
-        if now - _aware(old.heartbeat_at or old.started_at) > STALE_SYNC:
+        if now - aware(old.heartbeat_at or old.started_at) > STALE_SYNC:
             old.status, old.finished_at = "failed", now
             old.error_message = "Timed out; the sync process most likely stopped"
     db.commit()
@@ -1185,7 +1181,7 @@ def unmatched_steam(profile: Profile = Depends(active_profile), db: Session = De
 @app.patch("/api/v1/sync/steam/items/{app_id}/classification")
 def classify_steam_item(
     app_id: str,
-    payload: SteamItemClassification,
+    payload: ItemClassification,
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
@@ -1260,7 +1256,7 @@ def psn_candidates(title_id: str, profile: Profile = Depends(active_profile), db
 @app.patch("/api/v1/sync/psn/items/{title_id:path}/classification")
 def classify_psn_item(
     title_id: str,
-    payload: SteamItemClassification,
+    payload: ItemClassification,
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
@@ -1307,7 +1303,7 @@ def unmatched_gog(profile: Profile = Depends(active_profile), db: Session = Depe
 @app.patch("/api/v1/sync/gog/items/{product_id}/classification")
 def classify_gog_item(
     product_id: str,
-    payload: SteamItemClassification,
+    payload: ItemClassification,
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):

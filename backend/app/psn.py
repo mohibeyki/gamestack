@@ -37,6 +37,7 @@ from .integrations import credentials_for, psn_status, save_credentials
 from .models import Achievement, IGDBGame, PSNLibraryItem, SyncRun, utcnow
 from .runs import claim_run, heartbeat
 from .steam import match_exact_title
+from .util import clip, from_timestamp, https_url, split_list
 
 logger = logging.getLogger(__name__)
 
@@ -829,7 +830,7 @@ def attach_trophies(
             attached += 1
         entry = merged[key]
         entry["sources"].add("trophies")
-        for part in str(trophy.get("trophyTitlePlatform") or "").split(","):
+        for part in split_list(trophy.get("trophyTitlePlatform")):
             if platform := _platform(part):
                 entry["platforms"].add(platform)
         entry["trophies"].append(trophy)
@@ -857,7 +858,7 @@ def _trophy_summary(trophies: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _sources_of(row: PSNLibraryItem) -> set[str]:
-    return {part for part in (row.sources or "").split(",") if part} or {"played"}
+    return set(split_list(row.sources)) or {"played"}
 
 
 def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]], failed: set[str]) -> None:
@@ -882,7 +883,7 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
         raw = dict(row.raw_data or {})
         row.source_title = entry["title"][:500]
         row.sources = ",".join(s for s in SOURCES if s in sources)
-        known_platforms = {p for p in (row.platforms or "").split(",") if p} if previous & failed else set()
+        known_platforms = set(split_list(row.platforms)) if previous & failed else set()
         row.platforms = ",".join(sorted(entry["platforms"] | known_platforms))
         if "played" not in failed:
             played = "played" in entry["sources"]  # trophy-only and bought-but-never-played items have no playtime
@@ -903,11 +904,8 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
             row.trophy_progress = summary["progress"] if entry["trophies"] else None
             row.platinum = summary["platinum"]
             row.last_trophy_at = summary["last"]
-            raw["trophy_ids"] = sorted(str(t.get("npCommunicationId")) for t in entry["trophies"])
         raw["title_ids"] = sorted(entry["title_ids"] | set(raw.get("title_ids") or []))
-        row.image_url = (entry["image_url"] or row.image_url or None) and str(entry["image_url"] or row.image_url)[
-            :1000
-        ]
+        row.image_url = clip(entry["image_url"] or row.image_url, 1000)
         row.raw_data = raw
         row.last_seen_at = now
         stored.append(row)
@@ -939,7 +937,7 @@ def title_variants(title: str) -> list[str]:
 
 
 def _igdb_platforms(row: PSNLibraryItem) -> list[int]:
-    ids = [PLATFORM_IDS[p] for p in (row.platforms or "").split(",") if p in PLATFORM_IDS]
+    ids = [PLATFORM_IDS[p] for p in split_list(row.platforms) if p in PLATFORM_IDS]
     return ids or [PLATFORM_IDS["PS4"], PLATFORM_IDS["PS5"]]
 
 
@@ -994,11 +992,9 @@ def suggestions(db: Session, profile_id: int, row: PSNLibraryItem, limit: int = 
                 "igdb_id": int(record["id"]),
                 "name": str(record["name"]),
                 "slug": record.get("slug"),
-                "cover_url": ("https:" + url) if isinstance(url, str) and url.startswith("//") else url,
+                "cover_url": https_url(url),
                 "aggregated_rating": record.get("aggregated_rating"),
-                "release_date": datetime.fromtimestamp(released, timezone.utc).date().isoformat()
-                if isinstance(released, (int, float))
-                else None,
+                "release_date": released_at.date().isoformat() if (released_at := from_timestamp(released)) else None,
             }
         )
         if len(out) == limit:
