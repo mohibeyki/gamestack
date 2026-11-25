@@ -63,11 +63,11 @@ final class ScreenshotTests: GamestackUITestCase {
         }
         capture("upcoming", mode: mode, destination: "upcoming", dark: dark, textSize: textSize, ready: "Upcoming")
         capture("pick", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
-            self.app.buttons["Pick for me"].tap()
+            self.chooseFromMore("Pick for me")
             self.expect(self.element("pick-title"))
         }
         capture("selection", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
-            self.app.buttons["Select"].tap()
+            self.chooseFromMore("Select")
             self.tile(1013).tap(); self.tile(1015).tap()
         }
         capture("achievements", mode: mode, destination: "achievements", dark: dark, textSize: textSize, ready: "Achievements")

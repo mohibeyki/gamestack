@@ -22,7 +22,7 @@ final class FeatureTests: GamestackUITestCase {
     func testPickForMe() {
         launch()
         expect(tile(1013))
-        app.buttons["Pick for me"].tap()
+        chooseFromMore("Pick for me")
         let title = expect(element("pick-title"))
         expect(app.staticTexts["FROM YOUR PLAYLIST"])
         let first = title.label
@@ -183,7 +183,7 @@ final class FeatureTests: GamestackUITestCase {
         let wishlistBefore = Backend.column("Wishlist")!.cards.map(\.igdbId)
         XCTAssertTrue(wishlistBefore.contains(1014) && wishlistBefore.contains(1015))
 
-        app.buttons["Select"].tap()
+        chooseFromMore("Select")
         tile(1013).tap()
         tile(1015).tap()
         XCTAssertEqual(expect(element("selection-count")).label, "2 selected")
@@ -208,7 +208,7 @@ final class FeatureTests: GamestackUITestCase {
     func testSelectModeCanBeLeftAndNothingMovesWithoutAChoice() {
         launch()
         expect(tile(1013))
-        app.buttons["Select"].tap()
+        chooseFromMore("Select")
         XCTAssertFalse(element("selection-move").isEnabled, "Nothing selected yet")
         tile(1013).tap()
         XCTAssertEqual(expect(element("selection-count")).label, "1 selected")
@@ -217,7 +217,7 @@ final class FeatureTests: GamestackUITestCase {
         element("select-all").tap()
         XCTAssertTrue(element("selection-count").label.hasSuffix("selected") && element("selection-count").label != "0 selected")
         element("select-done").tap()
-        expect(app.buttons["Select"])
+        expect(app.buttons["More"])
         XCTAssertFalse(element("selection-count").exists)
         // A cover opens its game again.
         openGame(1013)
@@ -231,7 +231,7 @@ final class FeatureTests: GamestackUITestCase {
         XCTAssertTrue(Backend.addGame(id))
         launch()
         expect(tile(id))
-        app.buttons["Select"].tap()
+        chooseFromMore("Select")
         tile(id).tap()
         element("selection-remove").tap()
         shot("remove-confirm")

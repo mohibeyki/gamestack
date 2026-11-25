@@ -72,6 +72,12 @@ class GamestackUITestCase: XCTestCase {
         }
     }
 
+    /// Library toolbar actions that live in the "More" menu: Select, Pick for me, Refresh.
+    func chooseFromMore(_ label: String) {
+        app.buttons["More"].tap()
+        expect(visibleButton(label)).tap()
+    }
+
     // MARK: navigation
 
     /// Brings the sidebar (status list) on screen: iPhone has it behind the back button, iPad portrait behind a toggle.

@@ -50,6 +50,7 @@ final class DetailTests: GamestackUITestCase {
         let header = expect(app.staticTexts["Achievements"].firstMatch)
         reveal(header)
         expect(app.staticTexts["Escaped!"])
+        reveal(app.staticTexts["Hidden achievement"]) // the playtime chart pushes the list further down
         expect(app.staticTexts["Hidden achievement"], "Hidden achievements must be masked")
         XCTAssertFalse(app.staticTexts["The Real Ending"].exists)
         let reveal = app.switches["Reveal hidden achievements"]

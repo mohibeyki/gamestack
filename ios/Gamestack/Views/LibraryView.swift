@@ -164,15 +164,18 @@ struct LibraryView: View {
                         ForEach(SortKey.allCases) { Text($0.label).tag($0.rawValue) }
                     }
                 } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
-                Button { showingPick = true } label: { Label("Pick for me", systemImage: "dice") }
-                    .disabled(pickIsEmpty)
-                    .keyboardShortcut("p", modifiers: .command)
-                Button { window.selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
                 Button { showingAdd = true } label: { Label("Add game", systemImage: "plus") }
                     .keyboardShortcut("n", modifiers: .command)
-                Button { Task { await library.load(.manual) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    .keyboardShortcut("r", modifiers: .command)
+                // Select, Pick for me and Refresh live in a menu: six buttons do not fit a phone's navigation bar.
+                Menu {
+                    Button { window.selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                    Button { showingPick = true } label: { Label("Pick for me", systemImage: "dice") }
+                        .disabled(pickIsEmpty)
+                        .keyboardShortcut("p", modifiers: .command)
+                    Button { Task { await library.load(.manual) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                        .keyboardShortcut("r", modifiers: .command)
+                } label: { Label("More", systemImage: "ellipsis.circle") }
             }
         }
     }

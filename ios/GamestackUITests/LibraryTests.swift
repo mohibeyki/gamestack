@@ -43,7 +43,7 @@ final class LibraryTests: GamestackUITestCase {
         let owned = Backend.column("Owned")!
         let card = Backend.column("Not gonna bother")!.cards[0]
         Backend.call("PATCH", "/cards/\(card.id)/move", body: ["target_column_id": owned.id])
-        app.buttons["Refresh"].tap()
+        chooseFromMore("Refresh")
         expect(app.staticTexts["Nothing in Not gonna bother"])
         shot("empty-status")
     }
