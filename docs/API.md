@@ -1,0 +1,92 @@
+# HTTP API
+
+The web app and other clients use the same JSON API under `/api/v1`. There is no login: a request names its profile with the `X-Gamestack-Profile` header (the numeric profile id from `GET /api/v1/profiles`). A missing, malformed or deleted profile gives `401`; another profile's ids give `404`. Errors are `{"detail": "message"}`. Timestamps are ISO 8601 (UTC). Keep the server on a private network (see the README's Security section). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
+
+## Main endpoints
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`); these need no header. |
+| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress) and `dlc`. |
+| `PATCH /cards/{id}/move`, `PATCH /cards/{id}`, `POST/PATCH/DELETE /columns...` | Move and edit cards, manage statuses. |
+| `GET /igdb/search?q=`, `POST /games` | Find an IGDB game and add it to the library. |
+| `GET /games/{igdb_id}` | One game: `game`, `igdb_data`, `card`, `stores`, `dlc`. |
+| `GET /stats` | Library statistics, including the `achievements` block below. |
+| `GET /integrations` | Which stores are connected (never secrets). |
+| `POST /sync/steam`, `/sync/psn`, `/sync/gog` | Start a sync: `202 {"id", "status"}`; `409` when one is running or the store is not connected. |
+| `GET /sync/runs`, `GET /sync/runs/{id}` | `{"id", "platform", "status": "queued/running/completed/failed", "started_at", "finished_at", "summary", "error_message"}`; `summary.skipped_sources` lists parts that were skipped (`{"source", "error"}`). |
+| `GET /export.json`, `GET /export.csv` | Download the library. |
+
+## Achievements
+
+Steam achievements and PlayStation trophies share one shape. `store` is `"steam"` or `"psn"`. `rarity` is the percent of players who earned it (Steam: global percentage, PlayStation: `trophyEarnedRate`) or `null`.
+
+### `GET /games/{igdb_id}/achievements`
+
+Query: `reveal=1` shows the real name and description of hidden achievements that are still locked (otherwise `"name": "Hidden achievement"` and `"description": null`). `404` for an unknown IGDB game; a game without achievements returns `"stores": []`.
+
+```json
+{
+  "igdb_id": 113112,
+  "stores": [
+    {
+      "store": "steam",
+      "item_key": "1145360",
+      "game_key": "1145360",
+      "title": "Hades",
+      "summary": {"total": 49, "earned": 20, "locked": 29, "percent": 40},
+      "achievements": [
+        {
+          "id": "ACH_FIRST_ESCAPE",
+          "name": "Escaped!",
+          "description": "Escape from the Underworld.",
+          "icon_url": "https://cdn.steamstatic.com/steamcommunity/public/images/apps/1145360/abc.jpg",
+          "icon_locked_url": "https://cdn.steamstatic.com/steamcommunity/public/images/apps/1145360/def.jpg",
+          "hidden": false,
+          "earned": true,
+          "earned_at": "2026-03-01T12:00:00+00:00",
+          "rarity": 42.5,
+          "trophy_type": null,
+          "group": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+- One entry per list of achievements: a Steam app, or a PlayStation trophy list (`game_key` is the `NPWR…` id, so a game with PS4 and PS5 versions has two entries). `item_key` is the Steam app id or PlayStation title key of the library item.
+- `achievements` are sorted earned first (newest unlock first), then locked by `rarity` descending (most common first, unknown last).
+- PlayStation entries have `trophy_type` (`bronze`, `silver`, `gold`, `platinum`), `group` (`default` or a DLC group id) and `summary.by_type`: `{"platinum": {"earned", "total"}, "gold": ..., "silver": ..., "bronze": ...}`. Steam entries have `icon_locked_url` (a grey icon); PlayStation uses `icon_url` for both states.
+
+### `GET /achievements/recent?limit=50`
+
+`limit` is 1 to 200 (default 50). Latest unlocks across the profile's library (only items matched to a game), newest first:
+
+```json
+{"unlocks": [
+  {"igdb_id": 113112, "game_name": "Hades", "cover_url": "//images.igdb.com/.../t_thumb/x.jpg",
+   "store": "steam", "id": "ACH_FIRST_ESCAPE", "name": "Escaped!", "description": "...",
+   "icon_url": "https://...", "trophy_type": null, "earned_at": "2026-03-01T12:00:00+00:00", "rarity": 42.5}
+]}
+```
+
+### `achievements` in `GET /stats`
+
+```json
+{"total": 120, "unlocked": 61,
+ "by_month": [{"month": "2025-12", "count": 3}, "... 12 entries, oldest first, the current month last"],
+ "rarest": ["up to 5 unlocks with the shape above, lowest rarity first (unlocks without a rarity are left out)"]}
+```
+
+`total` counts every achievement of matched library games, `unlocked` the earned ones.
+
+### Export
+
+`GET /export.json` lists each game's Steam items with `achievements` and PlayStation items with `trophies`: the objects above (hidden ones unmasked) plus `list` (the trophy list id). No tokens or account ids are included.
+
+### How the data is collected
+
+- **Steam**: for a game whose playtime changed since the last check (the same gating as the progress figures, at most 750 games per sync), `GetPlayerAchievements` supplies the unlock state and time. Names, descriptions, icons, hidden flags and global percentages (`GetSchemaForGame/v2`, `GetGlobalAchievementPercentagesForApp/v2`) are cached per app, shared by all profiles and refetched after 30 days; at most 300 apps per sync are fetched (two requests each).
+- **PlayStation**: a trophy list is read (two requests: its definitions and the account's earned state) only when Sony reports different progress than at the last read, at most 150 lists per sync, most recently updated first.
+- A failure never fails a sync: it is listed in `summary.skipped_sources` and retried by the next sync.
