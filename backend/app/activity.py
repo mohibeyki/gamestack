@@ -21,7 +21,16 @@ from typing import Any, Iterable
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .models import IGDBGame, PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem, aware, iso_utc, utcnow
+from .models import (
+    IGDBGame,
+    PlaytimeSnapshot,
+    PSNLibraryItem,
+    SteamLibraryItem,
+    aware,
+    dismissed_igdb_ids,
+    iso_utc,
+    utcnow,
+)
 
 DEFAULT_DAYS = 90
 MAX_DAYS = 366
@@ -131,6 +140,10 @@ def _increases(rows: list[PlaytimeSnapshot], previous: dict[tuple[str, str], int
             yield row, row.playtime_minutes - base
 
 
+def _dismissed(db: Session, profile_id: int) -> set[int]:
+    return set(db.scalars(dismissed_igdb_ids(profile_id)))
+
+
 def window_start(days: int, now: datetime) -> datetime:
     """Midnight UTC of the first day of a window of `days` days that ends with today."""
     today = aware(now).astimezone(timezone.utc).date()
@@ -139,7 +152,8 @@ def window_start(days: int, now: datetime) -> datetime:
 
 def gains(db: Session, profile_id: int, start: datetime, end: datetime, now: datetime | None = None):
     """(snapshot, minutes gained, igdb_id or None) for every increase captured in [start, end) and not after `now`,
-    oldest first. Increases are measured against each item's high-water mark before `start`."""
+    oldest first. Increases are measured against each item's high-water mark before `start`. Games the profile
+    removed from its library are left out."""
     now = aware(now or utcnow())
     rows = db.scalars(
         select(PlaytimeSnapshot)
@@ -152,10 +166,13 @@ def gains(db: Session, profile_id: int, start: datetime, end: datetime, now: dat
     ).all()
     previous = _high_water(db, profile_id, start)
     game_ids = _game_ids(db, profile_id)
+    hidden = _dismissed(db, profile_id)
     return [
-        (row, gained, game_ids.get((row.store, row.item_key), row.igdb_id))
+        (row, gained, igdb_id)
         for row, gained in _increases(rows, previous)
         if aware(row.captured_at) <= now
+        for igdb_id in [game_ids.get((row.store, row.item_key), row.igdb_id)]
+        if igdb_id not in hidden
     ]
 
 
@@ -169,6 +186,7 @@ def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: dateti
     ).all()
     previous = _high_water(db, profile_id, start)
     game_ids = _game_ids(db, profile_id)
+    hidden = _dismissed(db, profile_id)
     by_day: dict[date, int] = defaultdict(int)
     by_game: dict[int, int] = defaultdict(int)
     last_active: dict[int, datetime] = {}
@@ -176,8 +194,10 @@ def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: dateti
         when = aware(row.captured_at)
         if when > aware(now):
             continue
-        by_day[when.astimezone(timezone.utc).date()] += gained
         igdb_id = game_ids.get((row.store, row.item_key), row.igdb_id)
+        if igdb_id in hidden:
+            continue
+        by_day[when.astimezone(timezone.utc).date()] += gained
         if igdb_id is not None:
             by_game[igdb_id] += gained
             last_active[igdb_id] = max(when, last_active.get(igdb_id, when))

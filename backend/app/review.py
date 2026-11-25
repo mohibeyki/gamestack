@@ -11,12 +11,12 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import DateTime, func, select
+from sqlalchemy import DateTime, func, or_, select
 from sqlalchemy.orm import Session, defer, joinedload
 
 from . import activity
 from .achievements import _unlock_out, library_achievements
-from .models import Achievement, BoardCard, IGDBGame, PlaytimeSnapshot, aware, iso_utc, utcnow
+from .models import Achievement, BoardCard, IGDBGame, PlaytimeSnapshot, aware, dismissed_igdb_ids, iso_utc, utcnow
 
 MIN_YEAR, MAX_YEAR = 1970, 2100
 ADDED_LISTED = 48  # the count is exact; only this many covers are listed
@@ -61,7 +61,13 @@ def years_with_data(db: Session, profile_id: int) -> list[int]:
     years = _years(db, BoardCard.finish_date, None, cards)
     years |= _years(db, BoardCard.created_at, None, cards)
     years |= _years(db, Achievement.earned_at, library_achievements(profile_id), Achievement.earned.is_(True))
-    years |= _years(db, PlaytimeSnapshot.captured_at, None, PlaytimeSnapshot.profile_id == profile_id)
+    years |= _years(
+        db,
+        PlaytimeSnapshot.captured_at,
+        None,
+        PlaytimeSnapshot.profile_id == profile_id,
+        or_(PlaytimeSnapshot.igdb_id.is_(None), PlaytimeSnapshot.igdb_id.not_in(dismissed_igdb_ids(profile_id))),
+    )
     return sorted(y for y in years if MIN_YEAR <= y <= MAX_YEAR)
 
 

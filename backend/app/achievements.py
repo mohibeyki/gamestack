@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session
 
-from .models import Achievement, PSNLibraryItem, SteamLibraryItem, aware, iso_utc, utcnow
+from .models import Achievement, PSNLibraryItem, SteamLibraryItem, aware, dismissed_igdb_ids, iso_utc, utcnow
 
 HIDDEN_NAME = "Hidden achievement"
 TROPHY_TYPES = ("platinum", "gold", "silver", "bronze")
@@ -159,8 +159,10 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
 
 
 def library_achievements(profile_id: int):
-    """(Achievement, igdb_id) for achievements of store items matched to a game, a select to extend."""
+    """(Achievement, igdb_id) for achievements of store items matched to a game in the library, a select to
+    extend. Games the profile removed from its library are left out."""
     steam, psn = SteamLibraryItem, PSNLibraryItem
+    matched = func.coalesce(steam.igdb_id, psn.igdb_id)
     return (
         select(Achievement, func.coalesce(steam.igdb_id, psn.igdb_id).label("igdb_id"))
         .outerjoin(
@@ -179,7 +181,11 @@ def library_achievements(profile_id: int):
                 psn.title_id == Achievement.item_key,
             ),
         )
-        .where(Achievement.profile_id == profile_id, func.coalesce(steam.igdb_id, psn.igdb_id).is_not(None))
+        .where(
+            Achievement.profile_id == profile_id,
+            matched.is_not(None),
+            matched.not_in(dismissed_igdb_ids(profile_id)),
+        )
     )
 
 
