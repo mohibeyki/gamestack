@@ -53,6 +53,7 @@ from .profiles import router as profiles_router
 from .schemas import (
     AddIGDBGame,
     CardMove,
+    CardsMove,
     CardUpdate,
     ColumnCreate,
     ColumnReorder,
@@ -633,6 +634,48 @@ def move_card(
     db.commit()
     full = _cards_out(db, profile.id, [card])[0]
     return {"ok": True, "card_id": card.id, "column_id": card.column_id, "position": card.position, "card": full}
+
+
+@app.post("/api/v1/cards/move")
+def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Move several cards to the end of one status, in the order given. All of them move or none does."""
+    ids = payload.card_ids
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "card_ids must not repeat a card")
+    target = _owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
+    found = {
+        card.id: card
+        for card in db.scalars(
+            select(BoardCard)
+            .where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))
+            .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
+        )
+    }
+    if len(found) != len(ids):  # another profile's card looks like a missing one
+        raise HTTPException(404, "Card not found")
+    cards = [found[card_id] for card_id in ids]
+    previous = [{"card_id": card.id, "column_id": card.column_id, "position": card.position} for card in cards]
+    origins = {card.column_id for card in cards} - {target.id}
+    moving = set(ids)
+    rest = db.scalars(
+        select(BoardCard)
+        .where(BoardCard.profile_id == profile.id, BoardCard.column_id == target.id, BoardCard.id.not_in(moving))
+        .order_by(BoardCard.position, BoardCard.id)
+    ).all()
+    for card in cards:
+        card.column_id = target.id
+    for index, card in enumerate([*rest, *cards], 1):
+        card.position = index * 1024
+    db.flush()
+    for origin_id in origins:
+        _reindex(db, profile.id, origin_id)
+    db.commit()
+    return {
+        "ok": True,
+        "column_id": target.id,
+        "previous": previous,
+        "cards": _cards_out(db, profile.id, cards),
+    }
 
 
 @app.patch("/api/v1/cards/{card_id}")

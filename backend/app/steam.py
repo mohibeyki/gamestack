@@ -547,9 +547,7 @@ def sync_wishlist(
             counts["wishlist_added"] += 1
     db.commit()
     if column is None and counts["wishlist_matched"] > counts["wishlist_in_library"]:
-        skipped.append(
-            {"source": "wishlist", "error": "No status is named Wishlist, so no wishlist games were added"}
-        )
+        skipped.append({"source": "wishlist", "error": "No status is named Wishlist, so no wishlist games were added"})
 
 
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:

@@ -1,0 +1,114 @@
+# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
+"""POST /cards/move: several cards to one status, in order, all or nothing, scoped to the profile."""
+
+from sqlalchemy import select
+
+from app.models import BoardCard, BoardColumn, IGDBGame, Profile
+from tests.test_mvp import client, seed_board, session_factory  # noqa: F401  (fixtures)
+
+
+def card_ids(session_factory, *igdb_ids):
+    with session_factory() as db:
+        return [db.scalar(select(BoardCard.id).where(BoardCard.igdb_id == i)) for i in igdb_ids]
+
+
+def names(client, column_id):
+    board = client.get("/api/v1/board").json()
+    column = next(c for c in board["columns"] if c["id"] == column_id)
+    return [card["game"]["name"] for card in column["cards"]]
+
+
+def test_moves_cards_to_the_end_in_the_given_order(client, session_factory):
+    wishlist, owned, _ = seed_board(session_factory, client)
+    alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
+    response = client.post("/api/v1/cards/move", json={"card_ids": [beta, alpha], "target_column_id": owned})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True and body["column_id"] == owned
+    assert [c["id"] for c in body["cards"]] == [beta, alpha]
+    assert [c["game"]["name"] for c in body["cards"]] == ["Beta", "Alpha"]
+    assert body["cards"][0]["position"] < body["cards"][1]["position"]
+    assert names(client, owned) == ["Gamma", "Beta", "Alpha"]
+    assert names(client, wishlist) == []
+
+
+def test_previous_lists_the_original_status_and_position(client, session_factory):
+    wishlist, owned, _ = seed_board(session_factory, client)
+    alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
+    previous = client.post("/api/v1/cards/move", json={"card_ids": [beta, gamma], "target_column_id": wishlist}).json()[
+        "previous"
+    ]
+    assert previous == [
+        {"card_id": beta, "column_id": wishlist, "position": 2048},
+        {"card_id": gamma, "column_id": owned, "position": 1024},
+    ]
+
+
+def test_the_cards_left_behind_are_reindexed_and_a_card_already_there_goes_last(client, session_factory):
+    wishlist, owned, completed = seed_board(session_factory, client)
+    alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
+    client.post("/api/v1/cards/move", json={"card_ids": [alpha, gamma], "target_column_id": wishlist})
+    assert names(client, wishlist) == ["Beta", "Alpha", "Gamma"]
+    # Beta is already in the target: it moves to the end behind the others.
+    client.post("/api/v1/cards/move", json={"card_ids": [beta], "target_column_id": wishlist})
+    assert names(client, wishlist) == ["Alpha", "Gamma", "Beta"]
+    with session_factory() as db:
+        positions = [c.position for c in db.scalars(select(BoardCard).order_by(BoardCard.position))]
+    assert positions == [1024, 2048, 3072]
+
+
+def test_a_missing_card_changes_nothing(client, session_factory):
+    wishlist, owned, _ = seed_board(session_factory, client)
+    alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
+    response = client.post("/api/v1/cards/move", json={"card_ids": [alpha, 99999], "target_column_id": owned})
+    assert response.status_code == 404
+    assert names(client, wishlist) == ["Alpha", "Beta"] and names(client, owned) == ["Gamma"]
+
+
+def test_another_profiles_cards_and_columns_are_not_found_and_nothing_moves(client, session_factory):
+    wishlist, owned, _ = seed_board(session_factory, client)
+    alpha, *_ = card_ids(session_factory, 101)
+    with session_factory() as db:
+        other = Profile(name="Other", name_key="other")
+        db.add(other)
+        db.flush()
+        column = BoardColumn(profile_id=other.id, name="Theirs", position=1024)
+        db.add(column)
+        db.flush()
+        db.add(IGDBGame(igdb_id=900, name="Theirs", raw_data={}))
+        db.flush()
+        foreign = BoardCard(profile_id=other.id, igdb_id=900, column_id=column.id, position=1024)
+        db.add(foreign)
+        db.commit()
+        foreign_id, column_id = foreign.id, column.id
+    assert (
+        client.post("/api/v1/cards/move", json={"card_ids": [alpha, foreign_id], "target_column_id": owned}).status_code
+        == 404
+    )
+    assert (
+        client.post("/api/v1/cards/move", json={"card_ids": [alpha], "target_column_id": column_id}).status_code == 404
+    )
+    assert names(client, wishlist) == ["Alpha", "Beta"]
+    with session_factory() as db:
+        assert db.get(BoardCard, foreign_id).column_id == column_id
+
+
+def test_validation(client, session_factory):
+    _, owned, _ = seed_board(session_factory, client)
+    alpha, *_ = card_ids(session_factory, 101)
+    assert client.post("/api/v1/cards/move", json={"card_ids": [], "target_column_id": owned}).status_code == 422
+    assert (
+        client.post("/api/v1/cards/move", json={"card_ids": [alpha, alpha], "target_column_id": owned}).status_code
+        == 400
+    )
+    assert (
+        client.post("/api/v1/cards/move", json={"card_ids": list(range(501)), "target_column_id": owned}).status_code
+        == 422
+    )
+    assert client.post("/api/v1/cards/move", json={"card_ids": [alpha]}).status_code == 422
+
+
+def test_a_profile_is_required(client, session_factory):
+    seed_board(session_factory, client)
+    client.headers.pop("X-Gamestack-Profile")
+    assert client.post("/api/v1/cards/move", json={"card_ids": [1], "target_column_id": 1}).status_code == 401
