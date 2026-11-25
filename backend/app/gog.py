@@ -308,7 +308,7 @@ def _attach_game(db: Session, profile_id: int, row: GOGLibraryItem, game: IGDBGa
     row.match_method = match_method
     row.app_type = "dlc" if is_dlc(game) else "game"
     # Owned games land in Owned; an existing card keeps the user's placement.
-    ensure_card(db, profile_id, game, default_column="owned")
+    ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
     link_dlc_parent(db, game)
 
 

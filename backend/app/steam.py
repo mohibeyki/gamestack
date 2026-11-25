@@ -506,7 +506,8 @@ def sync_wishlist(
     for app_id in set(existing) - current:  # the response is complete, so these left the wishlist
         db.delete(existing.pop(app_id))
     db.commit()
-    counts.update(wishlist_items=len(current), wishlist_matched=0, wishlist_in_library=0, wishlist_added=0)
+    # Reported only once the whole wishlist step has finished, so a failure leaves no half-filled figures.
+    figures = dict(wishlist_items=len(current), wishlist_matched=0, wishlist_in_library=0, wishlist_added=0)
 
     pending = sorted(app_id for app_id, row in existing.items() if row.igdb_id is None)
     if pending:
@@ -524,8 +525,8 @@ def sync_wishlist(
         db.commit()
 
     matched = [row for row in existing.values() if row.igdb_id is not None]
-    counts["wishlist_matched"] = len(matched)
-    counts["wishlist_unmatched"] = len(existing) - len(matched)
+    figures["wishlist_matched"] = len(matched)
+    figures["wishlist_unmatched"] = len(existing) - len(matched)
     in_library = set(
         db.scalars(
             select(BoardCard.igdb_id).where(
@@ -541,12 +542,13 @@ def sync_wishlist(
             continue
         seen.add(row.igdb_id)
         if row.igdb_id in in_library:
-            counts["wishlist_in_library"] += 1
+            figures["wishlist_in_library"] += 1
         elif column is not None:
             ensure_card(db, profile_id, game, column_id=column.id)
-            counts["wishlist_added"] += 1
+            figures["wishlist_added"] += 1
     db.commit()
-    if column is None and counts["wishlist_matched"] > counts["wishlist_in_library"]:
+    counts.update(figures)
+    if column is None and figures["wishlist_matched"] > figures["wishlist_in_library"]:
         skipped.append({"source": "wishlist", "error": "No status is named Wishlist, so no wishlist games were added"})
 
 
@@ -671,7 +673,7 @@ def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDB
     # Steam-owned games land in Owned, or in Completed with every achievement earned. An existing card
     # keeps the user's placement.
     finished = bool(row.achievements_total) and (row.achievements_earned or 0) >= row.achievements_total
-    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned")
+    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned", promote_wishlist=True)
     link_dlc_parent(db, game)
 
 

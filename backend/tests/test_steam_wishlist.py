@@ -257,6 +257,8 @@ def test_an_igdb_failure_while_matching_is_a_skipped_source(session_factory, mon
         done = db.get(SyncRun, run.id)
         assert done.status == "completed"
         assert done.summary["skipped_sources"] == [{"source": "wishlist", "error": "IGDB is down"}]
+        # No half-filled wishlist figures: they are reported only when the whole step finished.
+        assert not any(key.startswith("wishlist_") for key in done.summary)
         # The wishlist itself was stored before matching failed, ready for the next sync.
         assert [r.app_id for r in db.scalars(select(SteamWishlistItem))] == ["10"]
 
@@ -386,3 +388,97 @@ def test_migration_0014_matches_create_all(tmp_path):
     alembic("downgrade", "0013_playtime_snapshots")
     with sqlite3.connect(db_file) as con:
         assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='steam_wishlist_items'").fetchone()
+
+
+def test_buying_a_wishlisted_game_moves_it_to_owned(session_factory, monkeypatch):
+    with session_factory() as db:
+        uid, _ = make_profile(db)
+        run_sync(db, uid, monkeypatch, wishlist=[wish(10)], igdb_map={"10": 501})
+        assert card_column(db, uid, 501) == "Wishlist"
+        owned = [{"appid": 10, "name": "Game 501", "playtime_forever": 0}]
+        run, _ = run_sync(db, uid, monkeypatch, wishlist=[], owned=owned, igdb_map={"10": 501})
+        assert run.status == "completed"
+        assert card_column(db, uid, 501) == "Owned"
+        # A user who moves it back is not overridden: the game is matched already, so it is not re-attached.
+        card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 501))
+        card.column_id = db.scalar(select(BoardColumn.id).where(BoardColumn.name == "Wishlist"))
+        db.commit()
+        run_sync(db, uid, monkeypatch, wishlist=[], owned=owned, igdb_map={"10": 501})
+        assert card_column(db, uid, 501) == "Wishlist"
+
+
+def test_buying_a_wishlisted_game_with_every_achievement_goes_to_completed(session_factory, monkeypatch):
+    with session_factory() as db:
+        uid, _ = make_profile(db, columns=("wishlist", "Owned", "Completed"))
+        run_sync(db, uid, monkeypatch, wishlist=[wish(10)], igdb_map={"10": 501})
+        db.add(
+            SteamLibraryItem(
+                profile_id=uid, app_id="10", source_title="Game 501", achievements_total=5, achievements_earned=5
+            )
+        )
+        db.commit()
+        run_sync(db, uid, monkeypatch, wishlist=[], owned=[{"appid": 10, "name": "Game 501"}], igdb_map={"10": 501})
+        assert card_column(db, uid, 501) == "Completed"
+
+
+def test_other_statuses_are_left_alone_when_a_game_is_attached(session_factory):
+    from app.board import ensure_card
+
+    with session_factory() as db:
+        uid, cols = make_profile(db, columns=("Wishlist", "Owned", "Playlist"))
+        for igdb_id in (1, 2):
+            db.add(IGDBGame(igdb_id=igdb_id, name=f"G{igdb_id}", raw_data={}))
+        db.flush()
+        db.add(BoardCard(profile_id=uid, igdb_id=1, column_id=cols["Playlist"].id, position=1024))
+        db.add(BoardCard(profile_id=uid, igdb_id=2, column_id=cols["Wishlist"].id, position=1024))
+        db.add(BoardCard(profile_id=uid, igdb_id=3, column_id=cols["Owned"].id, position=1024))
+        db.add(IGDBGame(igdb_id=3, name="G3", raw_data={}))
+        db.flush()
+        ensure_card(db, uid, db.get(IGDBGame, 1), default_column="owned", promote_wishlist=True)
+        ensure_card(db, uid, db.get(IGDBGame, 2), default_column="owned")  # not promoted without the flag
+        assert (card_column(db, uid, 1), card_column(db, uid, 2)) == ("Playlist", "Wishlist")
+        ensure_card(db, uid, db.get(IGDBGame, 2), default_column="owned", promote_wishlist=True)
+        card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 2))
+        assert card_column(db, uid, 2) == "Owned" and card.position == 2048  # the end, behind game 3
+
+
+def test_store_attach_promotes_for_psn_and_gog(session_factory):
+    from app import gog, psn
+    from app.models import GOGLibraryItem, PSNLibraryItem
+
+    with session_factory() as db:
+        uid, cols = make_profile(db, columns=("Wishlist", "Owned", "Completed"))
+        for igdb_id in (1, 2, 3):
+            db.add(IGDBGame(igdb_id=igdb_id, name=f"G{igdb_id}", raw_data={}))
+            db.flush()
+            db.add(BoardCard(profile_id=uid, igdb_id=igdb_id, column_id=cols["Wishlist"].id, position=igdb_id * 1024))
+        db.flush()
+        gog._attach_game(
+            db, uid, GOGLibraryItem(profile_id=uid, product_id="1", source_title="G1"), db.get(IGDBGame, 1), "x"
+        )
+        psn._attach_game(
+            db, uid, PSNLibraryItem(profile_id=uid, title_id="2", source_title="G2"), db.get(IGDBGame, 2), "x"
+        )
+        psn._attach_game(
+            db,
+            uid,
+            PSNLibraryItem(profile_id=uid, title_id="3", source_title="G3", platinum=True),
+            db.get(IGDBGame, 3),
+            "x",
+        )
+        assert [card_column(db, uid, i) for i in (1, 2, 3)] == ["Owned", "Owned", "Completed"]
+
+
+def test_credential_updates_do_not_lose_a_concurrent_change(client, session_factory):
+    from app.integrations import credentials_for, merge_credentials, save_credentials
+
+    with session_factory() as db:
+        uid, _ = make_profile(db)
+        save_credentials(db, uid, "steam", {"steam_id": "1", "import_wishlist": True})
+        with session_factory() as other:
+            stale = credentials_for(db, uid, "steam")  # this session now holds the row
+            assert stale["import_wishlist"] is True
+            merge_credentials(other, uid, "steam", {"import_wishlist": False})
+        merge_credentials(db, uid, "steam", {"extra": "x"})  # must start from the other session's write
+        final = credentials_for(db, uid, "steam")
+        assert final["import_wishlist"] is False and final["steam_id"] == "1"

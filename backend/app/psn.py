@@ -1012,7 +1012,7 @@ def _attach_game(db: Session, profile_id: int, row: PSNLibraryItem, game: IGDBGa
     row.app_type = "dlc" if is_dlc(game) else "game"
     # A new card goes to Completed when the trophies say so, otherwise Owned. Existing cards stay put.
     finished = is_perfect(row.platinum, row.trophy_progress)
-    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned")
+    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned", promote_wishlist=True)
     link_dlc_parent(db, game)
 
 

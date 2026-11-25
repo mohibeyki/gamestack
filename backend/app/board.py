@@ -45,12 +45,43 @@ def first_column(db: Session, profile_id: int) -> BoardColumn | None:
     return db.scalar(select(BoardColumn).where(BoardColumn.profile_id == profile_id).order_by(BoardColumn.position))
 
 
+def _placement_column(db: Session, profile_id: int, default_column: str) -> BoardColumn:
+    column = (
+        column_by_name(db, profile_id, default_column)
+        # "Completed" is optional: a profile that renamed it gets the next best place, not the Wishlist.
+        or (column_by_name(db, profile_id, "owned") if default_column.casefold() == "completed" else None)
+        or first_column(db, profile_id)
+    )
+    if not column:
+        column = BoardColumn(profile_id=profile_id, name=default_column.capitalize(), position=1024)
+        db.add(column)
+        db.flush()
+    return column
+
+
+def _end_position(db: Session, profile_id: int, column_id: int) -> int:
+    last = db.scalar(
+        select(BoardCard.position)
+        .where(BoardCard.profile_id == profile_id, BoardCard.column_id == column_id)
+        .order_by(BoardCard.position.desc())
+        .limit(1)
+    )
+    return (last or 0) + 1024
+
+
 def ensure_card(
-    db: Session, profile_id: int, game: IGDBGame, column_id: int | None = None, default_column: str = "wishlist"
+    db: Session,
+    profile_id: int,
+    game: IGDBGame,
+    column_id: int | None = None,
+    default_column: str = "wishlist",
+    promote_wishlist: bool = False,
 ) -> BoardCard | None:
     """Return the user's card for a game, creating it if needed. DLC never gets a card of its own.
 
-    An existing card is never moved, so syncs cannot reset a user's placement or personal fields.
+    An existing card is never moved, so syncs cannot reset a user's placement or personal fields. The one
+    exception is promote_wishlist (set when a store reports the game as owned): a card sitting in the
+    status named "Wishlist" moves to the end of default_column; a card anywhere else stays put.
     """
     column: BoardColumn | None = None
     if column_id is not None:
@@ -61,25 +92,23 @@ def ensure_card(
         return None
     card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile_id, BoardCard.igdb_id == game.igdb_id))
     if card:
+        if promote_wishlist:
+            current = db.get(BoardColumn, card.column_id)
+            if current is not None and current.name.casefold() == "wishlist":
+                target = _placement_column(db, profile_id, default_column)
+                if target.id != current.id:
+                    card.column_id = target.id
+                    card.position = _end_position(db, profile_id, target.id)
+                    db.flush()
         return card
     if column is None:
-        column = (
-            column_by_name(db, profile_id, default_column)
-            # "Completed" is optional: a profile that renamed it gets the next best place, not the Wishlist.
-            or (column_by_name(db, profile_id, "owned") if default_column.casefold() == "completed" else None)
-            or first_column(db, profile_id)
-        )
-        if not column:
-            column = BoardColumn(profile_id=profile_id, name=default_column.capitalize(), position=1024)
-            db.add(column)
-            db.flush()
-    last = db.scalar(
-        select(BoardCard.position)
-        .where(BoardCard.profile_id == profile_id, BoardCard.column_id == column.id)
-        .order_by(BoardCard.position.desc())
-        .limit(1)
+        column = _placement_column(db, profile_id, default_column)
+    card = BoardCard(
+        profile_id=profile_id,
+        igdb_id=game.igdb_id,
+        column_id=column.id,
+        position=_end_position(db, profile_id, column.id),
     )
-    card = BoardCard(profile_id=profile_id, igdb_id=game.igdb_id, column_id=column.id, position=(last or 0) + 1024)
     try:
         # A savepoint, so losing a race against a concurrent sync only undoes this insert, not the whole run.
         with db.begin_nested():
