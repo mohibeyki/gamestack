@@ -16,10 +16,7 @@ struct GamestackApp: App {
             RootView()
                 .environment(app)
                 .environment(library)
-                #if DEBUG
-                // UI tests: `-debugAppearance dark|light` (launch arguments can't reach the simulator's appearance).
-                .preferredColorScheme(["dark": ColorScheme.dark, "light": .light][UserDefaults.standard.string(forKey: "debugAppearance") ?? ""])
-                #endif
+                .preferredColorScheme(Debug.appearance)
         }
     }
 }

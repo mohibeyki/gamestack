@@ -80,12 +80,7 @@ final class AppModel {
 
     init(defaults: UserDefaults = .standard, session: URLSession = AppSession.shared) {
         self.defaults = defaults
-        #if DEBUG
-        // UI tests: `-debugOffline YES` makes every API call fail as if the network were down (covers still load).
-        self.session = defaults.bool(forKey: "debugOffline") ? DebugOffline.session : session
-        #else
-        self.session = session
-        #endif
+        self.session = Debug.offlineSession ?? session
         serverURL = defaults.string(forKey: Key.server).flatMap(ServerURL.normalize)
         let id = defaults.integer(forKey: Key.profile)
         profileId = id > 0 ? id : nil

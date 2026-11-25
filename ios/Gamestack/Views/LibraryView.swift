@@ -250,16 +250,8 @@ private struct CoverDrag: ViewModifier {
     let url: URL?
     let title: String
 
-    private var enabled: Bool {
-        #if DEBUG
-        !UserDefaults.standard.bool(forKey: "debugNoDrag")
-        #else
-        true
-        #endif
-    }
-
     @ViewBuilder func body(content: Content) -> some View {
-        if enabled {
+        if !Debug.noDrag {
             content.draggable(DragPayload.text(cardId: cardId)) { CoverImage(url: url, title: title).frame(width: 90) }
         } else {
             content

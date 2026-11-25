@@ -18,11 +18,7 @@ struct MainView: View {
             NavigationStack(path: $window.path) {
                 switch window.destination ?? .library(columnId: nil) {
                 case .library(let columnId):
-                    #if DEBUG
-                    if UserDefaults.standard.integer(forKey: "debugGame") > 0 { GameDetailView(igdbId: UserDefaults.standard.integer(forKey: "debugGame")) } else { LibraryView(columnId: columnId) }
-                    #else
-                    LibraryView(columnId: columnId)
-                    #endif
+                    if let game = Debug.game { GameDetailView(igdbId: game) } else { LibraryView(columnId: columnId) }
                 case .stats: StatsView()
                 case .achievements: AchievementsScreen()
                 case .upcoming: UpcomingView()
@@ -59,19 +55,7 @@ struct MainView: View {
     }
 
     private func restoreDestination() {
-        #if DEBUG
-        // Screenshot helper: `-debugDestination library|stats|sync|settings|achievements|upcoming` as a launch argument.
-        switch UserDefaults.standard.string(forKey: "debugDestination") {
-        case "library": window.destination = .library(columnId: nil); return
-        case "stats": window.destination = .stats; return
-        case "sync": window.destination = .sync; return
-        case "settings": window.destination = .settings; return
-        case "achievements": window.destination = .achievements; return
-        case "upcoming": window.destination = .upcoming; return
-        default: break
-        }
-        #endif
-        window.destination = Destination(stored: storedDestination) ?? .library(columnId: nil)
+        window.destination = Debug.destination ?? Destination(stored: storedDestination) ?? .library(columnId: nil)
     }
 
     /// Cmd-0 shows All games, Cmd-1 to Cmd-9 the first nine statuses, in sidebar order (iPad and Mac keyboards).
