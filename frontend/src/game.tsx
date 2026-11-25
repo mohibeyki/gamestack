@@ -39,7 +39,12 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
   </div>;
 }
 
-export function GameDetail({ card, onClose, onSaved }: { card: Card; onClose: () => void; onSaved: () => Promise<void> }) {
+function totalHours(card: Card): number | null {
+  const known = card.stores.map(item => item.playtime_forever).filter((minutes): minutes is number => minutes != null);
+  return known.length ? known.reduce((sum, minutes) => sum + minutes, 0) / 60 : null;
+}
+
+export function GameDetail({ card, status, onClose, onSaved }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void> }) {
   const [notes, setNotes] = useState(card.notes ?? '');
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
@@ -52,17 +57,35 @@ export function GameDetail({ card, onClose, onSaved }: { card: Card; onClose: ()
     catch (e) { setError(e instanceof Error ? e.message : 'Save failed'); }
     finally { setSaving(false); }
   }
+  const hours = totalHours(card);
+  const facts = [
+    card.game.release_date?.slice(0, 4),
+    hours != null ? (hours > 0 ? `${hours < 10 ? hours.toFixed(1) : Math.round(hours)} h played` : 'Not played yet') : '',
+    card.game.aggregated_rating != null ? `IGDB ${Math.round(card.game.aggregated_rating)}/100` : '',
+  ].filter(Boolean);
+  const stores = [...new Set(card.stores.map(item => item.platform))];
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal detail-modal" role="dialog" aria-modal="true" aria-label={card.game.name}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
-    <div className="detail-header"><Cover game={card.game} /><div><div className="eyebrow">IGDB #{card.igdb_id}</div><h2>{card.game.name}</h2>{card.game.release_date && <p>{card.game.release_date}</p>}</div></div>
+    <div className="detail-header">
+      <Cover game={card.game} />
+      <div className="detail-hero-main">
+        <div className="detail-chips">{status && <span className="status-chip">{status}</span>}{stores.map(name => <span className="pill" key={name}>{name}</span>)}<span className="pill" title="IGDB ID">IGDB #{card.igdb_id}</span></div>
+        <h2>{card.game.name}</h2>
+        {facts.length > 0 && <p className="detail-facts">{facts.join(' · ')}</p>}
+        <div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">{[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}><Star size={20} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div>
+      </div>
+    </div>
+    <div className="detail-fields">
+      <label className="field-label">Finish date<input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} /></label>
+      <label className="field-label">Notes<textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Your notes…" /></label>
+    </div>
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>{card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
-    <div className="field-label"><span>Your rating · 1–5 stars</span><div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">{[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}><Star size={22} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div></div>
-    <label className="field-label">Finish date<input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} /></label>
-    <label className="field-label">Notes<textarea rows={4} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Your notes…" /></label>
-    {error && <div className="notice notice-error">{error}</div>}
-    <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
+    <div className="detail-footer">
+      {error && <div className="notice notice-error">{error}</div>}
+      <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
+    </div>
   </section></div>;
 }
 

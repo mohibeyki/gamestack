@@ -437,7 +437,7 @@ export default function LibraryPage() {
 
     {picking && candidates.length > 0 && <PickModal candidates={candidates} source={columns.find(column => column.name.trim().toLowerCase() === 'playlist')?.cards.length ? 'Playlist' : 'Owned games'} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
     {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
-    {detail && <GameDetail card={detail} onClose={() => setDetailId(null)} onSaved={refresh} />}
+    {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
     {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
   </main>;
