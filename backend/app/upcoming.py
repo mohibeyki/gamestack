@@ -105,8 +105,16 @@ def _platforms(game: IGDBGame) -> list[str]:
     return names
 
 
-def upcoming(db: Session, profile_id: int) -> dict[str, Any]:
-    now = today()
+def clamp_today(requested: date | None) -> date:
+    """The client's local date when given, kept within a day of UTC today (the furthest apart any time zones are)."""
+    utc = today()
+    if requested is None:
+        return utc
+    return max(utc - timedelta(days=1), min(utc + timedelta(days=1), requested))
+
+
+def upcoming(db: Session, profile_id: int, on: date | None = None) -> dict[str, Any]:
+    now = clamp_today(on)
     cutoff = now - timedelta(days=RECENT_DAYS)
     rows = db.execute(
         select(BoardCard, BoardColumn)

@@ -198,3 +198,29 @@ def test_each_profile_only_sees_its_own_library(client, session_factory):
 
 def test_a_profile_is_required(client):
     assert client.get("/api/v1/upcoming", headers={"X-Gamestack-Profile": ""}).status_code == 401
+
+
+def test_today_param_sets_the_window_and_released_within_a_day_of_utc(client, session_factory):
+    with session_factory() as db:
+        user, wishlist, owned = profile(db, client)
+        add_game(db, 1, "Tomorrow UTC", date(2026, 11, 25))
+        add_card(db, user.id, wishlist, 1)
+        db.commit()
+        client.headers["X-Gamestack-Profile"] = str(user.id)
+    plain = client.get("/api/v1/upcoming").json()
+    assert plain["today"] == "2026-11-24" and plain["groups"][0]["games"][0]["released"] is False
+    ahead = client.get("/api/v1/upcoming", params={"today": "2026-11-25"}).json()  # e.g. Auckland
+    assert ahead["today"] == "2026-11-25" and ahead["from"] == "2026-10-26"
+    assert ahead["groups"][0]["games"][0]["released"] is True
+    behind = client.get("/api/v1/upcoming", params={"today": "2026-11-23"}).json()
+    assert behind["today"] == "2026-11-23"
+
+
+def test_today_param_is_validated_and_clamped_to_a_day_of_utc(client, session_factory):
+    with session_factory() as db:
+        user, _, _ = profile(db, client)
+        db.commit()
+        client.headers["X-Gamestack-Profile"] = str(user.id)
+    assert client.get("/api/v1/upcoming", params={"today": "2030-01-01"}).json()["today"] == "2026-11-25"
+    assert client.get("/api/v1/upcoming", params={"today": "2020-01-01"}).json()["today"] == "2026-11-23"
+    assert client.get("/api/v1/upcoming", params={"today": "tomorrow"}).status_code == 422

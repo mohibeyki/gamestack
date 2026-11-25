@@ -39,9 +39,26 @@ def test_previous_lists_the_original_status_and_position(client, session_factory
         "previous"
     ]
     assert previous == [
-        {"card_id": beta, "column_id": wishlist, "position": 2048},
-        {"card_id": gamma, "column_id": owned, "position": 1024},
+        {"card_id": beta, "column_id": wishlist, "position": 2048, "before_card_id": None},
+        {"card_id": gamma, "column_id": owned, "position": 1024, "before_card_id": None},
     ]
+
+
+def test_undo_recipe_restores_from_the_highest_old_position_down(client, session_factory):
+    wishlist, owned, _ = seed_board(session_factory, client)
+    alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
+    # The request order differs from the board order on purpose.
+    body = client.post("/api/v1/cards/move", json={"card_ids": [beta, alpha, gamma], "target_column_id": owned}).json()
+    previous = {p["card_id"]: p for p in body["previous"]}
+    assert previous[alpha]["before_card_id"] == beta  # Beta followed Alpha in the Wishlist, moved or not
+    assert previous[beta]["before_card_id"] is None and previous[gamma]["before_card_id"] is None
+    for p in sorted(body["previous"], key=lambda p: -p["position"]):
+        response = client.patch(
+            f"/api/v1/cards/{p['card_id']}/move",
+            json={"target_column_id": p["column_id"], "before_card_id": p["before_card_id"]},
+        )
+        assert response.status_code == 200
+    assert names(client, wishlist) == ["Alpha", "Beta"] and names(client, owned) == ["Gamma"]
 
 
 def test_the_cards_left_behind_are_reindexed_and_a_card_already_there_goes_last(client, session_factory):

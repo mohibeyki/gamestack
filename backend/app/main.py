@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Collection
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,7 @@ from .integrations import (
     credentials_for,
     delete_credentials,
     integration_status,
+    lock_credentials,
     merge_credentials,
     save_credentials,
 )
@@ -654,7 +655,24 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
     if len(found) != len(ids):  # another profile's card looks like a missing one
         raise HTTPException(404, "Card not found")
     cards = [found[card_id] for card_id in ids]
-    previous = [{"card_id": card.id, "column_id": card.column_id, "position": card.position} for card in cards]
+    # before_card_id: the card that followed it in its old status (any card, moved or not), for an exact Undo.
+    following: dict[int, int | None] = {}
+    for column_id in {card.column_id for card in cards}:
+        old_order = db.scalars(
+            select(BoardCard.id)
+            .where(BoardCard.profile_id == profile.id, BoardCard.column_id == column_id)
+            .order_by(BoardCard.position, BoardCard.id)
+        ).all()
+        following.update(zip(old_order, [*old_order[1:], None]))
+    previous = [
+        {
+            "card_id": card.id,
+            "column_id": card.column_id,
+            "position": card.position,
+            "before_card_id": following.get(card.id),
+        }
+        for card in cards
+    ]
     origins = {card.column_id for card in cards} - {target.id}
     moving = set(ids)
     rest = db.scalars(
@@ -810,8 +828,12 @@ def get_review(
 
 
 @app.get("/api/v1/upcoming")
-def get_upcoming(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    return upcoming_data.upcoming(db, profile.id)
+def get_upcoming(
+    today: date | None = Query(None, description="The client's local date, YYYY-MM-DD"),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    return upcoming_data.upcoming(db, profile.id, today)
 
 
 @app.get("/api/v1/achievements/recent")
@@ -860,6 +882,7 @@ def test_igdb(profile: Profile = Depends(active_profile), db: Session = Depends(
 def set_steam_credentials(
     payload: SteamCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
+    lock_credentials(db, profile.id, "steam")  # held until save_credentials commits: no lost import_wishlist change
     existing = credentials_for(db, profile.id, "steam")
     api_key = payload.api_key or existing.get("api_key", "")
     steam_id = (payload.steam_id or "").strip() or existing.get("steam_id", "")
