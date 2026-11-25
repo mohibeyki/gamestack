@@ -86,6 +86,8 @@ struct SyncView: View {
                             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
                         }
                     }
+                    .buttonStyle(.plain)
+                    .contentShape(Rectangle())
                     .accessibilityHint("Link to an IGDB game or hide it")
                     .swipeActions {
                         Button("Hide", role: .destructive) { Task { await hide(item) } }

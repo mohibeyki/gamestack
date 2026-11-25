@@ -25,7 +25,7 @@ struct StatsView: View {
     private func content(_ stats: Stats) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .top)], spacing: 12) {
                     tile("Games", "\(stats.gameCount)", "In your library")
                     tile("Playtime", Format.playtime(minutes: stats.playtime.totalMinutes),
                          "Across \(stats.playtime.playedGames) played game\(stats.playtime.playedGames == 1 ? "" : "s")")
@@ -33,7 +33,7 @@ struct StatsView: View {
                     tile("Platinum / 100%", "\(stats.perfectCount)", "Every trophy or achievement")
                     tile("Average rating", stats.ratings.average.map { String(format: "%.1f / 5", $0) } ?? "—", "\(stats.ratings.rated) rated")
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)], spacing: 16) {
                     panel("Games per status") {
                         Chart(stats.columnCounts) { item in
                             BarMark(x: .value("Games", item.count), y: .value("Status", item.name))
@@ -99,7 +99,7 @@ struct StatsView: View {
                             .frame(height: 160)
                             if !ach.rarest.isEmpty {
                                 Text("Rarest").font(.footnote.weight(.semibold)).padding(.top, 4)
-                                ForEach(ach.rarest) { UnlockRow(unlock: $0) }
+                                ForEach(ach.rarest) { UnlockRow(unlock: $0) }.buttonStyle(.plain)
                             }
                         }
                     }

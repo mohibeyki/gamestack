@@ -13,7 +13,12 @@ struct MainView: View {
         } detail: {
             NavigationStack {
                 switch app.destination ?? .library(columnId: nil) {
-                case .library(let columnId): LibraryView(columnId: columnId)
+                case .library(let columnId):
+                    #if DEBUG
+                    if let id = UserDefaults.standard.object(forKey: "debugGame") as? Int { GameDetailView(igdbId: id) } else { LibraryView(columnId: columnId) }
+                    #else
+                    LibraryView(columnId: columnId)
+                    #endif
                 case .stats: StatsView()
                 case .achievements: AchievementsScreen()
                 case .sync: SyncView()

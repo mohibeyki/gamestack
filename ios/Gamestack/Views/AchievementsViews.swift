@@ -73,7 +73,8 @@ struct AchievementsSection: View {
     private var anyHidden: Bool { stores.contains { $0.achievements.contains { $0.hidden && !$0.earned } } }
 
     var body: some View {
-        Group {
+        // A VStack, not a Group: a task on an empty Group never runs.
+        VStack(alignment: .leading, spacing: 0) {
             if !stores.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Achievements").font(.headline)
