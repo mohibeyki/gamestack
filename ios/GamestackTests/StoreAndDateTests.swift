@@ -381,9 +381,8 @@ struct LibraryStoreTests {
             if path == "/api/v1/board" { return (200, reloaded) }
             if path == "/api/v1/cards/3/move" { return (404, #"{"detail":"Card not found"}"#) }
             if path == "/api/v1/cards/2/move" {
-                // The follower (4) vanished between the reload and the move: the end is accepted.
-                return StubProtocol.body(of: request).contains("before_card_id") ? (400, #"{"detail":"before card not in column"}"#)
-                                                                                   : (200, #"{"ok":true,"card":\#(Self.cardJSON(2))}"#)
+                // The follower (4) vanished between the reload and the move.
+                return (400, #"{"detail":"before card not in column"}"#)
             }
             return (200, #"{"ok":true,"card":\#(Self.cardJSON(1))}"#)
         }
@@ -392,24 +391,9 @@ struct LibraryStoreTests {
                                 .init(cardId: 3, columnId: 1, position: 3, beforeCardId: 4)]])
         #expect(StubProtocol.requests.first == "GET /api/v1/board")
         let moves = StubProtocol.requests.filter { $0.hasPrefix("PATCH") }
-        // 3 is gone (404: skipped), 2 is retried at the end after a 400, and 1 is still put back.
-        #expect(moves == ["PATCH /api/v1/cards/3/move", "PATCH /api/v1/cards/2/move", "PATCH /api/v1/cards/2/move", "PATCH /api/v1/cards/1/move"])
-        #expect(store.actionError == "1 of 3 games couldn't be put back.")
-    }
-
-    @Test func bulkMoveReplacesTheBoardOncePerRequest() async throws {
-        let (store, _) = try makeStore()
-        store.install(bigBoard)
-        StubProtocol.handler = { request in
-            if request.url?.path == "/api/v1/cards/move" {
-                return (200, #"{"ok":true,"column_id":2,"previous":[],"cards":[\#(Self.cardJSON(1)),\#(Self.cardJSON(2)),\#(Self.cardJSON(3)),\#(Self.cardJSON(4))]}"#)
-            }
-            return (200, #"{"columns":[]}"#)
-        }
-        let before = store.boardVersion
-        #expect(await store.moveMany(cardIds: [1, 2, 3, 4], toColumn: 2) == 4)
-        #expect(store.boardVersion - before == 2) // the batch, then the reload
-        #expect(LibraryLogic.relocate(bigBoard, cards: [card(3), card(1)], toColumn: 2).columns.map { $0.cards.map(\.id) } == [[2, 4], [5, 3, 1]])
+        // 3 is gone (404) and 2 is refused (400); both are counted, and 1 is still put back.
+        #expect(moves == ["PATCH /api/v1/cards/3/move", "PATCH /api/v1/cards/2/move", "PATCH /api/v1/cards/1/move"])
+        #expect(store.actionError == "2 of 3 games couldn't be put back.")
     }
 
     @Test func bulkMoveOnAnOlderServerSaysTheServerIsTooOld() async throws {

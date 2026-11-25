@@ -225,9 +225,6 @@ final class LibraryStore {
                 let result = try await api.moveCards(ids: chunk, toColumn: columnId)
                 batches.append(result.previous)
                 moved += chunk.count
-                if let cards = result.cards, let current = board {
-                    board = LibraryLogic.relocate(current, cards: cards, toColumn: columnId)
-                }
             } catch {
                 failure = error
                 break
@@ -246,46 +243,36 @@ final class LibraryStore {
     }
 
     /// Puts moved cards back, newest request first. Within one, highest old position first (docs/API.md), so the card
-    /// that followed another is already back when the other is put before it; a follower that is no longer in
-    /// that status means "at the end". The board is reloaded first, so followers are checked against the server's
-    /// current state. A card that cannot be put back (the follower vanished meanwhile: 400, retried at the end;
-    /// the card itself is gone: 404) does not stop the others; the count that failed is reported.
+    /// that followed another is already back when the other is put before it; a follower that is not (back) in that
+    /// status means "at the end". The board is reloaded first, so followers are checked against the server's current
+    /// state. A card that cannot be put back (its follower vanished meanwhile: 400; the card itself is gone: 404) does
+    /// not stop the others; the count that failed is reported.
     func undoMoves(_ batches: [[BulkMoveResult.Previous]]) async {
         guard let api = app.api else { return }
         dismissToast()
         await load(.background)
-        var working = board
+        var restored: Set<Int> = []
         var total = 0, failed = 0
         var stop: Error?
         for batch in batches.reversed() {
             for item in batch.sorted(by: { $0.position > $1.position }) {
                 total += 1
                 if stop != nil { failed += 1; continue }
-                let before = item.beforeCardId.flatMap { id in
-                    working?.columns.first { $0.id == item.columnId }?.cards.contains { $0.id == id } == true ? id : nil
+                let before = item.beforeCardId.flatMap { follower in
+                    restored.contains(follower) || column(item.columnId)?.cards.contains { $0.id == follower } == true ? follower : nil
                 }
                 do {
-                    let result: MoveResult
-                    do { result = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: before) }
-                    catch APIError.server(400, _) where before != nil {
-                        result = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: nil)
-                        if let card = result.card, let w = working { working = LibraryLogic.relocate(w, card: card, toColumn: item.columnId, before: nil) }
-                        continue
-                    }
-                    if let card = result.card, let w = working { working = LibraryLogic.relocate(w, card: card, toColumn: item.columnId, before: before) }
-                } catch APIError.notFound {
-                    failed += 1
-                } catch APIError.server(400, _) {
-                    failed += 1
-                } catch is CancellationError {
-                    stop = CancellationError(); failed += 1
+                    _ = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: before)
+                    restored.insert(item.cardId)
                 } catch {
-                    stop = error; failed += 1
-                    app.handle(error)
+                    failed += 1
+                    if error is CancellationError || error.isConnectionFailure || (error as? APIError) == .profileRequired || (error as? APIError) == .unsupported {
+                        stop = error
+                        app.handle(error)
+                    }
                 }
             }
         }
-        if let working { board = working }
         if failed > 0 {
             actionError = "\(failed) of \(total) \(total == 1 ? "game" : "games") couldn't be put back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? "")
         }

@@ -577,5 +577,4 @@ struct BulkMoveResult: Codable, Sendable {
     }
     let columnId: Int
     let previous: [Previous]
-    var cards: [Card]?
 }

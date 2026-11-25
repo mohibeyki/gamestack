@@ -191,16 +191,6 @@ enum LibraryLogic {
         return board
     }
 
-    /// Appends `cards` (the server's copies) to the end of a status in the order given, in one pass over the board.
-    static func relocate(_ board: Board, cards: [Card], toColumn columnId: Int) -> Board {
-        var board = board
-        guard let target = board.columns.firstIndex(where: { $0.id == columnId }) else { return board }
-        let ids = Set(cards.map(\.id))
-        for c in board.columns.indices { board.columns[c].cards.removeAll { ids.contains($0.id) } }
-        board.columns[target].cards.append(contentsOf: cards)
-        return board
-    }
-
     /// Counts per column after search and filters, plus the total for "All", so the tabs show where a match lives.
     static func counts(in board: Board, search: String, filters: Set<FilterKey>) -> LibraryCounts {
         var byColumn: [Int: Int] = [:]

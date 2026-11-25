@@ -135,10 +135,8 @@ struct NewDecodingTests {
         #expect(result.previous.count == 2)
         #expect(result.previous.map(\.beforeCardId) == [15, 28])
         #expect(result.previous.map(\.position) == [2048, 3072])
-        #expect(result.cards?.count == 2)
         let last = try APIClient.decode(BulkMoveResult.self, from: Data(#"{"ok":true,"column_id":3,"previous":[{"card_id":1,"column_id":1,"position":1,"before_card_id":null}]}"#.utf8))
         #expect(last.previous[0].beforeCardId == nil)
-        #expect(last.cards == nil)
     }
 
     @Test func timeToBeatIsOptionalEverywhere() throws {
