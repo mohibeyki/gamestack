@@ -14,6 +14,7 @@ The web app and other clients use the same JSON API under `/api/v1`. There is no
 | `GET /activity?days=90` | Playtime gained per UTC day and per game (see Playtime history below). |
 | `GET /games/{igdb_id}/activity` | Cumulative playtime of one game over time (see below). |
 | `GET /review/{year}` | Year in review of the profile (see below). |
+| `GET /upcoming` | Library games releasing soon, grouped by month (see below). |
 | `GET /stats` | Library statistics, including the `achievements` block below. |
 | `GET /integrations` | Which stores are connected (never secrets). `steam.import_wishlist` (boolean, default `true`) is the profile's wishlist setting. |
 | `PUT /integrations/steam/settings` | `{"import_wishlist": bool}` (fields left out are unchanged; credentials are kept) returns `{"import_wishlist"}`. |
@@ -181,3 +182,28 @@ A Steam sync (after the owned games, unless the profile switched `import_wishlis
 ```
 
 `wishlist_items` is the wishlist size (apps the profile already owns on Steam are left out), `wishlist_in_library` the matched games that already had a card, `wishlist_added` the cards created. A failure, or a missing Wishlist status, adds `{"source": "wishlist", "error": "..."}` to `skipped_sources`; the sync still completes.
+
+## Upcoming releases
+
+### `GET /upcoming`
+
+The profile's cards (any status) whose earliest known release date is today or later, or within the last 30 days, grouped by period. Read from the local database; nothing is fetched. Games without a date, or whose only dates are IGDB's "to be determined", are left out.
+
+```json
+{
+  "today": "2026-11-24", "from": "2026-10-25", "count": 3,
+  "groups": [
+    {"key": "2026-11", "label": "November 2026", "games": [
+      {"igdb_id": 113112, "title": "Hades II", "cover_url": "https://images.igdb.com/.../t_thumb/x.jpg",
+       "release_date": "2026-11-30", "date_precision": "day", "date_label": "Nov 30, 2026", "released": false,
+       "platforms": ["PC", "Nintendo Switch"], "card_id": 12, "column_id": 3, "status": "Wishlist"}]},
+    {"key": "2027-Q2", "label": "Q2 2027", "games": ["..."]},
+    {"key": "2027", "label": "2027", "games": ["..."]}
+  ]
+}
+```
+
+- `today` and `from` are UTC dates. Groups are in chronological order; within a group games are sorted by `release_date`, then title.
+- `release_date` is the earliest date over IGDB's platforms and regions. `date_precision` is `"day"`, `"month"`, `"quarter"` or `"year"` as IGDB reports it; for the last two `release_date` is the date IGDB stores (usually the end of the period), so show `date_label` ("Nov 30, 2026", "Apr 2027", "Q2 2027", "2027") instead of formatting it.
+- Group `key` is `YYYY-MM` (day and month precision), `YYYY-Qn` or `YYYY`; a quarter or year group sorts after the exact months it spans. `released` is `release_date <= today`.
+- `platforms` are IGDB abbreviations (or names) from the stored game record; `status` is the name of the card's status.

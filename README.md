@@ -76,6 +76,10 @@ Pick a profile once and the browser opens straight into it next time; click your
 
 The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, backlog hours (see Time to beat), average rating, games per status (using your own status names), playtime by store, achievements (unlocked, per month, rarest), your 1–5 star ratings, games finished per year, games per store (a game owned on two stores counts for both) and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam, PlayStation or GOG. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
 
+### Upcoming
+
+The **Upcoming** page in the sidebar lists the games in your library, in any status (typically Wishlist), that release today or later or came out in the last 30 days, grouped by month with cover, date, platforms and status; a release that is out says "Out now". IGDB sometimes only knows a month, a quarter or a year, and those show as "Apr 2027", "Q2 2027" or "2027" in their own groups after the exact months they span. The date is the earliest one IGDB lists for any platform, games without a date (or with a "to be determined" one) are left out, and the page reads the local database only. The data is `GET /api/v1/upcoming` ([docs/API.md](docs/API.md)).
+
 ### Year in review
 
 **Year in review** on the Stats page opens a poster-style page for one year (this year by default, a selector lists the years with data): games finished (by finish date) as a cover mosaic, platinums and 100% completions, achievements unlocked and your rarest one, hours played, most played games, top genres of what you finished, games added and a month-by-month strip. Playtime comes from the playtime history, so it is missing for years before it began and partial for the year it started. Years with nothing show an empty state. The data is `GET /api/v1/review/{year}` ([docs/API.md](docs/API.md)).
