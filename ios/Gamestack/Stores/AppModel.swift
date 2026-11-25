@@ -5,6 +5,7 @@ import Observation
 enum Destination: Hashable {
     case library(columnId: Int?) // nil = All
     case stats
+    case achievements
     case sync
     case settings
 }
@@ -32,6 +33,16 @@ final class AppModel {
         serverURL = defaults.string(forKey: Key.server).flatMap(ServerURL.normalize)
         let id = defaults.integer(forKey: Key.profile)
         profileId = id > 0 ? id : nil
+        #if DEBUG
+        // Screenshot helper: `defaults write <bundle id> debugDestination stats|sync|settings|achievements`.
+        switch defaults.string(forKey: "debugDestination") {
+        case "stats": destination = .stats
+        case "sync": destination = .sync
+        case "settings": destination = .settings
+        case "achievements": destination = .achievements
+        default: break
+        }
+        #endif
     }
 
     /// A session with a generous on-disk URLCache, so covers survive relaunches and scrolling is smooth.

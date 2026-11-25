@@ -10,6 +10,8 @@ final class LibraryStore {
     private(set) var board: Board?
     private(set) var phase: Phase = .idle
     private(set) var integrations: IntegrationStatuses?
+    /// False once the server answers 404 for the achievements endpoints (an older server): the UI hides them.
+    private(set) var achievementsSupported = true
     var search = ""
     var filters: Set<FilterKey> = []
     /// Shown in an alert when an action (move, save) fails.
@@ -36,6 +38,7 @@ final class LibraryStore {
             phase = .loaded
             // Integrations only drive a banner; failing to read them must not hide the library.
             integrations = try? await api.integrations()
+            do { achievementsSupported = try await api.recentAchievements(limit: 1) != nil } catch {}
         } catch is CancellationError {
             return
         } catch {

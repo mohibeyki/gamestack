@@ -237,15 +237,20 @@ struct APIClient: Sendable {
     }
 }
 
-extension APIClient: AchievementsProviding {
-    /// `GET /api/v1/games/{igdb_id}/achievements`: nil when the server doesn't have the endpoint (404) or
-    /// answers with a shape we can't read, so the UI simply hides the section.
-    func achievements(igdbId: Int) async throws -> [Achievement]? {
-        let data: Data
-        do { data = try await send("GET", "/api/v1/games/\(igdbId)/achievements") }
-        catch APIError.notFound { return nil }
-        struct Wrapped: Decodable { let achievements: [Achievement] }
-        if let wrapped = try? Self.decode(Wrapped.self, from: data) { return wrapped.achievements }
-        return try? Self.decode([Achievement].self, from: data)
+extension APIClient {
+    /// `GET /api/v1/games/{igdb_id}/achievements`. Nil when the server answers 404 (an older server without
+    /// the endpoint, or an unknown game), so the UI simply hides the section.
+    func gameAchievements(igdbId: Int, reveal: Bool = false) async throws -> GameAchievements? {
+        do {
+            return try await get("/api/v1/games/\(igdbId)/achievements", query: reveal ? [URLQueryItem(name: "reveal", value: "1")] : [])
+        } catch APIError.notFound { return nil }
+    }
+
+    /// `GET /api/v1/achievements/recent`. Nil on 404 (server without achievements support).
+    func recentAchievements(limit: Int = 100) async throws -> [Unlock]? {
+        do {
+            let response: RecentUnlocks = try await get("/api/v1/achievements/recent", query: [URLQueryItem(name: "limit", value: String(limit))])
+            return response.unlocks
+        } catch APIError.notFound { return nil }
     }
 }

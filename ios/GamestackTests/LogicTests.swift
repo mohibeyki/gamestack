@@ -191,20 +191,3 @@ struct NoticeTests {
     }
 }
 
-struct AchievementsTests {
-    @Test func missingEndpointHidesTheSection() async throws {
-        // A provider that reports "not available" yields nil, which the UI treats as hidden.
-        struct Missing: AchievementsProviding {
-            func achievements(igdbId: Int) async throws -> [Achievement]? { nil }
-        }
-        let result = try await Missing().achievements(igdbId: 1)
-        #expect(result == nil)
-    }
-
-    @Test func leniencyDecoding() throws {
-        let list = try APIClient.decode([Achievement].self, from: Data(#"[{"name":"First","earned":true,"earned_at":"2026-01-01"},{"name":"Second"}]"#.utf8))
-        #expect(list.count == 2)
-        #expect(list[0].earned == true)
-        #expect(list[1].earned == nil)
-    }
-}
