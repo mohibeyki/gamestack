@@ -203,36 +203,35 @@ def test_a_game_already_in_the_library_is_not_moved(session_factory, api, monkey
         assert column_of(db, uid, 920) == "Owned"
 
 
-def test_private_achievements_for_two_games_stop_the_checks_and_retry_next_sync(session_factory, api, monkeypatch):
-    api.update({"10": PRIVATE, "20": PRIVATE, "30": stats(4, 4)})
+def test_a_private_game_stops_the_checks_and_retries_next_sync(session_factory, api, monkeypatch):
+    api.update({"10": stats(2, 4), "20": PRIVATE, "30": stats(4, 4)})
     owned = [
-        {"appid": "10", "name": "A", "playtime_forever": 90},
-        {"appid": "20", "name": "B", "playtime_forever": 60},
-        {"appid": "30", "name": "C", "playtime_forever": 30},
+        {"appid": "10", "name": "A", "playtime_forever": 90, "rtime_last_played": 300},
+        {"appid": "20", "name": "B", "playtime_forever": 60, "rtime_last_played": 200},
+        {"appid": "30", "name": "C", "playtime_forever": 30, "rtime_last_played": 100},
     ]
     uid, summary = run_sync(session_factory, monkeypatch, owned, igdb={"10": 910, "20": 920})
-    assert api["calls"] == ["10", "20"]  # two different games say private: the profile is private, stop asking
+    assert api["calls"] == ["10", "20"]  # the first private answer stops the pass
     assert [s["source"] for s in summary["skipped_sources"]] == ["achievements"]
     assert "private" in summary["skipped_sources"][0]["error"]
-    assert summary["achievements_failed"] == 2 and summary["steam_items"] == 3
+    assert summary["achievements_failed"] == 1 and summary["achievements_checked"] == 1
     with session_factory() as db:
-        for app_id in ("10", "20", "30"):
+        assert db.get(SteamLibraryItem, (uid, "10")).achievements_total == 4  # checked before the failure
+        for app_id in ("20", "30"):  # the failing game is retried next sync, the one behind it was never asked
             row = db.get(SteamLibraryItem, (uid, app_id))
-            assert row.achievements_total is None and row.achievements_playtime is None  # all retried next sync
-        assert column_of(db, uid, 910) == "Owned" and column_of(db, uid, 920) == "Owned"
+            assert row.achievements_total is None and row.achievements_playtime is None
 
 
-def test_a_single_private_game_is_its_own_problem(session_factory, api, monkeypatch):
-    api.update({"10": PRIVATE, "20": stats(4, 4)})
+def test_three_failures_in_a_row_stop_the_checks(session_factory, api, monkeypatch):
+    api.update({a: reply(500, {}) for a in ("10", "20", "30", "40")})
     owned = [
-        {"appid": "10", "name": "A", "playtime_forever": 90},
-        {"appid": "20", "name": "B", "playtime_forever": 60},
+        {"appid": a, "name": a, "playtime_forever": 60, "rtime_last_played": 400 - int(a)}
+        for a in ("10", "20", "30", "40")
     ]
-    uid, summary = run_sync(session_factory, monkeypatch, owned, igdb={"10": 910, "20": 920})
-    assert api["calls"] == ["10", "20"] and summary["skipped_sources"] == []
+    uid, summary = run_sync(session_factory, monkeypatch, owned)
+    assert api["calls"] == ["10", "20", "30"] and summary["achievements_failed"] == 3
     with session_factory() as db:
-        assert db.get(SteamLibraryItem, (uid, "20")).achievements_total == 4
-        assert db.get(SteamLibraryItem, (uid, "10")).achievements_playtime == 90  # backed off
+        assert all(db.get(SteamLibraryItem, (uid, a)).achievements_playtime is None for a in ("10", "20", "30"))
 
 
 def test_a_failing_game_is_not_retried_until_its_playtime_changes(session_factory, api, monkeypatch):

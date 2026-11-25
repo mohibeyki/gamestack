@@ -661,16 +661,12 @@ def fetch_trophy_list(token: str, np_id: str, service: str) -> list[dict[str, An
     return out
 
 
-TROPHY_RETRY_BASE = timedelta(hours=6)
-TROPHY_RETRY_MAX = timedelta(days=30)
-
-
-def _retry_after(failures: int) -> datetime:
-    return utcnow() + min(TROPHY_RETRY_BASE * 2 ** min(max(failures, 1) - 1, 12), TROPHY_RETRY_MAX)
+# A trophy list that failed is left alone for this long.
+TROPHY_RETRY = timedelta(days=1)
 
 
 def _backed_off(failure: Any) -> bool:
-    """Whether a list's failure marker ({"count", "retry_at"} in raw_data) still says to leave it alone."""
+    """Whether a list's failure marker ({"retry_at"} in raw_data) still says to leave it alone."""
     try:
         return datetime.fromisoformat(str(failure["retry_at"])) > utcnow()
     except (KeyError, TypeError, ValueError):
@@ -683,9 +679,8 @@ def _sync_trophy_details(
     """Fetch the trophies of lists whose progress changed since they were last read.
 
     Returns why the rest was skipped, else None. Never raises: a list that fails is remembered on its item
-    (`trophy_failures` in raw_data) and tried again once a growing delay (6 hours up to 30 days) has passed,
-    so lists that keep failing cannot block the others; three failures in a row (or an expired sign-in) end
-    the pass.
+    (`trophy_failures` in raw_data) and tried again after a day, so lists that keep failing cannot block the
+    others; three failures in a row (or an expired sign-in) end the pass.
     """
     todo: list[tuple[str, str, dict[str, Any], str]] = []
     holders: dict[str, set[str]] = {}  # list id -> items of this profile that hold its marker or failure
@@ -714,8 +709,7 @@ def _sync_trophy_details(
                 row = db.get(PSNLibraryItem, (profile_id, key))
                 raw = dict(row.raw_data or {})
                 marks = dict(raw.get("trophy_failures") or {})
-                count = int((marks.get(np_id) or {}).get("count") or 0) + 1
-                marks[np_id] = {"count": count, "retry_at": _retry_after(count).isoformat()}
+                marks[np_id] = {"retry_at": (utcnow() + TROPHY_RETRY).isoformat()}
                 row.raw_data = {**raw, "trophy_failures": marks}
             if isinstance(exc, PSNAuthError) or failures >= 3:
                 db.commit()

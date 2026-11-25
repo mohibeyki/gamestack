@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: ten new migrations are included.
+Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: eleven new migrations are included.
 
 ### Needs live verification
 
@@ -67,7 +67,7 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 - `PATCH /cards/{id}/move` returns the full moved `card`, not only its position.
 - Newly matched games with a Steam 100% or PlayStation platinum go to Completed instead of Owned.
 - Backlog hours exclude the Wishlist status.
-- A sync no longer fails because a part of it did: achievements, trophy lists and the wishlist are skipped with a note in the sync history and retried later, with a growing delay (6 hours up to 30 days) for definitions and trophy lists that keep failing.
+- A sync no longer fails because a part of it did: achievements, trophy lists and the wishlist are skipped with a note in the sync history and retried later: Steam definitions and PlayStation trophy lists that fail are tried again after a day, and a "private" Steam answer or three failures in a row end that pass. Stale Steam definitions are refetched when the game is next checked.
 - Automatic sync only runs for profiles with IGDB credentials, and failed syncs count toward the interval.
 - A Steam sync no longer fails when IGDB cannot answer the Steam app id lookup: like PlayStation and GOG it counts `igdb_lookup_errors`, tries the titles and leaves the rest for the next sync.
 
@@ -83,3 +83,4 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 - `0014_steam_wishlist`: the profile's Steam wishlist items.
 - `0015_dismissed_games`: games a profile removed from its library.
 - `0016_drop_sync_heartbeat`: removes the heartbeat column from sync runs.
+- `0017_drop_steam_schema_failures`: removes the schema failure table (a failure is now an empty cached definition).

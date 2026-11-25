@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
-from sqlalchemy import and_, not_, or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import or_, select
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from . import activity
@@ -23,17 +22,15 @@ from .igdb import (
 from .integrations import credentials_for
 from .matching import match_exact_title
 from .models import (
-    Achievement,
     BoardCard,
     IGDBGame,
     SteamAppSchema,
     SteamLibraryItem,
-    SteamSchemaFailure,
     SteamWishlistItem,
     utcnow,
 )
 from .runs import count_rows, remove_absent, run_job, unmatched_games
-from .util import clip, from_timestamp
+from .util import from_timestamp
 
 logger = logging.getLogger(__name__)
 
@@ -105,15 +102,13 @@ def summarize_achievements(achievements: list[dict[str, Any]] | None) -> tuple[i
 
 
 # Definitions (names, descriptions, icons, global percentages) are the same for everyone, so they are cached
-# per app and shared by all profiles; they only change when a developer updates the game.
+# per app and shared by all profiles; they only change when a developer updates the game. They are fetched again
+# when older than SCHEMA_TTL the next time one of the profile's games is checked.
 SCHEMA_TTL = timedelta(days=30)
+# A failed fetch is stored as an empty list, which counts as stale after this long.
+SCHEMA_RETRY = timedelta(days=1)
 # Apps whose definitions are fetched per sync (two requests each); the rest keep to the next sync.
 SCHEMA_CALL_LIMIT = 300
-# Apps whose definitions are older than SCHEMA_TTL are refetched per sync even when no playtime changed.
-SCHEMA_REFRESH_LIMIT = 50
-# After a failed fetch an app is skipped for this long, doubling per consecutive failure up to the maximum.
-SCHEMA_RETRY_BASE = timedelta(hours=6)
-SCHEMA_RETRY_MAX = timedelta(days=30)
 
 
 def fetch_schema(creds: dict[str, str], app_id: str) -> list[dict[str, Any]]:
@@ -155,107 +150,40 @@ def fetch_schema(creds: dict[str, str], app_id: str) -> list[dict[str, Any]]:
     ]
 
 
-class _SchemaBudget:
-    """Bounds schema requests per sync and stops asking once Steam keeps failing."""
-
-    def __init__(self) -> None:
-        self.calls = 0
-        self.failures = 0  # consecutive
-
-    @property
-    def open(self) -> bool:
-        return self.calls < SCHEMA_CALL_LIMIT and self.failures < 3
-
-
-def _insert_or_get(db: Session, make: Callable[[], Any], get: Callable[[], Any]) -> tuple[Any, bool]:
-    """Insert a new row inside a savepoint; when another profile's sync inserted it first, return that row.
-
-    Returns (row, inserted).
-    """
-    try:
-        with db.begin_nested():
-            row = make()
-            db.add(row)
-        return row, True
-    except IntegrityError:
-        return get(), False
-
-
-def _save_schema(db: Session, app_id: str, definitions: list[dict[str, Any]]) -> SteamAppSchema:
-    cached = db.get(SteamAppSchema, app_id)
+def _schema_due(cached: SteamAppSchema | None) -> bool:
+    """True when an app's definitions are missing, or older than SCHEMA_TTL (SCHEMA_RETRY for an empty,
+    failed one)."""
     if cached is None:
-        cached, inserted = _insert_or_get(
-            db,
-            lambda: SteamAppSchema(app_id=app_id, achievements=definitions, fetched_at=utcnow()),
-            lambda: db.execute(select(SteamAppSchema).where(SteamAppSchema.app_id == app_id)).scalar_one(),
+        return True
+    return utcnow() - aware(cached.fetched_at) > (SCHEMA_TTL if cached.achievements else SCHEMA_RETRY)
+
+
+def _definitions(
+    db: Session, creds: dict[str, str], app_id: str, fetched: set[str], counts: dict[str, int]
+) -> list[dict[str, Any]]:
+    """The app's cached definitions, fetched first when due and under the per-sync cap (`fetched` holds the apps
+    fetched so far). A failed fetch is stored as an empty row, so the app is asked again after SCHEMA_RETRY.
+    Returns [] when there are no usable definitions."""
+    cached = db.get(SteamAppSchema, app_id, populate_existing=True)
+    if _schema_due(cached) and len(fetched) < SCHEMA_CALL_LIMIT:
+        fetched.add(app_id)
+        try:
+            definitions = fetch_schema(creds, app_id)
+            if not definitions:
+                raise SteamError("Steam returned no achievement definitions")
+        except SteamError as exc:
+            counts["achievement_details_failed"] += 1
+            logger.warning("Steam achievement definitions for app %s skipped: %s", app_id, exc)
+            definitions = []
+        # Another profile's sync can insert the same app at the same moment: upsert.
+        row = {"app_id": app_id, "achievements": definitions, "fetched_at": utcnow()}
+        db.execute(
+            insert(SteamAppSchema)
+            .values(row)
+            .on_conflict_do_update(index_elements=["app_id"], set_={k: v for k, v in row.items() if k != "app_id"})
         )
-        if inserted:
-            return cached
-    cached.achievements, cached.fetched_at = definitions, utcnow()
-    return cached
-
-
-def _backed_off(db: Session, app_id: str) -> bool:
-    failure = db.get(SteamSchemaFailure, app_id)
-    return failure is not None and (aware(failure.retry_at) or utcnow()) > utcnow()
-
-
-def _record_schema_failure(db: Session, app_id: str) -> None:
-    failure = db.get(SteamSchemaFailure, app_id)
-    if failure is None:
-        failure, inserted = _insert_or_get(
-            db,
-            lambda: SteamSchemaFailure(app_id=app_id, failures=1, retry_at=utcnow() + SCHEMA_RETRY_BASE),
-            lambda: db.execute(select(SteamSchemaFailure).where(SteamSchemaFailure.app_id == app_id)).scalar_one(),
-        )
-        if inserted:
-            return
-    failure.failures = (failure.failures or 0) + 1
-    failure.retry_at = utcnow() + min(SCHEMA_RETRY_BASE * 2 ** min(failure.failures - 1, 12), SCHEMA_RETRY_MAX)
-
-
-def _has_schema(db: Session, app_id: str) -> bool:
-    cached = db.get(SteamAppSchema, app_id)
-    return cached is not None and bool(cached.achievements)
-
-
-def _fetch_definitions(
-    db: Session, creds: dict[str, str], app_id: str, budget: _SchemaBudget, counts: dict[str, int]
-) -> list[dict[str, Any]] | None:
-    """Fetch and cache one app's definitions, or None after recording a failure (also for an empty answer,
-    which cannot be right for a game the player has achievements in, so it is not cached for 30 days)."""
-    budget.calls += 1
-    try:
-        definitions = fetch_schema(creds, app_id)
-        if not definitions:
-            raise SteamError("Steam returned no achievement definitions")
-    except SteamError as exc:
-        budget.failures += 1
-        counts["achievement_details_failed"] += 1
-        logger.warning("Steam achievement definitions for app %s skipped: %s", app_id, exc)
-        _record_schema_failure(db, app_id)
-        return None
-    budget.failures = 0
-    failure = db.get(SteamSchemaFailure, app_id)
-    if failure is not None:
-        db.delete(failure)
-    _save_schema(db, app_id, definitions)
-    return definitions
-
-
-def apply_schema(db: Session, app_id: str, definitions: list[dict[str, Any]]) -> None:
-    """Copy fresh definitions onto the stored achievements of this app, for every profile."""
-    by_name = {item["api_name"]: item for item in definitions}
-    for row in db.scalars(select(Achievement).where(Achievement.store == "steam", Achievement.game_key == app_id)):
-        definition = by_name.get(row.achievement_id)
-        if definition is None:
-            continue
-        row.name = (definition.get("name") or row.name)[:500]
-        row.description = definition.get("description") or None
-        row.icon_url = clip(definition.get("icon_url"), 1000)
-        row.icon_locked_url = clip(definition.get("icon_locked_url"), 1000)
-        row.hidden = bool(definition.get("hidden"))
-        row.rarity = definition.get("percent")
+        return definitions
+    return (cached.achievements or []) if cached else []
 
 
 def _store_details(
@@ -264,23 +192,14 @@ def _store_details(
     creds: dict[str, str],
     row: SteamLibraryItem,
     player: list[dict[str, Any]],
-    budget: _SchemaBudget,
+    fetched: set[str],
     counts: dict[str, int],
 ) -> bool:
-    """Write the per-achievement rows of one game. False when the definitions are missing and could not be fetched."""
-    cached = db.get(SteamAppSchema, row.app_id)
-    usable = cached is not None and bool(cached.achievements)
-    fetched_at = aware(cached.fetched_at) if cached else None
-    stale = not usable or fetched_at is None or utcnow() - fetched_at > SCHEMA_TTL
-    if stale and budget.open and not _backed_off(db, row.app_id):
-        definitions = _fetch_definitions(db, creds, row.app_id, budget, counts)
-        if definitions is not None:
-            if usable:
-                apply_schema(db, row.app_id, definitions)  # other profiles show the fresh data too
-            cached, usable = db.get(SteamAppSchema, row.app_id), True
-    if not usable or cached is None:
+    """Write the per-achievement rows of one game. False when there are no definitions to show them with."""
+    definitions = _definitions(db, creds, row.app_id, fetched, counts)
+    if not definitions:
         return False
-    by_name = {item["api_name"]: item for item in cached.achievements or []}
+    by_name = {item["api_name"]: item for item in definitions}
     items = []
     for entry in player:
         definition = by_name.get(str(entry["apiname"]), {})
@@ -303,37 +222,6 @@ def _store_details(
     return True
 
 
-def _refresh_stale_schemas(
-    db: Session, profile_id: int, creds: dict[str, str], counts: dict[str, int]
-) -> None:
-    """Refetch up to SCHEMA_REFRESH_LIMIT definitions older than the TTL, oldest first.
-
-    Only apps this profile has achievements for are considered (other profiles' syncs cover their own), so
-    rarity, names and icons are not frozen for games whose playtime no longer changes. Never raises.
-    """
-    now = utcnow()
-    stale = db.scalars(
-        select(SteamAppSchema)
-        .where(
-            SteamAppSchema.fetched_at < now - SCHEMA_TTL,
-            SteamAppSchema.app_id.in_(
-                select(Achievement.game_key).where(Achievement.profile_id == profile_id, Achievement.store == "steam")
-            ),
-            SteamAppSchema.app_id.not_in(select(SteamSchemaFailure.app_id).where(SteamSchemaFailure.retry_at > now)),
-        )
-        .order_by(SteamAppSchema.fetched_at)
-        .limit(SCHEMA_REFRESH_LIMIT)
-    ).all()
-    budget = _SchemaBudget()
-    for cached in stale:
-        if not budget.open:
-            break
-        definitions = _fetch_definitions(db, creds, cached.app_id, budget, counts)
-        if definitions is not None:
-            apply_schema(db, cached.app_id, definitions)
-        db.commit()
-
-
 def _sync_achievements(
     db: Session,
     profile_id: int,
@@ -344,13 +232,9 @@ def _sync_achievements(
 
     Returns why the rest was skipped (private data, repeated errors), else None. Never raises. A game that
     cannot be read keeps its old values and is not asked about again until its playtime changes, so the same
-    failing games at the top of the order cannot use up every sync. When the whole run is cut short because
-    Steam says the data is private (for two different games) or keeps failing, those games are retried
-    by the next sync instead. An app whose definitions cannot be fetched is remembered with a growing delay
-    (6 hours up to 30 days) and skipped meanwhile, so it cannot keep blocking the games behind it.
+    failing games at the top of the order cannot use up every sync. A "private" answer, or three failures in a
+    row, ends the pass; the games of that failure streak are retried by the next sync instead.
     """
-    now = utcnow()
-    backing_off = select(SteamSchemaFailure.app_id).where(SteamSchemaFailure.retry_at > now)
     rows = db.scalars(
         select(SteamLibraryItem)
         .where(
@@ -361,30 +245,18 @@ def _sync_achievements(
                 SteamLibraryItem.achievements_playtime.is_(None),
                 SteamLibraryItem.achievements_playtime != SteamLibraryItem.playtime_forever,
             ),
-            not_(
-                and_(
-                    SteamLibraryItem.app_id.in_(backing_off),
-                    SteamLibraryItem.app_id.not_in(select(SteamAppSchema.app_id)),
-                )
-            ),
         )
         .order_by(SteamLibraryItem.last_played_at.desc().nulls_last(), SteamLibraryItem.app_id)
         .limit(ACHIEVEMENT_CALL_LIMIT)
     ).all()
-    budget = _SchemaBudget()
+    fetched: set[str] = set()  # apps whose definitions were requested during this sync
     streak: list[tuple[SteamLibraryItem, int | None]] = []  # consecutive failures, with the marker to restore
-    private: list[tuple[SteamLibraryItem, int | None]] = []
-
-    def give_up(reason: str) -> str:
-        for row, previous in streak + private:
-            row.achievements_playtime = previous
-        db.commit()
-        return reason
 
     for row in rows:
         # Without definitions to show (and none to be fetched now) the player's list would be fetched for nothing;
         # the game stays queued for a sync where its definitions can be fetched.
-        if (not budget.open or _backed_off(db, row.app_id)) and not _has_schema(db, row.app_id):
+        cached = db.get(SteamAppSchema, row.app_id, populate_existing=True)
+        if not (cached and cached.achievements) and not (_schema_due(cached) and len(fetched) < SCHEMA_CALL_LIMIT):
             continue
         previous = row.achievements_playtime
         try:
@@ -392,15 +264,13 @@ def _sync_achievements(
         except SteamError as exc:
             counts["achievements_failed"] += 1
             logger.warning("Steam achievements for app %s skipped: %s", row.app_id, exc)
-            row.achievements_playtime = row.playtime_forever  # back off until the playtime changes
+            row.achievements_playtime = row.playtime_forever  # skip until the playtime changes
             streak.append((row, previous))
-            if "private" in str(exc):
-                private.append((row, previous))
-                # One private game may be its own setting; two different ones mean the whole profile.
-                if len(private) >= 2:
-                    return give_up(str(exc))
-            if len(streak) >= 3:
-                return give_up(str(exc))
+            if "private" in str(exc) or len(streak) >= 3:
+                for failed, marker in streak:
+                    failed.achievements_playtime = marker
+                db.commit()
+                return str(exc)
             continue
         streak.clear()
         row.achievements_earned, row.achievements_total, row.last_achievement_at = summarize_achievements(player) or (
@@ -409,7 +279,7 @@ def _sync_achievements(
             None,
         )
         if player:
-            detailed = _store_details(db, profile_id, creds, row, player, budget, counts)
+            detailed = _store_details(db, profile_id, creds, row, player, fetched, counts)
         else:
             delete_item(db, profile_id, "steam", row.app_id)
             detailed = True
@@ -418,7 +288,6 @@ def _sync_achievements(
         counts["achievements_checked"] += 1
         db.commit()
     db.commit()
-    _refresh_stale_schemas(db, profile_id, creds, counts)
     return None
 
 
