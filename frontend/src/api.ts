@@ -34,7 +34,7 @@ export type Column = { id: number; name: string; position: number; cards: Card[]
 export type Board = { columns: Column[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
-export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string } };
+export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string } };
 export type TrophyType = 'platinum' | 'gold' | 'silver' | 'bronze';
 export type Achievement = {
   id: string; name: string; description: string | null; icon_url: string | null; icon_locked_url: string | null;
@@ -190,6 +190,7 @@ export const api = {
   saveIGDB: (client_id?: string, client_secret?: string) => request('/api/v1/integrations/igdb', { method: 'PUT', body: JSON.stringify({ client_id, client_secret }) }),
   testIGDB: () => request<{ connected: boolean; sample_result_count: number }>('/api/v1/integrations/igdb/test', { method: 'POST' }),
   saveSteam: (api_key?: string, steam_id?: string) => request('/api/v1/integrations/steam', { method: 'PUT', body: JSON.stringify({ api_key, steam_id }) }),
+  setSteamSettings: (settings: { import_wishlist?: boolean }) => request<{ import_wishlist: boolean }>('/api/v1/integrations/steam/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   testSteam: () => request<{ connected: boolean; persona_name: string }>('/api/v1/integrations/steam/test', { method: 'POST' }),
   startSteamSync: () => request<{ id: number; status: string }>('/api/v1/sync/steam', { method: 'POST' }),
   syncRuns: () => request<{ runs: SyncRun[] }>('/api/v1/sync/runs'),

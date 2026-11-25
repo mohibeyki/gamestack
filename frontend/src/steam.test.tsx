@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Card } from './api';
 
@@ -11,17 +11,22 @@ const half = steam({ trophy_progress: 50, achievements_earned: 5, achievements_t
 const perfect = steam({ trophy_progress: 100, achievements_earned: 8, achievements_total: 8, perfect: true, platinum: false });
 const board = { columns: [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Hades', [half]), card(2, 'Celeste', [perfect]), card(3, 'Zelda', [steam()])] }] };
 let runList: unknown[];
+let steamSettings: unknown[];
+let wishlistOn: boolean;
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.setItem('gamestack.profile', '1');
   runList = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  steamSettings = [];
+  wishlistOn = true;
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/v1/integrations/steam/settings') { steamSettings.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ import_wishlist: false }), { status: 200 }); }
     const responses: Record<string, unknown> = {
       '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': board,
       '/api/v1/sync/runs': { runs: runList },
-      '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
+      '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true, import_wishlist: wishlistOn }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/gog/unmatched': { items: [] },
       '/api/v1/sync/gog/items': { items: [] },
@@ -75,5 +80,39 @@ describe('Steam achievements', () => {
     render(<App />);
     expect(await screen.findByText(/Achievements unavailable: Steam achievement data is private/)).toBeTruthy();
     expect(screen.getByText(/6 games checked for achievements/)).toBeTruthy();
+  });
+});
+
+describe('Steam wishlist', () => {
+  it('reports the wishlist in a Steam run', async () => {
+    window.history.replaceState({}, '', '/sync');
+    runList = [{ id: 5, platform: 'steam', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { steam_items: 9, wishlist_items: 12, wishlist_added: 7, wishlist_unmatched: 2, skipped_sources: [] } }];
+    render(<App />);
+    expect(await screen.findByText(/12 wishlisted on Steam, 7 added · 2 not matched to IGDB/)).toBeTruthy();
+  });
+
+  it('says why the wishlist was skipped', async () => {
+    window.history.replaceState({}, '', '/sync');
+    runList = [{ id: 6, platform: 'steam', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { steam_items: 9, skipped_sources: [{ source: 'wishlist', error: 'Steam Web API returned HTTP 403' }] } }];
+    render(<App />);
+    expect(await screen.findByText(/Wishlist unavailable: Steam Web API returned HTTP 403/)).toBeTruthy();
+    expect(screen.queryByText(/wishlisted on Steam/)).toBeNull();
+  });
+
+  it('turns the import on or off per profile', async () => {
+    window.history.replaceState({}, '', '/sync');
+    render(<App />);
+    const box = (await screen.findByLabelText('Import Steam wishlist')) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    await waitFor(() => expect(steamSettings).toEqual([{ import_wishlist: false }]));
+    await waitFor(() => expect(box.checked).toBe(false));
+  });
+
+  it('shows the toggle off when the profile switched it off', async () => {
+    window.history.replaceState({}, '', '/sync');
+    wishlistOn = false;
+    render(<App />);
+    expect(((await screen.findByLabelText('Import Steam wishlist')) as HTMLInputElement).checked).toBe(false);
   });
 });

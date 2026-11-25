@@ -260,3 +260,4 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .store-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .pill-platinum { display: inline-flex; align-items: center; gap: 4px; background: #dfe6f2e6; color: #1b2230; font-weight: 650; }
 @media (max-width: 520px) { .detail-hero-main .rating-star { width: 28px; height: 28px; } .detail-hero-main .rating-control { gap: 3px; } }
+.wishlist-toggle { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: #b9c2d4; font-size: 12px; cursor: pointer; }
