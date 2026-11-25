@@ -25,6 +25,15 @@ final class ScreenshotTests: GamestackUITestCase {
         app.terminate()
     }
 
+    private func openReview() {
+        let link = element("year-in-review-link")
+        expect(link)
+        reveal(link)
+        link.tap()
+        expect(element("review-year"))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+    }
+
     private func allScreens(mode: String, dark: Bool, textSize: String? = nil) {
         capture("library", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013")
         capture("library-playlist", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
@@ -41,6 +50,25 @@ final class ScreenshotTests: GamestackUITestCase {
         capture("stats", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games")
         capture("stats-lower", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games") {
             self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow)
+        }
+        capture("stats-activity", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games") {
+            self.reveal(self.app.staticTexts["Recent activity"].firstMatch)
+        }
+        capture("review", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games") {
+            self.openReview()
+        }
+        capture("review-lower", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games") {
+            self.openReview()
+            self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow)
+        }
+        capture("upcoming", mode: mode, destination: "upcoming", dark: dark, textSize: textSize, ready: "Upcoming")
+        capture("pick", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
+            self.app.buttons["Pick for me"].tap()
+            self.expect(self.element("pick-title"))
+        }
+        capture("selection", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
+            self.app.buttons["Select"].tap()
+            self.tile(1013).tap(); self.tile(1015).tap()
         }
         capture("achievements", mode: mode, destination: "achievements", dark: dark, textSize: textSize, ready: "Achievements")
         capture("sync", mode: mode, destination: "sync", dark: dark, textSize: textSize, ready: "Sync")

@@ -48,6 +48,21 @@ struct Backend {
         return (box.status, json)
     }
 
+    /// Whether the server has `DELETE /cards/{id}` ("Remove from library"); a card that does not exist answers with
+    /// its own 404 message, an older server with a bare "Not Found" or 405.
+    static var supportsRemoval: Bool {
+        let result = call("DELETE", "/cards/0")
+        if result.status == 405 { return false }
+        return !(result.status == 404 && (result.json as? [String: Any])?["detail"] as? String == "Not Found")
+    }
+
+    /// Adds a game from the seeded catalog to a status (it must not be in the library yet).
+    @discardableResult
+    static func addGame(_ igdbId: Int, to status: String = "Wishlist") -> Bool {
+        guard let column = column(status) else { return false }
+        return (200..<300).contains(call("POST", "/games", body: ["igdb_id": igdbId, "column_id": column.id]).status)
+    }
+
     static var isReachable: Bool { call("GET", "/health", profile: false).status == 200 }
 
     static func board() -> [Column] {
@@ -69,8 +84,18 @@ struct Backend {
 
     /// Puts statuses, card placement and the personal fields back as `snapshot` had them.
     static func restore(_ snapshot: [Column]) {
-        let now = board()
+        var now = board()
         if now == snapshot { return }
+        // Games a test added go again (an older server cannot delete them: they stay until the backend restarts).
+        let known = Set(snapshot.flatMap { $0.cards.map(\.id) })
+        var removed = false
+        for card in now.flatMap(\.cards) where !known.contains(card.id) {
+            if call("DELETE", "/cards/\(card.id)").status == 204 { removed = true }
+        }
+        if removed {
+            now = board()
+            if now == snapshot { return }
+        }
         for column in now where !snapshot.contains(where: { $0.id == column.id }) {
             for card in column.cards { call("PATCH", "/cards/\(card.id)/move", body: ["target_column_id": snapshot[0].id]) }
         }

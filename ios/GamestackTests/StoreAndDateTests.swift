@@ -123,12 +123,15 @@ struct RelocateTests {
 final class StubProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, String))?
     nonisolated(unsafe) static var requests: [String] = []
+    /// The JSON bodies sent, parallel to `requests` ("" when there was none).
+    nonisolated(unsafe) static var bodies: [String] = []
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let (status, body) = Self.handler?(request) ?? (500, "{}")
         Self.requests.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
+        Self.bodies.append(Self.body(of: request))
         if status == 0 { // a transport failure
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
@@ -139,6 +142,21 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
+
+    static func body(of request: URLRequest) -> String {
+        if let data = request.httpBody { return String(decoding: data, as: UTF8.self) }
+        guard let stream = request.httpBodyStream else { return "" }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let n = stream.read(&buffer, maxLength: buffer.count)
+            if n <= 0 { break }
+            data.append(buffer, count: n)
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
 }
 
 @MainActor @Suite(.serialized)
@@ -256,6 +274,118 @@ struct LibraryStoreTests {
     @Test func moveResultWithoutCardDecodes() throws {
         let result = try APIClient.decode(MoveResult.self, from: Data(#"{"ok":true,"card_id":1,"column_id":2,"position":1024}"#.utf8))
         #expect(result.card == nil)
+    }
+
+    // MARK: bulk moves, undo and removal
+
+    private nonisolated static func cardJSON(_ id: Int) -> String {
+        #"{"id":\#(id),"igdb_id":\#(id),"position":1,"notes":"","user_rating":null,"finish_date":null,"game":{"igdb_id":\#(id),"name":"G\#(id)"},"stores":[],"dlc":[]}"#
+    }
+
+    private var bigBoard: Board {
+        Board(columns: [Column(id: 1, name: "A", position: 1, cards: [card(1), card(2), card(3), card(4)]),
+                        Column(id: 2, name: "B", position: 2, cards: [card(5)])], syncing: nil)
+    }
+
+    @Test func bulkMoveAppendsInOrderAndUndoPutsEachCardBackBeforeItsFollower() async throws {
+        let (store, _) = try makeStore()
+        store.install(bigBoard)
+        StubProtocol.requests = []
+        StubProtocol.bodies = []
+        let afterMove = #"{"columns":[{"id":1,"name":"A","position":1,"cards":[\#(Self.cardJSON(2)),\#(Self.cardJSON(4))]},{"id":2,"name":"B","position":2,"cards":[\#(Self.cardJSON(5)),\#(Self.cardJSON(1)),\#(Self.cardJSON(3))]}]}"#
+        StubProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/cards/move" {
+                return (200, #"{"ok":true,"column_id":2,"previous":[{"card_id":1,"column_id":1,"position":1,"before_card_id":2},{"card_id":3,"column_id":1,"position":3,"before_card_id":4}],"cards":[\#(Self.cardJSON(1)),\#(Self.cardJSON(3))]}"#)
+            }
+            if path == "/api/v1/board" { return (200, afterMove) }
+            if path.hasSuffix("/move") { return (200, #"{"ok":true,"card":\#(Self.cardJSON(Int(path.split(separator: "/")[3]) ?? 0))}"#) }
+            return (500, "{}")
+        }
+        let moved = await store.moveMany(cardIds: [1, 3], toColumn: 2)
+        #expect(moved == 2)
+        #expect(StubProtocol.requests.first == "POST /api/v1/cards/move")
+        let sent = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[0].utf8)) as? [String: Any])
+        #expect(sent["card_ids"] as? [Int] == [1, 3])
+        #expect(sent["target_column_id"] as? Int == 2)
+        #expect(store.columns.map { $0.cards.map(\.id) } == [[2, 4], [5, 1, 3]])
+        let toast = try #require(store.toast)
+        #expect(toast.message == "Moved 2 games to B")
+        let undo = try #require(toast.undo)
+
+        StubProtocol.requests = []
+        StubProtocol.bodies = []
+        await undo()
+        // Highest old position (card 3) first, each in front of the card that followed it.
+        let moves = StubProtocol.requests.enumerated().filter { $0.element.hasPrefix("PATCH") }
+        #expect(moves.map(\.element) == ["PATCH /api/v1/cards/3/move", "PATCH /api/v1/cards/1/move"])
+        let bodies = try moves.map { try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[$0.offset].utf8)) as? [String: Int]) }
+        #expect(bodies[0] == ["target_column_id": 1, "before_card_id": 4])
+        #expect(bodies[1] == ["target_column_id": 1, "before_card_id": 2])
+        #expect(store.toast == nil)
+    }
+
+    @Test func undoSendsTheEndWhenTheFollowerIsGone() async throws {
+        let (store, _) = try makeStore()
+        store.install(bigBoard)
+        StubProtocol.requests = []
+        StubProtocol.bodies = []
+        StubProtocol.handler = { request in
+            request.url?.path == "/api/v1/board" ? (200, #"{"columns":[{"id":1,"name":"A","position":1,"cards":[]}]}"#) : (200, #"{"ok":true}"#)
+        }
+        // Card 9 was behind card 7 in status 1; 7 is no longer there, so 9 goes to the end (no before_card_id).
+        await store.undoMoves([[.init(cardId: 9, columnId: 1, position: 5, beforeCardId: 7)]])
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[0].utf8)) as? [String: Int])
+        #expect(body == ["target_column_id": 1])
+    }
+
+    @Test func bulkMoveInSeveralRequestsUndoesTheNewestFirst() async throws {
+        let (store, _) = try makeStore()
+        store.install(bigBoard)
+        let ids = Array(100..<1101) // 1001 cards: 500 + 500 + 1
+        StubProtocol.requests = []
+        StubProtocol.handler = { request in
+            if request.url?.path == "/api/v1/cards/move" {
+                let sent = (try? JSONSerialization.jsonObject(with: Data(StubProtocol.body(of: request).utf8)) as? [String: Any])?["card_ids"] as? [Int] ?? []
+                let previous = sent.map { #"{"card_id":\#($0),"column_id":1,"position":\#($0),"before_card_id":null}"# }.joined(separator: ",")
+                return (200, #"{"ok":true,"column_id":2,"previous":[\#(previous)]}"#)
+            }
+            return (200, #"{"columns":[]}"#)
+        }
+        #expect(await store.moveMany(cardIds: ids, toColumn: 2) == 1001)
+        #expect(StubProtocol.requests.filter { $0 == "POST /api/v1/cards/move" }.count == 3)
+    }
+
+    @Test func removeDropsCardsFromTheBoardAndSaysSo() async throws {
+        let (store, _) = try makeStore()
+        store.install(bigBoard)
+        StubProtocol.requests = []
+        StubProtocol.handler = { _ in (204, "") }
+        #expect(await store.remove(cardIds: [2, 5]))
+        #expect(StubProtocol.requests == ["POST /api/v1/cards/delete"])
+        #expect(store.columns.map { $0.cards.map(\.id) } == [[1, 3, 4], []])
+        #expect(store.toast?.message == "Removed 2 games from your library")
+        #expect(await store.remove(cardIds: [1]))
+        #expect(StubProtocol.requests.last == "DELETE /api/v1/cards/1")
+    }
+
+    @Test func removeOnAnOlderServerKeepsTheBoardAndExplains() async throws {
+        for (status, body) in [(405, #"{"detail":"Method Not Allowed"}"#), (404, #"{"detail":"Not Found"}"#)] {
+            let (store, _) = try makeStore()
+            store.install(bigBoard)
+            StubProtocol.handler = { request in request.url?.path == "/api/v1/board" ? (200, #"{"columns":[]}"#.replacingOccurrences(of: "[]", with: "[]")) : (status, body) }
+            #expect(await store.remove(cardIds: [1, 2]) == false)
+            #expect(store.actionError == APIError.unsupported.userMessage)
+            #expect(store.toast == nil)
+        }
+    }
+
+    @Test func removeOfAMissingCardKeepsTheServersMessage() async throws {
+        let (store, _) = try makeStore()
+        store.install(bigBoard)
+        StubProtocol.handler = { request in request.url?.path == "/api/v1/board" ? (200, #"{"columns":[]}"#) : (404, #"{"detail":"Card not found"}"#) }
+        #expect(await store.remove(cardIds: [1, 2]) == false)
+        #expect(store.actionError == "Card not found")
     }
 }
 

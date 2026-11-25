@@ -5,7 +5,8 @@
 
 Creates a brand new SQLite database in DIR (default: a fresh temp directory, never the repo's data/), with a fresh
 encryption key, applies the migrations, seeds one profile ("Ada") with ~30 games across the statuses (covers, store
-rows with playtime, achievements, time to beat, playtime snapshots) plus a second profile, then serves the API and the
+rows with playtime, achievements, time to beat, playtime snapshots over ~5 months, release dates that are upcoming or just
+passed, finish dates in two years, a Steam connection with a wishlist result) plus a second profile, then serves the API and the
 cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
 
 The UI tests (ios/GamestackUITests) skip themselves when http://127.0.0.1:8765 does not answer. Restart this script to
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import colorsys
+import json
 import os
 import struct
 import sys
@@ -60,6 +62,9 @@ GAMES = [
     (1029, "Pentiment", "Finished", 1200, (25, 36), None, 4, (14, 16, 24)),
     (1030, "Ghost of Tsushima Director's Cut", "Owned", None, None, (0, 5, False), None, (22, 29, 51)),
 ]
+# igdb_id -> (days from today, IGDB date_format) for games that release soon or just did, plus "Q2 2027" and "2027"
+# entries; shown on the Upcoming screen. date_format: 0 day, 1 month, 2 year, 3-6 Q1-Q4.
+RELEASES = {1014: (9, 0), 1015: (-6, 0), 1028: (45, 1), 1013: (None, 4), 1019: (None, 2)}
 # Known to the database but not in the library: the game detail offers "Add to library".
 NOT_IN_LIBRARY = [(9001, "Sifu"), (9002, "Journey")]
 GOG_ITEMS = {1002: "1207666353", 1021: "1207665603"}
@@ -111,8 +116,9 @@ def seed(base: str) -> None:
     from app.achievements import replace_achievements
     from app.board import seed_profile_board
     from app.database import SessionLocal
+    from app.security import encrypt_secret
     from app.models import (
-        BoardCard, BoardColumn, GameRelationship, GOGLibraryItem, IGDBGame, PlaytimeSnapshot, Profile,
+        BoardCard, BoardColumn, GameRelationship, GOGLibraryItem, IGDBGame, IntegrationCredential, PlaytimeSnapshot, Profile,
         PSNLibraryItem, SteamLibraryItem, SyncRun,
     )
 
@@ -127,18 +133,29 @@ def seed(base: str) -> None:
         ada = db.scalar(select(Profile).where(Profile.name_key == "ada"))
         columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == ada.id))}
 
+        def release_for(igdb_id: int) -> tuple[date, list[dict]]:
+            """(release_date, IGDB release_dates entries) of a game: the upcoming ones follow RELEASES."""
+            if igdb_id not in RELEASES:
+                return date(2015 + igdb_id % 9, 1 + igdb_id % 12, 1 + igdb_id % 27), []
+            days, fmt = RELEASES[igdb_id]
+            when = date(2027, 6, 30) if fmt == 4 else date(2027, 12, 31) if fmt == 2 else now.date() + timedelta(days=days)
+            stamp = int(datetime(when.year, when.month, when.day, tzinfo=timezone.utc).timestamp())
+            return when, [{"date": stamp, "date_format": fmt, "platform": {"abbreviation": "PC"}}]
+
         def make_game(igdb_id: int, title: str, ttb=None, **extra) -> IGDBGame:
             hue = (igdb_id * 0.137) % 1
+            released, release_dates = release_for(igdb_id)
             game = IGDBGame(
                 igdb_id=igdb_id, name=title, slug=title.lower().replace(" ", "-"),
                 cover_url=f"{base}/covers/{igdb_id}.png",
-                aggregated_rating=70 + (igdb_id % 25), release_date=date(2015 + igdb_id % 9, 1 + igdb_id % 12, 1 + igdb_id % 27),
+                aggregated_rating=70 + (igdb_id % 25), release_date=released,
                 raw_data={
                     "summary": f"{title} is a made-up game used by the UI tests. " + "It has a summary long enough to wrap over a few lines on a phone. " * 2,
                     "genres": [{"name": "Adventure"}, {"name": "Role-playing (RPG)"}],
                     "platforms": [{"name": "PC (Microsoft Windows)"}, {"name": "PlayStation 5"}],
                     "involved_companies": [{"developer": True, "company": {"name": "Seed Studio"}}],
                     "hue": hue,
+                    "release_dates": release_dates,
                     **extra,
                 },
             )
@@ -159,7 +176,7 @@ def seed(base: str) -> None:
             positions[status] = positions.get(status, 0) + 1024
             db.add(BoardCard(
                 profile_id=ada.id, igdb_id=igdb_id, column_id=column.id, position=positions[status], user_rating=rating,
-                finish_date=date(2025, 1 + igdb_id % 12, 3 + igdb_id % 20) if status in ("Finished", "Completed") else None,
+                finish_date=date(2026 if igdb_id % 3 == 0 else 2025, 1 + igdb_id % 10, 3 + igdb_id % 20) if status in ("Finished", "Completed") else None,
                 notes="Loved the second act." if igdb_id == 1004 else "",
             ))
             if steam is not None or ach is not None:
@@ -171,8 +188,10 @@ def seed(base: str) -> None:
                     last_achievement_at=now - timedelta(days=3) if ach and ach[0] else None, achievements_playtime=steam,
                 ))
                 if steam:
-                    # Two snapshots weeks apart so the activity endpoint has something to show.
-                    for offset, minutes in ((40, max(steam - 600, 0)), (12, max(steam - 240, 0)), (1, steam)):
+                    # Snapshots over five months (the first is a baseline, not activity) so the activity chart,
+                    # the per-game history and the year in review have something to show.
+                    for offset, minutes in ((160, max(steam - 1800, 0)), (95, max(steam - 1200, 0)), (40, max(steam - 600, 0)),
+                                            (12, max(steam - 240, 0)), (1, steam)):
                         db.add(PlaytimeSnapshot(profile_id=ada.id, store="steam", item_key=app_id, igdb_id=igdb_id,
                                                 captured_at=now - timedelta(days=offset), playtime_minutes=minutes))
             if psn is not None:
@@ -211,8 +230,13 @@ def seed(base: str) -> None:
              "earned": earned, "earned_at": now - timedelta(days=10 + int(tid)), "icon_url": f"{base}/covers/1008.png"}
             for tid, name, desc, kind, rarity, earned in PSN_TROPHIES
         ])
+        # A connected Steam account (the key is fake: nothing here calls Steam), so the Sync screen has the wishlist switch.
+        db.add(IntegrationCredential(profile_id=ada.id, platform="steam", encrypted_payload=encrypt_secret(
+            json.dumps({"api_key": "uitest-key", "steam_id": "76561198000000000"}))))
         db.add(SyncRun(profile_id=ada.id, platform="steam", status="completed", started_at=now - timedelta(hours=5),
-                       finished_at=now - timedelta(hours=5) + timedelta(seconds=40), summary={"matched": 18, "unmatched": 2}))
+                       finished_at=now - timedelta(hours=5) + timedelta(seconds=40),
+                       summary={"matched": 18, "unmatched": 2, "wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2,
+                                "wishlist_in_library": 3, "wishlist_added": 7}))
         db.commit()
 
 

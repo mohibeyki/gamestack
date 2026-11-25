@@ -26,7 +26,8 @@ final class LibraryTests: GamestackUITestCase {
     }
 
     func testMoveThroughContextMenu() {
-        launch()
+        // Without the drag gesture: a long press that starts a drag lift as well keeps XCUITest waiting for the app to settle.
+        launch(noDrag: true)
         openStatus("Wishlist")
         expect(tile(1013)).press(forDuration: 1.0)
         expect(visibleButton("Move to")).tap()

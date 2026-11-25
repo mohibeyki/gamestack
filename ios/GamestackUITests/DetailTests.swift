@@ -67,7 +67,7 @@ final class DetailTests: GamestackUITestCase {
         expect(visibleButton("Wishlist")).tap()
         waitUntil { Backend.status(of: id) == "Wishlist" }
         expect(app.buttons["Status, Wishlist"], "The detail should switch to the status picker")
-        // Cleanup is not possible (no delete-card endpoint): the card stays until the backend restarts.
+        // The base class removes the added card again when the server can (DELETE /cards/{id}).
     }
 
     func testChangeStatusFromDetail() {
