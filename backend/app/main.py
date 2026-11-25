@@ -16,6 +16,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, defer, joinedload
 
 from . import achievements as achievement_data
+from . import activity as activity_data
 from . import gog, psn
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
@@ -720,6 +721,24 @@ def get_game_achievements(
     if not db.get(IGDBGame, igdb_id):
         raise HTTPException(404, "IGDB game not found")
     return achievement_data.game_achievements(db, profile.id, igdb_id, reveal=reveal)
+
+
+@app.get("/api/v1/games/{igdb_id}/activity")
+def get_game_activity(igdb_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Cumulative playtime of one game over time, from the playtime snapshots (empty before the second sync)."""
+    if not db.get(IGDBGame, igdb_id):
+        raise HTTPException(404, "IGDB game not found")
+    return {"igdb_id": igdb_id, "playtime_history": activity_data.game_history(db, profile.id, igdb_id)}
+
+
+@app.get("/api/v1/activity")
+def get_activity(
+    days: int = Query(activity_data.DEFAULT_DAYS, ge=1, le=activity_data.MAX_DAYS),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    """Playtime gained per UTC day and per game over the last `days` days (today included), from the snapshots."""
+    return activity_data.activity(db, profile.id, days)
 
 
 @app.get("/api/v1/achievements/recent")

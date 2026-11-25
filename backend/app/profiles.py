@@ -24,6 +24,7 @@ from .models import (
     BoardColumn,
     GOGLibraryItem,
     IntegrationCredential,
+    PlaytimeSnapshot,
     Profile,
     PSNLibraryItem,
     SteamLibraryItem,
@@ -108,6 +109,7 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db)):
         raise HTTPException(404, "Profile not found")
     for model in (
         Achievement,
+        PlaytimeSnapshot,
         BoardCard,
         BoardColumn,
         SteamLibraryItem,

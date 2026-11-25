@@ -1,0 +1,196 @@
+"""Playtime history. Steam and PlayStation report cumulative playtime only, so every sync stores a snapshot for each
+item whose playtime changed, and activity is derived from the differences between consecutive snapshots.
+
+The approximation: a positive difference is attributed to the day of the *later* snapshot, whenever the playing really
+happened. With the daily automatic sync that is roughly a day of granularity; a game played over three days between
+two syncs counts entirely on the day of the second sync. Negative differences (a store reset or corrected the total)
+count as nothing, and the lower value becomes the new base. The first snapshot of an item is a baseline: the playtime
+it already had is not activity. Days are UTC days.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Any, Iterable
+
+from sqlalchemy import delete, func, or_, select
+from sqlalchemy.orm import Session
+
+from .models import IGDBGame, PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem, aware, iso_utc, utcnow
+
+DEFAULT_DAYS = 90
+MAX_DAYS = 366
+
+
+def record_snapshots(
+    db: Session,
+    profile_id: int,
+    store: str,
+    items: Iterable[tuple[str, int | None, int | None]],
+    now: datetime | None = None,
+) -> int:
+    """Store a snapshot for each (item_key, igdb_id, playtime minutes) whose playtime differs from its latest
+    snapshot, or that has none yet (the baseline). Items without a playtime figure are skipped. Returns rows added."""
+    items = [(key, igdb_id, minutes) for key, igdb_id, minutes in items if minutes is not None]
+    if not items:
+        return 0
+    now = aware(now or utcnow()).astimezone(timezone.utc)  # SQLite would store the wall clock of another offset
+    latest_ids = (
+        select(func.max(PlaytimeSnapshot.id))
+        .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.store == store)
+        .group_by(PlaytimeSnapshot.item_key)
+    )
+    last = {
+        row.item_key: row.playtime_minutes
+        for row in db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.id.in_(latest_ids)))
+    }
+    added = 0
+    for key, igdb_id, minutes in items:
+        if last.get(key) == minutes:
+            continue
+        db.add(
+            PlaytimeSnapshot(
+                profile_id=profile_id,
+                store=store,
+                item_key=key,
+                igdb_id=igdb_id,
+                captured_at=now,
+                playtime_minutes=minutes,
+            )
+        )
+        added += 1
+    db.flush()
+    return added
+
+
+def delete_item(db: Session, profile_id: int, store: str, item_key: str) -> None:
+    db.execute(
+        delete(PlaytimeSnapshot).where(
+            PlaytimeSnapshot.profile_id == profile_id,
+            PlaytimeSnapshot.store == store,
+            PlaytimeSnapshot.item_key == item_key,
+        )
+    )
+
+
+def _game_ids(db: Session, profile_id: int) -> dict[tuple[str, str], int]:
+    """The current match of each matched store item, which wins over the one recorded in a snapshot."""
+    ids: dict[tuple[str, str], int] = {}
+    for app_id, igdb_id in db.execute(
+        select(SteamLibraryItem.app_id, SteamLibraryItem.igdb_id).where(
+            SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.igdb_id.is_not(None)
+        )
+    ):
+        ids[("steam", app_id)] = igdb_id
+    for title_id, igdb_id in db.execute(
+        select(PSNLibraryItem.title_id, PSNLibraryItem.igdb_id).where(
+            PSNLibraryItem.profile_id == profile_id, PSNLibraryItem.igdb_id.is_not(None)
+        )
+    ):
+        ids[("psn", title_id)] = igdb_id
+    return ids
+
+
+def _increases(rows: list[PlaytimeSnapshot], previous: dict[tuple[str, str], int]):
+    """(snapshot, minutes gained) for each snapshot, oldest first; `previous` is each item's value before them."""
+    last = dict(previous)
+    for row in rows:
+        key = (row.store, row.item_key)
+        base = last.get(key)
+        last[key] = row.playtime_minutes
+        if base is None:
+            continue  # baseline
+        if row.playtime_minutes > base:
+            yield row, row.playtime_minutes - base
+
+
+def window_start(days: int, now: datetime) -> datetime:
+    """Midnight UTC of the first day of a window of `days` days that ends with today."""
+    today = aware(now).astimezone(timezone.utc).date()
+    return datetime.combine(today - timedelta(days=days - 1), time.min, tzinfo=timezone.utc)
+
+
+def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: datetime | None = None) -> dict[str, Any]:
+    now = now or utcnow()
+    start = window_start(days, now)
+    in_window = db.scalars(
+        select(PlaytimeSnapshot)
+        .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at >= start)
+        .order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)
+    ).all()
+    earlier_ids = (
+        select(func.max(PlaytimeSnapshot.id))
+        .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at < start)
+        .group_by(PlaytimeSnapshot.store, PlaytimeSnapshot.item_key)
+    )
+    previous = {
+        (row.store, row.item_key): row.playtime_minutes
+        for row in db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.id.in_(earlier_ids)))
+    }
+    game_ids = _game_ids(db, profile_id)
+    by_day: dict[date, int] = defaultdict(int)
+    by_game: dict[int, int] = defaultdict(int)
+    last_active: dict[int, datetime] = {}
+    for row, gained in _increases(in_window, previous):
+        when = aware(row.captured_at)
+        if when > aware(now):
+            continue
+        by_day[when.astimezone(timezone.utc).date()] += gained
+        igdb_id = game_ids.get((row.store, row.item_key), row.igdb_id)
+        if igdb_id is not None:
+            by_game[igdb_id] += gained
+            last_active[igdb_id] = max(when, last_active.get(igdb_id, when))
+    first = start.date()
+    day_list = [
+        {"date": (first + timedelta(days=i)).isoformat(), "minutes": by_day.get(first + timedelta(days=i), 0)}
+        for i in range(days)
+    ]
+    games = (
+        {g.igdb_id: g for g in db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(list(by_game))))}
+        if by_game
+        else {}
+    )
+    listed = [
+        {
+            "igdb_id": igdb_id,
+            "title": games[igdb_id].name if igdb_id in games else str(igdb_id),
+            "cover_url": games[igdb_id].cover_url if igdb_id in games else None,
+            "minutes": minutes,
+            "last_active": iso_utc(last_active[igdb_id]),
+        }
+        for igdb_id, minutes in by_game.items()
+    ]
+    listed.sort(key=lambda g: (-g["minutes"], g["title"].lower(), g["igdb_id"]))
+    return {
+        "days": days,
+        "from": first.isoformat(),
+        "to": (first + timedelta(days=days - 1)).isoformat(),
+        "total_minutes": sum(by_day.values()),
+        "by_day": day_list,
+        "games": listed,
+    }
+
+
+def game_history(db: Session, profile_id: int, igdb_id: int) -> list[dict[str, Any]]:
+    """Cumulative playtime of one game over time (all its store items added up), one point per snapshot."""
+    game_ids = _game_ids(db, profile_id)
+    keys = {key[1] for key, matched in game_ids.items() if matched == igdb_id}
+    rows = [
+        row
+        for row in db.scalars(
+            select(PlaytimeSnapshot)
+            .where(
+                PlaytimeSnapshot.profile_id == profile_id,
+                or_(PlaytimeSnapshot.igdb_id == igdb_id, PlaytimeSnapshot.item_key.in_(keys)),
+            )
+            .order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)
+        )
+        if game_ids.get((row.store, row.item_key), row.igdb_id) == igdb_id
+    ]
+    current: dict[tuple[str, str], int] = {}
+    points: list[dict[str, Any]] = []
+    for row in rows:
+        current[(row.store, row.item_key)] = row.playtime_minutes
+        points.append({"date": iso_utc(row.captured_at), "minutes": sum(current.values())})
+    return points

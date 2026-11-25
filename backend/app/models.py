@@ -244,6 +244,27 @@ class Achievement(Base):
     group_id: Mapped[str | None] = mapped_column(String(20))  # PlayStation trophy group ("default" or a DLC pack)
 
 
+class PlaytimeSnapshot(Base):
+    """A store item's cumulative playtime as seen by a sync, written only when it differs from the item's previous
+    snapshot (the first one per item is a baseline). Stores report totals only; activity is derived from the
+    differences between consecutive snapshots (see activity.py). `igdb_id` is the match at capture time; reads use the
+    item's current match when it has one. No foreign keys to the item tables, as with achievements."""
+
+    __tablename__ = "playtime_snapshots"
+    __table_args__ = (
+        Index("ix_playtime_snapshots_item", "profile_id", "store", "item_key", "id"),
+        Index("ix_playtime_snapshots_captured", "profile_id", "captured_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    store: Mapped[str] = mapped_column(String(10))  # "steam" or "psn"
+    item_key: Mapped[str] = mapped_column(String(64))  # Steam app id, PlayStation title key
+    igdb_id: Mapped[int | None] = mapped_column(Integer)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    playtime_minutes: Mapped[int] = mapped_column(Integer)
+
+
 class SyncRun(Base):
     __tablename__ = "sync_runs"
 

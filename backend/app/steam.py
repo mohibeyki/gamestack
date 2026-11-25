@@ -11,6 +11,7 @@ from sqlalchemy import and_, not_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from . import activity
 from .achievements import aware, delete_item, replace_achievements
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
@@ -488,6 +489,7 @@ def _initial_app_type(title: str) -> str:
 def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     now = utcnow()
     current: dict[str, dict[str, Any]] = {}
+    rows: list[SteamLibraryItem] = []
     for app in apps:
         app_id = str(app.get("appid", "")).strip()
         if not app_id:
@@ -513,7 +515,11 @@ def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]])
         row.last_played_at = datetime.fromtimestamp(last_played, timezone.utc) if last_played else None
         row.raw_data = app
         row.last_seen_at = now
+        rows.append(row)
     db.flush()
+    activity.record_snapshots(
+        db, profile_id, "steam", [(row.app_id, row.igdb_id, row.playtime_forever) for row in rows], now
+    )
     return current
 
 
@@ -636,6 +642,7 @@ def run_sync(db: Session, run_id: int) -> None:
         for app_id, row in existing_rows.items():
             if app_id not in current:
                 delete_item(db, profile_id, "steam", app_id)
+                activity.delete_item(db, profile_id, "steam", app_id)
                 db.delete(row)
                 counts["removed"] += 1
         db.commit()

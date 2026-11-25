@@ -20,6 +20,7 @@ import httpx
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
+from . import activity
 from .achievements import delete_item, replace_achievements
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
@@ -862,6 +863,7 @@ def _sources_of(row: PSNLibraryItem) -> set[str]:
 def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]], failed: set[str]) -> None:
     """Write merged entries. Fields that come from a list which failed this run keep their old values."""
     now = utcnow()
+    stored: list[PSNLibraryItem] = []
     for key, entry in merged.items():
         row = db.get(PSNLibraryItem, (profile_id, key))
         previous: set[str] = set()
@@ -908,7 +910,12 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
         ]
         row.raw_data = raw
         row.last_seen_at = now
+        stored.append(row)
     db.flush()
+    if "played" not in failed:
+        activity.record_snapshots(
+            db, profile_id, "psn", [(row.title_id, row.igdb_id, row.playtime_forever) for row in stored], now
+        )
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -1155,6 +1162,7 @@ def run_sync(db: Session, run_id: int) -> None:
         for row in rows:
             if row.title_id not in merged and not (_sources_of(row) & failed):
                 delete_item(db, profile_id, "psn", row.title_id)
+                activity.delete_item(db, profile_id, "psn", row.title_id)
                 db.delete(row)
                 counts["removed"] += 1
         db.commit()
