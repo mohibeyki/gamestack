@@ -79,7 +79,7 @@ struct SyncView: View {
                     Button { matching = item } label: {
                         HStack(spacing: 10) {
                             if let url = ServerURL.image(item.imageUrl, large: false) {
-                                CoverImage(url: url, title: item.title, cornerRadius: 4).frame(width: 32)
+                                CoverImage(url: url, title: item.title, cornerRadius: 4).frame(width: 32, height: 43).padding(.trailing, 2)
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.title).foregroundStyle(.primary)

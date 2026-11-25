@@ -122,7 +122,7 @@ struct StatsView: View {
                                 ForEach(stats.topPlayed) { game in
                                     NavigationLink(value: game.igdbId) {
                                         HStack(spacing: 10) {
-                                            CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.name, cornerRadius: 4).frame(width: 32)
+                                            CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.name, cornerRadius: 4).frame(width: 32, height: 43).padding(.trailing, 2)
                                             Text(game.name).lineLimit(1)
                                             Spacer()
                                             Text(Format.playtime(minutes: game.minutes)).foregroundStyle(.secondary).monospacedDigit()
@@ -188,7 +188,7 @@ struct StatsView: View {
                     ForEach(recent.games.prefix(10)) { game in
                         NavigationLink(value: game.igdbId) {
                             HStack(spacing: 10) {
-                                CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.title, cornerRadius: 4).frame(width: 32)
+                                CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.title, cornerRadius: 4).frame(width: 32, height: 43).padding(.trailing, 2)
                                 Text(game.title).lineLimit(1)
                                 Spacer()
                                 Text(ActivityLogic.hours(minutes: game.minutes)).foregroundStyle(.secondary).monospacedDigit()

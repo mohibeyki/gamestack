@@ -81,7 +81,7 @@ struct ReviewView: View {
                         ForEach(playtime.topGames.prefix(5)) { game in
                             NavigationLink(value: game.igdbId) {
                                 HStack(spacing: 10) {
-                                    CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.title, cornerRadius: 4).frame(width: 32)
+                                    CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.title, cornerRadius: 4).frame(width: 32, height: 43).padding(.trailing, 2)
                                     Text(game.title).lineLimit(1)
                                     Spacer()
                                     Text(Format.playtime(minutes: game.minutes)).foregroundStyle(.secondary).monospacedDigit()
