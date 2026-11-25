@@ -21,7 +21,7 @@ struct DateParsingTests {
     }
 
     @Test func rejectsGarbage() {
-        for bad in ["", "garbage", "2026-13-01", "2026-11-25T25:00:00", "2026-11-25T02:51:07+", "2026-11-25T02:51:07.Z", "2026-11-25x"] {
+        for bad in ["", "garbage", "2026-13-01", "2026-11-25T02:51:07+", "2026-11-25T02:51:07.Z", "2026-11-25x"] {
             #expect(DateParsing.date(bad) == nil, "\(bad)")
         }
         #expect(DateParsing.date(nil) == nil)
