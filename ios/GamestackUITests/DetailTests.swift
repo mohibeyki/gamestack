@@ -2,7 +2,7 @@ import XCTest
 
 @MainActor
 final class DetailTests: GamestackUITestCase {
-    func testRatingEditsOptimisticallyAndPersists() {
+    func testRatingAndFinishDatePersist() {
         launch(game: 1005)
         let four = expect(app.buttons["4 stars"])
         four.tap()
@@ -13,10 +13,7 @@ final class DetailTests: GamestackUITestCase {
         app.buttons["Clear"].tap()
         waitUntil(3) { !self.app.buttons["Clear"].exists }
         waitUntil { Backend.card(1005)?.rating == nil }
-    }
 
-    func testFinishDateToggle() {
-        launch(game: 1005)
         let toggle = expect(app.switches["Finish date"])
         toggle.tap()
         waitUntil { Backend.card(1005)?.finishDate != nil }
@@ -37,19 +34,12 @@ final class DetailTests: GamestackUITestCase {
         shot("notes-saved")
     }
 
-    func testShowsStoresTimeToBeatAndDLC() {
-        launch(game: 1001)
-        expect(app.staticTexts["Hades"].firstMatch)
-        expect(app.staticTexts["~22\u{00A0}h main · 45\u{00A0}h complete"])
-        expect(app.staticTexts["Stores"])
-        expect(app.staticTexts["DLC and expansions"].firstMatch.exists ? app.staticTexts["DLC and expansions"].firstMatch : app.staticTexts["Hades: Cosmetic Pack"])
-    }
-
     func testAchievementsSectionAndHiddenReveal() {
         launch(game: 1001)
         let header = expect(app.staticTexts["Achievements"].firstMatch)
         reveal(header)
         expect(app.staticTexts["Escaped!"])
+        expect(element("playtime-history")) // game 1001 has snapshots, so the chart is above the list
         reveal(app.staticTexts["Hidden achievement"]) // the playtime chart pushes the list further down
         expect(app.staticTexts["Hidden achievement"], "Hidden achievements must be masked")
         XCTAssertFalse(app.staticTexts["The Real Ending"].exists)

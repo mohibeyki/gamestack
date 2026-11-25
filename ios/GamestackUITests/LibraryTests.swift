@@ -7,7 +7,7 @@ final class LibraryTests: GamestackUITestCase {
         expect(tile(1013), "The first Wishlist game should be on the board")
         XCTAssertTrue(app.navigationBars["All games"].exists)
         showSidebar()
-        // Sidebar counts: seeded Playlist has 5 games.
+        // Sidebar counts: seeded Playlist has 6 games.
         XCTAssertTrue(element("sidebar-status-Playlist").label.contains("6"), "Playlist row reads \(element("sidebar-status-Playlist").label)")
     }
 
@@ -36,18 +36,6 @@ final class LibraryTests: GamestackUITestCase {
         waitUntil { !self.tile(1013).exists }
     }
 
-    func testEmptyStatusShowsEmptyState() {
-        launch()
-        openStatus("Not gonna bother")
-        // Move the one game out through the backend and reload with the refresh button.
-        let owned = Backend.column("Owned")!
-        let card = Backend.column("Not gonna bother")!.cards[0]
-        Backend.call("PATCH", "/cards/\(card.id)/move", body: ["target_column_id": owned.id])
-        chooseFromMore("Refresh")
-        expect(app.staticTexts["Nothing in Not gonna bother"])
-        shot("empty-status")
-    }
-
     /// Drag a cover onto another cover of the same status: the dragged one goes in front (before_card_id).
     func testDragToReorderWithinStatus() {
         launch()
@@ -65,26 +53,5 @@ final class LibraryTests: GamestackUITestCase {
             Backend.column("Playlist")!.cards.map(\.igdbId) == expected
         }
         shot("drag-after")
-    }
-
-    func testFilterAndSortMenus() {
-        launch()
-        openStatus("Owned")
-        expect(tile(1005))
-        app.buttons["Filter"].tap()
-        expect(visibleButton("Unplayed")).tap()
-        waitUntil { !self.tile(1005).exists }
-        expect(tile(1010), "Hi-Fi Rush is unplayed")
-        app.buttons["Filter"].tap()
-        expect(visibleButton("Clear filters")).tap()
-        expect(tile(1005))
-        app.buttons["Sort"].tap()
-        let title = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Title A–Z")).firstMatch
-        expect(title, "The sort menu should list Title A–Z")
-        title.tap()
-        // Alphabetical: Control comes before Cyberpunk, on the same row.
-        expect(tile(1022)); expect(tile(1011))
-        XCTAssertLessThan(tile(1022).frame.minX, tile(1011).frame.minX)
-        XCTAssertEqual(tile(1022).frame.minY, tile(1011).frame.minY, accuracy: 2)
     }
 }

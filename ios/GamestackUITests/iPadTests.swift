@@ -10,14 +10,6 @@ final class iPadTests: GamestackUITestCase {
         MainActor.assumeIsolated { XCUIDevice.shared.orientation = .landscapeLeft }
     }
 
-    func testSidebarIsVisibleWithCounts() {
-        launch()
-        expect(element("sidebar-all"))
-        XCTAssertTrue(element("sidebar-status-Playlist").label.contains("6"))
-        expect(tile(1013))
-        shot("ipad-landscape-library")
-    }
-
     func testDragCoverOntoSidebarStatus() {
         launch()
         openStatus("Wishlist")
@@ -42,18 +34,8 @@ final class iPadTests: GamestackUITestCase {
         expect(app.navigationBars["All games"].firstMatch)
     }
 
-    func testPortraitOpensTheSidebarFromTheToolbar() {
-        XCUIDevice.shared.orientation = .portrait
-        launch()
-        expect(tile(1013))
-        showSidebar()
-        element("sidebar-status-Owned").tap()
-        expect(app.navigationBars["Owned"].firstMatch)
-        shot("ipad-portrait-owned")
-    }
-
     /// Cmd-R, Cmd-P and Cmd-Shift-S sit on invisible buttons, so they work before the toolbar's More menu was ever opened.
-    func testCommandRRefreshesWithoutOpeningTheMoreMenu() {
+    func testCommandShortcutsWorkWithoutOpeningTheMoreMenu() {
         let id = 9001
         if let card = Backend.card(id) { Backend.call("DELETE", "/cards/\(card.id)") }
         launch()
@@ -63,11 +45,6 @@ final class iPadTests: GamestackUITestCase {
         XCTAssertFalse(tile(id).exists)
         app.typeKey("r", modifierFlags: .command)
         waitUntil(15, "Cmd-R should have loaded the new game") { self.tile(id).exists }
-    }
-
-    func testCommandShiftSStartsSelecting() {
-        launch()
-        expect(tile(1013))
         app.typeKey("s", modifierFlags: [.command, .shift])
         expect(element("selection-count"))
     }

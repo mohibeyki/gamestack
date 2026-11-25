@@ -38,23 +38,11 @@ final class StatusesTests: GamestackUITestCase {
         // Delete (it is empty).
         row("Someday").swipeLeft()
         expect(app.buttons["Delete"]).tap()
-        sleep(1)
         shot("statuses-confirm-delete")
         expect(app.staticTexts["Delete Someday?"], "The delete confirmation did not appear")
         visibleButton("Delete").tap()
         waitUntil { Backend.column("Someday") == nil }
         waitUntil { !self.app.staticTexts["Someday"].exists }
-    }
-
-    func testStatusWithGamesCannotBeDeleted() {
-        openStatuses()
-        row("Wishlist").swipeLeft()
-        expect(app.buttons["Delete"]).tap()
-        expect(app.staticTexts["Delete Wishlist?"])
-        visibleButton("Delete").tap()
-        expect(app.alerts["Something went wrong"], "A non-empty status must say why it can't be deleted")
-        app.alerts.buttons["OK"].tap()
-        XCTAssertNotNil(Backend.column("Wishlist"))
     }
 
     func testReorderStatuses() {

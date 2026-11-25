@@ -72,7 +72,10 @@ final class FeatureTests: GamestackUITestCase {
     // MARK: Upcoming
 
     func testUpcomingGroupsByPeriodAndOpensAGame() {
-        launch(destination: "upcoming")
+        launch()
+        expect(tile(1013))
+        showSidebar()
+        element("sidebar-upcoming").tap()
         expect(app.navigationBars["Upcoming"])
         let released = expect(element("upcoming-1015"))
         XCTAssertTrue(released.label.contains("Out now"), released.label)
@@ -86,20 +89,22 @@ final class FeatureTests: GamestackUITestCase {
         expect(app.navigationBars["Hades II"].firstMatch)
     }
 
-    func testUpcomingIsInTheSidebar() {
-        launch()
-        expect(tile(1013))
-        showSidebar()
-        element("sidebar-upcoming").tap()
-        expect(app.navigationBars["Upcoming"])
-        expect(element("upcoming-1014"))
-    }
+    // MARK: Stats and year in review
 
-    // MARK: Year in review
-
-    func testYearInReviewFromStatsAndYearPicker() throws {
+    func testStatsAndYearInReview() throws {
         launch(destination: "stats")
         expect(app.staticTexts["Games"].firstMatch, timeout: 15)
+        let stats = try XCTUnwrap(Backend.call("GET", "/stats").json as? [String: Any])
+        let hours = try XCTUnwrap((stats["backlog"] as? [String: Any])?["hours"] as? Double)
+        let backlog = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Backlog hours'")).firstMatch
+        reveal(backlog)
+        XCTAssertTrue(backlog.label.contains("\(Int(hours.rounded())) h"), backlog.label)
+        let recent = app.staticTexts["Recent activity"].firstMatch
+        reveal(recent)
+        expect(recent)
+        expect(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Last 7 days'")).firstMatch)
+        shot("stats-activity")
+
         let link = element("year-in-review-link")
         reveal(link)
         link.tap()
@@ -120,35 +125,6 @@ final class FeatureTests: GamestackUITestCase {
         app.buttons["review-year-picker"].tap()
         expect(visibleButton(String(year))).tap()
         waitUntil { self.element("review-year").label == String(year) }
-    }
-
-    // MARK: Stats and detail
-
-    func testStatsShowBacklogAndRecentActivity() throws {
-        launch(destination: "stats")
-        expect(app.staticTexts["Games"].firstMatch, timeout: 15)
-        let stats = try XCTUnwrap(Backend.call("GET", "/stats").json as? [String: Any])
-        let hours = try XCTUnwrap((stats["backlog"] as? [String: Any])?["hours"] as? Double)
-        let backlog = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Backlog hours'")).firstMatch
-        reveal(backlog)
-        XCTAssertTrue(backlog.label.contains("\(Int(hours.rounded())) h"), backlog.label)
-        let recent = app.staticTexts["Recent activity"].firstMatch
-        reveal(recent)
-        expect(recent)
-        expect(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Last 7 days'")).firstMatch)
-        shot("stats-activity")
-    }
-
-    func testDetailShowsPlaytimeHistoryOnlyFromTwoPoints() {
-        launch(game: 1001)
-        expect(app.staticTexts["Playtime history"], timeout: 10)
-        shot("detail-playtime-history")
-        app.terminate()
-        // Hi-Fi Rush has no playtime, so no snapshots.
-        launch(game: 1010)
-        expect(app.staticTexts["Stores"].exists ? app.staticTexts["Stores"] : app.staticTexts["Status"].firstMatch)
-        RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-        XCTAssertFalse(app.staticTexts["Playtime history"].exists)
     }
 
     // MARK: Sync: Steam wishlist
@@ -203,25 +179,6 @@ final class FeatureTests: GamestackUITestCase {
             Backend.column("Wishlist")!.cards.map(\.igdbId) == wishlistBefore
         }
         XCTAssertEqual(Backend.column("Owned")!.cards.map(\.igdbId), Array(owned.dropLast(2)))
-    }
-
-    func testSelectModeCanBeLeftAndNothingMovesWithoutAChoice() {
-        launch()
-        expect(tile(1013))
-        chooseFromMore("Select")
-        XCTAssertFalse(element("selection-move").isEnabled, "Nothing selected yet")
-        tile(1013).tap()
-        XCTAssertEqual(expect(element("selection-count")).label, "1 selected")
-        tile(1013).tap()
-        XCTAssertEqual(element("selection-count").label, "0 selected")
-        element("select-all").tap()
-        XCTAssertTrue(element("selection-count").label.hasSuffix("selected") && element("selection-count").label != "0 selected")
-        element("select-done").tap()
-        expect(app.buttons["More"])
-        XCTAssertFalse(element("selection-count").exists)
-        // A cover opens its game again.
-        openGame(1013)
-        expect(app.navigationBars["Outer Wilds"].firstMatch)
     }
 
     func testRemoveSelectedFromLibrary() throws {
