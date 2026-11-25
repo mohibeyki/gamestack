@@ -2,6 +2,7 @@ import httpx
 from fakehttp import Router
 
 from app import psn_probe
+from app.probe_common import Checklist, Redactor
 
 TOKEN = "access-token-aaaa1111"
 
@@ -44,10 +45,10 @@ def _answer(kw, behaviour):
 
 def test_expected_service_works(monkeypatch, capsys):
     make_router(monkeypatch, lambda s: {"totalItemCount": 3, "trophies": trophies(3)})
-    probe = psn_probe.Probe(None)
-    psn_probe.check_trophy_details(probe, TOKEN, [title("NPWR1", "PS5"), title("NPWR2", "PS4")])
+    report = Checklist("PlayStation probe", Redactor())
+    psn_probe.check_trophy_details(report, TOKEN, [title("NPWR1", "PS5"), title("NPWR2", "PS4")])
     out = capsys.readouterr().out
-    assert probe.failures == 0
+    assert report.counts["FAIL"] == 0
     assert "app uses npServiceName=trophy2" in out and "works" in out
     assert "one response holds the whole list" in out
     assert TOKEN not in out
@@ -57,10 +58,10 @@ def test_expected_service_works(monkeypatch, capsys):
 
 def test_other_service_name_is_reported_as_failure(monkeypatch, capsys):
     make_router(monkeypatch, lambda s: {"totalItemCount": 3, "trophies": trophies(3)} if s == "trophy" else None)
-    probe = psn_probe.Probe(None)
-    psn_probe.check_trophy_details(probe, TOKEN, [title("NPWR1", "PS5")])
+    report = Checklist("PlayStation probe", Redactor())
+    psn_probe.check_trophy_details(report, TOKEN, [title("NPWR1", "PS5")])
     out = capsys.readouterr().out
-    assert probe.failures == 1 and "only npServiceName=trophy works" in out
+    assert report.counts["FAIL"] == 1 and "only npServiceName=trophy works" in out
 
 
 def test_paging_hidden_and_rate_location(monkeypatch, capsys):
@@ -73,8 +74,8 @@ def test_paging_hidden_and_rate_location(monkeypatch, capsys):
         }
 
     make_router(monkeypatch, behaviour)
-    probe = psn_probe.Probe(None)
-    psn_probe.check_trophy_details(probe, TOKEN, [title("NPWR1", "PS4")])
+    report = Checklist("PlayStation probe", Redactor())
+    psn_probe.check_trophy_details(report, TOKEN, [title("NPWR1", "PS4")])
     out = capsys.readouterr().out
     assert "paging params may be needed" in out
     assert "empty: trophyDetail, trophyName" in out
@@ -82,9 +83,9 @@ def test_paging_hidden_and_rate_location(monkeypatch, capsys):
 
 
 def test_no_lists(capsys):
-    probe = psn_probe.Probe(None)
-    psn_probe.check_trophy_details(probe, TOKEN, [title("NPWR9", "PS3")])
-    assert "no PS4/PS5 trophy list" in capsys.readouterr().out and probe.failures == 0
+    report = Checklist("PlayStation probe", Redactor())
+    psn_probe.check_trophy_details(report, TOKEN, [title("NPWR9", "PS3")])
+    assert "no PS4/PS5 trophy list" in capsys.readouterr().out and report.counts["FAIL"] == 0
 
 
 def test_the_online_id_is_never_printed(monkeypatch, capsys):

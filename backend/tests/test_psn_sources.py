@@ -270,7 +270,7 @@ def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatc
     monkeypatch.setattr(psn, "_request", psn._request)  # --verbose wraps it; restore it for later tests
     assert psn_probe.main(["--save", str(tmp_path), "--verbose"]) == 0
     out = capsys.readouterr().out
-    assert "All steps passed." in out and "1 games after merging; 1 trophy lists attached" in out
+    assert ", 0 failed." in out and "1 games after merging; 1 trophy lists attached" in out
     assert "access-" not in out and "refresh-" not in out and "b" * 64 not in out
     saved = (tmp_path / "trophies.json").read_text()
     assert '"<removed>"' in saved and "123" not in saved

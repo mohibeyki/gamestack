@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import json
 import os
 import sys
 from pathlib import Path
@@ -21,50 +20,21 @@ from urllib.parse import urlparse
 
 from . import psn
 from .matching import title_variants
-
-PRIVATE_KEYS = {"accountId", "onlineId", "npId", "accountUUID"}
-
-
-def _scrub(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {k: ("<removed>" if k in PRIVATE_KEYS else _scrub(v)) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_scrub(v) for v in value]
-    return value
+from .probe_common import Checklist, Redactor
 
 
-class Probe:
-    def __init__(self, save: Path | None):
-        self.save = save
-        self.failures = 0
-
-    def step(self, name: str, action: Callable[[], Any], describe: Callable[[Any], str] = lambda _: "") -> Any:
-        try:
-            result = action()
-        except psn.PSNError as exc:
-            self.failures += 1
-            print(f"  FAIL  {name}: {exc}")
-            return None
-        except Exception as exc:  # report anything, this is a diagnostic tool
-            self.failures += 1
-            print(f"  FAIL  {name}: unexpected {type(exc).__name__}: {exc}")
-            return None
-        detail = describe(result)
-        print(f"  OK    {name}{': ' + detail if detail else ''}")
-        return result
-
-    def note(self, level: str, message: str, where: str = "") -> None:
-        """A checklist line: OK, INFO, WARN or FAIL (FAIL counts as a failed step)."""
-        if level == "FAIL":
-            self.failures += 1
-        print(f"  {level:<5} {message}" + (f"  [{where}]" if where else ""))
-
-    def keep(self, name: str, data: Any) -> None:
-        if self.save is None or data is None:
-            return
-        self.save.mkdir(parents=True, exist_ok=True)
-        sample = data[:20] if isinstance(data, list) else data
-        (self.save / f"{name}.json").write_text(json.dumps(_scrub(sample), indent=2, default=str))
+def step(report: Checklist, name: str, action: Callable[[], Any], describe: Callable[[Any], str] = lambda _: "") -> Any:
+    """Run one probe step: PASS with a description of the result, or FAIL with the error. Returns the result."""
+    try:
+        result = action()
+    except psn.PSNError as exc:
+        report.fail(name, detail=exc)
+        return None
+    except Exception as exc:  # report anything, this is a diagnostic tool
+        report.fail(name, detail=f"unexpected {type(exc).__name__}: {exc}")
+        return None
+    report.passed(name, detail=describe(result))
+    return result
 
 
 def pick_trophy_lists(trophies: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
@@ -93,12 +63,12 @@ def _probe_get(token: str, url: str, params: dict[str, Any]) -> tuple[int | None
         return response.status_code, None
 
 
-def check_trophy_details(probe: "Probe", token: str, trophies: list[dict[str, Any]]) -> None:
+def check_trophy_details(report: Checklist, token: str, trophies: list[dict[str, Any]]) -> None:
     """The trophy detail endpoints (psn.fetch_trophy_list): the app's service name first, then the other."""
     where = "psn.fetch_trophy_list / trophy_service"
     lists = pick_trophy_lists(trophies)
     if not lists:
-        probe.note("WARN", "trophy details: no PS4/PS5 trophy list on the account to check", where)
+        report.warn("trophy details: no PS4/PS5 trophy list on the account to check", where)
         return
     base = f"{psn.get_settings().psn_api_url}/api/trophy/v1"
     for kind, title in lists:
@@ -114,13 +84,12 @@ def check_trophy_details(probe: "Probe", token: str, trophies: list[dict[str, An
                 break
             print(f"        {label}: npServiceName={service} -> HTTP {status}")
         if worked is None:
-            probe.note("FAIL", f"trophy details, {label}: neither service name works", where)
+            report.fail(f"trophy details, {label}: neither service name works", where)
             continue
         if worked == ours:
-            probe.note("OK", f"trophy details, {label}: works", where)
+            report.passed(f"trophy details, {label}: works", where)
         else:
-            probe.note(
-                "FAIL",
+            report.fail(
                 f"trophy details, {label}: only npServiceName={worked} works; trophy_service is wrong for this kind",
                 where,
             )
@@ -139,21 +108,21 @@ def check_trophy_details(probe: "Probe", token: str, trophies: list[dict[str, An
             f"nextOffset {defined.get('nextOffset')}, title says {expected}"
         )
         paged = (total is not None and total != len(listed)) or (expected is not None and expected != len(listed))
-        probe.note(
-            "WARN" if paged else "OK",
+        report.add(
+            "WARN" if paged else "PASS",
             f"trophy list size, {kind}: "
             f"{'paging params may be needed' if paged else 'one response holds the whole list'}"
             f" ({detail})",
             where,
         )
         if not listed:
-            probe.note("WARN", f"trophy details, {kind}: the list came back empty; field checks skipped", where)
+            report.warn(f"trophy details, {kind}: the list came back empty; field checks skipped", where)
             continue
         missing = {"trophyId", "trophyType", "trophyName", "trophyDetail", "trophyIconUrl", "trophyHidden"} - set(
             fields
         )
-        probe.note(
-            "FAIL" if missing else "OK",
+        report.add(
+            "FAIL" if missing else "PASS",
             f"definition fields, {kind}: {('missing ' + ', '.join(sorted(missing))) if missing else ', '.join(fields)}",
             where,
         )
@@ -162,24 +131,24 @@ def check_trophy_details(probe: "Probe", token: str, trophies: list[dict[str, An
             lacking = sorted(
                 {f for t in hidden for f in ("trophyName", "trophyDetail", "trophyIconUrl") if not t.get(f)}
             )
-            probe.note(
-                "WARN" if lacking else "OK",
+            report.add(
+                "WARN" if lacking else "PASS",
                 f"hidden trophies, {kind}: {len(hidden)} hidden"
                 f"; {('empty: ' + ', '.join(lacking)) if lacking else 'name, detail and icon all present'}",
                 where,
             )
         else:
-            probe.note("INFO", f"hidden trophies, {kind}: none in this list (hidden field presence untested)", where)
+            report.info(f"hidden trophies, {kind}: none in this list (hidden field presence untested)", where)
         in_defined = sum(1 for t in listed if isinstance(t, dict) and "trophyEarnedRate" in t)
         in_mine = sum(1 for t in earned if isinstance(t, dict) and "trophyEarnedRate" in t)
         place = "definitions" if in_defined else "user response" if in_mine else "neither"
-        probe.note(
-            "OK" if place != "neither" else "WARN",
+        report.add(
+            "PASS" if place != "neither" else "WARN",
             f"trophyEarnedRate, {kind}: in {place}"
             f" ({in_defined}/{len(listed)} definitions, {in_mine}/{len(earned)} user rows)",
             "psn._rate",
         )
-        probe.keep(f"trophies_{kind.split()[0].lower()}", listed)
+        report.keep(f"trophies_{kind.split()[0].lower()}", listed)
 
 
 def _trace_requests() -> None:
@@ -213,16 +182,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  FAIL  NPSSO: {exc}")
         return 2
 
-    probe = Probe(args.save)
-    print("PlayStation probe")
-    tokens = probe.step("sign in with the NPSSO", lambda: psn._exchange_npsso(npsso), lambda b: "got tokens")
+    redactor = Redactor(npsso)
+    report = Checklist("PlayStation probe", redactor, args.save)
+    tokens = step(report, "sign in with the NPSSO", lambda: psn._exchange_npsso(npsso), lambda b: "got tokens")
     if not tokens:
         return 1
     token = tokens["access_token"]
-    probe.step(  # the id itself is an account identifier: report only whether it was found
-        "read the online id", lambda: "found (not shown)" if psn._fetch_online_id(token) else "(none)", lambda r: r
+    redactor.add(token, tokens.get("refresh_token"))
+    step(
+        report,  # the id itself is an account identifier: report only whether it was found
+        "read the online id",
+        lambda: "found (not shown)" if psn._fetch_online_id(token) else "(none)",
+        lambda r: r,
     )
-    probe.step(
+    step(report, 
         "refresh the sign-in",
         lambda: psn._token_request(
             {"refresh_token": tokens["refresh_token"], "grant_type": "refresh_token", "scope": psn.SCOPE,
@@ -231,23 +204,27 @@ def main(argv: list[str] | None = None) -> int:
         lambda b: f"new token valid for {int(b.get('expires_in', 0)) // 60} min",
     )  # fmt: skip
 
-    played = probe.step("played games (PS4/PS5)", lambda: psn.fetch_played(token), lambda r: f"{len(r)} titles")
-    purchased = probe.step(
+    played = step(report, "played games (PS4/PS5)", lambda: psn.fetch_played(token), lambda r: f"{len(r)} titles")
+    purchased = step(
+        report,
         "purchased games (PS4/PS5)",
         lambda: psn.fetch_purchased(token),
         lambda r: f"{len(r)} games, {sum(1 for g in r if g.get('membership') == 'PS_PLUS')} from PS Plus",
     )
-    trophies = probe.step("trophy lists (all consoles)", lambda: psn.fetch_trophy_titles(token), lambda r: f"{len(r)}")
+    trophies = step(
+        report, "trophy lists (all consoles)", lambda: psn.fetch_trophy_titles(token), lambda r: f"{len(r)}"
+    )
     title_ids = sorted({str(t.get("titleId")) for t in (played or []) + (purchased or []) if t.get("titleId")})[:10]
-    links = probe.step(
+    links = step(
+        report,
         "link games to trophy lists",
         lambda: psn.fetch_trophy_links(token, title_ids),
         lambda r: f"{sum(1 for v in r.values() if v)} of {len(r)} sampled titles have trophies",
     )
     if trophies:
-        check_trophy_details(probe, token, trophies)
+        check_trophy_details(report, token, trophies)
     for name, data in (("played", played), ("purchased", purchased), ("trophies", trophies), ("links", links)):
-        probe.keep(name, data)
+        report.keep(name, data)
 
     merged = psn.merge_titles(played or [], purchased or [])
     attached = psn.attach_trophies(merged, trophies or [], links or {}) if trophies else 0
@@ -260,10 +237,7 @@ def main(argv: list[str] | None = None) -> int:
             f"{'/'.join(sorted(entry['sources']))}, {entry['playtime'] // 60}h{trophy}"
             f" -> searches IGDB for {title_variants(entry['title'])}"
         )
-    if args.save:
-        print(f"\nSamples written to {args.save}. Review them before committing.")
-    print("\nAll steps passed." if not probe.failures else f"\n{probe.failures} step(s) failed.")
-    return 1 if probe.failures else 0
+    return report.finish()
 
 
 if __name__ == "__main__":
