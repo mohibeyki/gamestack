@@ -1,8 +1,8 @@
 import httpx
 from fakehttp import Router
 
-from app import psn_probe
-from app.probe_common import Checklist, Redactor
+from probes import psn_probe
+from probes.common import Checklist, Redactor
 
 TOKEN = "access-token-aaaa1111"
 

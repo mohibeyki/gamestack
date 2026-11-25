@@ -26,19 +26,19 @@ frontend:
 
 # Check the PlayStation integration against Sony with your NPSSO (nothing is stored). Add --save DIR for samples.
 psn-probe *args:
-    cd backend && ../.venv/bin/python -m app.psn_probe {{args}}
+    cd backend && ../.venv/bin/python -m probes.psn_probe {{args}}
 
 # Check the Steam Web API shapes against a real account: just steam-probe --profile NAME [--app APPID ...] [--save DIR] [--verbose]
 steam-probe *args:
-    cd backend && ../.venv/bin/python -m app.steam_probe {{args}}
+    cd backend && ../.venv/bin/python -m probes.steam_probe {{args}}
 
 # Check the GOG endpoints against a real account: just gog-probe --profile NAME | --code CODE [--save DIR]
 gog-probe *args:
-    cd backend && ../.venv/bin/python -m app.gog_probe {{args}}
+    cd backend && ../.venv/bin/python -m probes.gog_probe {{args}}
 
 # Check the IGDB assumptions (GOG ids, time to beat, release date formats): just igdb-probe --profile NAME [--save DIR]
 igdb-probe *args:
-    cd backend && ../.venv/bin/python -m app.igdb_probe {{args}}
+    cd backend && ../.venv/bin/python -m probes.igdb_probe {{args}}
 
 # Import a CSV of games with an igdb_id column into a profile: just import-csv games.csv --profile NAME [--status Owned] [--dry-run]
 import-csv *args:

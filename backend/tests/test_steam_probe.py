@@ -2,7 +2,7 @@ import httpx
 import pytest
 from fakehttp import Router
 
-from app import steam_probe
+from probes import steam_probe
 
 KEY = "ABCDEF1234567890ABCDEF1234567890"
 STEAM_ID = "76561198000000042"

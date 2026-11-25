@@ -17,12 +17,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import gog
-from .config import get_settings
-from .integrations import GOG_CLIENT_ID, gog_redirect_uri
-from .oauth import REFRESH_MARGIN
-from .probe_common import Checklist, Redactor, check_hosts, http, json_of, profile_credentials, shape
-from .util import parse_time
+from app import gog
+from app.config import get_settings
+from app.integrations import GOG_CLIENT_ID, gog_redirect_uri
+from app.oauth import REFRESH_MARGIN
+from app.util import parse_time
+
+from .common import Checklist, Redactor, check_hosts, http, json_of, profile_credentials, shape
 
 
 def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[str, Any] | None:

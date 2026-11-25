@@ -1,4 +1,4 @@
-"""Shared pieces of the live API probes (steam_probe, gog_probe, igdb_probe): a PASS/WARN/FAIL checklist,
+"""Shared pieces of the live API probes: a PASS/WARN/FAIL checklist,
 redaction of secrets and account ids, and the Content-Security-Policy image-host check.
 
 A probe never stores anything: credentials are read from a profile or the environment, tokens live in memory.
@@ -122,7 +122,7 @@ def shape(value: Any, depth: int = 3) -> Any:
 
 def csp_img_sources() -> list[str]:
     """The img-src entries of the CSP the app sends (imported from main, so the check cannot drift)."""
-    from .main import _SECURITY_HEADERS
+    from app.main import _SECURITY_HEADERS
 
     for directive in _SECURITY_HEADERS["Content-Security-Policy"].split(";"):
         parts = directive.split()
@@ -173,9 +173,9 @@ def profile_credentials(name: str, platform: str) -> dict[str, Any]:
     """A profile's saved credentials, read only (nothing is written back). Raises ValueError with a readable reason."""
     from sqlalchemy.exc import OperationalError
 
-    from .database import SessionLocal
-    from .import_csv import CSVImportError, find_profile
-    from .integrations import credentials_for
+    from app.database import SessionLocal
+    from app.import_csv import CSVImportError, find_profile
+    from app.integrations import credentials_for
 
     try:
         with SessionLocal() as db:

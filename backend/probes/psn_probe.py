@@ -1,6 +1,6 @@
 """Check the PlayStation integration against Sony's real servers, without touching the database.
 
-    cd backend && ../.venv/bin/python -m app.psn_probe [--save DIR] [--verbose]
+    cd backend && ../.venv/bin/python -m probes.psn_probe [--save DIR] [--verbose]
 
 Reads the NPSSO from $PSN_NPSSO, or asks for it (input hidden). Each step reports OK or the error, so a
 change on Sony's side shows exactly where it broke. --save writes small anonymised samples of each
@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
 
-from . import psn
-from .matching import title_variants
-from .probe_common import Checklist, Redactor
+from app import psn
+from app.matching import title_variants
+
+from .common import Checklist, Redactor
 
 
 def step(report: Checklist, name: str, action: Callable[[], Any], describe: Callable[[Any], str] = lambda _: "") -> Any:

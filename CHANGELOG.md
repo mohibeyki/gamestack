@@ -6,7 +6,7 @@ Everything on the `next-round` branch since `main`. Run `just migrate` (Docker d
 
 ### Needs live verification
 
-The new third-party integrations were written from documentation and memory and tested against mocks only; the unofficial ones can change without notice. Each assumption below has a probe that calls the real service and prints PASS / WARN / FAIL. Nothing is stored and no secrets are printed. Run them from the repository root after `just setup` (inside Docker: `python -m app.<name>_probe`). Details of the probes are in the README, "Checking the live APIs".
+The new third-party integrations were written from documentation and memory and tested against mocks only; the unofficial ones can change without notice. Each assumption below has a probe that calls the real service and prints PASS / WARN / FAIL. Nothing is stored and no secrets are printed. Run them from the repository root after `just setup`; they live in `backend/probes/` and are not in the Docker image. Details of the probes are in the README, "Checking the live APIs".
 
 | Assumption | Probe |
 | --- | --- |
@@ -60,6 +60,7 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 ### Changed
 
 - **Time to beat is backfilled after each sync**, not on board load: the `GET /board` background lookup and its throttle are gone; every successful store sync looks up up to 500 of the profile's due games, counting IGDB errors as `time_to_beat_errors` in the run summary.
+- **Probes moved** from `backend/app/` to `backend/probes/` (`python -m probes.steam_probe`, ...); the `just *-probe` recipes are unchanged and the Docker image no longer carries them.
 - **Simpler sync bookkeeping**: no heartbeat or stale-run timeout. Runs still queued or running when the server starts are marked failed (their process died), and the check for an active sync is a lock inside the one process.
 - **Removed PostgreSQL support.** Gamestack is SQLite-only and single-process: the `postgres` Compose profile, the Kubernetes `overlays/postgres`, the `psycopg` dependency, `POSTGRES_PASSWORD` and `RUN_MIGRATIONS` (the image always migrates on start) are gone. `DATABASE_URL` still points at a SQLite file.
 - **Timestamps are timezone-aware**: every timestamp the API returns is ISO 8601 in UTC with an explicit offset (`2026-11-25T02:51:07+00:00`); before, some had no offset. Date-only fields stay `YYYY-MM-DD`. Clients that parsed the old format must accept an offset.

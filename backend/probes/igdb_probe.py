@@ -15,9 +15,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import igdb, upcoming
-from .config import get_settings
-from .probe_common import Checklist, Redactor, http, json_of, profile_credentials, shape
+from app import igdb, upcoming
+from app.config import get_settings
+
+from .common import Checklist, Redactor, http, json_of, profile_credentials, shape
 
 GAMES = ("The Witcher 3: Wild Hunt", "Elden Ring", "Hades", "Celeste")
 WITCHER_GOG_ID = "1495134320"  # The Witcher 3: Wild Hunt - Game of the Year Edition

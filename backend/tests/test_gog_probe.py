@@ -7,10 +7,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import database, gog_probe
+from app import database
 from app.database import Base
 from app.integrations import _stored, save_credentials
 from app.models import Profile, utcnow
+from probes import gog_probe
 
 ACCESS, REFRESH, USER = "acc-token-1111", "ref-token-2222", "5555555555"
 

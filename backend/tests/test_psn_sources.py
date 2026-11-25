@@ -260,7 +260,7 @@ def test_migration_0006_marks_existing_items_as_played(tmp_path):
 
 
 def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatch, capsys, tmp_path):
-    from app import psn_probe
+    from probes import psn_probe
 
     monkeypatch.setenv("PSN_NPSSO", "b" * 64)
     fake.titles = [title("CUSA1", "Probe Game", "ps4_game", "PT3H", concept=1)]

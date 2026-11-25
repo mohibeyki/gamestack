@@ -16,9 +16,10 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import steam
-from .config import get_settings
-from .probe_common import Checklist, Redactor, check_hosts, http, json_of, profile_credentials, shape
+from app import steam
+from app.config import get_settings
+
+from .common import Checklist, Redactor, check_hosts, http, json_of, profile_credentials, shape
 
 TRY_LIMIT = 25  # owned games tried (most played first) while looking for one with and one without achievements
 

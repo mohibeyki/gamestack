@@ -4,10 +4,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import database, igdb, igdb_probe
+from app import database, igdb
 from app.database import Base
 from app.integrations import save_credentials
 from app.models import IGDBQueryCache, Profile
+from probes import igdb_probe
 
 SECRET = "twitch-secret-abcdef"
 

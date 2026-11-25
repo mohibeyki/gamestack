@@ -32,9 +32,9 @@ A SteamID64 and PlayStation and GOG sign-ins are personal and never shared betwe
 
 **GOG.** There is nothing to configure on the server (the endpoint overrides above exist for tests). Each profile connects its own account in the Sync tab by signing in on GOG's page and pasting the code or redirect URL. The code is used once and discarded; only the access and refresh tokens (and GOG user id) are stored, encrypted with `APP_ENCRYPTION_KEY`, so losing or changing that key means reconnecting. GOG documents no refresh-token lifetime; if a refresh is rejected the library shows a Reconnect banner. This relies on GOG's unofficial Galaxy endpoints, which can change or break without notice. GOG cover images load from `*.gog.com` and `images.gog-statics.com`, which the Content-Security-Policy allows.
 
-To diagnose PSN problems, run the probe inside the container: `python -m app.psn_probe --verbose` (it asks for an NPSSO, or reads `$PSN_NPSSO`). It signs in, calls each endpoint and prints counts and a sample, never tokens. `--save DIR` writes the responses with account ids removed; review them before sharing.
+To diagnose PSN problems, run the probe from a source checkout (`just psn-probe --verbose`, the probes are not in the image; it asks for an NPSSO, or reads `$PSN_NPSSO`). It signs in, calls each endpoint and prints counts and a sample, never tokens. `--save DIR` writes the responses with account ids removed; review them before sharing.
 
-The other integrations have probes too: `python -m app.steam_probe --profile NAME`, `python -m app.gog_probe --profile NAME` and `python -m app.igdb_probe --profile NAME`. Use them when achievements are missing, GOG matches nothing, time-to-beat values look wrong or store images are blocked (README, "Checking the live APIs"; CHANGELOG, "Needs live verification"). They store nothing and print no secrets.
+The other integrations have probes too: `just steam-probe --profile NAME`, `just gog-probe --profile NAME` and `just igdb-probe --profile NAME` (they read the profile's saved connection from the database, so point `DATABASE_URL` at a copy of yours). Use them when achievements are missing, GOG matches nothing, time-to-beat values look wrong or store images are blocked (README, "Checking the live APIs"; CHANGELOG, "Needs live verification"). They store nothing and print no secrets.
 
 ## Docker / Compose
 
