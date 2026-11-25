@@ -13,7 +13,6 @@ struct UpcomingView: View {
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .navigationTitle("Upcoming")
-        .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
         .task { await load() }
         .refreshable { await load() }
         .toolbar {

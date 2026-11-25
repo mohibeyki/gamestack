@@ -135,7 +135,6 @@ struct StatsView: View {
             }
             .padding()
         }
-        .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
     }
 
     private var reviewLink: some View {

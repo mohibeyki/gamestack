@@ -16,15 +16,18 @@ struct MainView: View {
             SidebarView()
         } detail: {
             NavigationStack(path: $window.path) {
-                switch window.destination ?? .library(columnId: nil) {
-                case .library(let columnId):
-                    if let game = Debug.game { GameDetailView(igdbId: game) } else { LibraryView(columnId: columnId) }
-                case .stats: StatsView()
-                case .achievements: AchievementsScreen()
-                case .upcoming: UpcomingView()
-                case .sync: SyncView()
-                case .settings: SettingsView()
+                Group {
+                    switch window.destination ?? .library(columnId: nil) {
+                    case .library(let columnId):
+                        if let game = Debug.game { GameDetailView(igdbId: game) } else { LibraryView(columnId: columnId) }
+                    case .stats: StatsView()
+                    case .achievements: AchievementsScreen()
+                    case .upcoming: UpcomingView()
+                    case .sync: SyncView()
+                    case .settings: SettingsView()
+                    }
                 }
+                .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
             }
             // A new stack per destination so pushed games don't linger when switching sections.
             .id(window.destination)

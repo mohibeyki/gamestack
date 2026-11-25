@@ -41,7 +41,6 @@ struct LibraryView: View {
             }
         }
         .navigationTitle(title)
-        .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
         .searchable(text: $window.search, isPresented: $searchPresented, prompt: "Search \(title.lowercased())")
         .toolbar { toolbar }
         .sheet(isPresented: $showingAdd) { AddGameView(columnId: columnId) }

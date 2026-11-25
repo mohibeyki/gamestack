@@ -276,7 +276,6 @@ struct AchievementsScreen: View {
             }
         }
         .navigationTitle("Achievements")
-        .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
         .task { await load() }
         .refreshable { await load() }
         .toolbar {
