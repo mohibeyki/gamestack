@@ -2,9 +2,15 @@ import XCTest
 
 /// Captures every main screen (light and dark, accessibility text size, landscape) as attachments of the test result;
 /// with `TEST_RUNNER_GAMESTACK_SHOT_DIR=<dir>` they are also written there as PNGs, named `<device>-<mode>-<screen>`.
-/// They assert only that each screen renders; they are for looking at.
+/// They assert only that each screen renders; they are for looking at, and they take minutes, so they run only when
+/// `SHOTS=<dir>` is set (`SHOTS=/tmp/shots just ios-uitest`).
 @MainActor
 final class ScreenshotTests: GamestackUITestCase {
+    override func setUpWithError() throws {
+        try XCTSkipIf((ProcessInfo.processInfo.environment["GAMESTACK_SHOT_DIR"] ?? "").isEmpty, "Set SHOTS=<dir> to capture screenshots")
+        try super.setUpWithError()
+    }
+
     private var device: String { isPad ? "ipad" : "iphone" }
 
     private func settle() { RunLoop.current.run(until: Date().addingTimeInterval(1.2)) }

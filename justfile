@@ -62,6 +62,6 @@ ios-test:
 ios-uitest-backend:
     .venv/bin/python ios/Tools/uitest_backend.py
 
-# Run the iOS UI tests (needs `just ios-uitest-backend` running; without it they skip). Screenshots: SHOTS=dir just ios-uitest
+# Run the iOS UI tests (needs `just ios-uitest-backend` running; without it they skip). The screenshot tests run only when SHOTS is set: SHOTS=dir just ios-uitest
 ios-uitest device='iPhone 17 Pro':
     TEST_RUNNER_GAMESTACK_SHOT_DIR="${SHOTS:-}" xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name={{device}}' -derivedDataPath ios/DerivedData test -only-testing:GamestackUITests
