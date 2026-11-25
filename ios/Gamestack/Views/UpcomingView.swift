@@ -4,13 +4,12 @@ import SwiftUI
 struct UpcomingView: View {
     @Environment(AppModel.self) private var app
     @State private var upcoming: Upcoming?
-    @State private var error: String?
-    @State private var unreachable = false
+    @State private var loadError: Error?
 
     var body: some View {
         Group {
             if let upcoming { content(upcoming) }
-            else if let error { ErrorStateView(message: error, unreachable: unreachable) { Task { await load() } } }
+            else if let loadError { ErrorStateView(error: loadError) { Task { await load() } } }
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .navigationTitle("Upcoming")
@@ -18,8 +17,7 @@ struct UpcomingView: View {
         .task { await load() }
         .refreshable { await load() }
         .toolbar {
-            Button { Task { await load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                .keyboardShortcut("r", modifiers: .command)
+            RefreshButton(action: load)
         }
     }
 
@@ -52,14 +50,11 @@ struct UpcomingView: View {
         guard let api = app.api else { return }
         do {
             upcoming = try await api.upcoming()
-            error = nil
+            loadError = nil
         } catch is CancellationError {
         } catch {
             app.handle(error)
-            if upcoming == nil {
-                self.error = error.userMessage
-                unreachable = (error as? APIError)?.isUnreachable ?? false
-            }
+            if upcoming == nil { loadError = error }
         }
     }
 }

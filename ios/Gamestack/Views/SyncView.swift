@@ -8,8 +8,9 @@ struct SyncView: View {
     @State private var runs: [SyncRun] = []
     @State private var unmatched: [UnmatchedItem] = []
     @State private var loaded = false
+    @State private var loadError: Error?
+    /// The last action that failed (start, link, hide, wishlist).
     @State private var error: String?
-    @State private var unreachable = false
     @State private var starting: UnmatchedItem.Store?
     @State private var matching: UnmatchedItem?
     /// The newest wishlist switch position not yet sent, and whether a PUT is in flight (they go out one at a time).
@@ -23,8 +24,8 @@ struct SyncView: View {
 
     var body: some View {
         Group {
-            if !loaded, let error {
-                ErrorStateView(message: error, unreachable: unreachable) { Task { await load() } }
+            if !loaded, let loadError {
+                ErrorStateView(error: loadError) { Task { await load() } }
             } else if !loaded {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -36,8 +37,7 @@ struct SyncView: View {
         .task { await pollWhileActive() }
         .refreshable { await load() }
         .toolbar {
-            Button { Task { await load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                .keyboardShortcut("r", modifiers: .command)
+            RefreshButton(action: load)
         }
         .sheet(item: $matching) { item in
             MatchSheet(item: item) {
@@ -150,13 +150,12 @@ struct SyncView: View {
             (self.integrations, self.runs, self.unmatched) = fresh
             // An answer read before the last switch change reached the server must not undo it.
             if wishlistWriting || wishlistWanted != nil, let wanted = wishlistWanted ?? wishlistSent { self.integrations?.steam.importWishlist = wanted }
-            error = nil
+            loadError = nil
             loaded = true
         } catch is CancellationError {
         } catch {
             app.handle(error)
-            self.error = error.userMessage
-            unreachable = (error as? APIError)?.isUnreachable ?? false
+            loadError = error
         }
     }
 

@@ -6,8 +6,9 @@ struct ProfilePickerView: View {
 
     @State private var profiles: [Profile] = []
     @State private var loading = true
+    @State private var loadError: Error?
+    /// The last create, rename or delete that failed.
     @State private var error: String?
-    @State private var unreachable = false
     @State private var showingNew = false
     @State private var renaming: Profile?
     @State private var deleting: Profile?
@@ -18,8 +19,8 @@ struct ProfilePickerView: View {
             Group {
                 if loading && profiles.isEmpty {
                     ProgressView("Loading profiles…").frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let error, profiles.isEmpty {
-                    ErrorStateView(message: error, unreachable: unreachable) { Task { await load() } }
+                } else if let loadError, profiles.isEmpty {
+                    ErrorStateView(error: loadError) { Task { await load() } }
                 } else {
                     grid
                 }
@@ -100,11 +101,10 @@ struct ProfilePickerView: View {
         defer { loading = false }
         do {
             profiles = try await api.profiles()
-            error = nil
+            loadError = nil
         } catch is CancellationError {
         } catch {
-            self.error = error.userMessage
-            unreachable = (error as? APIError)?.isUnreachable ?? false
+            loadError = error
         }
     }
 

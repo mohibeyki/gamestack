@@ -2,19 +2,30 @@ import SwiftUI
 
 /// Full-screen error with a retry button; says so plainly when the server is unreachable.
 struct ErrorStateView: View {
-    let message: String
-    var unreachable = false
+    let error: Error
     let retry: () -> Void
+
+    private var unreachable: Bool { (error as? APIError)?.isUnreachable ?? false }
 
     var body: some View {
         ContentUnavailableView {
             Label(unreachable ? "Can't reach the server" : "Something went wrong",
                   systemImage: unreachable ? "wifi.exclamationmark" : "exclamationmark.triangle")
         } description: {
-            Text(message)
+            Text(error.userMessage)
         } actions: {
             Button("Try again", action: retry).buttonStyle(.borderedProminent)
         }
+    }
+}
+
+/// The toolbar's Refresh button; Cmd-R runs it.
+struct RefreshButton: View {
+    let action: () async -> Void
+
+    var body: some View {
+        Button { Task { await action() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            .keyboardShortcut("r", modifiers: .command)
     }
 }
 

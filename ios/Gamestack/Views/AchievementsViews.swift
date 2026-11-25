@@ -260,8 +260,7 @@ struct AchievementsScreen: View {
     @Environment(AppModel.self) private var app
     @State private var unlocks: [Unlock]?
     @State private var rarest: [Unlock] = []
-    @State private var error: String?
-    @State private var unreachable = false
+    @State private var loadError: Error?
 
     var body: some View {
         Group {
@@ -270,8 +269,8 @@ struct AchievementsScreen: View {
                     ContentUnavailableView("No unlocks yet", systemImage: "trophy",
                                            description: Text("Sync Steam or PlayStation and your unlocked achievements and trophies will show up here."))
                 } else { list(unlocks) }
-            } else if let error {
-                ErrorStateView(message: error, unreachable: unreachable) { Task { await load() } }
+            } else if let loadError {
+                ErrorStateView(error: loadError) { Task { await load() } }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -281,8 +280,7 @@ struct AchievementsScreen: View {
         .task { await load() }
         .refreshable { await load() }
         .toolbar {
-            Button { Task { await load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                .keyboardShortcut("r", modifiers: .command)
+            RefreshButton(action: load)
         }
     }
 
@@ -308,14 +306,11 @@ struct AchievementsScreen: View {
             unlocks = r ?? []
             // The rarest list is a bonus; the screen works without it.
             rarest = (try? await stats)?.achievements?.rarest ?? rarest
-            error = nil
+            loadError = nil
         } catch is CancellationError {
         } catch {
             app.handle(error)
-            if unlocks == nil {
-                self.error = error.userMessage
-                unreachable = (error as? APIError)?.isUnreachable ?? false
-            }
+            if unlocks == nil { loadError = error }
         }
     }
 }

@@ -8,8 +8,7 @@ struct GameDetailView: View {
     @Environment(LibraryStore.self) private var library
 
     @State private var detail: GameDetail?
-    @State private var loadError: String?
-    @State private var unreachable = false
+    @State private var loadError: Error?
 
     @State private var notes = ""
     @State private var savedNotes = ""
@@ -36,7 +35,7 @@ struct GameDetailView: View {
             if let detail {
                 content(detail)
             } else if let loadError {
-                ErrorStateView(message: loadError, unreachable: unreachable) { Task { await load() } }
+                ErrorStateView(error: loadError) { Task { await load() } }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -253,8 +252,7 @@ struct GameDetailView: View {
             return
         } catch {
             app.handle(error)
-            loadError = error.userMessage
-            unreachable = (error as? APIError)?.isUnreachable ?? false
+            loadError = error
         }
     }
 

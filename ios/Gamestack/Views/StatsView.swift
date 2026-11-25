@@ -8,21 +8,19 @@ struct StatsView: View {
     /// 26 weeks for the chart and totals, 30 days for "Most played lately"; nil on a server without playtime history.
     @State private var longActivity: Activity?
     @State private var recentActivity: Activity?
-    @State private var error: String?
-    @State private var unreachable = false
+    @State private var loadError: Error?
 
     var body: some View {
         Group {
             if let stats { content(stats) }
-            else if let error { ErrorStateView(message: error, unreachable: unreachable) { Task { await load() } } }
+            else if let loadError { ErrorStateView(error: loadError) { Task { await load() } } }
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .navigationTitle("Stats")
         .task { await load() }
         .refreshable { await load() }
         .toolbar {
-            Button { Task { await load() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                .keyboardShortcut("r", modifiers: .command)
+            RefreshButton(action: load)
         }
     }
 
@@ -242,7 +240,7 @@ struct StatsView: View {
         guard let api = app.api else { return }
         do {
             stats = try await api.stats()
-            error = nil
+            loadError = nil
             // Optional: a server without activity just has no such panels.
             async let long = api.activity(days: ActivityLogic.chartWeeks * 7)
             async let recent = api.activity(days: 30)
@@ -250,10 +248,7 @@ struct StatsView: View {
         } catch is CancellationError {
         } catch {
             app.handle(error)
-            if stats == nil {
-                self.error = error.userMessage
-                unreachable = (error as? APIError)?.isUnreachable ?? false
-            }
+            if stats == nil { loadError = error }
         }
     }
 }

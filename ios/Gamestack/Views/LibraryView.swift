@@ -30,8 +30,8 @@ struct LibraryView: View {
         @Bindable var window = window
         Group {
             switch library.phase {
-            case .failed(let message, let unreachable) where library.board == nil:
-                ErrorStateView(message: message, unreachable: unreachable) { Task { await library.load(.manual) } }
+            case .failed where library.board == nil:
+                ErrorStateView(error: library.loadError ?? APIError.unreachable("")) { Task { await library.load(.manual) } }
             case .idle, .loading:
                 if library.board == nil {
                     ProgressView("Loading your library…").frame(maxWidth: .infinity, maxHeight: .infinity)

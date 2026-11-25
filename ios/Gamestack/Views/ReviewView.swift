@@ -6,8 +6,7 @@ struct ReviewView: View {
     @ScaledMetric(relativeTo: .body) private var bigMinimum: CGFloat = 150
     @State private var year = Calendar.current.component(.year, from: .now)
     @State private var review: YearReview?
-    @State private var error: String?
-    @State private var unreachable = false
+    @State private var loadError: Error?
 
     private var thisYear: Int { Calendar.current.component(.year, from: .now) }
     private var years: [Int] { Array(Set([thisYear, year] + (review?.years ?? []))).sorted(by: >) }
@@ -16,8 +15,8 @@ struct ReviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 hero
-                if let error {
-                    ErrorStateView(message: error, unreachable: unreachable) { Task { await load() } }
+                if let loadError {
+                    ErrorStateView(error: loadError) { Task { await load() } }
                 } else if let review {
                     if review.empty {
                         ContentUnavailableView {
@@ -187,17 +186,15 @@ struct ReviewView: View {
         guard let api = app.api else { return }
         let requested = year
         review = nil
-        error = nil
+        loadError = nil
         do {
             let loaded = try await api.review(year: requested)
             guard requested == year else { return }
             review = loaded
-            error = nil
         } catch is CancellationError {
         } catch {
             app.handle(error)
-            self.error = error.userMessage
-            unreachable = (error as? APIError)?.isUnreachable ?? false
+            loadError = error
         }
     }
 }

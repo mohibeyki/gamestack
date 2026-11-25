@@ -7,7 +7,7 @@ import UIKit
 /// destination) lives in `WindowState` and the views.
 @Observable @MainActor
 final class LibraryStore {
-    enum Phase: Equatable { case idle, loading, loaded, failed(String, unreachable: Bool) }
+    enum Phase: Equatable { case idle, loading, loaded, failed }
 
     /// How a load was asked for. Only the board is re-read in the background; the rest (integrations, the
     /// achievements probe) is fetched on the first and manual loads.
@@ -19,6 +19,8 @@ final class LibraryStore {
     private(set) var board: Board? { didSet { boardVersion &+= 1 } }
     private(set) var boardVersion = 0
     private(set) var phase: Phase = .idle
+    /// Why the first load failed (set with `phase == .failed`).
+    private(set) var loadError: Error?
     private(set) var integrations: IntegrationStatuses?
     /// False once the server answers 404 for the achievements endpoints (an older server): the UI hides them.
     private(set) var achievementsSupported = true
@@ -159,7 +161,8 @@ final class LibraryStore {
             guard g == generation else { return }
             app.handle(error)
             if board == nil {
-                phase = .failed(error.userMessage, unreachable: (error as? APIError)?.isUnreachable ?? false)
+                loadError = error
+                phase = .failed
             } else if error.isConnectionFailure {
                 offlineSince = offlineSince ?? updatedAt ?? .now
             } else if mode != .background {
