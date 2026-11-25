@@ -3,6 +3,7 @@ import SwiftUI
 
 struct StatsView: View {
     @Environment(AppModel.self) private var app
+    @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 150
     @State private var stats: Stats?
     @State private var error: String?
     @State private var unreachable = false
@@ -25,7 +26,7 @@ struct StatsView: View {
     private func content(_ stats: Stats) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12, alignment: .top)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMinimum), spacing: 12, alignment: .top)], spacing: 12) {
                     tile("Games", "\(stats.gameCount)", "In your library")
                     tile("Playtime", Format.playtime(minutes: stats.playtime.totalMinutes),
                          "Across \(stats.playtime.playedGames) played game\(stats.playtime.playedGames == 1 ? "" : "s")")
@@ -133,7 +134,7 @@ struct StatsView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.footnote).foregroundStyle(.secondary)
             Text(value).font(.title.bold()).minimumScaleFactor(0.6).lineLimit(1)
-            Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)

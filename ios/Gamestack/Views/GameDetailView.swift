@@ -19,6 +19,7 @@ struct GameDetailView: View {
     @State private var adding = false
     @State private var dlcNotice: String?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// The live card from the board (so moves and edits show immediately), else what the detail call returned.
     private var entry: Entry? { library.card(igdbId: igdbId) }
@@ -76,7 +77,9 @@ struct GameDetailView: View {
 
     private func header(_ detail: GameDetail) -> some View {
         let url = ServerURL.image(detail.game.coverUrl) ?? entry?.card.coverURL
-        return HStack(alignment: .top, spacing: 16) {
+        // Cover beside the text, or above it when large text would squeeze the text into a sliver.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+        return layout {
             CoverImage(url: url, title: detail.game.name, cornerRadius: 14)
                 .frame(width: 140)
                 .shadow(radius: 6, y: 3)

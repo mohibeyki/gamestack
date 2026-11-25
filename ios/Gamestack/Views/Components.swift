@@ -67,6 +67,7 @@ struct Badge: View {
             Text(text)
         }
         .font(.caption2.weight(.semibold))
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(.white)
         .padding(.horizontal, 6)
         .padding(.vertical, 3)

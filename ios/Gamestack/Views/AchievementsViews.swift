@@ -193,7 +193,7 @@ private struct AchievementRow: View {
                     Text(item.name).font(.subheadline.weight(.semibold))
                 }
                 if let text = item.description { Text(text).font(.footnote).foregroundStyle(.secondary) }
-                if item.hidden && !item.earned && !reveal { Text("Hidden").font(.caption).foregroundStyle(.tertiary) }
+                if item.hidden && !item.earned && !reveal { Text("Hidden").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {

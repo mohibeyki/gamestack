@@ -6,6 +6,7 @@ struct LibraryView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
     @SceneStorage("librarySort") private var sortRaw = SortKey.manual.rawValue
+    @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 120
     @State private var searchPresented = false
     @State private var showingAdd = false
 
@@ -48,7 +49,7 @@ struct LibraryView: View {
     @ViewBuilder private var content: some View {
         let entries = self.entries
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120, maximum: 200), spacing: 14)], spacing: 20) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMinimum, maximum: max(200, tileMinimum)), spacing: 14)], spacing: 20) {
                 ForEach(entries) { entry in
                     GameTile(entry: entry, showStatus: columnId == nil)
                 }
@@ -152,6 +153,7 @@ struct GameTile: View {
     let showStatus: Bool
 
     @Environment(LibraryStore.self) private var library
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var dropTargeted = false
 
     private var card: Card { entry.card }
@@ -226,15 +228,18 @@ struct GameTile: View {
     }
 
     private var meta: some View {
-        HStack(spacing: 6) {
+        // At accessibility text sizes the two facts no longer fit side by side.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
+        return layout {
             if let progress = card.trophyProgress {
                 Label("\(progress)%", systemImage: "trophy").labelStyle(.titleAndIcon)
             } else {
                 Text(card.storeLabel)
             }
-            Spacer(minLength: 4)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
             Label(playtimeText, systemImage: "clock")
                 .foregroundStyle(card.hoursPlayed == 0 ? .orange : .secondary)
+                .layoutPriority(1) // "Unplayed" matters more than the store name next to it
         }
         .font(.caption)
         .foregroundStyle(.secondary)
