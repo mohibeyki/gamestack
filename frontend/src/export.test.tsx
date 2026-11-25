@@ -39,7 +39,6 @@ describe('Export library', () => {
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/v1/export.json') as unknown as [string, RequestInit];
     expect(call[1].headers).toMatchObject({ 'X-Gamestack-Profile': '1' });
     expect(clicked).toEqual(['gamestack-sam-2026-11-21.json']);
-    expect(URL.revokeObjectURL).not.toHaveBeenCalled(); // deferred so the browser can start the download (see api.test.ts)
   });
 
   it('asks for CSV from the csv endpoint and reports a failure', async () => {

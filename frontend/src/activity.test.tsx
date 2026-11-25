@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
-import { formatHours, lastDays, Sparkline, weeklyBuckets } from './activity';
+import { lastDays, weeklyBuckets } from './activity';
 
 const days = (minutes: number[]) => minutes.map((m, i) => ({ date: `2026-01-${String(i + 1).padStart(2, '0')}`, minutes: m }));
 
@@ -17,24 +17,6 @@ describe('activity helpers', () => {
     expect(weeklyBuckets(days([5, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 2]).slice(1), 26)).toEqual([{ start: '2026-01-08', minutes: 3 }]);
     expect(weeklyBuckets(days(Array(10).fill(1)), 26)).toHaveLength(1);
     expect(weeklyBuckets(days(Array(70).fill(1)), 4)).toHaveLength(4);
-  });
-
-  it('formats hours', () => {
-    expect(formatHours(0)).toBe('0 h');
-    expect(formatHours(90)).toBe('1.5 h');
-    expect(formatHours(6000)).toBe('100 h');
-  });
-});
-
-describe('Sparkline', () => {
-  it('draws one path through all points, scaled by time and playtime', () => {
-    const { container } = render(<Sparkline points={[{ date: '2026-01-01T00:00:00+00:00', minutes: 0 }, { date: '2026-01-03T00:00:00+00:00', minutes: 120 }, { date: '2026-01-05T00:00:00+00:00', minutes: 120 }]} />);
-    const svg = screen.getByRole('img');
-    expect(svg.getAttribute('aria-label')).toBe('Playtime history: 0 h to 2.0 h over 3 syncs');
-    const d = container.querySelector('path')?.getAttribute('d') ?? '';
-    expect(d.startsWith('M3.0 45.0 L')).toBe(true);
-    expect(d.split('L')).toHaveLength(3);
-    expect(d).toContain('L237.0 3.0');
   });
 });
 

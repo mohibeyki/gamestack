@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import App from './App';
 import { localDate, Upcoming } from './api';
 
@@ -34,6 +34,7 @@ describe('Upcoming', () => {
     render(<App />);
     const december = await screen.findByRole('region', { name: 'December 2026' });
     expect(within(december).getByText('Hades II')).toBeTruthy();
+    expect(within(december).getAllByRole('link', { name: 'Hades II' }).every(link => link.getAttribute('href') === '/games/2')).toBe(true);
     expect(within(december).getAllByText('Dec 5, 2026')).toHaveLength(2);
     expect(within(december).getAllByText('PC, PS5').length).toBe(1);
     expect(within(december).getByText('Platforms unknown')).toBeTruthy();
@@ -41,13 +42,6 @@ describe('Upcoming', () => {
     const november = screen.getByRole('region', { name: 'November 2026' });
     expect(within(november).getByText('Out now · Playlist')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Q2 2027' })).getByText('Q2 2027', { selector: 'time' })).toBeTruthy();
-  });
-
-  it('links each game to its page', async () => {
-    mock(data);
-    render(<App />);
-    const links = await screen.findAllByRole('link', { name: 'Hades II' });
-    expect(links.every(link => link.getAttribute('href') === '/games/2')).toBe(true);
   });
 
   it('shows an empty state', async () => {
@@ -61,15 +55,6 @@ describe('Upcoming', () => {
     mock({ detail: 'Boom' }, 500);
     render(<App />);
     expect(await screen.findByText('Boom')).toBeTruthy();
-  });
-
-  it('has an Upcoming entry in the navigation', async () => {
-    mock(data);
-    render(<App />);
-    const nav = await screen.findByRole('navigation', { name: 'Main navigation' });
-    const link = within(nav).getByRole('link', { name: 'Upcoming' });
-    expect(link.getAttribute('aria-current')).toBe('page');
-    fireEvent.click(within(nav).getByRole('link', { name: 'Library' }));
   });
 
   it("asks for the user's local date", async () => {

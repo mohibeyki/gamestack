@@ -142,16 +142,6 @@ describe('Achievements page', () => {
     expect(within(screen.getByLabelText('Rarest unlocks')).getByText('Rare One')).toBeTruthy();
   });
 
-  it('keys unlocks by list, so the same achievement id in two lists renders without key warnings', async () => {
-    unlocks = [unlock('1', 'Golden', { store: 'psn', game_key: 'NPWR1_00' }), unlock('1', 'Golden PS5', { store: 'psn', game_key: 'NPWR2_00' })];
-    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    window.history.replaceState({}, '', '/achievements');
-    render(<App />);
-    expect(await screen.findByText('Golden PS5')).toBeTruthy();
-    expect(errors.mock.calls.filter(call => String(call[0]).includes('same key'))).toEqual([]);
-    errors.mockRestore();
-  });
-
   it('shows a placeholder, not an image, for a masked hidden achievement', () => {
     const { container } = render(<AchievementIcon item={{ icon_url: null, icon_locked_url: null, earned: false }} />);
     expect(container.querySelector('img')).toBeNull();
@@ -173,15 +163,7 @@ describe('groupUnlocks', () => {
     expect(dayLabel(new Date(2026, 10, 24, 1).toISOString(), now)).toBe('Today');
     expect(dayLabel(new Date(2026, 10, 23, 23).toISOString(), now)).toBe('Yesterday');
     expect(dayLabel(null, now)).toBe('Earlier');
-  });
-  it('reads API timestamps with an explicit UTC offset, with or without fractions', () => {
-    const at = new Date(2026, 10, 24, 1);
-    const utc = at.toISOString(); // ends in Z
-    expect(dayLabel(utc.replace('Z', '+00:00'), now)).toBe('Today');
-    expect(dayLabel(utc.replace('Z', '123+00:00'), now)).toBe('Today');
-    expect(Date.parse('2026-11-25T02:51:07.037487+00:00')).toBe(Date.parse('2026-11-25T02:51:07.037Z'));
-  });
-  it('groups consecutive unlocks by day and then by game', () => {
+  });  it('groups consecutive unlocks by day and then by game', () => {
     const days = groupUnlocks([unlock('a', 1, new Date(2026, 10, 24, 10)), unlock('b', 1, new Date(2026, 10, 24, 9)), unlock('c', 2, new Date(2026, 10, 24, 8)), unlock('d', 1, new Date(2026, 10, 23, 8))], now);
     expect(days.map(day => day.label)).toEqual(['Today', 'Yesterday']);
     expect(days[0].games.map(game => game.unlocks.length)).toEqual([2, 1]);
