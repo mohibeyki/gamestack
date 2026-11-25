@@ -290,8 +290,18 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
 # automatic sync: any request for a profile refreshes stores whose last sync is older than AUTO_SYNC_HOURS
 
 AUTO_SYNC_CHECK_EVERY = 300  # seconds; how often one process looks at the database for a given profile
-_auto_sync_checked: dict[int, float] = {}
-_auto_sync_lock = threading.Lock()
+_auto_sync_checked: dict[int, float] = {}  # profile id -> when this process may look again (time.monotonic)
+_throttle_lock = threading.Lock()
+
+
+def _throttle(bucket: dict[int, float], profile_id: int, seconds: float) -> bool:
+    """True, and the next `seconds` are closed, when the profile's turn in this bucket has come; else False."""
+    now = time.monotonic()
+    with _throttle_lock:
+        if bucket.get(profile_id, 0) > now:
+            return False
+        bucket[profile_id] = now + seconds
+        return True
 
 
 def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
@@ -306,16 +316,6 @@ def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
     return [store.name for store in STORES if store.name in platforms]
 
 
-def _due_for_check(profile_id: int) -> bool:
-    now = time.monotonic()
-    with _auto_sync_lock:
-        last = _auto_sync_checked.get(profile_id)
-        if last is not None and now - last < AUTO_SYNC_CHECK_EVERY:
-            return False
-        _auto_sync_checked[profile_id] = now
-        return True
-
-
 def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> list[str]:
     """Queue a sync for each connected store whose last sync started more than AUTO_SYNC_HOURS ago.
 
@@ -323,7 +323,7 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
     Returns the platforms that were queued. Never raises: this must not break the request it rides on.
     """
     hours = get_settings().auto_sync_hours
-    if hours <= 0 or not _due_for_check(profile.id):
+    if hours <= 0 or not _throttle(_auto_sync_checked, profile.id, AUTO_SYNC_CHECK_EVERY):
         return []
     queued: list[str] = []
     try:
@@ -371,11 +371,8 @@ def _run_ttb_backfill(profile_id: int) -> None:
 def maybe_backfill_time_to_beat(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> bool:
     """Queue a bounded IGDB lookup of missing time to beat after a board load. The response itself reads only the
     local database; this runs afterwards, at most every TTB_BACKFILL_EVERY seconds per profile. Never raises."""
-    now = time.monotonic()
-    with _auto_sync_lock:
-        if _ttb_next.get(profile.id, 0) > now:
-            return False
-        _ttb_next[profile.id] = now + TTB_BACKFILL_EVERY
+    if not _throttle(_ttb_next, profile.id, TTB_BACKFILL_EVERY):
+        return False
     try:
         if not integration_status(db, profile.id)["igdb"]["configured"]:
             return False
