@@ -9,6 +9,7 @@ The web app and other clients use the same JSON API under `/api/v1`. There is no
 | `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`); these need no header. |
 | `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress) and `dlc`. |
 | `PATCH /cards/{id}/move`, `PATCH /cards/{id}`, `POST/PATCH/DELETE /columns...` | Move and edit cards, manage statuses. A move (`{"target_column_id", "before_card_id"?}`) returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. |
+| `POST /cards/move` | Move several cards to one status at once (see below). |
 | `GET /igdb/search?q=`, `POST /games` | Find an IGDB game and add it to the library. |
 | `GET /games/{igdb_id}` | One game: `game`, `igdb_data`, `card`, `stores`, `dlc`. |
 | `GET /activity?days=90` | Playtime gained per UTC day and per game (see Playtime history below). |
@@ -207,3 +208,21 @@ The profile's cards (any status) whose earliest known release date is today or l
 - `release_date` is the earliest date over IGDB's platforms and regions. `date_precision` is `"day"`, `"month"`, `"quarter"` or `"year"` as IGDB reports it; for the last two `release_date` is the date IGDB stores (usually the end of the period), so show `date_label` ("Nov 30, 2026", "Apr 2027", "Q2 2027", "2027") instead of formatting it.
 - Group `key` is `YYYY-MM` (day and month precision), `YYYY-Qn` or `YYYY`; a quarter or year group sorts after the exact months it spans. `released` is `release_date <= today`.
 - `platforms` are IGDB abbreviations (or names) from the stored game record; `status` is the name of the card's status.
+
+## Moving several cards
+
+### `POST /cards/move`
+
+```json
+{"card_ids": [12, 7, 31], "target_column_id": 3}
+```
+
+Appends the cards to the end of the target status in the order given (so `[12, 7, 31]` ends as 12, 7, 31), whatever statuses they came from; a card already in the target moves behind the others like the rest. The positions in the target and in every status the cards left are renumbered. It is all or nothing: if any card or the target is missing or belongs to another profile the answer is `404` and nothing moves. `card_ids` has 1 to 500 distinct ids (`422` when empty or too long, `400` when an id repeats).
+
+```json
+{"ok": true, "column_id": 3,
+ "previous": [{"card_id": 12, "column_id": 1, "position": 2048}, "... in the order given"],
+ "cards": ["... the moved cards in the order given, in the same shape as the cards in GET /board, with their new positions"]}
+```
+
+`previous` is each card's status and position before the move, for an Undo. There is no bulk undo call: put a card back with `PATCH /cards/{id}/move` (`target_column_id` its old status, `before_card_id` the card that followed it, or `null` for the end), last card of the original order first, so a moved neighbour is already back when it is used as `before_card_id`. The web app does this.
