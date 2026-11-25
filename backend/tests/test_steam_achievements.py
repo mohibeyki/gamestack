@@ -42,8 +42,12 @@ PRIVATE = reply(200, {"playerstats": {"error": "Profile is not public", "success
 def api(monkeypatch):
     """Maps app id to a response (or exception); records the app ids that were requested."""
     responses, calls = {}, []
+    responses["schema_calls"] = []
 
     def fake_get(url, params=None, **_):
+        if "GetSchemaForGame" in url or "GetGlobalAchievementPercentages" in url:
+            responses["schema_calls"].append(url.rsplit("/", 3)[-3])
+            return reply(200, {})
         assert "GetPlayerAchievements" in url
         calls.append(params["appid"])
         result = responses[params["appid"]]

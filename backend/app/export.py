@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, defer, joinedload
 
+from .achievements import export_by_item
 from .models import (
     BoardCard,
     BoardColumn,
@@ -73,7 +74,7 @@ def _game_fields(game: IGDBGame) -> dict[str, Any]:
     }
 
 
-def _steam_out(item: SteamLibraryItem) -> dict[str, Any]:
+def _steam_out(item: SteamLibraryItem, achievements: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "app_id": item.app_id,
         "title": item.source_title,
@@ -81,10 +82,11 @@ def _steam_out(item: SteamLibraryItem) -> dict[str, Any]:
         "last_played_at": _iso(item.last_played_at),
         "achievements_earned": item.achievements_earned,
         "achievements_total": item.achievements_total,
+        "achievements": achievements,
     }
 
 
-def _psn_out(item: PSNLibraryItem) -> dict[str, Any]:
+def _psn_out(item: PSNLibraryItem, trophies: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "title_id": item.title_id,
         "title": item.source_title,
@@ -94,6 +96,7 @@ def _psn_out(item: PSNLibraryItem) -> dict[str, Any]:
         "trophy_progress": item.trophy_progress,
         "platinum": bool(item.platinum),
         "ps_plus": bool(item.ps_plus),
+        "trophies": trophies,
     }
 
 
@@ -115,20 +118,21 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
         ),
         key=lambda c: (order.get(c.column_id, len(order)), c.position, c.id),
     )
+    detail = export_by_item(db, profile.id)
     steam: dict[int, list[dict[str, Any]]] = {}
     for s in db.scalars(
         select(SteamLibraryItem)
         .where(SteamLibraryItem.profile_id == profile.id, SteamLibraryItem.igdb_id.is_not(None))
         .order_by(SteamLibraryItem.app_id)
     ):
-        steam.setdefault(s.igdb_id, []).append(_steam_out(s))
+        steam.setdefault(s.igdb_id, []).append(_steam_out(s, detail.get(("steam", s.app_id), [])))
     psn: dict[int, list[dict[str, Any]]] = {}
     for p in db.scalars(
         select(PSNLibraryItem)
         .where(PSNLibraryItem.profile_id == profile.id, PSNLibraryItem.igdb_id.is_not(None))
         .order_by(PSNLibraryItem.title_id)
     ):
-        psn.setdefault(p.igdb_id, []).append(_psn_out(p))
+        psn.setdefault(p.igdb_id, []).append(_psn_out(p, detail.get(("psn", p.title_id), [])))
     gog: dict[int, list[dict[str, Any]]] = {}
     for g in db.scalars(
         select(GOGLibraryItem)

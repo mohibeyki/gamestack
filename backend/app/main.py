@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, defer, joinedload
 
+from . import achievements as achievement_data
 from . import gog, psn
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
@@ -112,7 +113,7 @@ _SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; "
         "img-src 'self' https://images.igdb.com https://image.api.playstation.com https://*.playstation.net "
-        "https://*.gog.com https://images.gog-statics.com data:; "
+        "https://*.gog.com https://images.gog-statics.com https://*.steamstatic.com https://*.akamaihd.net data:; "
         "style-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
@@ -640,6 +641,29 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db
     }
 
 
+@app.get("/api/v1/games/{igdb_id}/achievements")
+def get_game_achievements(
+    igdb_id: int,
+    reveal: bool = Query(False),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    """Achievements and trophies of one game, per store list. `reveal=1` unmasks hidden locked ones."""
+    if not db.get(IGDBGame, igdb_id):
+        raise HTTPException(404, "IGDB game not found")
+    return achievement_data.game_achievements(db, profile.id, igdb_id, reveal=reveal)
+
+
+@app.get("/api/v1/achievements/recent")
+def recent_achievements(
+    limit: int = Query(50, ge=1, le=achievement_data.MAX_RECENT),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    """The profile's latest unlocks across its library, newest first."""
+    return {"unlocks": achievement_data.recent_unlocks(db, profile.id, limit)}
+
+
 # ---------------------------------------------------------------------------------------------------
 # integrations (credentials are per profile; instance-wide ones from the environment are the fallback)
 
@@ -1145,6 +1169,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
         },
         # Only years that have a finish date: one mistyped year must not add thousands of empty bars.
         "finished_by_year": [{"year": year, "count": count} for year, count in sorted(by_year.items())],
+        "achievements": achievement_data.stats_summary(db, profile.id),
         "top_played": [
             {
                 "igdb_id": card.igdb_id,

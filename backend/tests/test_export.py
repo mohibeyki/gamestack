@@ -100,6 +100,7 @@ def test_json_export_content_and_download_headers(client, session_factory):
             "last_played_at": None,
             "achievements_earned": 3,
             "achievements_total": 10,
+            "achievements": [],
         }
     ]
     assert alpha["playstation"][0] | {"x": 0} == {
@@ -111,6 +112,7 @@ def test_json_export_content_and_download_headers(client, session_factory):
         "trophy_progress": 40,
         "platinum": True,
         "ps_plus": True,
+        "trophies": [],
         "x": 0,
     }
     assert [d["igdb_id"] for d in alpha["dlc"]] == [50]

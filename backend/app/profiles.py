@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from .board import seed_profile_board
 from .database import get_db
 from .models import (
+    Achievement,
     BoardCard,
     BoardColumn,
     GOGLibraryItem,
@@ -106,6 +107,7 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db)):
     if not profile:
         raise HTTPException(404, "Profile not found")
     for model in (
+        Achievement,
         BoardCard,
         BoardColumn,
         SteamLibraryItem,

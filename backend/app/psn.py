@@ -14,12 +14,13 @@ import time
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from .achievements import delete_item, replace_achievements
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .igdb import (
@@ -633,6 +634,109 @@ def listed_unmatched() -> Any:
     )
 
 
+# Trophies of one list: its definitions, and the account's earned state. At most this many lists per sync
+# (two requests each); the rest follow on later syncs, most recently played first.
+ACHIEVEMENT_LIST_LIMIT = 150
+TROPHY_TYPES = {"bronze", "silver", "gold", "platinum"}
+
+
+def trophy_service(platform: Any) -> str:
+    """npServiceName: PS5 lists use trophy2, PS3/PS4/Vita use trophy."""
+    return "trophy2" if "PS5" in str(platform or "").upper() else "trophy"
+
+
+def trophy_marker(title: dict[str, Any]) -> str:
+    """Changes whenever Sony reports different progress for a trophy list, so unchanged lists are not fetched."""
+    earned = title.get("earnedTrophies") if isinstance(title.get("earnedTrophies"), dict) else {}
+    counts = ",".join(f"{kind}={earned.get(kind) or 0}" for kind in ("platinum", "gold", "silver", "bronze"))
+    return f"{title.get('progress') or 0}|{counts}|{title.get('lastUpdatedDateTime') or ''}"
+
+
+def _rate(value: Any) -> float | None:
+    try:
+        return round(float(value), 1)
+    except (TypeError, ValueError):
+        return None
+
+
+def fetch_trophy_list(token: str, np_id: str, service: str) -> list[dict[str, Any]]:
+    """Every trophy of one list with the account's earned state, as achievement dicts. Raises PSNError."""
+    base = f"{get_settings().psn_api_url}/api/trophy/v1"
+    path = f"npCommunicationIds/{quote(np_id, safe='')}/trophyGroups/all/trophies"
+    params = {"npServiceName": service}
+    defined = _get_json(f"{base}/{path}", token, params, "trophy details")
+    mine = _get_json(f"{base}/users/me/{path}", token, params, "earned trophies")
+    listed = defined.get("trophies") if isinstance(defined, dict) else None
+    if not isinstance(listed, list):
+        raise PSNError("PlayStation returned no trophy details")
+    earned = {
+        t.get("trophyId"): t
+        for t in (mine.get("trophies") if isinstance(mine, dict) else None) or []
+        if isinstance(t, dict)
+    }
+    out = []
+    for trophy in listed:
+        if not isinstance(trophy, dict) or trophy.get("trophyId") is None:
+            continue
+        state = earned.get(trophy["trophyId"], {})
+        kind = str(trophy.get("trophyType") or "").lower()
+        out.append(
+            {
+                "achievement_id": str(trophy["trophyId"]),
+                "name": trophy.get("trophyName"),
+                "description": trophy.get("trophyDetail"),
+                "icon_url": trophy.get("trophyIconUrl"),
+                "hidden": bool(trophy.get("trophyHidden")),
+                "earned": bool(state.get("earned")),
+                "earned_at": _parse_time(state.get("earnedDateTime")),
+                "rarity": _rate(trophy.get("trophyEarnedRate", state.get("trophyEarnedRate"))),
+                "trophy_type": kind if kind in TROPHY_TYPES else None,
+                "group_id": str(trophy.get("trophyGroupId") or "default")[:20],
+            }
+        )
+    return out
+
+
+def _sync_trophy_details(
+    db: Session, profile_id: int, token: str, merged: dict[str, dict[str, Any]], counts: dict[str, Any], beat
+) -> str | None:
+    """Fetch the trophies of lists whose progress changed since they were last read.
+
+    Returns why the rest was skipped, else None. Never raises: a list that fails is simply tried again by
+    the next sync, and three failures in a row (or an expired sign-in) end the pass.
+    """
+    todo: list[tuple[str, str, dict[str, Any], str]] = []
+    for key, entry in merged.items():
+        row = db.get(PSNLibraryItem, (profile_id, key))
+        known = (row.raw_data or {}).get("trophy_markers") or {} if row else {}
+        for title in entry["trophies"]:
+            np_id = str(title.get("npCommunicationId") or "").strip()
+            if np_id and known.get(np_id) != trophy_marker(title):
+                todo.append((key, np_id, title, trophy_marker(title)))
+    todo.sort(key=lambda t: str(t[2].get("lastUpdatedDateTime") or ""), reverse=True)
+    failures = 0
+    for key, np_id, title, marker in todo[:ACHIEVEMENT_LIST_LIMIT]:
+        beat()
+        try:
+            items = fetch_trophy_list(token, np_id, trophy_service(title.get("trophyTitlePlatform")))
+        except PSNError as exc:
+            counts["achievements_failed"] += 1
+            logger.warning("PSN trophies for %s skipped: %s", np_id, exc)
+            failures += 1
+            if str(exc) == EXPIRED or failures >= 3:
+                db.commit()
+                return str(exc)
+            continue
+        failures = 0
+        replace_achievements(db, profile_id, "psn", key, np_id, items)
+        row = db.get(PSNLibraryItem, (profile_id, key))
+        raw = dict(row.raw_data or {})
+        row.raw_data = {**raw, "trophy_markers": {**(raw.get("trophy_markers") or {}), np_id: marker}}
+        counts["achievements_checked"] += 1
+        db.commit()
+    return None
+
+
 def attach_trophies(
     merged: dict[str, dict[str, Any]], trophy_titles: list[dict[str, Any]], links: dict[str, list[str]]
 ) -> int:
@@ -920,6 +1024,8 @@ def run_sync(db: Session, run_id: int) -> None:
         "unmatched": 0,
         "ps_plus_unplayed": 0,
         "removed": 0,
+        "achievements_checked": 0,
+        "achievements_failed": 0,
     }
     skipped: list[dict[str, str]] = []
     try:
@@ -976,6 +1082,11 @@ def run_sync(db: Session, run_id: int) -> None:
         counts["psn_items"] = len(merged)
         db.commit()
 
+        if "trophies" not in failed:
+            reason = _sync_trophy_details(db, profile_id, token, merged, counts, beat)
+            if reason:
+                skipped.append({"source": "trophy details", "error": reason})
+
         rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
         current = [row for row in rows if row.title_id in merged]
         counts["already_matched"] = sum(1 for row in current if row.igdb_id is not None)
@@ -985,6 +1096,7 @@ def run_sync(db: Session, run_id: int) -> None:
         # failed this time stays. A verified IGDB game/card always survives.
         for row in rows:
             if row.title_id not in merged and not (_sources_of(row) & failed):
+                delete_item(db, profile_id, "psn", row.title_id)
                 db.delete(row)
                 counts["removed"] += 1
         db.commit()

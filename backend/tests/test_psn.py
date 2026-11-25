@@ -66,6 +66,9 @@ class FakePSN:
         self.trophies: list[dict] = []
         self.trophy_status = 200
         self.links: dict[str, list[str]] = {}
+        # npCommunicationId -> (trophy definitions, the account's earned state); unknown lists are empty.
+        self.trophy_lists: dict[str, tuple[list[dict], list[dict]]] = {}
+        self.trophy_list_status = 200
         self.statuses: list[int] = []  # forced statuses for the next gamelist calls (rate-limit tests)
 
     def __call__(self, method, url, **kw):
@@ -98,6 +101,13 @@ class FakePSN:
             start, size = variables["start"], variables["size"]
             page = self.purchased[start : start + size]
             return httpx.Response(200, json={"data": {"purchasedTitlesRetrieve": {"games": page}}}, request=req)
+        if "/npCommunicationIds/" in url:
+            if self.trophy_list_status != 200:
+                return httpx.Response(self.trophy_list_status, request=req)
+            np_id = url.split("/npCommunicationIds/")[1].split("/")[0]
+            defined, earned = self.trophy_lists.get(np_id, ([], []))
+            assert kw["params"]["npServiceName"] in ("trophy", "trophy2")
+            return httpx.Response(200, json={"trophies": earned if "/users/me/" in url else defined}, request=req)
         if url.endswith("/titles/trophyTitles"):
             ids = kw["params"]["npTitleIds"].split(",")
             assert len(ids) <= psn.LINK_BATCH

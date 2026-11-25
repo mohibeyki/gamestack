@@ -3,13 +3,14 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from .achievements import aware, delete_item, replace_achievements
 from .board import ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .igdb import (
@@ -22,7 +23,7 @@ from .igdb import (
     upsert_igdb_games,
 )
 from .integrations import credentials_for
-from .models import IGDBGame, SteamLibraryItem, SyncRun, utcnow
+from .models import IGDBGame, SteamAppSchema, SteamLibraryItem, SyncRun, utcnow
 from .runs import claim_run, heartbeat
 
 logger = logging.getLogger(__name__)
@@ -53,8 +54,8 @@ NO_STATS = "no stats"
 PRIVATE_HINTS = ("not public", "private")
 
 
-def fetch_achievements(creds: dict[str, str], app_id: str) -> tuple[int, int, datetime | None] | None:
-    """(earned, total, last unlock) for one game, or None when it has no achievements.
+def fetch_player_achievements(creds: dict[str, str], app_id: str) -> list[dict[str, Any]] | None:
+    """The player's achievements for one game ({apiname, achieved, unlocktime, ...}), or None when it has none.
 
     Raises SteamError when Steam refuses (private data, rate limit, network, bad response).
     """
@@ -81,10 +82,133 @@ def fetch_achievements(creds: dict[str, str], app_id: str) -> tuple[int, int, da
     achievements = stats.get("achievements")
     if not isinstance(achievements, list) or not achievements:
         return None
+    return [item for item in achievements if isinstance(item, dict) and item.get("apiname")]
+
+
+def summarize_achievements(achievements: list[dict[str, Any]] | None) -> tuple[int, int, datetime | None] | None:
+    """(earned, total, last unlock) of a player's achievement list, or None when there are none."""
+    if not achievements:
+        return None
     unlocked = [item.get("unlocktime") for item in achievements if item.get("achieved") == 1]
     times = [int(t) for t in unlocked if isinstance(t, int) and t > 0]
     last = datetime.fromtimestamp(max(times), timezone.utc) if times else None
     return sum(1 for item in achievements if item.get("achieved") == 1), len(achievements), last
+
+
+def fetch_achievements(creds: dict[str, str], app_id: str) -> tuple[int, int, datetime | None] | None:
+    """(earned, total, last unlock) for one game, or None when it has no achievements."""
+    return summarize_achievements(fetch_player_achievements(creds, app_id))
+
+
+# Definitions (names, descriptions, icons, global percentages) are the same for everyone, so they are cached
+# per app and shared by all profiles; they only change when a developer updates the game.
+SCHEMA_TTL = timedelta(days=30)
+# Apps whose definitions are fetched per sync (two requests each); the rest keep to the next sync.
+SCHEMA_CALL_LIMIT = 300
+
+
+def fetch_schema(creds: dict[str, str], app_id: str) -> list[dict[str, Any]]:
+    """The app's achievement definitions with global unlock percentages. Raises SteamError.
+
+    GetSchemaForGame needs the key; the percentages are public and optional (a failure leaves rarity empty).
+    """
+    body = _steam_get(
+        "ISteamUserStats/GetSchemaForGame/v2/", {"key": creds["api_key"], "appid": app_id, "l": "english"}
+    )
+    stats = (body.get("game") or {}).get("availableGameStats") or {}
+    definitions = stats.get("achievements") if isinstance(stats, dict) else None
+    if not isinstance(definitions, list):
+        definitions = []
+    percents: dict[str, float] = {}
+    try:
+        reply = _steam_get(
+            "ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", {"gameid": app_id, "format": "json"}
+        )
+        for item in (reply.get("achievementpercentages") or {}).get("achievements") or []:
+            try:
+                percents[str(item["name"])] = round(float(item["percent"]), 1)
+            except (KeyError, TypeError, ValueError):
+                continue
+    except SteamError as exc:
+        logger.warning("Steam global achievement percentages for app %s skipped: %s", app_id, exc)
+    return [
+        {
+            "api_name": str(item["name"]),
+            "name": str(item.get("displayName") or item["name"]),
+            "description": str(item.get("description") or "") or None,
+            "icon_url": item.get("icon") or None,
+            "icon_locked_url": item.get("icongray") or None,
+            "hidden": bool(item.get("hidden")),
+            "percent": percents.get(str(item["name"])),
+        }
+        for item in definitions
+        if isinstance(item, dict) and item.get("name")
+    ]
+
+
+class _SchemaBudget:
+    """Bounds schema requests per sync and stops asking once Steam keeps failing."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.failures = 0  # consecutive
+
+    @property
+    def open(self) -> bool:
+        return self.calls < SCHEMA_CALL_LIMIT and self.failures < 3
+
+
+def _store_details(
+    db: Session,
+    profile_id: int,
+    creds: dict[str, str],
+    row: SteamLibraryItem,
+    player: list[dict[str, Any]],
+    budget: _SchemaBudget,
+    counts: dict[str, int],
+) -> bool:
+    """Write the per-achievement rows of one game. False when the definitions are missing and could not be fetched."""
+    cached = db.get(SteamAppSchema, row.app_id)
+    fetched_at = aware(cached.fetched_at) if cached else None
+    if (cached is None or fetched_at is None or utcnow() - fetched_at > SCHEMA_TTL) and budget.open:
+        budget.calls += 1
+        try:
+            definitions = fetch_schema(creds, row.app_id)
+        except SteamError as exc:
+            budget.failures += 1
+            counts["achievement_details_failed"] += 1
+            logger.warning("Steam achievement definitions for app %s skipped: %s", row.app_id, exc)
+        else:
+            budget.failures = 0
+            if cached is None:
+                cached = SteamAppSchema(app_id=row.app_id)
+                db.add(cached)
+            cached.achievements, cached.fetched_at = definitions, utcnow()
+    if cached is None:
+        return False
+    by_name = {item["api_name"]: item for item in cached.achievements or []}
+    items = []
+    for entry in player:
+        definition = by_name.get(str(entry["apiname"]), {})
+        unlocked = entry.get("achieved") == 1
+        stamp = entry.get("unlocktime")
+        items.append(
+            {
+                "achievement_id": entry["apiname"],
+                "name": definition.get("name") or entry.get("name") or entry["apiname"],
+                "description": definition.get("description") or entry.get("description"),
+                "icon_url": definition.get("icon_url"),
+                "icon_locked_url": definition.get("icon_locked_url"),
+                "hidden": definition.get("hidden", False),
+                "earned": unlocked,
+                "earned_at": datetime.fromtimestamp(stamp, timezone.utc)
+                if unlocked and isinstance(stamp, int) and stamp > 0
+                else None,
+                "rarity": definition.get("percent"),
+            }
+        )
+    replace_achievements(db, profile_id, "steam", row.app_id, row.app_id, items)
+    return True
 
 
 def _sync_achievements(
@@ -116,6 +240,7 @@ def _sync_achievements(
         .order_by(SteamLibraryItem.last_played_at.desc().nulls_last(), SteamLibraryItem.app_id)
         .limit(ACHIEVEMENT_CALL_LIMIT)
     ).all()
+    budget = _SchemaBudget()
     streak: list[tuple[SteamLibraryItem, int | None]] = []  # consecutive failures, with the marker to restore
     private: list[tuple[SteamLibraryItem, int | None]] = []
 
@@ -129,7 +254,7 @@ def _sync_achievements(
         beat()
         previous = row.achievements_playtime
         try:
-            found = fetch_achievements(creds, row.app_id)
+            player = fetch_player_achievements(creds, row.app_id)
         except SteamError as exc:
             counts["achievements_failed"] += 1
             logger.warning("Steam achievements for app %s skipped: %s", row.app_id, exc)
@@ -144,8 +269,18 @@ def _sync_achievements(
                 return give_up(str(exc))
             continue
         streak.clear()
-        row.achievements_earned, row.achievements_total, row.last_achievement_at = found or (None, None, None)
-        row.achievements_playtime = row.playtime_forever
+        row.achievements_earned, row.achievements_total, row.last_achievement_at = summarize_achievements(player) or (
+            None,
+            None,
+            None,
+        )
+        if player:
+            detailed = _store_details(db, profile_id, creds, row, player, budget, counts)
+        else:
+            delete_item(db, profile_id, "steam", row.app_id)
+            detailed = True
+        # Without the definitions the game is looked at again by the next sync instead of waiting for playtime.
+        row.achievements_playtime = row.playtime_forever if detailed else previous
         counts["achievements_checked"] += 1
         db.commit()
     db.commit()
@@ -288,6 +423,7 @@ def run_sync(db: Session, run_id: int) -> None:
         "removed": 0,
         "achievements_checked": 0,
         "achievements_failed": 0,
+        "achievement_details_failed": 0,
     }
     skipped: list[dict[str, str]] = []
     try:
@@ -304,6 +440,10 @@ def run_sync(db: Session, run_id: int) -> None:
         reason = _sync_achievements(db, profile_id, creds, counts, beat)
         if reason:
             skipped.append({"source": "achievements", "error": reason})
+        elif counts["achievement_details_failed"]:
+            skipped.append(
+                {"source": "achievement details", "error": "Steam did not return some achievement names and icons"}
+            )
 
         existing_rows = {
             row.app_id: row
@@ -355,6 +495,7 @@ def run_sync(db: Session, run_id: int) -> None:
         # Remove only items absent from a complete response. A verified IGDB game/card survives.
         for app_id, row in existing_rows.items():
             if app_id not in current:
+                delete_item(db, profile_id, "steam", app_id)
                 db.delete(row)
                 counts["removed"] += 1
         db.commit()

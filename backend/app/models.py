@@ -166,6 +166,52 @@ class GOGLibraryItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class SteamAppSchema(Base):
+    """Steam's achievement definitions for one app, shared by every profile (names, icons and global
+    percentages are the same for everyone). `achievements` is a list of {api_name, name, description,
+    icon_url, icon_locked_url, hidden, percent}; an app without achievements caches an empty list."""
+
+    __tablename__ = "steam_app_schemas"
+
+    app_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    achievements: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Achievement(Base):
+    """One achievement (Steam) or trophy (PlayStation) of a profile's store item, with the profile's earned state.
+
+    `item_key` is the store item (Steam app id, PlayStation title id); `game_key` identifies the list of
+    achievements itself (the Steam app id, or a PlayStation trophy list id such as NPWR12345_00, of which a
+    merged PS4/PS5 item can have several). There is no foreign key to the item tables because they differ per store;
+    syncs and profile deletion remove the rows instead.
+    """
+
+    __tablename__ = "achievements"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "store", "game_key", "achievement_id", name="uq_achievement"),
+        Index("ix_achievements_item", "profile_id", "store", "item_key"),
+        Index("ix_achievements_earned", "profile_id", "earned_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
+    store: Mapped[str] = mapped_column(String(10))  # "steam" or "psn"
+    item_key: Mapped[str] = mapped_column(String(64))
+    game_key: Mapped[str] = mapped_column(String(64))
+    achievement_id: Mapped[str] = mapped_column(String(128))  # Steam api name, or the PlayStation trophy id
+    name: Mapped[str] = mapped_column(String(500))
+    description: Mapped[str | None] = mapped_column(Text)
+    icon_url: Mapped[str | None] = mapped_column(String(1000))
+    icon_locked_url: Mapped[str | None] = mapped_column(String(1000))
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    earned: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    earned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rarity: Mapped[float | None] = mapped_column(Float)  # percent of players who earned it, 0-100
+    trophy_type: Mapped[str | None] = mapped_column(String(10))  # PlayStation: bronze, silver, gold, platinum
+    group_id: Mapped[str | None] = mapped_column(String(20))  # PlayStation trophy group ("default" or a DLC pack)
+
+
 class SyncRun(Base):
     __tablename__ = "sync_runs"
 
