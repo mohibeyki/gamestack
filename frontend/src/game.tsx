@@ -5,7 +5,7 @@ import { api, Card, Column, GameSummary, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
 import { coverUrl, errorText } from './format';
-import { hoursPlayed } from './library';
+import { hoursPlayed } from './cards';
 import { Modal } from './modal';
 
 export function Cover({ game, small = false }: { game: GameSummary; small?: boolean }) {

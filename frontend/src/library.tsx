@@ -1,13 +1,16 @@
-import { CSSProperties, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import { ArrowDown, ArrowUp, Check, CheckSquare, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
+import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api, ApiError, Board, BulkPrevious, Card, Column, IntegrationStatuses } from './api';
+import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
+import { Entry, FILTERS, FilterKey, gogReconnectNotice, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
+import { errorText, STORE_NAME } from './format';
 import { AddGameModal, GameDetail } from './game';
-import { Modal } from './modal';
-import { beatHours, isShort, SHORT_HOURS, timeToBeatText } from './timetobeat';
+import { PickModal } from './library/PickModal';
+import { GridSkeleton, RecentStrip } from './library/RecentStrip';
+import { StatusManager } from './library/StatusManager';
+import { Tile } from './library/Tile';
 import './library.css';
-import { coverUrl, errorText, STORE_NAME, daysUntil } from './format';
 
 const ALL = 'all';
 const PAGE_SIZE = 60;
@@ -15,249 +18,11 @@ const PAGE_SIZE = 60;
 const BULK_BATCH = 500;
 const SYNC_POLL_MS = 4000;
 
-type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating' | 'beat';
-type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'platinum' | 'rated' | 'dlc';
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: 'manual', label: 'My order' },
-  { key: 'title', label: 'Title A–Z' },
-  { key: 'played', label: 'Most played' },
-  { key: 'recent', label: 'Recently played' },
-  { key: 'release', label: 'Newest release' },
-  { key: 'rating', label: 'My rating' },
-  { key: 'beat', label: 'Shortest to beat' },
-];
-const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[] = [
-  { key: 'short', label: `Short (< ${SHORT_HOURS} h)`, test: card => isShort(card.game) }, // unknown time to beat is not short
-  { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 }, // unknown playtime is not unplayed
-  { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
-  { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
-  { key: 'gog', label: 'GOG', test: card => card.stores.some(store => store.platform === 'GOG') },
-  { key: 'platinum', label: 'Platinum / 100%', test: card => isCompleted(card) },
-  { key: 'rated', label: 'Rated', test: card => card.user_rating != null },
-  { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
-];
-
-type Entry = { card: Card; column: Column };
-const REAUTH_DAYS = 7;
-
-function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
-// Every trophy or achievement earned, as the server computes it for each store (a PlayStation platinum or 100%, every Steam achievement).
-function isCompleted(card: Card): boolean { return card.stores.some(store => store.perfect); }
-function trophyProgress(card: Card): number | null {
-  const values = card.stores.map(store => store.trophy_progress).filter((value): value is number => value != null);
-  return values.length ? Math.max(...values) : null;
-}
-// The IGDB cover when there is one, else a store's artwork (PlayStation or GOG; used as is: it is not an IGDB thumbnail URL).
-function coverOf(card: Card): string | undefined {
-  return coverUrl(card.game.cover_url) ?? card.stores.find(store => store.image_url)?.image_url ?? undefined;
-}
-
-// Why the PlayStation sign-in needs attention, or null when it is fine (or was never connected).
-export function reconnectNotice(psn: IntegrationStatuses['psn'] | undefined, now = Date.now()): string | null {
-  if (!psn) return null;
-  if (psn.needs_reconnect) return 'Your PlayStation sign-in has expired.';
-  if (!psn.configured || !psn.expires_at) return null;
-  const days = daysUntil(psn.expires_at, now);
-  if (days == null || days > REAUTH_DAYS) return null;
-  return days <= 0 ? 'Your PlayStation sign-in has expired.' : `Your PlayStation sign-in expires in ${days} day${days === 1 ? '' : 's'}.`;
-}
-
-// Why the GOG sign-in needs attention. GOG sign-ins have no known expiry, so only a rejected refresh counts.
-export function gogReconnectNotice(gog: { needs_reconnect?: boolean } | undefined): string | null {
-  return gog?.needs_reconnect ? 'Your GOG sign-in has expired.' : null;
-}
-
-export function storeLabel(card: Card): string {
-  const has = (platform: string) => card.stores.some(store => store.platform === platform);
-  const names = [has('Steam') && 'Steam', has('PlayStation') && 'PlayStation', has('GOG') && 'GOG'].filter((name): name is string => !!name);
-  if (names.length > 1) return names.map(name => name === 'PlayStation' ? 'PS' : name).join(' + ');
-  return names[0] ?? (card.stores.length > 0 ? 'Store' : 'Library');
-}
-
-// Hours across stores, or null when no store reports playtime (GOG never does; a trophy-only PlayStation title may not):
-// that is unknown, not "unplayed".
-export function hoursPlayed(card: Card): number | null {
-  const known = card.stores.map(item => item.playtime_forever).filter((minutes): minutes is number => minutes != null);
-  return known.length ? known.reduce((sum, minutes) => sum + minutes, 0) / 60 : null;
-}
-function lastPlayed(card: Card): number {
-  return Math.max(0, ...card.stores.map(item => (item.last_played_at ? Date.parse(item.last_played_at) || 0 : 0)));
-}
-function formatHours(hours: number): string {
-  return hours === 0 ? '' : hours < 10 ? `${hours.toFixed(1)}h` : `${Math.round(hours)}h`;
-}
-// "Steam", "Steam and GOG", "Steam, PlayStation and GOG".
-export function joinList(items: string[]): string {
-  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
-}
-function hueOf(text: string): number {
-  let hash = 0;
-  for (const char of text) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return hash % 360;
-}
-function sortEntries(entries: Entry[], sort: SortKey): Entry[] {
-  const by: Record<SortKey, (a: Entry, b: Entry) => number> = {
-    manual: () => 0,
-    title: (a, b) => a.card.game.name.localeCompare(b.card.game.name),
-    played: (a, b) => (hoursPlayed(b.card) ?? -1) - (hoursPlayed(a.card) ?? -1), // unknown playtime last
-    recent: (a, b) => lastPlayed(b.card) - lastPlayed(a.card),
-    release: (a, b) => (b.card.game.release_date ?? '').localeCompare(a.card.game.release_date ?? ''),
-    rating: (a, b) => (b.card.user_rating ?? -1) - (a.card.user_rating ?? -1),
-    beat: (a, b) => (beatHours(a.card.game) ?? Infinity) - (beatHours(b.card.game) ?? Infinity) || a.card.game.name.localeCompare(b.card.game.name), // unknown last
-  };
-  return sort === 'manual' ? entries : [...entries].sort(by[sort]);
-}
-// Games worth suggesting for "what should I play next": the Playlist, else Owned, without the ones already done.
-export function pickCandidates(columns: Column[]): Card[] {
-  const named = (name: string) => columns.find(column => column.name.trim().toLowerCase() === name);
-  const pool = named('playlist')?.cards.length ? named('playlist')!.cards : named('owned')?.cards ?? [];
-  return pool.filter(card => !isCompleted(card));
-}
-// Games played most recently first, for the "Continue playing" strip.
-export function recentlyPlayed(entries: Entry[], limit = 8): Entry[] {
-  return entries.filter(entry => lastPlayed(entry.card) > 0).sort((a, b) => lastPlayed(b.card) - lastPlayed(a.card)).slice(0, limit);
-}
-function remembered(key: string): string | null {
-  try { return window.localStorage.getItem(`gamestack.${key}`); } catch { return null; }
-}
-function remember(key: string, value: string): void {
-  try { window.localStorage.setItem(`gamestack.${key}`, value); } catch { /* storage blocked */ }
-}
-
-function Tile({ entry, showStatus, compact, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove }: {
-  entry: Entry; showStatus: boolean; compact: boolean; menuOpen: boolean; columns: Column[]; selecting: boolean; selected: boolean;
-  onOpen: (event: MouseEvent) => void; onToggleMenu: () => void; onMove: (column: Column) => void;
-}) {
-  const { card, column } = entry;
-  const { listeners, setNodeRef, isDragging } = useDraggable({ id: `card-${card.id}`, disabled: selecting });
-  const hours = hoursPlayed(card);
-  const cover = coverOf(card);
-  const platinum = psnStores(card).some(store => store.platinum);
-  const perfect = !platinum && isCompleted(card);
-  const psPlus = psnStores(card).some(store => store.ps_plus);
-  const trophies = trophyProgress(card);
-  const hue = hueOf(card.game.name);
-  const year = card.game.release_date?.slice(0, 4);
-  const beat = timeToBeatText(card.game);
-  return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''} ${selected ? 'is-selected' : ''}`}>
-    <div className="tile-art" style={{ '--hue': hue } as CSSProperties}>
-      <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
-        {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
-      </button>
-      {(platinum || perfect || psPlus) && <span className="tile-badges">
-        {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">Platinum</span></span>}
-        {perfect && <span className="tile-badge is-platinum" title="Every trophy or achievement earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">100%</span></span>}
-        {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
-      </span>}
-      {showStatus && <span className="tile-status">{column.name}</span>}
-      {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}><Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
-      {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
-      {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" />Move</button>}
-      {menuOpen && !selecting && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>
-        {columns.map(target => <button key={target.id} role="menuitemradio" aria-checked={target.id === column.id} disabled={target.id === column.id} onClick={() => onMove(target)}>{target.name}{target.id === column.id && <Check size={14} aria-hidden="true" />}</button>)}
-      </div>}
-    </div>
-    <div className="tile-body">
-      <div className="tile-name" title={card.game.name}>{card.game.name}</div>
-      {!compact && <div className="tile-meta">
-        <span>{trophies != null ? <><Trophy size={11} aria-label="Trophy progress" />{trophies}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>
-        <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours == null ? '—' : hours > 0 ? `${formatHours(hours)} played` : 'Unplayed'}</span>
-      </div>}
-      {!compact && beat && <div className="tile-beat" title="IGDB time to beat">{beat}</div>}
-      {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}
-    </div>
-  </article>;
-}
-
-export function PickModal({ candidates, source, onClose, onOpen }: { candidates: Card[]; source: string; onClose: () => void; onOpen: (card: Card) => void }) {
-  const [shortOnly, setShortOnly] = useState(false);
-  const pool = useMemo(() => shortOnly ? candidates.filter(card => isShort(card.game)) : candidates, [candidates, shortOnly]);
-  const draw = useCallback((avoid?: number) => {
-    const others = pool.length > 1 ? pool.filter(card => card.id !== avoid) : pool;
-    return others[Math.floor(Math.random() * others.length)] as Card | undefined;
-  }, [pool]);
-  const [card, setCard] = useState<Card | undefined>(() => draw());
-  useEffect(() => { setCard(current => (current && pool.find(c => c.id === current.id)) ?? draw()); }, [pool, draw]);
-  const hours = card ? hoursPlayed(card) : null;
-  const cover = card ? coverOf(card) : undefined;
-  return <Modal label="What should I play next?" className="pick-modal" onClose={onClose}>
-    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
-    <div className="eyebrow">FROM YOUR {source.toUpperCase()}</div><h2>How about…</h2>
-    <label className="pick-short switch-row"><input type="checkbox" checked={shortOnly} onChange={event => setShortOnly(event.target.checked)} /> Short games only (under {SHORT_HOURS} h)</label>
-    {card ? <div className="pick-card">
-      {cover ? <img className="cover" src={cover} alt="" /> : <div className="cover cover-placeholder"><Gamepad2 /></div>}
-      <div><strong>{card.game.name}</strong><span>{[card.game.release_date?.slice(0, 4), storeLabel(card), hours ? `${formatHours(hours)} played` : hours === 0 ? 'Unplayed' : ''].filter(Boolean).join(' · ')}{timeToBeatText(card.game) && <small className="pick-beat">Time to beat: {timeToBeatText(card.game)}</small>}</span></div>
-    </div> : <p className="muted pick-empty">No short games here yet. Time to beat comes from IGDB and fills in over time.</p>}
-    <div className="modal-actions">
-      <button className="button button-secondary" onClick={() => card && setCard(draw(card.id))} disabled={pool.length < 2}><Dices size={15} /> Another</button>
-      <button className="button button-primary" disabled={!card} onClick={() => card && onOpen(card)}>Open game</button>
-    </div>
-  </Modal>;
-}
-
-function RecentStrip({ entries, onOpen }: { entries: Entry[]; onOpen: (card: Card) => void }) {
-  if (entries.length === 0) return null;
-  return <section className="recent-strip" aria-label="Continue playing">
-    <h2>Continue playing</h2>
-    <div className="recent-row">{entries.map(({ card }) => {
-      const cover = coverOf(card);
-      const hours = hoursPlayed(card);
-      return <button key={card.id} className="recent-item" onClick={() => onOpen(card)} title={card.game.name}>
-        {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="recent-fallback"><Gamepad2 size={16} aria-hidden="true" /></span>}
-        <span><b>{card.game.name}</b><small>{hours ? `${formatHours(hours)} played` : 'Recently played'}</small></span>
-      </button>;
-    })}</div>
-  </section>;
-}
-
-function GridSkeleton() {
-  return <div className="tile-grid" aria-hidden="true">{Array.from({ length: 12 }, (_, index) => <div className="tile" key={index}><div className="tile-art skeleton" /><div className="skeleton skeleton-line" /></div>)}</div>;
-}
-
 function StatusTab({ id, label, count, active, onSelect }: { id: string; label: string; count: number; active: boolean; onSelect: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `tab-${id}`, disabled: id === ALL });
   return <button ref={setNodeRef} role="tab" aria-selected={active} className={`tab ${active ? 'on' : ''} ${isOver ? 'drop' : ''}`} onClick={onSelect}>{label}<b>{count}</b></button>;
 }
 
-function StatusManager({ columns, onClose, onChanged, onError }: { columns: Column[]; onClose: () => void; onChanged: () => Promise<void>; onError: (message: string) => void }) {
-  const [editing, setEditing] = useState<number | 'new' | null>(null);
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const sorted = [...columns].sort((a, b) => a.position - b.position);
-  async function run(action: () => Promise<unknown>) {
-    setBusy(true);
-    try { await action(); await onChanged(); setEditing(null); }
-    catch (e) { onError(errorText(e, 'Could not update statuses')); }
-    finally { setBusy(false); }
-  }
-  async function swap(index: number, direction: -1 | 1) {
-    const next = [...sorted];
-    [next[index], next[index + direction]] = [next[index + direction], next[index]];
-    await run(() => api.reorderColumns(next.map(item => item.id)));
-  }
-  const editor = (onSave: () => Promise<unknown>) => <form className="status-editor" onSubmit={event => { event.preventDefault(); if (name.trim()) void run(onSave); }}>
-    <input autoFocus aria-label="Status name" maxLength={100} value={name} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setEditing(null); } }} />
-    <button className="button button-primary" disabled={busy || !name.trim()}>Save</button>
-    <button type="button" className="button button-secondary" onClick={() => setEditing(null)}>Cancel</button>
-  </form>;
-  return <Modal label="Manage statuses" className="status-modal" onClose={onClose}>
-    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
-    <div className="eyebrow">LIBRARY</div><h2>Manage statuses</h2>
-    <p className="modal-intro">Statuses are the tabs along the top. Rename them, change their order, or add your own.</p>
-    <ul className="status-list">
-      {sorted.map((column, index) => <li key={column.id}>
-        {editing === column.id ? editor(() => api.renameColumn(column.id, name.trim())) : <>
-          <span className="status-name">{column.name}<small>{column.cards.length} {column.cards.length === 1 ? 'game' : 'games'}</small></span>
-          <button className="icon-button" aria-label={`Rename ${column.name}`} disabled={busy} onClick={() => { setName(column.name); setEditing(column.id); }}><Pencil size={14} /></button>
-          <button className="icon-button" aria-label={`Move ${column.name} earlier`} disabled={busy || index === 0} onClick={() => void swap(index, -1)}><ArrowUp size={14} /></button>
-          <button className="icon-button" aria-label={`Move ${column.name} later`} disabled={busy || index === sorted.length - 1} onClick={() => void swap(index, 1)}><ArrowDown size={14} /></button>
-          <button className="icon-button danger" aria-label={`Delete ${column.name}`} disabled={busy || column.cards.length > 0} title={column.cards.length ? 'Move its games to another status first' : 'Delete this empty status'} onClick={() => { if (window.confirm(`Delete “${column.name}”?`)) void run(() => api.deleteColumn(column.id)); }}><Trash2 size={14} /></button>
-        </>}
-      </li>)}
-    </ul>
-    {editing === 'new' ? editor(() => api.createColumn(name.trim())) : <button className="button button-secondary" onClick={() => { setName(''); setEditing('new'); }}><Plus size={15} /> Add status</button>}
-  </Modal>;
-}
 
 export default function LibraryPage() {
   const [board, setBoard] = useState<Board | null>(null);
@@ -368,7 +133,7 @@ export default function LibraryPage() {
   const list = useMemo(() => sortEntries(activeTab === ALL ? filtered : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, activeTab, sort]);
   const visible = list.slice(0, shown);
   const selectedCount = entries.reduce((n, entry) => n + (selected.has(entry.card.id) ? 1 : 0), 0);
-  const candidates = useMemo(() => pickCandidates(columns), [columns]);
+  const pick = useMemo(() => pickCandidates(columns), [columns]);
   const recent = useMemo(() => recentlyPlayed(entries), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId)?.card ?? null;
 
@@ -551,7 +316,7 @@ export default function LibraryPage() {
   return <main className="page library-page">
     <div className="library-head">
       <div><h1>Library</h1><p className="subheading">{total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status"><LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {joinList(syncing)}…</span>}</p></div>
-      <div className="page-actions">{candidates.length > 0 && <button className="button button-secondary" onClick={() => setPicking(true)} title="Pick a game to play next"><Dices size={16} /> Pick for me</button>}<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
+      <div className="page-actions">{pick.cards.length > 0 && <button className="button button-secondary" onClick={() => setPicking(true)} title="Pick a game to play next"><Dices size={16} /> Pick for me</button>}<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
     </div>
 
     <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
@@ -595,7 +360,7 @@ export default function LibraryPage() {
       : <div className="library-empty"><Gamepad2 size={24} /><h2>{total === 0 ? 'Your library is ready' : `Nothing in ${heading} yet`}</h2><p>{total === 0 ? 'Search IGDB to add a game, or connect Steam in the Sync tab to bring in your library.' : 'Add a game here, or use Move on any cover to put it in this status.'}</p><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add a game</button></div>)}
     {left > 0 && <div className="load-more"><button className="button button-secondary" onClick={() => setShown(count => count + PAGE_SIZE)}>Show {Math.min(left, PAGE_SIZE)} more</button></div>}
 
-    {picking && candidates.length > 0 && <PickModal candidates={candidates} source={columns.find(column => column.name.trim().toLowerCase() === 'playlist')?.cards.length ? 'Playlist' : 'Owned games'} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
+    {picking && pick.cards.length > 0 && <PickModal candidates={pick.cards} source={pick.source} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
     {(toast || selecting) && <div className="float-stack">
       {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
       {selecting && <div className="select-bar" role="region" aria-label="Selection">

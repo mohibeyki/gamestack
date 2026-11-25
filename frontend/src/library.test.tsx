@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from './App';
 import type { Card, Column } from './api';
 import { beatHours, isShort, timeToBeatText } from './timetobeat';
-import { PickModal, hoursPlayed, joinList, pickCandidates, recentlyPlayed } from './library';
+import { hoursPlayed, joinList, pickCandidates, recentlyPlayed } from './cards';
+import { PickModal } from './library/PickModal';
 
 function card(id: number, name: string, extra: Partial<Card> = {}): Card {
   return { id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores: [], dlc: [], ...extra };
@@ -275,9 +276,9 @@ describe('Keyboard, picking and undo', () => {
   it('picks a game from the Playlist, else Owned, skipping finished ones', () => {
     const col = (name: string, cards: Card[]): Column => ({ id: name.length, name, position: 1, cards });
     const done = card(3, 'Done', { stores: [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 1, last_played_at: null, perfect: true }] });
-    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [card(2, 'B'), done])]).map(c => c.game.name)).toEqual(['B']);
-    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [])]).map(c => c.game.name)).toEqual(['A']);
-    expect(pickCandidates([col('Wishlist', [card(1, 'A')])])).toEqual([]);
+    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [card(2, 'B'), done])]).cards.map(c => c.game.name)).toEqual(['B']);
+    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [])]).cards.map(c => c.game.name)).toEqual(['A']);
+    expect(pickCandidates([col('Wishlist', [card(1, 'A')])]).cards).toEqual([]);
   });
 
   it('moves focus into the game dialog, keeps Tab inside and returns focus on close', async () => {
