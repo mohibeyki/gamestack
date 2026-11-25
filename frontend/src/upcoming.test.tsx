@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
-import { Upcoming } from './api';
+import { localDate, Upcoming } from './api';
 
 const game = (id: number, title: string, extra: object = {}) => ({
   igdb_id: id, title, cover_url: null, release_date: '2026-12-05', date_precision: 'day' as const, date_label: 'Dec 5, 2026',
@@ -19,6 +19,7 @@ const data: Upcoming = {
 function mock(body: unknown, status = 200) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const responses: Record<string, unknown> = { '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] }, '/api/v1/upcoming': body };
+    url = url.replace(/\?today=\d{4}-\d{2}-\d{2}$/, '');
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: url === '/api/v1/upcoming' ? status : 200, headers: { 'Content-Type': 'application/json' } });
   }));
@@ -69,5 +70,13 @@ describe('Upcoming', () => {
     const link = within(nav).getByRole('link', { name: 'Upcoming' });
     expect(link.getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(nav).getByRole('link', { name: 'Library' }));
+  });
+
+  it("asks for the user's local date", async () => {
+    mock(data);
+    render(<App />);
+    await screen.findByRole('region', { name: 'December 2026' });
+    const urls = (fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map(c => c[0]);
+    expect(urls).toContain(`/api/v1/upcoming?today=${localDate()}`);
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import type { Card, Column } from './api';
 
@@ -39,8 +39,14 @@ beforeEach(() => {
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns, syncing: [] }), { status: 200 });
     if (url === '/api/v1/cards/move') {
       if (failBulk) return new Response(JSON.stringify({ detail: 'Card not found' }), { status: 404 });
+      if (body.card_ids.length > 500) return new Response(JSON.stringify({ detail: [{ type: 'too_long', loc: ['body', 'card_ids'], msg: 'List should have at most 500 items after validation, not 501' }] }), { status: 422 });
+      const previous = body.card_ids.map((id: number) => {
+        const column = columns.find(c => c.cards.some(x => x.id === id))!;
+        const index = column.cards.findIndex(x => x.id === id);
+        return { card_id: id, column_id: column.id, position: (index + 1) * 1024, before_card_id: column.cards[index + 1]?.id ?? null };
+      });
       relocate(body.card_ids, body.target_column_id);
-      return new Response(JSON.stringify({ ok: true, column_id: body.target_column_id, previous: [], cards: [] }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, column_id: body.target_column_id, previous, cards: [] }), { status: 200 });
     }
     const single = url.match(/^\/api\/v1\/cards\/(\d+)\/move$/);
     if (single) { relocate([Number(single[1])], body.target_column_id, body.before_card_id); return new Response('{}', { status: 200 }); }
@@ -121,8 +127,8 @@ describe('Bulk select and move', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(calls.filter(c => /\/cards\/\d+\/move/.test(c.url))).toHaveLength(3));
     expect(calls.filter(c => /\/cards\/\d+\/move/.test(c.url)).map(c => [c.url, c.body])).toEqual([
-      ['/api/v1/cards/6/move', { target_column_id: 3, before_card_id: null }],
       ['/api/v1/cards/4/move', { target_column_id: 2, before_card_id: null }],
+      ['/api/v1/cards/6/move', { target_column_id: 3, before_card_id: null }],
       ['/api/v1/cards/2/move', { target_column_id: 2, before_card_id: 3 }],
     ]);
     await waitFor(() => expect(names(2)).toEqual(['Celeste', 'Zelda', 'Dishonored']));
@@ -180,4 +186,40 @@ describe('Bulk select and move', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
     expect(within(bar()).getByText('0 selected')).toBeTruthy(); // the earlier selection was dropped
   });
+
+  it('Escape closes the Move to menu first and only then leaves select mode', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
+    fireEvent.click(tile('Celeste'));
+    fireEvent.click(within(bar()).getByRole('button', { name: /Move to/ }));
+    expect(screen.getByRole('menu', { name: 'Move selected games to' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Move selected games to' })).toBeNull();
+    expect(within(bar()).getByText('1 selected')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull();
+  });
+
+  it('moves more than 500 games in batches of 500 and undoes them all', async () => {
+    columns = [
+      { id: 1, name: 'Playing', position: 1, cards: [] },
+      { id: 2, name: 'Owned', position: 2, cards: Array.from({ length: 501 }, (_, i) => card(1000 + i, `Game ${String(i).padStart(3, '0')}`)) },
+    ];
+    await act(async () => { render(<App />); });
+    await screen.findByRole('button', { name: 'Game 000' });
+    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
+    for (let i = 0; i < 9 && screen.queryByRole('button', { name: /^Show \d+ more/ }); i++) fireEvent.click(screen.getByRole('button', { name: /^Show \d+ more/ }));
+    fireEvent.click(tile('Game 000'));
+    fireEvent.click(tile('Game 500'), { shiftKey: true });
+    expect(within(bar()).getByText('501 selected')).toBeTruthy();
+    chooseTarget('Playing');
+    expect(await screen.findByText('Moved 501 games to Playing', {}, { timeout: 5000 })).toBeTruthy();
+    expect(calls.filter(c => c.url === '/api/v1/cards/move').map(c => c.body.card_ids.length)).toEqual([500, 1]);
+    expect(columns[0].cards).toHaveLength(501);
+    calls = [];
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(columns[1].cards).toHaveLength(501), { timeout: 20000 });
+    expect(columns[1].cards.map(c => c.game.name).slice(0, 2)).toEqual(['Game 000', 'Game 001']);
+    expect(columns[1].cards[500].game.name).toBe('Game 500');
+  }, 30000);
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, UNREACHABLE, downloadExport, getProfileId, request, setProfileId } from './api';
+import { detailMessage, localDate, PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, UNREACHABLE, downloadExport, getProfileId, request, setProfileId } from './api';
 
 beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
@@ -53,5 +53,19 @@ describe('downloadExport', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('validation errors', () => {
+  it('turns FastAPI 422 details into a readable message', async () => {
+    const detail = [{ type: 'too_long', loc: ['body', 'card_ids'], msg: 'List should have at most 500 items', input: [] }, { loc: ['query', 'today'], msg: 'Input should be a valid date' }];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ detail }), { status: 422 })));
+    await expect(request('/api/v1/cards/move')).rejects.toThrow('card_ids: List should have at most 500 items; today: Input should be a valid date');
+    expect(detailMessage('Plain')).toBe('Plain');
+    expect(detailMessage({ code: 1 })).toBe('{"code":1}');
+  });
+
+  it('formats the local calendar date', () => {
+    expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
   });
 });

@@ -16,6 +16,8 @@ export type UpcomingGame = {
 };
 export type Upcoming = { today: string; from: string; count: number; groups: { key: string; label: string; games: UpcomingGame[] }[] };
 
+export type BulkPrevious = { card_id: number; column_id: number; position: number; before_card_id: number | null };
+
 export type DLC = GameSummary;
 export type SteamSource = {
   platform: string; app_id: string; title: string; playtime_forever?: number | null; last_played_at?: string | null;
@@ -113,6 +115,30 @@ export function clearProfile(): void {
   try { store()?.removeItem(PROFILE_KEY); } catch { /* storage blocked */ }
 }
 
+// FastAPI sends a string for its own errors and a list of {loc, msg} items for validation (422).
+export function detailMessage(detail: unknown): string {
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map(item => {
+      if (typeof item === 'string') return item;
+      if (item && typeof item === 'object' && typeof (item as { msg?: unknown }).msg === 'string') {
+        const loc = (Array.isArray((item as { loc?: unknown }).loc) ? (item as { loc: unknown[] }).loc : []).filter(part => part !== 'body' && part !== 'query');
+        const msg = (item as { msg: string }).msg;
+        return loc.length > 0 ? `${loc.join(' ')}: ${msg}` : msg;
+      }
+      return JSON.stringify(item);
+    });
+    return parts.join('; ');
+  }
+  return JSON.stringify(detail);
+}
+
+// The user's local calendar date (YYYY-MM-DD), for the server's "today" in Upcoming.
+export function localDate(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const profile = getProfileId();
   let response: Response;
@@ -134,7 +160,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
     let message = `${response.status} ${response.statusText}`;
     try {
       const body = await response.json();
-      if (body.detail) message = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+      if (body.detail) message = detailMessage(body.detail);
     } catch { /* response had no JSON body */ }
     throw new Error(message);
   }
@@ -178,7 +204,7 @@ export const api = {
   deleteProfile: (id: number) => request<void>(`/api/v1/profiles/${id}`, { method: 'DELETE' }),
   stats: () => request<Stats>('/api/v1/stats'),
   activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
-  upcoming: () => request<Upcoming>('/api/v1/upcoming'),
+  upcoming: () => request<Upcoming>(`/api/v1/upcoming?today=${localDate()}`),
   review: (year: number) => request<YearReview>(`/api/v1/review/${year}`),
   gameActivity: (id: number) => request<GameActivity>(`/api/v1/games/${id}/activity`),
   board: () => request<Board>('/api/v1/board'),
@@ -186,7 +212,7 @@ export const api = {
   renameColumn: (id: number, name: string) => request(`/api/v1/columns/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteColumn: (id: number) => request<void>(`/api/v1/columns/${id}`, { method: 'DELETE' }),
   reorderColumns: (column_ids: number[]) => request('/api/v1/columns/order', { method: 'PUT', body: JSON.stringify({ column_ids }) }),
-  moveCards: (card_ids: number[], target_column_id: number) => request<{ ok: boolean; column_id: number; previous: { card_id: number; column_id: number; position: number }[]; cards: Card[] }>('/api/v1/cards/move', { method: 'POST', body: JSON.stringify({ card_ids, target_column_id }) }),
+  moveCards: (card_ids: number[], target_column_id: number) => request<{ ok: boolean; column_id: number; previous: BulkPrevious[]; cards: Card[] }>('/api/v1/cards/move', { method: 'POST', body: JSON.stringify({ card_ids, target_column_id }) }),
   moveCard: (id: number, target_column_id: number, before_card_id: number | null) => request(`/api/v1/cards/${id}/move`, { method: 'PATCH', body: JSON.stringify({ target_column_id, before_card_id }) }),
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),

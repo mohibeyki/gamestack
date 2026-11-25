@@ -2,13 +2,15 @@ import { CSSProperties, MouseEvent, useCallback, useEffect, useMemo, useRef, use
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { ArrowDown, ArrowUp, Check, CheckSquare, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api, Board, Card, Column, IntegrationStatuses } from './api';
+import { api, Board, BulkPrevious, Card, Column, IntegrationStatuses } from './api';
 import { AddGameModal, GameDetail, useDialogFocus, useEscape } from './game';
 import { beatHours, isShort, SHORT_HOURS, timeToBeatText } from './timetobeat';
 import './library.css';
 
 const ALL = 'all';
 const PAGE_SIZE = 60;
+// The server accepts at most 500 cards per bulk move.
+const BULK_BATCH = 500;
 const SYNC_POLL_MS = 4000;
 const STORE_NAMES: Record<string, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG' };
 
@@ -422,44 +424,60 @@ export default function LibraryPage() {
     setSelected(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
     anchorRef.current = id;
   }
-  // Moves the selected cards (in library order) in one request; Undo puts each back where it was, in its old status.
+  // Moves the selected cards (in library order), at most BULK_BATCH per request; Undo puts each back where it was.
   async function moveSelected(target: Column) {
     const current = boardRef.current;
     if (!current || bulkBusy) return;
     const chosen = entries.filter(entry => selected.has(entry.card.id) && entry.column.id !== target.id);
     setBulkMenu(false);
     if (chosen.length === 0) { setError(`The selected games are already in ${target.name}.`); return; }
-    const originals = chosen.map(entry => {
-      const cards = current.columns.find(column => column.id === entry.column.id)?.cards ?? [];
-      return { card: entry.card, originId: entry.column.id, following: cards[cards.findIndex(item => item.id === entry.card.id) + 1]?.id ?? null };
-    });
+    const ids = chosen.map(entry => entry.card.id);
+    const batches: BulkPrevious[][] = [];
     setBulkBusy(true); setError('');
     try {
-      await api.moveCards(chosen.map(entry => entry.card.id), target.id);
+      for (let start = 0; start < ids.length; start += BULK_BATCH) {
+        const result = await api.moveCards(ids.slice(start, start + BULK_BATCH), target.id);
+        batches.push(result.previous);
+      }
       await refresh();
       endSelecting();
-      setToast({ message: `Moved ${chosen.length} ${chosen.length === 1 ? 'game' : 'games'} to ${target.name}`, undo: () => { setToast(null); void undoBulk(originals); } });
-    } catch (e) { await refresh(); setError(e instanceof Error ? e.message : 'Could not move games'); }
+      setToast({ message: `Moved ${chosen.length} ${chosen.length === 1 ? 'game' : 'games'} to ${target.name}`, undo: () => { setToast(null); void undoBulk(batches); } });
+    } catch (e) {
+      await refresh();
+      const done = batches.reduce((sum, batch) => sum + batch.length, 0);
+      const message = e instanceof Error ? e.message : 'Could not move games';
+      setError(done > 0 ? `${message} (${done} of ${ids.length} games were moved)` : message);
+      if (done > 0) setToast({ message: `Moved ${done} of ${ids.length} games to ${target.name}`, undo: () => { setToast(null); void undoBulk(batches); } });
+    }
     finally { setBulkBusy(false); }
   }
-  async function undoBulk(originals: { card: Card; originId: number; following: number | null }[]) {
-    const moved = new Set(originals.map(item => item.card.id));
+  // Undo, newest batch first. Within a batch, highest old position first, so the card that followed it
+  // (`before_card_id`) is already back if it moved too; if it is no longer in that status, use the end.
+  async function undoBulk(batches: BulkPrevious[][]) {
+    const restored = new Set<number>();
     try {
-      // Last first, so a moved card that followed another is already back when the other is put before it.
-      for (const { card, originId, following } of [...originals].reverse()) {
-        const column = boardRef.current?.columns.find(item => item.id === originId);
-        const there = following != null && (moved.has(following) || column?.cards.some(item => item.id === following));
-        await api.moveCard(card.id, originId, there ? following : null);
+      for (const batch of [...batches].reverse()) {
+        for (const item of [...batch].sort((a, b) => b.position - a.position)) {
+          const column = boardRef.current?.columns.find(c => c.id === item.column_id);
+          const before = item.before_card_id;
+          const there = before != null && (restored.has(before) || column?.cards.some(c => c.id === before));
+          await api.moveCard(item.card_id, item.column_id, there ? before : null);
+          restored.add(item.card_id);
+        }
       }
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not undo the move'); }
     await refresh();
   }
   useEffect(() => {
     if (!selecting) return;
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.querySelector('.modal-backdrop')) endSelecting(); };
+    // With the "Move to…" menu open, Escape closes only the menu; a second one leaves select mode.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('.modal-backdrop')) return;
+      if (bulkMenu) setBulkMenu(false); else endSelecting();
+    };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [selecting]);
+  }, [selecting, bulkMenu]);
   function onDragStart(event: DragStartEvent) {
     setMenuFor(null);
     setDragging(entries.find(entry => `card-${entry.card.id}` === String(event.active.id)) ?? null);
