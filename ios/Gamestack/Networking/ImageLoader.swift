@@ -9,8 +9,6 @@ final class ImageLoader: @unchecked Sendable {
 
     private let session: URLSession
     private let memory = NSCache<NSString, UIImage>()
-    private let lock = NSLock()
-    private var inFlight: [String: Task<UIImage?, Never>] = [:]
 
     init(session: URLSession = AppSession.shared) {
         self.session = session
@@ -28,23 +26,12 @@ final class ImageLoader: @unchecked Sendable {
     func image(_ url: URL, maxPixel: Int) async -> UIImage? {
         let key = Self.key(url, maxPixel: maxPixel)
         if let hit = memory.object(forKey: key as NSString) { return hit }
-        let task: Task<UIImage?, Never> = lock.withLock {
-            if let running = inFlight[key] { return running }
-            let created = Task<UIImage?, Never> { [session, weak self] in
-                defer { self?.finish(key) }
-                guard let (data, response) = try? await session.data(from: url),
-                      (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
-                      let image = Self.downsample(data, maxPixel: maxPixel) else { return nil }
-                self?.memory.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
-                return image
-            }
-            inFlight[key] = created
-            return created
-        }
-        return await task.value
+        guard let (data, response) = try? await session.data(from: url),
+              (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
+              let image = Self.downsample(data, maxPixel: maxPixel) else { return nil }
+        memory.setObject(image, forKey: key as NSString, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
+        return image
     }
-
-    private func finish(_ key: String) { lock.withLock { inFlight[key] = nil } }
 
     func clearMemory() { memory.removeAllObjects() }
 
