@@ -51,4 +51,23 @@ final class iPadTests: GamestackUITestCase {
         expect(app.navigationBars["Owned"].firstMatch)
         shot("ipad-portrait-owned")
     }
+
+    /// Cmd-R, Cmd-P and Cmd-Shift-S sit on invisible buttons, so they work before the toolbar's More menu was ever opened.
+    func testCommandRRefreshesWithoutOpeningTheMoreMenu() {
+        let id = 9003
+        launch()
+        expect(tile(1013))
+        XCTAssertTrue(Backend.addGame(id)) // behind the app's back: only a refresh brings it in
+        addTeardownBlock { if let card = Backend.card(id) { Backend.call("DELETE", "/cards/\(card.id)") } }
+        XCTAssertFalse(tile(id).exists)
+        app.typeKey("r", modifierFlags: .command)
+        waitUntil(15, "Cmd-R should have loaded the new game") { self.tile(id).exists }
+    }
+
+    func testCommandShiftSStartsSelecting() {
+        launch()
+        expect(tile(1013))
+        app.typeKey("s", modifierFlags: [.command, .shift])
+        expect(element("selection-count"))
+    }
 }
