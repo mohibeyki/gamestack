@@ -87,14 +87,14 @@ def delete_item(db: Session, profile_id: int, store: str, item_key: str) -> None
 
 
 def achievement_out(row: Achievement, *, reveal: bool = False) -> dict[str, Any]:
-    """A hidden achievement that is still locked shows no name or description unless revealed."""
+    """A hidden achievement that is still locked shows no name, description or icon unless revealed."""
     masked = row.hidden and not row.earned and not reveal
     return {
         "id": row.achievement_id,
         "name": HIDDEN_NAME if masked else row.name,
         "description": None if masked else row.description,
-        "icon_url": row.icon_url,
-        "icon_locked_url": row.icon_locked_url,
+        "icon_url": None if masked else row.icon_url,
+        "icon_locked_url": None if masked else row.icon_locked_url,
         "hidden": bool(row.hidden),
         "earned": bool(row.earned),
         "earned_at": _iso(row.earned_at),
@@ -197,6 +197,7 @@ def _unlock_out(row: Achievement, game: Any) -> dict[str, Any]:
         "game_name": game.name,
         "cover_url": game.cover_url,
         "store": row.store,
+        "game_key": row.game_key,
         "id": row.achievement_id,
         "name": row.name,
         "description": row.description,
