@@ -1,7 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Gamepad2, Plus, Search, Star, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
+
+// Closes the topmost dialog on Escape.
+export function useEscape(onClose: () => void) {
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); onClose(); } };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [onClose]);
+}
 
 export function Cover({ game, small = false }: { game: GameSummary; small?: boolean }) {
   const src = game.cover_url?.replace(/t_thumb/, 't_cover_big');
@@ -36,13 +45,14 @@ export function GameDetail({ card, onClose, onSaved }: { card: Card; onClose: ()
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  useEscape(onClose);
   async function save() {
     setSaving(true); setError('');
     try { await api.updateCard(card.id, { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null }); await onSaved(); onClose(); }
     catch (e) { setError(e instanceof Error ? e.message : 'Save failed'); }
     finally { setSaving(false); }
   }
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal detail-modal">
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal detail-modal" role="dialog" aria-modal="true" aria-label={card.game.name}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
     <div className="detail-header"><Cover game={card.game} /><div><div className="eyebrow">IGDB #{card.igdb_id}</div><h2>{card.game.name}</h2>{card.game.release_date && <p>{card.game.release_date}</p>}</div></div>
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>{card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
@@ -63,6 +73,7 @@ export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { c
   const [results, setResults] = useState<GameSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEscape(onClose);
   async function search() {
     if (!query.trim()) return;
     setBusy(true); setError('');
@@ -76,7 +87,7 @@ export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { c
     catch (e) { setError(e instanceof Error ? e.message : 'Could not add game'); }
     finally { setBusy(false); }
   }
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal add-modal">
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><section className="modal add-modal" role="dialog" aria-modal="true" aria-label="Add a game">
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">IGDB CATALOG</div><h2>Add a game</h2><p className="modal-intro">Search by title or enter an IGDB ID. Only IGDB-verified games appear on the board.</p>
     <form className="search-form" onSubmit={e => { e.preventDefault(); void search(); }}><div className="search-box"><Search size={17} /><input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search game titles…" /></div><button className="button button-primary" disabled={busy || !query.trim()}>{busy ? 'Searching…' : 'Search'}</button></form>
     <div className="id-add-row"><span>Or add by IGDB ID</span><input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} placeholder="IGDB ID" /><button className="button button-secondary" disabled={busy || !/^\d+$/.test(id)} onClick={() => void add(Number(id))}>Add ID</button></div>

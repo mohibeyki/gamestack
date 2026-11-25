@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import type { Card, Column } from './api';
-import { hoursPlayed, joinList } from './library';
+import { hoursPlayed, joinList, pickCandidates, recentlyPlayed } from './library';
 
 function card(id: number, name: string, extra: Partial<Card> = {}): Card {
   return { id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores: [], dlc: [], ...extra };
@@ -194,5 +194,71 @@ describe('joinList', () => {
     expect(joinList(['Steam'])).toBe('Steam');
     expect(joinList(['Steam', 'GOG'])).toBe('Steam and GOG');
     expect(joinList(['Steam', 'PlayStation', 'GOG'])).toBe('Steam, PlayStation and GOG');
+  });
+});
+
+describe('Keyboard, picking and undo', () => {
+  const played = (iso: string | null) => [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 120, last_played_at: iso }];
+
+  it('focuses the search box on / and ignores it while typing', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Hades' });
+    fireEvent.keyDown(document.body, { key: '/' });
+    const search = screen.getByRole('textbox', { name: 'Find a game' });
+    expect(document.activeElement).toBe(search);
+    fireEvent.change(search, { target: { value: 'a' } });
+    fireEvent.keyDown(search, { key: '/' });
+    expect((search as HTMLInputElement).value).toBe('a');
+  });
+
+  it('closes the game dialog with Escape', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hades' }));
+    expect(screen.getByRole('dialog', { name: 'Hades' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Hades' })).toBeNull();
+  });
+
+  it('offers Undo after a move and moves the game back', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: 'Hades' });
+    fireEvent.click(screen.getByRole('button', { name: 'Move Hades' }));
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Owned' }));
+    const toast = await screen.findByText('Moved Hades to Owned');
+    expect(toast).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.filter(call => call.url.includes('/move')).length).toBe(2));
+    expect(screen.queryByText('Moved Hades to Owned')).toBeNull();
+  });
+
+  it('picks a game from the Playlist, else Owned, skipping finished ones', () => {
+    const col = (name: string, cards: Card[]): Column => ({ id: name.length, name, position: 1, cards });
+    const done = card(3, 'Done', { stores: [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 1, last_played_at: null, perfect: true }] });
+    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [card(2, 'B'), done])]).map(c => c.game.name)).toEqual(['B']);
+    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [])]).map(c => c.game.name)).toEqual(['A']);
+    expect(pickCandidates([col('Wishlist', [card(1, 'A')])])).toEqual([]);
+  });
+
+  it('opens the pick dialog from the Pick for me button', async () => {
+    columns = [{ id: 1, name: 'Playlist', position: 1, cards: [card(1, 'Only One')] }];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Only One' });
+    fireEvent.click(screen.getByRole('button', { name: /Pick for me/ }));
+    const dialog = screen.getByRole('dialog', { name: 'What should I play next?' });
+    expect(within(dialog).getByText('Only One')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open game' }));
+    expect(screen.getByRole('dialog', { name: 'Only One' })).toBeTruthy();
+  });
+
+  it('lists the most recently played games first for the Continue playing strip', async () => {
+    const entries = [
+      { card: card(1, 'Old', { stores: played('2024-01-01T00:00:00Z') }), column: columns[0] },
+      { card: card(2, 'Never'), column: columns[0] },
+      { card: card(3, 'New', { stores: played('2026-01-01T00:00:00Z') }), column: columns[0] },
+    ];
+    expect(recentlyPlayed(entries).map(entry => entry.card.game.name)).toEqual(['New', 'Old']);
+    columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Fresh', { stores: played('2026-01-01T00:00:00Z') })] }];
+    render(<App />);
+    expect(await screen.findByRole('region', { name: 'Continue playing' })).toBeTruthy();
   });
 });

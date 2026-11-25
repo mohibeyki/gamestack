@@ -1,9 +1,9 @@
 import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import { ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, Board, Card, Column, IntegrationStatuses } from './api';
-import { AddGameModal, GameDetail } from './game';
+import { AddGameModal, GameDetail, useEscape } from './game';
 import './library.css';
 
 const ALL = 'all';
@@ -31,7 +31,7 @@ const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
 ];
 
-type Entry = { card: Card; column: Column };
+export type Entry = { card: Card; column: Column };
 const REAUTH_DAYS = 7;
 
 function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
@@ -100,6 +100,16 @@ function sortEntries(entries: Entry[], sort: SortKey): Entry[] {
   };
   return sort === 'manual' ? entries : [...entries].sort(by[sort]);
 }
+// Games worth suggesting for "what should I play next": the Playlist, else Owned, without the ones already done.
+export function pickCandidates(columns: Column[]): Card[] {
+  const named = (name: string) => columns.find(column => column.name.trim().toLowerCase() === name);
+  const pool = named('playlist')?.cards.length ? named('playlist')!.cards : named('owned')?.cards ?? [];
+  return pool.filter(card => !isCompleted(card));
+}
+// Games played most recently first, for the "Continue playing" strip.
+export function recentlyPlayed(entries: Entry[], limit = 8): Entry[] {
+  return entries.filter(entry => lastPlayed(entry.card) > 0).sort((a, b) => lastPlayed(b.card) - lastPlayed(a.card)).slice(0, limit);
+}
 function remembered(key: string): string | null {
   try { return window.localStorage.getItem(`gamestack.${key}`); } catch { return null; }
 }
@@ -149,6 +159,48 @@ function Tile({ entry, showStatus, compact, menuOpen, columns, onOpen, onToggleM
   </article>;
 }
 
+function PickModal({ candidates, source, onClose, onOpen }: { candidates: Card[]; source: string; onClose: () => void; onOpen: (card: Card) => void }) {
+  const draw = useCallback((avoid?: number) => {
+    const others = candidates.length > 1 ? candidates.filter(card => card.id !== avoid) : candidates;
+    return others[Math.floor(Math.random() * others.length)];
+  }, [candidates]);
+  const [card, setCard] = useState<Card>(() => draw());
+  useEscape(onClose);
+  const hours = hoursPlayed(card);
+  const cover = coverOf(card);
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}><section className="modal pick-modal" role="dialog" aria-label="What should I play next?">
+    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button>
+    <div className="eyebrow">FROM YOUR {source.toUpperCase()}</div><h2>How about…</h2>
+    <div className="pick-card">
+      {cover ? <img className="cover" src={cover} alt="" /> : <div className="cover cover-placeholder"><Gamepad2 /></div>}
+      <div><strong>{card.game.name}</strong><span>{[card.game.release_date?.slice(0, 4), storeLabel(card), hours ? `${formatHours(hours)} played` : hours === 0 ? 'Unplayed' : ''].filter(Boolean).join(' · ')}</span></div>
+    </div>
+    <div className="modal-actions">
+      <button className="button button-secondary" onClick={() => setCard(draw(card.id))} disabled={candidates.length < 2}><Dices size={15} /> Another</button>
+      <button className="button button-primary" onClick={() => onOpen(card)}>Open game</button>
+    </div>
+  </section></div>;
+}
+
+function RecentStrip({ entries, onOpen }: { entries: Entry[]; onOpen: (card: Card) => void }) {
+  if (entries.length === 0) return null;
+  return <section className="recent-strip" aria-label="Continue playing">
+    <h2>Continue playing</h2>
+    <div className="recent-row">{entries.map(({ card }) => {
+      const cover = coverOf(card);
+      const hours = hoursPlayed(card);
+      return <button key={card.id} className="recent-item" onClick={() => onOpen(card)} title={card.game.name}>
+        {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="recent-fallback"><Gamepad2 size={16} aria-hidden="true" /></span>}
+        <span><b>{card.game.name}</b><small>{hours ? `${formatHours(hours)} played` : 'Recently played'}</small></span>
+      </button>;
+    })}</div>
+  </section>;
+}
+
+function GridSkeleton() {
+  return <div className="tile-grid" aria-hidden="true">{Array.from({ length: 12 }, (_, index) => <div className="tile" key={index}><div className="tile-art skeleton" /><div className="skeleton skeleton-line" /></div>)}</div>;
+}
+
 function StatusTab({ id, label, count, active, onSelect }: { id: string; label: string; count: number; active: boolean; onSelect: () => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: `tab-${id}`, disabled: id === ALL });
   return <button ref={setNodeRef} role="tab" aria-selected={active} className={`tab ${active ? 'on' : ''} ${isOver ? 'drop' : ''}`} onClick={onSelect}>{label}<b>{count}</b></button>;
@@ -158,6 +210,7 @@ function StatusManager({ columns, onClose, onChanged, onError }: { columns: Colu
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  useEscape(onClose);
   const sorted = [...columns].sort((a, b) => a.position - b.position);
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -208,6 +261,9 @@ export default function LibraryPage() {
   const [adding, setAdding] = useState(false);
   const [managing, setManaging] = useState(false);
   const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState<Entry | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const sensors = useSensors(
@@ -243,6 +299,25 @@ export default function LibraryPage() {
     return () => { stopped = true; };
   }, []);
 
+  // "/" jumps to the search box, as on most sites, unless you are already typing somewhere.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      if (document.querySelector('.modal-backdrop')) return;
+      event.preventDefault();
+      searchRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   useEffect(() => {
     if (menuFor == null) return;
     const close = (event: Event) => {
@@ -274,20 +349,26 @@ export default function LibraryPage() {
   const activeColumn = columns.find(column => String(column.id) === activeTab);
   const list = useMemo(() => sortEntries(activeTab === ALL ? filtered : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, activeTab, sort]);
   const visible = list.slice(0, shown);
+  const candidates = useMemo(() => pickCandidates(columns), [columns]);
+  const recent = useMemo(() => recentlyPlayed(entries), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId)?.card ?? null;
 
   const selectTab = (id: string) => { setTab(id); remember('tab', id); setShown(PAGE_SIZE); setMenuFor(null); };
   const toggleFilter = (key: FilterKey) => { setFilters(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); setShown(PAGE_SIZE); };
 
-  async function moveCard(card: Card, target: Column) {
+  async function moveCard(card: Card, target: Column, from?: Column) {
     setMenuFor(null);
     if (!board) return;
     const previous = board;
+    const origin = from ?? board.columns.find(column => column.cards.some(item => item.id === card.id));
     // Show the move straight away; the server answer replaces it.
     setBoard({ ...board, columns: board.columns.map(column => column.id === target.id
       ? { ...column, cards: [...column.cards.filter(item => item.id !== card.id), card] }
       : { ...column, cards: column.cards.filter(item => item.id !== card.id) }) });
-    try { await api.moveCard(card.id, target.id, null); await refresh(); }
+    try {
+      await api.moveCard(card.id, target.id, null); await refresh();
+      if (origin && origin.id !== target.id && !from) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void moveCard(card, origin, target); } });
+    }
     catch (e) { setBoard(previous); setError(e instanceof Error ? e.message : 'Could not move game'); }
   }
   function onDragStart(event: DragStartEvent) {
@@ -303,14 +384,15 @@ export default function LibraryPage() {
     if (entry && target && target.id !== entry.column.id) void moveCard(entry.card, target);
   }
 
-  if (loading) return <div className="page-loading"><LoaderCircle className="spin" /> Loading your library…</div>;
+  if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Library</h1><p className="subheading" role="status">Loading your library…</p></div></div><GridSkeleton /></main>;
   const total = entries.length;
+  const showRecent = activeTab === ALL && !filtering && !compact;
   const left = list.length - visible.length;
   const heading = activeColumn?.name ?? 'All games';
   return <main className="page library-page">
     <div className="library-head">
       <div><h1>Library</h1><p className="subheading">{total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status"><LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {joinList(syncing)}…</span>}</p></div>
-      <div className="page-actions"><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
+      <div className="page-actions">{candidates.length > 0 && <button className="button button-secondary" onClick={() => setPicking(true)} title="Pick a game to play next"><Dices size={16} /> Pick for me</button>}<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
     </div>
 
     <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
@@ -323,7 +405,7 @@ export default function LibraryPage() {
       </div>
 
       <div className="toolbar">
-        <label className="search-box"><Search size={16} aria-hidden="true" /><input aria-label="Find a game" value={query} onChange={event => { setQuery(event.target.value); setShown(PAGE_SIZE); }} placeholder={`Search ${activeColumn ? activeColumn.name.toLowerCase() : 'your library'}…`} />{query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
+        <label className="search-box"><Search size={16} aria-hidden="true" /><input ref={searchRef} aria-label="Find a game" aria-keyshortcuts="/" value={query} onChange={event => { setQuery(event.target.value); setShown(PAGE_SIZE); }} placeholder={`Search ${activeColumn ? activeColumn.name.toLowerCase() : 'your library'}…  ( / )`} />{query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
         <label className="select-wrap"><span className="sr-only">Sort by</span><select aria-label="Sort by" value={sort} onChange={event => { setSort(event.target.value as SortKey); remember('sort', event.target.value); }}>{SORTS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select><ChevronDown size={14} aria-hidden="true" /></label>
         <div className="segmented" role="group" aria-label="Cover size">
           <button aria-pressed={!compact} onClick={() => { setCompact(false); remember('density', 'comfortable'); }}>Large</button>
@@ -340,6 +422,7 @@ export default function LibraryPage() {
       {gogNotice && <div className="notice notice-warning" role="status"><span>{gogNotice} <Link to="/sync">Reconnect</Link></span><button onClick={() => setGogNotice(null)} aria-label="Dismiss GOG reconnect notice"><X size={16} /></button></div>}
       {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}
 
+      {showRecent && <RecentStrip entries={recent} onOpen={card => setDetailId(card.id)} />}
       <div ref={gridRef} className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
         {visible.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} showStatus={activeTab === ALL} compact={compact}
           menuOpen={menuFor === entry.card.id} onOpen={() => setDetailId(entry.card.id)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}
@@ -352,6 +435,8 @@ export default function LibraryPage() {
       : <div className="library-empty"><Gamepad2 size={24} /><h2>{total === 0 ? 'Your library is ready' : `Nothing in ${heading} yet`}</h2><p>{total === 0 ? 'Search IGDB to add a game, or connect Steam in the Sync tab to bring in your library.' : 'Add a game here, or use Move on any cover to put it in this status.'}</p><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add a game</button></div>)}
     {left > 0 && <div className="load-more"><button className="button button-secondary" onClick={() => setShown(count => count + PAGE_SIZE)}>Show {Math.min(left, PAGE_SIZE)} more</button></div>}
 
+    {picking && candidates.length > 0 && <PickModal candidates={candidates} source={columns.find(column => column.name.trim().toLowerCase() === 'playlist')?.cards.length ? 'Playlist' : 'Owned games'} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
+    {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
     {detail && <GameDetail card={detail} onClose={() => setDetailId(null)} onSaved={refresh} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
     {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
