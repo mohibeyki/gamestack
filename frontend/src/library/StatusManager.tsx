@@ -21,7 +21,8 @@ export function StatusManager({ columns, onClose, onChanged, onError }: { column
     await run(() => api.reorderColumns(next.map(item => item.id)));
   }
   const editor = (onSave: () => Promise<unknown>) => <form className="status-editor" onSubmit={event => { event.preventDefault(); if (name.trim()) void run(onSave); }}>
-    <input autoFocus aria-label="Status name" maxLength={100} value={name} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setEditing(null); } }} />
+    <input autoFocus aria-label="Status name" maxLength={100} value={name} onChange={event => setName(event.target.value)} 
+      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setEditing(null); } }} />
     <button className="button button-primary" disabled={busy || !name.trim()}>Save</button>
     <button type="button" className="button button-secondary" onClick={() => setEditing(null)}>Cancel</button>
   </form>;
@@ -36,10 +37,13 @@ export function StatusManager({ columns, onClose, onChanged, onError }: { column
           <button className="icon-button" aria-label={`Rename ${column.name}`} disabled={busy} onClick={() => { setName(column.name); setEditing(column.id); }}><Pencil size={14} /></button>
           <button className="icon-button" aria-label={`Move ${column.name} earlier`} disabled={busy || index === 0} onClick={() => void swap(index, -1)}><ArrowUp size={14} /></button>
           <button className="icon-button" aria-label={`Move ${column.name} later`} disabled={busy || index === sorted.length - 1} onClick={() => void swap(index, 1)}><ArrowDown size={14} /></button>
-          <button className="icon-button danger" aria-label={`Delete ${column.name}`} disabled={busy || column.cards.length > 0} title={column.cards.length ? 'Move its games to another status first' : 'Delete this empty status'} onClick={() => { if (window.confirm(`Delete “${column.name}”?`)) void run(() => api.deleteColumn(column.id)); }}><Trash2 size={14} /></button>
+          <button className="icon-button danger" aria-label={`Delete ${column.name}`} disabled={busy || column.cards.length > 0} 
+            title={column.cards.length ? 'Move its games to another status first' : 'Delete this empty status'} 
+            onClick={() => { if (window.confirm(`Delete “${column.name}”?`)) void run(() => api.deleteColumn(column.id)); }}><Trash2 size={14} /></button>
         </>}
       </li>)}
     </ul>
-    {editing === 'new' ? editor(() => api.createColumn(name.trim())) : <button className="button button-secondary" onClick={() => { setName(''); setEditing('new'); }}><Plus size={15} /> Add status</button>}
+    {editing === 'new' ? editor(() => api.createColumn(name.trim())) : <button className="button button-secondary" onClick={() => { setName(''); setEditing('new'); }}>
+      <Plus size={15} /> Add status</button>}
   </Modal>;
 }

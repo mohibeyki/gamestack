@@ -77,7 +77,8 @@ function RarestStrip({ unlocks }: { unlocks: Unlock[] }) {
   return <section className="stats-panel ach-rarest"><h2>Rarest unlocks</h2>
     <ol className="ach-strip" aria-label="Rarest unlocks">{unlocks.map(u => <li key={`${u.store}:${u.game_key}:${u.id}`}>
       <AchievementIcon item={{ icon_url: u.icon_url, icon_locked_url: null, earned: true }} />
-      <div className="ach-text"><strong>{u.trophy_type && <><TrophyGlyph type={u.trophy_type} />{' '}</>}{u.name}</strong><Link className="ach-game" to={`/games/${u.igdb_id}`}><small>{u.game_name}</small></Link></div>
+      <div className="ach-text"><strong>{u.trophy_type && <><TrophyGlyph type={u.trophy_type} />{' '}</>}{u.name}</strong>
+        <Link className="ach-game" to={`/games/${u.igdb_id}`}><small>{u.game_name}</small></Link></div>
       <span className="ach-rarity" title="Share of players who earned it">{rarityText(u.rarity)}</span>
     </li>)}</ol>
   </section>;
@@ -124,12 +125,16 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
       <div className="ach-head">
         <h4>{list.store === 'psn' ? 'PlayStation trophies' : 'Steam achievements'}</h4>
         <small>{summary.earned} / {summary.total} · {summary.percent}%</small>
-        <div className="ach-bar" role="progressbar" aria-label={`${label} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent}><span style={{ width: `${summary.percent}%` }} /></div>
+        <div className="ach-bar" role="progressbar" aria-label={`${label} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent}>
+          <span style={{ width: `${summary.percent}%` }} /></div>
       </div>
-      {summary.by_type && <ul className="ach-types" aria-label="Trophies by type">{(['platinum', 'gold', 'silver', 'bronze'] as TrophyType[]).map(type => <li key={type}><TrophyGlyph type={type} />{summary.by_type![type].earned} / {summary.by_type![type].total}</li>)}</ul>}
+      {summary.by_type && <ul className="ach-types" aria-label="Trophies by type">{(['platinum', 'gold', 'silver', 'bronze'] as TrophyType[]).map(type => <li key={type}>
+        <TrophyGlyph type={type} />{summary.by_type![type].earned} / {summary.by_type![type].total}</li>)}</ul>}
       <div className="ach-controls">
-        <label>Show <select aria-label="Filter" value={filter} onChange={e => { setFilter(e.target.value as Filter); setLimit(PAGE); }}><option value="all">All</option><option value="earned">Earned</option><option value="locked">Locked</option></select></label>
-        <label>Sort <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value as Sort)}><option value="default">Recent, then common</option><option value="rarest">Rarest first</option><option value="name">Name</option></select></label>
+        <label>Show <select aria-label="Filter" value={filter} onChange={e => { setFilter(e.target.value as Filter); setLimit(PAGE); }}><option value="all">All</option>
+          <option value="earned">Earned</option><option value="locked">Locked</option></select></label>
+        <label>Sort <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value as Sort)}><option value="default">Recent, then common</option>
+          <option value="rarest">Rarest first</option><option value="name">Name</option></select></label>
       </div>
       {shown.length === 0 ? <p className="stats-empty">Nothing here.</p> : <ul className="ach-list">
         {shown.slice(0, limit).map(a => <li key={a.id} className={`ach-item ${a.earned ? 'earned' : 'locked'}`}>
@@ -139,7 +144,8 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
             {a.description && <small>{a.description}</small>}
             {a.hidden && !a.earned && !reveal && <small>Hidden</small>}
           </div>
-          <div className="ach-meta">{a.rarity != null && <span title="Share of players who earned it">{rarityText(a.rarity)}</span>}{a.earned ? <small>{a.earned_at ? dateText(a.earned_at) : 'Earned'}</small> : <small>Locked</small>}</div>
+          <div className="ach-meta">{a.rarity != null && <span title="Share of players who earned it">{rarityText(a.rarity)}</span>}{a.earned ? <small>
+            {a.earned_at ? dateText(a.earned_at) : 'Earned'}</small> : <small>Locked</small>}</div>
         </li>)}
       </ul>}
       {shown.length > limit && <button type="button" className="button button-secondary ach-more" onClick={() => setLimit(shown.length)}>Show all {shown.length}</button>}
@@ -169,7 +175,8 @@ export default function AchievementsPage() {
   const rarest = data[1].achievements?.rarest ?? [];
   return <main className="page stats-page">
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Achievements</h1>
-      <p className="subheading">{recent.length === 0 ? 'Sync Steam or PlayStation and your unlocked achievements and trophies will show up here.' : 'Your latest unlocks across Steam and PlayStation.'}</p></div></div>
+      <p className="subheading">{recent.length === 0 ? 'Sync Steam or PlayStation and your unlocked achievements and trophies will show up here.' : 'Your latest unlocks across Steam and PlayStation.'}
+        </p></div></div>
     {recent.length === 0 ? <section className="stats-panel"><p className="stats-empty"><Award size={16} aria-hidden="true" /> No unlocks yet.</p></section>
       : <>
         {rarest.length > 0 && <RarestStrip unlocks={rarest} />}

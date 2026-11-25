@@ -62,8 +62,10 @@ function NameForm({ initial = '', label, onSave, onCancel }: { initial?: string;
     event.preventDefault();
     if (name.trim() && !busy) void run(() => onSave(name.trim()), 'Could not save');
   }}>
-    <label>{label}<input autoFocus maxLength={40} value={name} disabled={busy} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') onCancel(); }} /></label>
-    <div className="profile-form-actions"><button type="submit" className="button button-primary" disabled={busy || !name.trim()}><Check size={14} /> Save</button><button type="button" className="button button-secondary" onClick={onCancel} disabled={busy}><X size={14} /> Cancel</button></div>
+    <label>{label}<input autoFocus maxLength={40} value={name} disabled={busy} onChange={event => setName(event.target.value)} 
+      onKeyDown={event => { if (event.key === 'Escape') onCancel(); }} /></label>
+    <div className="profile-form-actions"><button type="submit" className="button button-primary" disabled={busy || !name.trim()}><Check size={14} /> Save</button>
+      <button type="button" className="button button-secondary" onClick={onCancel} disabled={busy}><X size={14} /> Cancel</button></div>
     {error && <p className="inline-error" role="alert">{error}</p>}
   </form>;
 }
@@ -90,18 +92,23 @@ function ProfilePicker({ profiles, onChoose, onChanged, onDeleted }: { profiles:
     <ul className="profile-grid">
       {profiles.map(profile => <li key={profile.id}>
         {renaming === profile.id
-          ? <NameForm initial={profile.name} label="Profile name" onCancel={() => setRenaming(null)} onSave={async name => { await api.renameProfile(profile.id, name); setRenaming(null); await onChanged(); }} />
+          ? <NameForm initial={profile.name} label="Profile name" onCancel={() => setRenaming(null)} 
+            onSave={async name => { await api.renameProfile(profile.id, name); setRenaming(null); await onChanged(); }} />
           : <div className={`profile-tile ${managing ? 'is-managing' : ''}`}>
             <button className="profile-pick" autoFocus={!managing && profile.id === last} disabled={managing} onClick={() => onChoose(profile)} aria-label={`Play as ${profile.name}`}>
               <Avatar profile={profile} /><span className="profile-name">{profile.name}</span>
             </button>
-            {managing && <div className="profile-manage"><button className="button button-secondary" onClick={() => setRenaming(profile.id)} aria-label={`Rename ${profile.name}`}><Pencil size={14} /></button><button className="button button-secondary" onClick={() => void remove(profile)} aria-label={`Delete ${profile.name}`}><Trash2 size={14} /></button></div>}
+            {managing && <div className="profile-manage">
+              <button className="button button-secondary" onClick={() => setRenaming(profile.id)} aria-label={`Rename ${profile.name}`}><Pencil size={14} /></button>
+              <button className="button button-secondary" onClick={() => void remove(profile)} aria-label={`Delete ${profile.name}`}><Trash2 size={14} /></button></div>}
           </div>}
       </li>)}
       {!managing && <li>{adding
         ? <NameForm label="New profile name" onCancel={() => setAdding(false)} onSave={async name => { const created = await api.createProfile(name); await onChanged(); onChoose(created); }} />
-        : <button className="profile-tile profile-add" onClick={() => setAdding(true)} aria-label="Add profile"><span className="profile-avatar profile-avatar-add"><Plus size={28} /></span><span className="profile-name">Add profile</span></button>}</li>}
+        : <button className="profile-tile profile-add" onClick={() => setAdding(true)} aria-label="Add profile"><span className="profile-avatar profile-avatar-add">
+          <Plus size={28} /></span><span className="profile-name">Add profile</span></button>}</li>}
     </ul>
-    {profiles.length > 0 && <button className="button button-secondary profile-manage-toggle" onClick={() => { setManaging(value => !value); setRenaming(null); setAdding(false); }}>{managing ? 'Done' : 'Manage profiles'}</button>}
+    {profiles.length > 0 && <button className="button button-secondary profile-manage-toggle" onClick={() => { setManaging(value => !value); setRenaming(null); setAdding(false); }}>
+      {managing ? 'Done' : 'Manage profiles'}</button>}
   </main>;
 }

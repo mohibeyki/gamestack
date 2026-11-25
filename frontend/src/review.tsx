@@ -99,7 +99,8 @@ export default function ReviewPage() {
     {error && <Notice kind="error">{error}</Notice>}
     {!error && !review && <Loading />}
     {review && (review.empty
-      ? <div className="library-empty review-empty"><Gamepad2 size={34} aria-hidden="true" /><h2>Nothing to show for {year}</h2><p>No finished games, unlocks, new games or recorded playtime in {year}. Give a game a finish date and it will show up here.</p></div>
+      ? <div className="library-empty review-empty"><Gamepad2 size={34} aria-hidden="true" /><h2>Nothing to show for {year}</h2>
+        <p>No finished games, unlocks, new games or recorded playtime in {year}. Give a game a finish date and it will show up here.</p></div>
       : <ReviewView review={review} />)}
   </main>;
 }

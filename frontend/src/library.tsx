@@ -173,7 +173,8 @@ export default function LibraryPage() {
   async function removeCards(cards: Card[], beforeRemove?: () => Promise<void>) {
     if (!board || bulkBusy || cards.length === 0) return;
     const label = cards.length === 1 ? `“${cards[0].game.name}”` : `${cards.length} games`;
-    if (!window.confirm(`Remove ${label} from your library? Store syncs will not add ${cards.length === 1 ? 'it' : 'them'} back. Ratings, notes and finish dates are kept if you add ${cards.length === 1 ? 'it' : 'them'} again.`)) return;
+    const it = cards.length === 1 ? 'it' : 'them';
+    if (!window.confirm(`Remove ${label} from your library? Store syncs will not add ${it} back. Ratings, notes and finish dates are kept if you add ${it} again.`)) return;
     const gone = new Set(cards.map(item => item.id));
     const info = board.columns.flatMap(column => column.cards.map((item, index) => ({ card: item, columnId: column.id, index, followingId: column.cards[index + 1]?.id ?? null })))
       .filter(item => gone.has(item.card.id));
@@ -272,15 +273,19 @@ export default function LibraryPage() {
     if (entry && target && target.id !== entry.column.id) void moveCard(entry.card, target);
   }
 
-  if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Library</h1><p className="subheading" role="status">Loading your library…</p></div></div><GridSkeleton /></main>;
+  if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Library</h1>
+    <p className="subheading" role="status">Loading your library…</p></div></div><GridSkeleton /></main>;
   const total = entries.length;
   const showRecent = activeTab === ALL && !filtering && !compact;
   const left = list.length - visible.length;
   const heading = activeColumn?.name ?? 'All games';
   return <main className="page library-page">
     <div className="library-head">
-      <div><h1>Library</h1><p className="subheading">{total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status"><LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {joinList(syncing)}…</span>}</p></div>
-      <div className="page-actions">{pick.cards.length > 0 && <button className="button button-secondary" onClick={() => setPicking(true)} title="Pick a game to play next"><Dices size={16} /> Pick for me</button>}<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
+      <div><h1>Library</h1><p className="subheading">
+        {total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status">
+          <LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {joinList(syncing)}…</span>}</p></div>
+      <div className="page-actions">{pick.cards.length > 0 && <button className="button button-secondary" onClick={() => setPicking(true)} title="Pick a game to play next">
+        <Dices size={16} /> Pick for me</button>}<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
     </div>
 
     <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
@@ -293,21 +298,30 @@ export default function LibraryPage() {
       </div>
 
       <div className="toolbar">
-        <label className="search-box"><Search size={16} aria-hidden="true" /><input ref={searchRef} aria-label="Find a game" aria-keyshortcuts="/" value={query} onChange={event => { setQuery(event.target.value); setShown(PAGE_SIZE); }} placeholder={`Search ${activeColumn ? activeColumn.name.toLowerCase() : 'your library'}…  ( / )`} />{query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
-        <label className="select-wrap"><span className="sr-only">Sort by</span><select aria-label="Sort by" value={sort} onChange={event => { setSort(event.target.value as SortKey); remember('sort', event.target.value); }}>{SORTS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select><ChevronDown size={14} aria-hidden="true" /></label>
-        <button className={`button button-secondary select-toggle ${selecting ? 'on' : ''}`} aria-pressed={selecting} onClick={() => selecting ? endSelecting() : setSelecting(true)} title="Select several games to move together (or Shift/Cmd-click covers)"><CheckSquare size={15} aria-hidden="true" /> Select</button>
+        <label className="search-box"><Search size={16} aria-hidden="true" />
+          <input ref={searchRef} aria-label="Find a game" aria-keyshortcuts="/" value={query} onChange={event => { setQuery(event.target.value); setShown(PAGE_SIZE); }} 
+            placeholder={`Search ${activeColumn ? activeColumn.name.toLowerCase() : 'your library'}…  ( / )`} />
+            {query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
+        <label className="select-wrap"><span className="sr-only">Sort by</span>
+          <select aria-label="Sort by" value={sort} onChange={event => { setSort(event.target.value as SortKey); remember('sort', event.target.value); }}>
+          {SORTS.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}</select><ChevronDown size={14} aria-hidden="true" /></label>
+        <button className={`button button-secondary select-toggle ${selecting ? 'on' : ''}`} aria-pressed={selecting} 
+          onClick={() => selecting ? endSelecting() : setSelecting(true)} title="Select several games to move together (or Shift/Cmd-click covers)"><CheckSquare size={15} 
+          aria-hidden="true" /> Select</button>
         <div className="segmented" role="group" aria-label="Cover size">
           <button aria-pressed={!compact} onClick={() => { setCompact(false); remember('density', 'comfortable'); }}>Large</button>
           <button aria-pressed={compact} onClick={() => { setCompact(true); remember('density', 'compact'); }}>Compact</button>
         </div>
       </div>
       <div className="chips" role="group" aria-label="Filters">
-        {FILTERS.map(item => <button key={item.key} className={`chip ${filters.has(item.key) ? 'on' : ''}`} aria-pressed={filters.has(item.key)} onClick={() => toggleFilter(item.key)}>{item.label}</button>)}
+        {FILTERS.map(item => <button key={item.key} className={`chip ${filters.has(item.key) ? 'on' : ''}`} aria-pressed={filters.has(item.key)} onClick={() => toggleFilter(item.key)}>
+          {item.label}</button>)}
         {filtering && <button className="chip-clear" onClick={() => { setQuery(''); setFilters(new Set()); }}>Clear</button>}
         <span className="result-count" role="status" aria-label="Results">{list.length === 0 ? '' : `Showing ${visible.length} of ${list.length}`}</span>
       </div>
 
-      {reconnects.map(item => <Notice key={item.key} kind="warning" role="status" dismissLabel={item.label} onDismiss={() => setDismissed(list => [...list, item.key])}><span>{item.text} <Link to="/sync">Reconnect</Link></span></Notice>)}
+      {reconnects.map(item => <Notice key={item.key} kind="warning" role="status" dismissLabel={item.label} onDismiss={() => setDismissed(list => [...list, item.key])}>
+        <span>{item.text} <Link to="/sync">Reconnect</Link></span></Notice>)}
       {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
 
       {showRecent && <RecentStrip entries={recent} onOpen={card => setDetailId(card.id)} />}
@@ -319,23 +333,31 @@ export default function LibraryPage() {
     </DndContext>
 
     {list.length === 0 && (filtering
-      ? <div className="library-empty"><Search size={22} /><h2>No games match</h2><p>Try another title, or clear the search and filters.</p><button className="button button-secondary" onClick={() => { setQuery(''); setFilters(new Set()); }}>Clear search and filters</button></div>
-      : <div className="library-empty"><Gamepad2 size={24} /><h2>{total === 0 ? 'Your library is ready' : `Nothing in ${heading} yet`}</h2><p>{total === 0 ? 'Search IGDB to add a game, or connect Steam in the Sync tab to bring in your library.' : 'Add a game here, or use Move on any cover to put it in this status.'}</p><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add a game</button></div>)}
+      ? <div className="library-empty"><Search size={22} /><h2>No games match</h2><p>Try another title, or clear the search and filters.</p>
+        <button className="button button-secondary" onClick={() => { setQuery(''); setFilters(new Set()); }}>Clear search and filters</button></div>
+      : <div className="library-empty"><Gamepad2 size={24} /><h2>{total === 0 ? 'Your library is ready' : `Nothing in ${heading} yet`}</h2><p>
+        {total === 0 ? 'Search IGDB to add a game, or connect Steam in the Sync tab to bring in your library.' : 'Add a game here, or use Move on any cover to put it in this status.'}
+          </p><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add a game</button></div>)}
     {left > 0 && <div className="load-more"><button className="button button-secondary" onClick={() => setShown(count => count + PAGE_SIZE)}>Show {Math.min(left, PAGE_SIZE)} more</button></div>}
 
     {picking && pick.cards.length > 0 && <PickModal candidates={pick.cards} source={pick.source} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
     {(toast || selecting) && <div className="float-stack">
-      {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
+      {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}
+        <button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
       {selecting && <div className="select-bar" role="region" aria-label="Selection">
         <strong>{selectedCount} selected</strong>
         <div className="select-actions">
           <div className="select-move">
-            <button className="button button-primary" aria-haspopup="menu" aria-expanded={bulkMenu} disabled={selectedCount === 0 || bulkBusy} onClick={() => setBulkMenu(open => !open)}>{bulkBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <MoveRight size={15} aria-hidden="true" />} Move to…</button>
+            <button className="button button-primary" aria-haspopup="menu" aria-expanded={bulkMenu} disabled={selectedCount === 0 || bulkBusy} 
+              onClick={() => setBulkMenu(open => !open)}>
+              {bulkBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <MoveRight size={15} aria-hidden="true" />} Move to…</button>
             {bulkMenu && <div className="select-menu" role="menu" aria-label="Move selected games to">
               {columns.map(target => <button key={target.id} role="menuitem" onClick={() => void moveSelected(target)}>{target.name}</button>)}
             </div>}
           </div>
-          <button className="button button-secondary" disabled={selectedCount === 0 || bulkBusy} onClick={() => void removeCards(entries.filter(entry => selected.has(entry.card.id)).map(entry => entry.card))}><Trash2 size={15} aria-hidden="true" /> Remove from library</button>
+          <button className="button button-secondary" disabled={selectedCount === 0 || bulkBusy} 
+            onClick={() => void removeCards(entries.filter(entry => selected.has(entry.card.id)).map(entry => entry.card))}><Trash2 size={15} 
+            aria-hidden="true" /> Remove from library</button>
           <button className="button button-secondary" disabled={selectedCount === 0} onClick={() => { setSelected(new Set()); anchorRef.current = null; setBulkMenu(false); }}>Clear</button>
           <button className="button button-secondary" onClick={endSelecting}>Done</button>
         </div>

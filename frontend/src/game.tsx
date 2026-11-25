@@ -12,7 +12,8 @@ import { Notice } from './ui';
 
 export function Cover({ game, small = false }: { game: GameSummary; small?: boolean }) {
   const src = coverUrl(game.cover_url);
-  return src ? <img className={small ? 'cover cover-small' : 'cover'} src={src} alt="" loading="lazy" /> : <div className={small ? 'cover cover-small cover-placeholder' : 'cover cover-placeholder'}><Gamepad2 /></div>;
+  return src ? <img className={small ? 'cover cover-small' : 'cover'} src={src} alt="" loading="lazy" /> : <div 
+    className={small ? 'cover cover-small cover-placeholder' : 'cover cover-placeholder'}><Gamepad2 /></div>;
 }
 
 function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) {
@@ -63,24 +64,30 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
     <div className="detail-header">
       <Cover game={card.game} />
       <div className="detail-hero-main">
-        <div className="detail-chips">{status && <span className="status-chip">{status}</span>}{stores.map(name => <span className="pill" key={name}>{name}</span>)}<span className="pill" title="IGDB ID">IGDB #{card.igdb_id}</span></div>
+        <div className="detail-chips">{status && <span className="status-chip">{status}</span>}{stores.map(name => <span className="pill" key={name}>{name}</span>)}
+          <span className="pill" title="IGDB ID">IGDB #{card.igdb_id}</span></div>
         <h2>{card.game.name}</h2>
         {facts.length > 0 && <p className="detail-facts">{facts.join(' · ')}</p>}
         {beat && <p className="detail-facts detail-beat">Time to beat: {beat}</p>}
-        <div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">{[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}><Star size={20} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div>
+        <div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">
+          {[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}>
+            <Star size={20} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div>
       </div>
     </div>
     <div className="detail-fields">
       <label className="field-label">Finish date<input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} /></label>
       <label className="field-label">Notes<textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Your notes…" /></label>
     </div>
-    {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>{card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
+    {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>
+      {card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
     <PlaytimeHistory igdbId={card.igdb_id} />
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="detail-footer">
       {error && <Notice kind="error">{error}</Notice>}
-      <div className="modal-actions">{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}><Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
+      <div className="modal-actions">{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}>
+        <Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button>
+        <button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
     </div>
   </Modal>;
 }
@@ -97,12 +104,20 @@ export function AddGameModal({ columns, initialColumnId, onClose, onAdded }: { c
     if (result.is_dlc) setError('This is DLC/expansion content; it is stored under its main game and does not create a board card.'); else await onAdded();
   }, 'Could not add game');
   return <Modal label="Add a game" className="add-modal" onClose={onClose}>
-    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">IGDB CATALOG</div><h2>Add a game</h2><p className="modal-intro">Search by title or enter an IGDB ID. Only IGDB-verified games appear on the board.</p>
-    <form className="search-form" onSubmit={e => { e.preventDefault(); void search(); }}><div className="search-box"><Search size={17} /><input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search game titles…" /></div><button className="button button-primary" disabled={busy || !query.trim()}>{busy ? 'Searching…' : 'Search'}</button></form>
-    <div className="id-add-row"><span>Or add by IGDB ID</span><input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} placeholder="IGDB ID" /><button className="button button-secondary" disabled={busy || !/^\d+$/.test(id)} onClick={() => void add(Number(id))}>Add ID</button></div>
-    <label className="field-label column-select-label">Put new game in<select value={columnId} onChange={e => setColumnId(Number(e.target.value))}>{columns.map(column => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
+    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">IGDB CATALOG</div><h2>Add a game</h2>
+      <p className="modal-intro">Search by title or enter an IGDB ID. Only IGDB-verified games appear on the board.</p>
+    <form className="search-form" onSubmit={e => { e.preventDefault(); void search(); }}><div className="search-box"><Search size={17} />
+      <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder="Search game titles…" /></div>
+      <button className="button button-primary" disabled={busy || !query.trim()}>{busy ? 'Searching…' : 'Search'}</button></form>
+    <div className="id-add-row"><span>Or add by IGDB ID</span><input inputMode="numeric" value={id} onChange={e => setId(e.target.value)} placeholder="IGDB ID" />
+      <button className="button button-secondary" disabled={busy || !/^\d+$/.test(id)} onClick={() => void add(Number(id))}>Add ID</button></div>
+    <label className="field-label column-select-label">Put new game in<select value={columnId} onChange={e => setColumnId(Number(e.target.value))}>
+      {columns.map(column => <option key={column.id} value={column.id}>{column.name}</option>)}</select></label>
     {error && <Notice kind="error">{error}</Notice>}
-    <div className="igdb-results">{results.map(game => <button className="igdb-result" key={game.igdb_id} onClick={() => void add(game.igdb_id)} disabled={busy}><Cover game={game} small /><span className="result-name">{game.name}<small>IGDB #{game.igdb_id}</small></span>{game.aggregated_rating != null && <span className="rating-chip">IGDB {Math.round(game.aggregated_rating)}/100</span>}<Plus size={17} /></button>)}{!results.length && query && !busy && <p className="muted">No results yet. Search IGDB to choose a verified game.</p>}</div>
+    <div className="igdb-results">{results.map(game => <button className="igdb-result" key={game.igdb_id} onClick={() => void add(game.igdb_id)} disabled={busy}>
+      <Cover game={game} small /><span className="result-name">{game.name}<small>IGDB #{game.igdb_id}</small></span>
+      {game.aggregated_rating != null && <span className="rating-chip">IGDB {Math.round(game.aggregated_rating)}/100</span>}<Plus size={17} />
+      </button>)}{!results.length && query && !busy && <p className="muted">No results yet. Search IGDB to choose a verified game.</p>}</div>
     <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Close</button></div>
   </Modal>;
 }

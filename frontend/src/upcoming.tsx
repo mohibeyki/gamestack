@@ -25,7 +25,9 @@ function UpcomingRow({ game }: { game: UpcomingGame }) {
 
 export function UpcomingView({ upcoming }: { upcoming: Upcoming }) {
   if (upcoming.count === 0) {
-    return <div className="library-empty" aria-label="No upcoming releases"><CalendarClock size={34} aria-hidden="true" /><h2>Nothing upcoming</h2><p>None of the games in your library has a release date in the future or in the last 30 days. Add unreleased games to your Wishlist and they show up here, or sync your Steam wishlist.</p><Link className="button button-primary" to="/">Back to library</Link></div>;
+    return <div className="library-empty" aria-label="No upcoming releases"><CalendarClock size={34} aria-hidden="true" /><h2>Nothing upcoming</h2>
+      <p>None of the games in your library has a release date in the future or in the last 30 days. Add unreleased games to your Wishlist and they show up here, or sync your Steam wishlist.</p>
+        <Link className="button button-primary" to="/">Back to library</Link></div>;
   }
   return <>{upcoming.groups.map(group => <section key={group.key} className="upcoming-group" aria-label={group.label}>
     <h2>{group.label}<small>{group.games.length}</small></h2>
@@ -36,7 +38,8 @@ export function UpcomingView({ upcoming }: { upcoming: Upcoming }) {
 export default function UpcomingPage() {
   const { data: upcoming, error } = useLoad(() => api.upcoming(), [], 'Could not load upcoming releases');
   return <main className="page upcoming-page">
-    <div className="page-title-row"><div><div className="eyebrow">COMING SOON</div><h1>Upcoming</h1><p className="subheading">Games in your library that release soon, or did in the last 30 days.</p></div></div>
+    <div className="page-title-row"><div><div className="eyebrow">COMING SOON</div><h1>Upcoming</h1>
+      <p className="subheading">Games in your library that release soon, or did in the last 30 days.</p></div></div>
     {error && <Notice kind="error">{error}</Notice>}
     {!error && !upcoming && <Loading />}
     {upcoming && <UpcomingView upcoming={upcoming} />}

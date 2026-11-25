@@ -31,11 +31,13 @@ export function Tile({ entry, showStatus, compact, menuOpen, columns, selecting,
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
       </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}
-      {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}><Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
+      {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}>
+        <Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
       {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
       {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" />Move</button>}
       {menuOpen && !selecting && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>
-        {columns.map(target => <button key={target.id} role="menuitemradio" aria-checked={target.id === column.id} disabled={target.id === column.id} onClick={() => onMove(target)}>{target.name}{target.id === column.id && <Check size={14} aria-hidden="true" />}</button>)}
+        {columns.map(target => <button key={target.id} role="menuitemradio" aria-checked={target.id === column.id} disabled={target.id === column.id} onClick={() => onMove(target)}>
+          {target.name}{target.id === column.id && <Check size={14} aria-hidden="true" />}</button>)}
       </div>}
     </div>
     <div className="tile-body">
@@ -45,7 +47,8 @@ export function Tile({ entry, showStatus, compact, menuOpen, columns, selecting,
         <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours == null ? '—' : hours > 0 ? `${formatHours(hours)} played` : 'Unplayed'}</span>
       </div>}
       {!compact && beat && <div className="tile-beat" title="IGDB time to beat">{beat}</div>}
-      {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}
+      {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>
+        {card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}
     </div>
   </article>;
 }
