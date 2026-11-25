@@ -38,7 +38,7 @@ export function UnlockRow({ unlock, showGame = true }: { unlock: Unlock; showGam
 }
 
 export function RarestList({ unlocks }: { unlocks: Unlock[] }) {
-  return <ol className="ach-list" aria-label="Rarest unlocks">{unlocks.map(u => <UnlockRow key={`${u.store}:${u.igdb_id}:${u.id}`} unlock={u} />)}</ol>;
+  return <ol className="ach-list" aria-label="Rarest unlocks">{unlocks.map(u => <UnlockRow key={`${u.store}:${u.game_key}:${u.id}`} unlock={u} />)}</ol>;
 }
 
 export type UnlockGame = { key: string; igdb_id: number; game_name: string; cover_url: string | null; store: Unlock['store']; unlocks: Unlock[] };
@@ -72,7 +72,7 @@ export function groupUnlocks(unlocks: Unlock[], now = new Date()): UnlockDay[] {
 
 function RarestStrip({ unlocks }: { unlocks: Unlock[] }) {
   return <section className="stats-panel ach-rarest"><h2>Rarest unlocks</h2>
-    <ol className="ach-strip" aria-label="Rarest unlocks">{unlocks.map(u => <li key={`${u.store}:${u.igdb_id}:${u.id}`}>
+    <ol className="ach-strip" aria-label="Rarest unlocks">{unlocks.map(u => <li key={`${u.store}:${u.game_key}:${u.id}`}>
       <AchievementIcon item={{ icon_url: u.icon_url, icon_locked_url: null, earned: true }} />
       <div className="ach-text"><strong>{u.trophy_type && <><TrophyGlyph type={u.trophy_type} />{' '}</>}{u.name}</strong><Link className="ach-game" to={`/games/${u.igdb_id}`}><small>{u.game_name}</small></Link></div>
       <span className="ach-rarity" title="Share of players who earned it">{rarityText(u.rarity)}</span>
@@ -96,7 +96,7 @@ function RecentFeed({ unlocks }: { unlocks: Unlock[] }) {
             <span>{game.game_name}<small> · {game.store === 'psn' ? 'PlayStation' : 'Steam'}</small></span>
             <em>{game.unlocks.length}</em>
           </Link>
-          <ol className="ach-list">{game.unlocks.map(u => <UnlockRow key={`${u.store}:${u.igdb_id}:${u.id}`} unlock={u} showGame={false} />)}</ol>
+          <ol className="ach-list">{game.unlocks.map(u => <UnlockRow key={`${u.store}:${u.game_key}:${u.id}`} unlock={u} showGame={false} />)}</ol>
         </div>)}
     </section>)}</div>
     {unlocks.length > shown && <button type="button" className="button button-secondary ach-more" onClick={() => setShown(count => count + FEED_PAGE)}>Show {Math.min(FEED_PAGE, unlocks.length - shown)} more</button>}

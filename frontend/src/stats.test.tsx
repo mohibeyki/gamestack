@@ -16,7 +16,7 @@ const stats: Stats = {
   achievements: {
     total: 40, unlocked: 25,
     by_month: Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, count: i === 11 ? 6 : 0 })),
-    rarest: [{ igdb_id: 8, game_name: 'Celeste', cover_url: null, store: 'steam', id: 'x', name: 'Summit Hunter', description: null, icon_url: null, trophy_type: null, earned_at: '2026-03-01T12:00:00Z', rarity: 0.8 }],
+    rarest: [{ igdb_id: 8, game_name: 'Celeste', cover_url: null, store: 'steam', game_key: '10', id: 'x', name: 'Summit Hunter', description: null, icon_url: null, trophy_type: null, earned_at: '2026-03-01T12:00:00Z', rarity: 0.8 }],
   },
   top_played: [{ igdb_id: 7, name: 'Hades', cover_url: null, minutes: 3000 }],
 };

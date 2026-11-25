@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
-import { dayLabel, groupUnlocks } from './achievements';
+import { AchievementIcon, dayLabel, groupUnlocks } from './achievements';
 import type { Achievement, GameAchievements, Unlock } from './api';
 
 const ach = (id: string, name: string, extra: Partial<Achievement> = {}): Achievement => ({
@@ -18,7 +18,7 @@ let unlocks: Unlock[];
 let requested: string[];
 
 const unlock = (id: string, name: string, extra: Partial<Unlock> = {}): Unlock => ({
-  igdb_id: 7, game_name: 'Hades', cover_url: null, store: 'steam', id, name, description: null, icon_url: null, trophy_type: null, earned_at: '2026-03-02T12:00:00Z', rarity: 12, ...extra,
+  igdb_id: 7, game_name: 'Hades', cover_url: null, store: 'steam', game_key: '10', id, name, description: null, icon_url: null, trophy_type: null, earned_at: '2026-03-02T12:00:00Z', rarity: 12, ...extra,
 });
 
 beforeEach(() => {
@@ -142,6 +142,22 @@ describe('Achievements page', () => {
     expect(within(screen.getByLabelText('Rarest unlocks')).getByText('Rare One')).toBeTruthy();
   });
 
+  it('keys unlocks by list, so the same achievement id in two lists renders without key warnings', async () => {
+    unlocks = [unlock('1', 'Golden', { store: 'psn', game_key: 'NPWR1_00' }), unlock('1', 'Golden PS5', { store: 'psn', game_key: 'NPWR2_00' })];
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.history.replaceState({}, '', '/achievements');
+    render(<App />);
+    expect(await screen.findByText('Golden PS5')).toBeTruthy();
+    expect(errors.mock.calls.filter(call => String(call[0]).includes('same key'))).toEqual([]);
+    errors.mockRestore();
+  });
+
+  it('shows a placeholder, not an image, for a masked hidden achievement', () => {
+    const { container } = render(<AchievementIcon item={{ icon_url: null, icon_locked_url: null, earned: false }} />);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('span.ach-icon')).toBeTruthy();
+  });
+
   it('explains an empty feed', async () => {
     unlocks = [];
     window.history.replaceState({}, '', '/achievements');
@@ -152,7 +168,7 @@ describe('Achievements page', () => {
 
 describe('groupUnlocks', () => {
   const now = new Date(2026, 10, 24, 15);
-  const unlock = (id: string, game: number, at: Date) => ({ igdb_id: game, game_name: `G${game}`, cover_url: null, store: 'steam' as const, id, name: id, description: null, icon_url: null, trophy_type: null, earned_at: at.toISOString(), rarity: null });
+  const unlock = (id: string, game: number, at: Date) => ({ igdb_id: game, game_name: `G${game}`, cover_url: null, store: 'steam' as const, game_key: '10', id, name: id, description: null, icon_url: null, trophy_type: null, earned_at: at.toISOString(), rarity: null });
   it('labels days relative to today', () => {
     expect(dayLabel(new Date(2026, 10, 24, 1).toISOString(), now)).toBe('Today');
     expect(dayLabel(new Date(2026, 10, 23, 23).toISOString(), now)).toBe('Yesterday');

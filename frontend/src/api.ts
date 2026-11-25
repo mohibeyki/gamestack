@@ -40,7 +40,7 @@ export type Achievement = {
 export type AchievementSummary = { total: number; earned: number; locked: number; percent: number; by_type?: Record<TrophyType, { earned: number; total: number }> };
 export type AchievementList = { store: 'steam' | 'psn'; item_key: string; game_key: string; title: string; summary: AchievementSummary; achievements: Achievement[] };
 export type GameAchievements = { igdb_id: number; stores: AchievementList[] };
-export type Unlock = { igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; id: string; name: string; description: string | null; icon_url: string | null; trophy_type: TrophyType | null; earned_at: string | null; rarity: number | null };
+export type Unlock = { igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; id: string; name: string; description: string | null; icon_url: string | null; trophy_type: TrophyType | null; earned_at: string | null; rarity: number | null };
 export type AchievementStats = { total: number; unlocked: number; by_month: { month: string; count: number }[]; rarest: Unlock[] };
 export type Stats = {
   game_count: number;
