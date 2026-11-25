@@ -254,6 +254,36 @@ describe('Bulk select and move', () => {
     confirm.mockRestore();
   });
 
+  it('Undo keeps going when one game cannot be added back and re-adds into the default status when the old one is gone', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
+    fireEvent.click(tile('Celeste'));
+    fireEvent.click(tile('Cyberpunk'));
+    fireEvent.click(within(bar()).getByRole('button', { name: /Remove from library/ }));
+    await screen.findByText('Removed 2 games from your library');
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : null;
+      if (url === '/api/v1/games' && init?.method === 'POST') {
+        if (body.igdb_id === 2 && body.column_id != null) return new Response(JSON.stringify({ detail: 'Choose a valid board column' }), { status: 400 });
+        if (body.igdb_id === 2) {
+          calls.push({ method: 'POST', url, body });
+          columns.find(c => c.id === 2)!.cards.push({ ...card(102, 'Re-added 2'), igdb_id: 2 });
+          return new Response(JSON.stringify({ game: {}, card_id: 102, is_dlc: false }), { status: 201 });
+        }
+        if (body.igdb_id === 5) return new Response(JSON.stringify({ detail: 'IGDB is down' }), { status: 502 });
+      }
+      return real(url, init);
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText(/1 of 2 games could not be added back: IGDB is down/);
+    const adds = calls.filter(c => c.method === 'POST' && c.url === '/api/v1/games').map(c => c.body);
+    expect(adds).toContainEqual({ igdb_id: 2 });
+    expect(names(2)).toContain('Re-added 2');
+    confirm.mockRestore();
+  });
+
   it('removes nothing when the confirmation is declined, and removes one game from its dialog', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     await open();
@@ -264,6 +294,26 @@ describe('Bulk select and move', () => {
     await screen.findByText('Removed Hades from your library');
     expect(calls.find(c => c.method === 'DELETE')!.url).toBe('/api/v1/cards/1');
     expect(screen.queryByRole('dialog')).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it('saves unsaved edits in the dialog before removing the game, and not when nothing changed', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await open();
+    fireEvent.click(tile('Hades'));
+    const dialog = () => screen.getByRole('dialog', { name: 'Hades' });
+    fireEvent.change(within(dialog()).getByLabelText('Notes'), { target: { value: 'loved it' } });
+    fireEvent.click(within(dialog()).getByRole('button', { name: /Remove from library/ }));
+    await screen.findByText('Removed Hades from your library');
+    const order = calls.filter(c => c.method === 'PATCH' || c.method === 'DELETE');
+    expect(order.map(c => c.method)).toEqual(['PATCH', 'DELETE']);
+    expect(order[0].url).toBe('/api/v1/cards/1');
+    expect(order[0].body).toMatchObject({ notes: 'loved it' });
+    calls.length = 0;
+    fireEvent.click(tile('Celeste'));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Celeste' })).getByRole('button', { name: /Remove from library/ }));
+    await screen.findByText('Removed Celeste from your library');
+    expect(calls.some(c => c.method === 'PATCH')).toBe(false);
     confirm.mockRestore();
   });
 });

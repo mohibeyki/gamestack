@@ -2,7 +2,7 @@ import { CSSProperties, MouseEvent, useCallback, useEffect, useMemo, useRef, use
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { ArrowDown, ArrowUp, Check, CheckSquare, ChevronDown, Clock3, Dices, Gamepad2, Layers, LoaderCircle, MoveRight, Pencil, Plus, Search, Settings2, Star, Trash2, Trophy, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api, Board, BulkPrevious, Card, Column, IntegrationStatuses } from './api';
+import { api, ApiError, Board, BulkPrevious, Card, Column, IntegrationStatuses } from './api';
 import { AddGameModal, GameDetail, useDialogFocus, useEscape } from './game';
 import { beatHours, isShort, SHORT_HOURS, timeToBeatText } from './timetobeat';
 import './library.css';
@@ -407,7 +407,7 @@ export default function LibraryPage() {
   }
   // Removes games from the library after a confirmation. Undo adds each one back to its old status (the
   // server restores rating, notes and finish date) and places it before the game that followed it.
-  async function removeCards(cards: Card[]) {
+  async function removeCards(cards: Card[], beforeRemove?: () => Promise<void>) {
     const current = boardRef.current;
     if (!current || bulkBusy || cards.length === 0) return;
     const label = cards.length === 1 ? `“${cards[0].game.name}”` : `${cards.length} games`;
@@ -419,6 +419,7 @@ export default function LibraryPage() {
     const ids = info.map(item => item.card.id);
     let removed = 0;
     try {
+      if (beforeRemove) await beforeRemove(); // unsaved edits in the dialog go to the server first, so they are kept
       for (let start = 0; start < ids.length; start += BULK_BATCH) {
         const batch = ids.slice(start, start + BULK_BATCH);
         if (batch.length === 1) await api.deleteCard(batch[0]); else await api.deleteCards(batch);
@@ -436,17 +437,28 @@ export default function LibraryPage() {
   }
   async function undoRemove(items: { card: Card; columnId: number; index: number; followingIgdb: number | null }[]) {
     const restored = new Map<number, number>(); // igdb_id -> card id of games added back in this undo
-    try {
-      for (const item of [...items].sort((a, b) => b.index - a.index)) {
-        const result = await api.addGame(item.card.igdb_id, item.columnId);
+    let failed = 0, reason = '';
+    for (const item of [...items].sort((a, b) => b.index - a.index)) {
+      let columnId: number | null = item.columnId;
+      try {
+        let result;
+        try { result = await api.addGame(item.card.igdb_id, item.columnId); }
+        catch (e) {
+          // The old status was deleted meanwhile (400): add the game to the default place instead.
+          if (!(e instanceof ApiError) || e.status !== 400) throw e;
+          columnId = null;
+          result = await api.addGame(item.card.igdb_id);
+        }
         if (result.card_id == null) continue;
         restored.set(item.card.igdb_id, result.card_id);
-        const column = boardRef.current?.columns.find(c => c.id === item.columnId);
+        if (columnId == null) continue;
+        const column = boardRef.current?.columns.find(c => c.id === columnId);
         const before = item.followingIgdb == null ? null : restored.get(item.followingIgdb) ?? column?.cards.find(c => c.game.igdb_id === item.followingIgdb)?.id ?? null;
-        if (before != null) await api.moveCard(result.card_id, item.columnId, before);
-      }
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not undo the removal'); }
+        if (before != null) await api.moveCard(result.card_id, columnId, before).catch(() => undefined); // restored, just not in its old place
+      } catch (e) { failed++; reason ||= e instanceof Error ? e.message : 'Could not undo the removal'; }
+    }
     await refresh();
+    if (failed > 0) setError(`${failed} of ${items.length} ${items.length === 1 ? 'game' : 'games'} could not be added back: ${reason}`);
   }
   function endSelecting() { setSelecting(false); setSelected(new Set()); setBulkMenu(false); anchorRef.current = null; }
   // A click on a cover: opens the game, or (in select mode, or with Cmd/Ctrl held) toggles it; Shift extends from the last one.
@@ -602,7 +614,7 @@ export default function LibraryPage() {
       </div>
     </div>}
     {toast && <div className={`toast ${selecting ? 'above-bar' : ''}`} role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
-    {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={() => void removeCards([detail])} />}
+    {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={saveEdits => void removeCards([detail], saveEdits)} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
     {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
   </main>;

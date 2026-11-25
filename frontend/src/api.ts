@@ -139,6 +139,11 @@ export function localDate(now = new Date()): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+/** An error answered by the API; `status` is the HTTP status, so callers can tell a rejected request from the rest. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const profile = getProfileId();
   let response: Response;
@@ -162,7 +167,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
       const body = await response.json();
       if (body.detail) message = detailMessage(body.detail);
     } catch { /* response had no JSON body */ }
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
