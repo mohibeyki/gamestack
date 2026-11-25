@@ -98,3 +98,15 @@ def test_needs_credentials(monkeypatch, capsys):
 def test_classify():
     r = httpx.Response(403, json={"playerstats": {"error": "Profile is not public"}})
     assert steam_probe.classify_achievements(r, r.json())[0] == "private"
+
+
+def test_a_steam_error_from_the_app_code_is_a_fail_line_not_a_traceback(router, capsys, monkeypatch):
+    from app import steam
+
+    def boom(*a, **k):
+        raise steam.SteamError("boom")
+
+    monkeypatch.setattr(steam, "fetch_player_achievements", boom)
+    assert run() == 1
+    out = capsys.readouterr().out
+    assert "FAIL" in out and "SteamError: boom" in out

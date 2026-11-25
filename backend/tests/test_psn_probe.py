@@ -85,3 +85,20 @@ def test_no_lists(capsys):
     probe = psn_probe.Probe(None)
     psn_probe.check_trophy_details(probe, TOKEN, [title("NPWR9", "PS3")])
     assert "no PS4/PS5 trophy list" in capsys.readouterr().out and probe.failures == 0
+
+
+def test_the_online_id_is_never_printed(monkeypatch, capsys):
+    from app import psn
+
+    monkeypatch.setenv("PSN_NPSSO", "a" * 64)
+    monkeypatch.setattr(psn, "_exchange_npsso", lambda npsso: {"access_token": "tok", "refresh_token": "ref"})
+    monkeypatch.setattr(psn, "_fetch_online_id", lambda token: "SecretOnlineId")
+    monkeypatch.setattr(psn, "_token_request", lambda data: {"expires_in": 600})
+
+    def stop(*a, **k):
+        raise psn.PSNError("stop here")
+
+    monkeypatch.setattr(psn, "fetch_played", stop)
+    psn_probe.main([])
+    out = capsys.readouterr().out
+    assert "read the online id" in out and "SecretOnlineId" not in out

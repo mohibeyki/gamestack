@@ -3,10 +3,11 @@
     just gog-probe --profile NAME [--save DIR]     (uses the profile's saved sign-in)
     just gog-probe --code CODE_OR_URL                          (tests the code exchange with a fresh login code)
 
-The saved tokens are only read. A still-valid access token is used as it is; an expired one is refreshed in
-memory and the new tokens are discarded. If GOG rotates the refresh token on a refresh, the stored one may
-stop working: the probe says so, and the app then asks you to reconnect GOG. Tokens are never printed; --save
-writes responses with account ids removed. Exit code 1 on any FAIL.
+The saved tokens are only read. A still-valid access token is used as it is. When it has expired the probe does
+NOT refresh it: run a GOG sync in the app first (that refreshes and stores the new tokens), or use --code.
+WARNING: --allow-refresh makes the probe refresh the token anyway and discard the result; if GOG rotates the
+refresh token (it may), the stored one stops working and you must reconnect GOG in the Sync tab. Tokens are never
+printed; --save writes responses with account ids removed. Exit code 1 on any FAIL.
 """
 
 from __future__ import annotations
@@ -23,7 +24,10 @@ from .probe_common import Checklist, Redactor, check_hosts, http, json_of, profi
 
 
 def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[str, Any] | None:
-    """Try the token endpoint as the app does (GET with a query string); on failure try POST, to tell which works."""
+    """Try the token endpoint as the app does (GET with a query string). Only when GOG rejects the method itself
+    (a 4xx like 404/405) is POST tried, to tell which works. Never after a 5xx or network error, and never for a
+    refresh grant: a refresh that reached the server may already have rotated the token, so it is sent once."""
+    refresh = params.get("grant_type") == "refresh_token"
     url = f"{get_settings().gog_auth_url}/token"
     base = {"client_id": GOG_CLIENT_ID, "client_secret": gog.CLIENT_SECRET, **params}
     results: dict[str, Any] = {}
@@ -42,8 +46,8 @@ def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[st
                     f"GET answered {_status(results['GET'][0])}",
                 )
             return body
-        if method == "GET" and response is not None and response.status_code in (400, 401):
-            break  # a rejected code or token will be rejected by POST too, and a code is single use
+        if method == "GET" and (refresh or not _method_rejected(response, body)):
+            break  # a rejected, failed or unanswered grant is not sent again: a code is single use
     response, body = results["GET"]
     report.fail(
         f"{what}: GOG rejected it",
@@ -53,11 +57,20 @@ def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[st
     return None
 
 
+def _method_rejected(response, body: Any) -> bool:
+    """A 4xx that says the GET form is not accepted, as opposed to the grant being refused or the server failing."""
+    if response is None:
+        return False
+    if response.status_code in (404, 405, 415):
+        return True
+    return response.status_code == 400 and isinstance(body, dict) and body.get("error") == "invalid_request"
+
+
 def _status(response) -> str:
     return f"HTTP {response.status_code}" if response is not None else "network error"
 
 
-def run(creds: dict[str, Any], code: str | None, save: Path | None) -> int:
+def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refresh: bool = False) -> int:
     redactor = Redactor(
         code, creds.get("access_token"), creds.get("refresh_token"), creds.get("user_id"), creds.get("username")
     )
@@ -88,6 +101,14 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None) -> int:
                     "no saved GOG sign-in for this profile",
                     "gog._access_token",
                     "connect GOG in the Sync tab, or pass --code",
+                )
+                return report.finish()
+            if not allow_refresh:
+                report.info(
+                    "saved access token has expired; not refreshing it (that could rotate away the saved sign-in)",
+                    "gog._access_token",
+                    "run a GOG sync in the app first, or use --code; --allow-refresh refreshes anyway and may "
+                    "force you to reconnect GOG",
                 )
                 return report.finish()
             body = _token_call(
@@ -258,6 +279,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--profile", help="use the sign-in saved for this profile (read only)")
     parser.add_argument("--code", help="a fresh GOG login code or redirect URL, to test the code exchange")
+    parser.add_argument(
+        "--allow-refresh",
+        action="store_true",
+        help="WARNING: refresh an expired saved token and discard the result; GOG may rotate the refresh token, "
+        "which would make the saved sign-in stop working (you would reconnect GOG)",
+    )
     parser.add_argument("--save", type=Path, help="write responses with account ids removed to this folder")
     args = parser.parse_args(argv)
     if bool(args.profile) == bool(args.code):
@@ -277,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
-    return run(creds, code, args.save)
+    return run(creds, code, args.save, args.allow_refresh)
 
 
 if __name__ == "__main__":

@@ -127,12 +127,16 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
                 where,
                 f"{len(items)} achievements, fields {', '.join(fields)}",
             )
-        parsed = steam.summarize_achievements(steam.fetch_player_achievements(creds, app_id))
-        (report.passed if parsed else report.fail)(
-            "fetch_player_achievements parses it",
-            where,
-            f"{parsed[0]} of {parsed[1]} earned" if parsed else "returned nothing",
-        )
+        try:
+            parsed = steam.summarize_achievements(steam.fetch_player_achievements(creds, app_id))
+        except steam.SteamError as exc:
+            report.fail("fetch_player_achievements parses it", where, f"SteamError: {exc}")
+        else:
+            (report.passed if parsed else report.fail)(
+                "fetch_player_achievements parses it",
+                where,
+                f"{parsed[0]} of {parsed[1]} earned" if parsed else "returned nothing",
+            )
         report.keep("player_achievements", body["playerstats"])
     else:
         report.fail(
@@ -143,11 +147,15 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
     if "no_stats" in found:
         response, body, app_id = found["no_stats"]
         message = (body or {}).get("playerstats", {}).get("error") if isinstance(body, dict) else None
-        ours = steam.fetch_player_achievements(creds, app_id)
         detail = f"app {app_id}: HTTP {response.status_code}, message {message!r}"
-        (report.passed if ours is None else report.fail)(
-            "game without stats: treated as 'no achievements'", where, detail
-        )
+        try:
+            ours = steam.fetch_player_achievements(creds, app_id)
+        except steam.SteamError as exc:
+            report.fail("game without stats: treated as 'no achievements'", where, f"{detail}; SteamError: {exc}")
+        else:
+            (report.passed if ours is None else report.fail)(
+                "game without stats: treated as 'no achievements'", where, detail
+            )
     else:
         report.warn(
             "no game without stats found among those tried (error shape unverified)",

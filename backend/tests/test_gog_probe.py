@@ -69,12 +69,40 @@ def test_expired_token_is_refreshed_in_memory_only(profile, router, capsys):
     db, _ = profile
     store(db, timedelta(seconds=-5))
     before = dict(_stored(db, 1, "gog"))
-    assert gog_probe.main(["--profile", "Alice"]) == 0
+    assert gog_probe.main(["--profile", "Alice", "--allow-refresh"]) == 0
     out = capsys.readouterr().out
     assert "NEW refresh token" in out
     assert "new-acc-9999" not in out and "new-ref-8888" not in out
     db.expire_all()
     assert _stored(db, 1, "gog") == before
+
+
+def test_expired_token_is_not_refreshed_without_the_flag(profile, router, capsys):
+    db, _ = profile
+    store(db, timedelta(seconds=-5))
+    assert gog_probe.main(["--profile", "Alice"]) == 0
+    out = capsys.readouterr().out
+    assert "not refreshing" in out and "GOG sync" in out and "--code" in out
+    assert not any("auth.gog.com" in url for _, url, _ in router.calls)
+
+
+@pytest.mark.parametrize("status", [500, 503, 401, 400])
+def test_a_failed_refresh_is_never_sent_twice(profile, router, capsys, status):
+    db, _ = profile
+    store(db, timedelta(seconds=-5))
+    router.routes = [r for r in router.routes if "auth.gog.com" not in r[1]]
+    router.on("GET", "auth.gog.com/token", {"error": "invalid_grant"}, status=status)
+    router.on("POST", "auth.gog.com/token", {"access_token": "x" * 12, "expires_in": 60, "refresh_token": "y" * 12})
+    assert gog_probe.main(["--profile", "Alice", "--allow-refresh"]) == 1
+    assert [m for m, url, _ in router.calls if "auth.gog.com" in url] == ["GET"]
+
+
+def test_a_code_exchange_falls_back_to_post_only_when_the_method_is_rejected(router, capsys):
+    router.routes = [r for r in router.routes if "auth.gog.com" not in r[1]]
+    router.on("GET", "auth.gog.com/token", {"error": "server"}, status=503)
+    router.on("POST", "auth.gog.com/token", {"access_token": "x" * 12, "expires_in": 60, "refresh_token": "y" * 12})
+    assert gog_probe.main(["--code", "a" * 30]) == 1
+    assert [m for m, url, _ in router.calls if "auth.gog.com" in url] == ["GET"]
 
 
 def test_get_rejected_but_post_works_fails(profile, router, capsys):

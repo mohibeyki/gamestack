@@ -218,7 +218,9 @@ def main(argv: list[str] | None = None) -> int:
     if not tokens:
         return 1
     token = tokens["access_token"]
-    probe.step("read the online id", lambda: psn._fetch_online_id(token) or "(none)", lambda name: name)
+    probe.step(  # the id itself is an account identifier: report only whether it was found
+        "read the online id", lambda: "found (not shown)" if psn._fetch_online_id(token) else "(none)", lambda r: r
+    )
     probe.step(
         "refresh the sign-in",
         lambda: psn._token_request(
