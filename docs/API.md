@@ -17,6 +17,18 @@ The web app and other clients use the same JSON API under `/api/v1`. There is no
 | `GET /sync/runs`, `GET /sync/runs/{id}` | `{"id", "platform", "status": "queued/running/completed/failed", "started_at", "finished_at", "summary", "error_message"}`; `summary.skipped_sources` lists parts that were skipped (`{"source", "error"}`). |
 | `GET /export.json`, `GET /export.csv` | Download the library. |
 
+## Time to beat
+
+Every game summary (`game` in board cards, `GET /games/{igdb_id}`, DLC entries and the `POST /games` response) has `time_to_beat`: `null` when IGDB has no figure (or it has not been fetched yet), else
+
+```json
+{"hastily": 8.5, "normally": 12.0, "completely": 20.3, "count": 14}
+```
+
+Values are **hours** (one decimal); each of `hastily` (rushed), `normally` (main story) and `completely` can be `null`, and `count` is IGDB's number of submissions (or `null`). Clients that need one number use `normally`, else `hastily`, else `completely`. The figures are read from the local database; they are fetched from IGDB (`game_time_to_beats`) when a game is added or a Steam sync matches it, and filled in for existing games by a bounded background lookup that a `GET /board` queues (at most 100 games, every 15 minutes per profile). Seconds are stored; the API rounds to 0.1 h.
+
+`GET /stats` has `"backlog": {"hours": 142.4, "games": 9, "unknown": 3}`: the estimated hours to beat (main-story estimate as above) of every game without a finish date in a status other than Finished, Completed, Gave up and Not gonna bother (matched case-insensitively), `games` being how many of those have an estimate and `unknown` how many do not.
+
 ## Achievements
 
 Steam achievements and PlayStation trophies share one shape. `store` is `"steam"` or `"psn"`. `rarity` is the percent of players who earned it (Steam: global percentage, PlayStation: `trophyEarnedRate`) or `null`.

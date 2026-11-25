@@ -72,7 +72,7 @@ Pick a profile once and the browser opens straight into it next time; click your
 
 ### Stats
 
-The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, average rating, games per status (using your own status names), playtime by store, achievements (unlocked, per month, rarest), your 1–5 star ratings, games finished per year, games per store (a game owned on two stores counts for both) and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam, PlayStation or GOG. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
+The Stats page in the sidebar summarises the current profile's library: games, total playtime, finished and Platinum / 100% counts, backlog hours (see Time to beat), average rating, games per status (using your own status names), playtime by store, achievements (unlocked, per month, rarest), your 1–5 star ratings, games finished per year, games per store (a game owned on two stores counts for both) and the ten most played games. It is computed from the local database, so it never waits on IGDB, Steam, PlayStation or GOG. Playtime is summed across stores per game, as on the covers, so a game owned on both is counted once; a game counts as finished when it has a finish date or sits in a status named Finished or Completed, and the per-year chart uses finish dates only.
 
 ### Exporting your library
 
@@ -91,6 +91,12 @@ docker compose exec -T gamestack python -m app.import_csv /dev/stdin --profile N
 ```
 
 Add `--dry-run` first to check it. Leave out `--status` to use each row's own `status` column, as in a Gamestack CSV export.
+
+### Time to beat
+
+Games show IGDB's time to beat (rushed, main story, complete) on their detail page and library tile, when IGDB has a figure; nothing is shown otherwise. The library can sort by **Shortest to beat** and filter **Short (< 10 h)**, where the estimate is the main-story time, else the rushed, else the complete time, and Pick for me has a **Short games only** option. Stats adds **Backlog hours**: the summed estimate of every game that has no finish date and sits in a status other than Finished, Completed, Gave up and Not gonna bother (statuses are matched by name, ignoring case), plus how many such games have no estimate yet.
+
+The figure is fetched when a game is added or a Steam sync matches it. Games already in the library are filled in lazily: opening the board queues one background IGDB lookup of up to 100 games (at most every 15 minutes per profile, and an hour after a failure), so a large library fills over a few visits. Games IGDB knows nothing about are asked again after 30 days, known ones refreshed after 90. Library views themselves only read the local database.
 
 ## iOS, iPad and Mac app
 
