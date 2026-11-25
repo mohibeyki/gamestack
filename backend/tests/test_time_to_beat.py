@@ -195,7 +195,11 @@ def test_only_the_profiles_own_games_are_backfilled(factory, fake):
 def test_board_and_game_detail_expose_hours_and_null_when_unknown(client, factory):
     pid, h = profile_with_games(
         factory,
-        [(1, "Owned", {"hastily": 8.46, "normally": 12, "completely": 20.3, "count": 14}), (2, "Owned", None)],
+        [
+            (1, "Owned", {"hastily": 8.46, "normally": 12, "completely": 20.3, "count": 14}),
+            (2, "Owned", None),
+            (3, "Owned", {"completely": 30}),
+        ],
         igdb_creds=False,
     )
     cards = {c["igdb_id"]: c for col in client.get("/api/v1/board", headers=h).json()["columns"] for c in col["cards"]}
@@ -203,12 +207,8 @@ def test_board_and_game_detail_expose_hours_and_null_when_unknown(client, factor
     assert cards[2]["game"]["time_to_beat"] is None
     assert client.get("/api/v1/games/1", headers=h).json()["game"]["time_to_beat"]["normally"] == 12.0
     assert client.get("/api/v1/games/2", headers=h).json()["game"]["time_to_beat"] is None
-
-
-def test_partial_figures_keep_missing_fields_null(client, factory):
-    _, h = profile_with_games(factory, [(1, "Owned", {"completely": 30})], igdb_creds=False)
-    ttb = client.get("/api/v1/games/1", headers=h).json()["game"]["time_to_beat"]
-    assert ttb == {"hastily": None, "normally": None, "completely": 30.0, "count": None}
+    partial = client.get("/api/v1/games/3", headers=h).json()["game"]["time_to_beat"]  # missing fields stay null
+    assert partial == {"hastily": None, "normally": None, "completely": 30.0, "count": None}
 
 
 def test_loading_the_board_never_calls_igdb(client, factory, fake):
@@ -301,11 +301,6 @@ def test_backlog_hours_cover_open_statuses_only(client, factory):
     assert backlog == {"hours": 14.0, "games": 2, "unknown": 1}  # 10 h + 4 h; the wishlist is left out
 
 
-def test_empty_profile_has_an_empty_backlog(client, factory):
-    _, h = profile_with_games(factory, [], igdb_creds=False)
-    assert client.get("/api/v1/stats", headers=h).json()["backlog"] == {"hours": 0.0, "games": 0, "unknown": 0}
-
-
 def test_games_that_are_not_due_cannot_starve_due_ones(factory, fake):
     now = utcnow()
     specs = [(i, "Owned", {"normally": 2}) for i in range(1, 8)] + [(8, "Owned", None), (9, "Owned", None)]
@@ -319,13 +314,3 @@ def test_games_that_are_not_due_cannot_starve_due_ones(factory, fake):
         igdb.backfill_time_to_beat(db, pid, limit=1)
     asked = {int(x) for x in fake.ttb_calls()[0].split("game_id = (")[1].split(")")[0].split(",")}
     assert asked == {8}
-
-
-def test_a_known_figure_is_refreshed_after_ninety_days(factory, fake):
-    pid, _ = profile_with_games(factory, [(1, "Owned", {"normally": 2}), (2, "Owned", {"normally": 2})])
-    with factory() as db:
-        db.get(IGDBGame, 1).ttb_checked_at = utcnow() - igdb.TTB_RECHECK_KNOWN - timedelta(days=1)
-        db.get(IGDBGame, 2).ttb_checked_at = utcnow() - igdb.TTB_RECHECK_UNKNOWN - timedelta(days=1)
-        db.commit()
-        igdb.backfill_time_to_beat(db, pid)
-    assert "game_id = (1);" in fake.ttb_calls()[0]

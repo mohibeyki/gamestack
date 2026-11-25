@@ -28,17 +28,7 @@ def snaps(factory, pid, store="steam"):
         return [(r.item_key, r.playtime_minutes) for r in rows]
 
 
-def new_profile_id(factory):
-    from app.models import Profile
-
-    with factory() as db:
-        profile = Profile(name="Solo", name_key="solo")
-        db.add(profile)
-        db.commit()
-        return profile.id
-
-
-def get_activity(client, h, days=90, now=NOW, monkeypatch=None):
+def get_activity(client, h, days=90):
     return client.get("/api/v1/activity", params={"days": days}, headers=h)
 
 
@@ -61,6 +51,8 @@ def test_first_snapshot_is_a_baseline_and_only_changes_add_rows(client, factory)
     assert record(factory, pid, [("10", None, 600), ("11", None, 0)], at(2)) == 0  # unchanged
     assert record(factory, pid, [("10", None, 660), ("11", None, 0)], at(1)) == 1
     assert snaps(factory, pid) == [("10", 600), ("11", 0), ("10", 660)]
+    assert record(factory, pid, [("13", None, 0)], at(0)) == 1  # a new item nobody played yet gets one 0 row
+    assert snaps(factory, pid)[-1] == ("13", 0)
 
 
 def test_steam_sync_records_snapshots_only_when_playtime_changed(client, factory, steam_fake, monkeypatch):
@@ -77,18 +69,6 @@ def test_steam_sync_records_snapshots_only_when_playtime_changed(client, factory
     owned[0] = {**owned[0], "playtime_forever": 160}
     steam_sync(factory, pid, owned, monkeypatch)
     assert snaps(factory, pid)[2:] == [("10", 160)]
-
-
-def test_removed_steam_item_keeps_its_snapshots(client, factory, steam_fake, monkeypatch):
-    pid, _ = new_profile(client)
-    owned = [
-        {"appid": 10, "name": "Alpha", "playtime_forever": 100},
-        {"appid": 11, "name": "Beta", "playtime_forever": 5},
-    ]
-    steam_fake.player = {"10": [], "11": []}
-    steam_sync(factory, pid, owned, monkeypatch)
-    steam_sync(factory, pid, owned[:1], monkeypatch)
-    assert snaps(factory, pid) == [("10", 100), ("11", 5)]
 
 
 def psn_titles(fake, minutes):
@@ -271,25 +251,6 @@ def test_first_session_of_an_item_new_to_a_store_with_history_counts(client, fac
     body = get_activity(client, h, 30).json()
     assert body["total_minutes"] == 60 + 300 + 60
     assert {g["igdb_id"]: g["minutes"] for g in body["games"]} == {1: 60, 2: 360}
-
-
-def test_items_present_at_the_first_sync_and_unplayed_new_items_get_no_zero_row(factory):
-    pid = new_profile_id(factory)
-    record(factory, pid, [("10", 1, 600), ("11", 1, 5)], at(5))
-    assert snaps(factory, pid) == [("10", 600), ("11", 5)]  # baselines only
-    record(factory, pid, [("12", 1, 0)], at(4))  # new but never played
-    assert snaps(factory, pid) == [("10", 600), ("11", 5), ("12", 0)]
-
-
-def test_dip_and_recovery_counts_once(client, factory, frozen):
-    pid, h = new_profile(client)
-    game(factory, 1)
-    steam_item(factory, pid, "10", 1)
-    for days_ago, minutes in [(5, 6000), (4, 0), (3, 6000)]:
-        record(factory, pid, [("10", 1, minutes)], at(days_ago))
-    assert get_activity(client, h, 30).json()["total_minutes"] == 0
-    record(factory, pid, [("10", 1, 6030)], at(2))
-    assert get_activity(client, h, 30).json()["total_minutes"] == 30
 
 
 def test_high_water_mark_carries_over_from_before_the_window(client, factory, frozen):

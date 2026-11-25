@@ -18,6 +18,7 @@ def test_empty_profile_has_zeroed_stats(client, session_factory):
     assert body["ratings"]["unrated"] == 0
     assert body["finished_by_year"] == [] and body["top_played"] == []
     assert body["finished_count"] == 0 and body["perfect_count"] == 0
+    assert body["backlog"] == {"hours": 0.0, "games": 0, "unknown": 0}
 
 
 def test_stats_are_computed_per_game_across_stores(client, session_factory):

@@ -124,6 +124,16 @@ def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
         return uid, run.summary
 
 
+def sync_again(factory, monkeypatch, uid, owned):
+    """Another Steam sync for the profile that `run_sync` created."""
+    with factory() as db:
+        run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
+        db.add(run)
+        db.commit()
+        monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, len(owned)))
+        steam.run_sync(db, run.id)
+
+
 def column_of(db, uid, igdb_id):
     card = db.scalar(select(BoardCard).where(BoardCard.profile_id == uid, BoardCard.igdb_id == igdb_id))
     return db.get(BoardColumn, card.column_id).name if card else None
@@ -172,7 +182,6 @@ def test_existing_cards_stay_and_unchanged_playtime_is_not_fetched_again(session
 
 
 def test_a_game_already_in_the_library_is_not_moved(session_factory, api, monkeypatch):
-    api["20"] = stats(4, 4)
     with session_factory() as db:
         db.add(IGDBGame(igdb_id=920, name="Game 920", raw_data={"game_type": 0}))
         db.commit()
@@ -182,15 +191,8 @@ def test_a_game_already_in_the_library_is_not_moved(session_factory, api, monkey
         session_factory, monkeypatch, [{"appid": "20", "name": "Perfect", "playtime_forever": 60}], igdb={"20": 920}
     )
     api["20"] = stats(4, 4)
+    sync_again(session_factory, monkeypatch, uid, [{"appid": "20", "name": "Perfect", "playtime_forever": 90}])
     with session_factory() as db:
-        run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
-        db.add(run)
-        db.commit()
-        monkeypatch.setattr(
-            steam, "_fetch_owned", lambda *_: ([{"appid": "20", "name": "Perfect", "playtime_forever": 90}], 1)
-        )
-        steam.run_sync(db, run.id)
-        db.expire_all()
         assert db.get(SteamLibraryItem, (uid, "20")).achievements_earned == 4
         assert column_of(db, uid, 920) == "Owned"
 
@@ -222,42 +224,9 @@ def test_three_failures_in_a_row_stop_the_checks(session_factory, api, monkeypat
     ]
     uid, summary = run_sync(session_factory, monkeypatch, owned)
     assert api["calls"] == ["10", "20", "30"] and summary["achievements_failed"] == 3
-    with session_factory() as db:
-        assert all(db.get(SteamLibraryItem, (uid, a)).achievements_playtime is None for a in ("10", "20", "30"))
-
-
-def test_a_failing_game_is_not_retried_until_its_playtime_changes(session_factory, api, monkeypatch):
-    api.update({"10": reply(500, {}), "20": stats(2, 4)})
-    existing = [{"app_id": "10", "source_title": "A", "playtime_forever": 90}]
-    owned = [
-        {"appid": "10", "name": "A", "playtime_forever": 90},
-        {"appid": "20", "name": "B", "playtime_forever": 60},
-    ]
-    run_sync(session_factory, monkeypatch, owned, existing=existing)
-    assert sorted(api["calls"]) == ["10", "20"]
-    api["calls"].clear()
-    # Same library again for the same profile: the failing game stays quiet, the checked one too.
-    with session_factory() as db:
-        uid = db.scalar(select(Profile.id))
-        rows = steam._store_source_rows(db, uid, owned)
-        assert rows and db.get(SteamLibraryItem, (uid, "10")).achievements_playtime == 90
-        counts = {"achievements_checked": 0, "achievements_failed": 0}
-        assert steam._sync_achievements(db, uid, CREDS, counts) is None
-        assert api["calls"] == [] and counts == {"achievements_checked": 0, "achievements_failed": 0}
-        db.get(SteamLibraryItem, (uid, "10")).playtime_forever = 120
-        db.commit()
-        steam._sync_achievements(db, uid, CREDS, counts)
-        assert api["calls"] == ["10"]
-
-
-def test_three_failures_in_a_row_stop_the_checks_and_leave_them_for_next_time(session_factory, api, monkeypatch):
-    api.update({str(i): reply(500, {}) for i in (1, 2, 3, 4)})
-    owned = [{"appid": str(i), "name": f"G{i}", "playtime_forever": 60} for i in (1, 2, 3, 4)]
-    uid, summary = run_sync(session_factory, monkeypatch, owned)
-    assert api["calls"] == ["1", "2", "3"]
     assert summary["skipped_sources"][0]["source"] == "achievements"
-    with session_factory() as db:
-        assert all(db.get(SteamLibraryItem, (uid, str(i))).achievements_playtime is None for i in (1, 2, 3, 4))
+    with session_factory() as db:  # all four are left for the next sync
+        assert all(db.get(SteamLibraryItem, (uid, a)).achievements_playtime is None for a in ("10", "20", "30", "40"))
 
 
 def test_resync_keeps_a_classification_the_user_changed(session_factory, monkeypatch):
@@ -298,6 +267,12 @@ def test_one_failing_game_keeps_its_old_values_and_the_rest_continue(session_fac
     with session_factory() as db:
         assert db.get(SteamLibraryItem, (uid, "10")).achievements_total == 5
         assert db.get(SteamLibraryItem, (uid, "20")).achievements_earned == 2
+        assert db.get(SteamLibraryItem, (uid, "10")).achievements_playtime == 90  # the failure is remembered
+    api["calls"].clear()
+    sync_again(session_factory, monkeypatch, uid, owned)
+    assert api["calls"] == []  # the failing game stays quiet until its playtime changes, and so does the checked one
+    sync_again(session_factory, monkeypatch, uid, [{**owned[0], "playtime_forever": 120}, owned[1]])
+    assert api["calls"] == ["10"]
 
 
 def test_api_exposes_progress_like_trophies(client, session_factory, monkeypatch):
