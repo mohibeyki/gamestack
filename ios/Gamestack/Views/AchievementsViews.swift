@@ -43,9 +43,9 @@ struct AchievementIcon: View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.fill.tertiary)
             if let url = ServerURL.image(url, large: false) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() } else { Color.clear }
-                }
+                CachedImage(url: url, width: size)
+                    .frame(width: size, height: size)
+                    .clipped()
                 .grayscale(locked ? 1 : 0)
                 .opacity(locked ? 0.55 : 1)
             } else {
@@ -162,7 +162,7 @@ struct AchievementListView: View {
             if shown.isEmpty {
                 Text("Nothing here.").font(.footnote).foregroundStyle(.secondary)
             } else {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     let visible = showAll ? shown : Array(shown.prefix(pageSize))
                     ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
                         if index > 0 { Divider() }
@@ -208,7 +208,6 @@ private struct AchievementRow: View {
         .padding(.vertical, 8)
         .opacity(item.earned ? 1 : 0.85)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(item.name), \(item.earned ? "earned" : "locked")")
     }
 }
 
@@ -305,9 +304,10 @@ struct AchievementsScreen: View {
         do {
             async let recent = api.recentAchievements(limit: 100)
             async let stats = api.stats()
-            let (r, s) = try await (recent, stats)
+            let r = try await recent
             unlocks = r ?? []
-            rarest = s.achievements?.rarest ?? []
+            // The rarest list is a bonus; the screen works without it.
+            rarest = (try? await stats)?.achievements?.rarest ?? rarest
             error = nil
         } catch is CancellationError {
         } catch {

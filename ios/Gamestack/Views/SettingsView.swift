@@ -13,6 +13,9 @@ struct SettingsView: View {
                 LabeledContent("Playing as", value: profileName ?? "—")
                 Button("Switch profile", systemImage: "person.2") { app.switchProfile() }
             }
+            Section("Library") {
+                NavigationLink { StatusesView() } label: { Label("Statuses", systemImage: "list.bullet.rectangle") }
+            }
             Section("Server") {
                 LabeledContent("Address") {
                     Text(app.serverURL?.absoluteString ?? "—").textSelection(.enabled).foregroundStyle(.secondary)
@@ -22,13 +25,12 @@ struct SettingsView: View {
             }
             Section {
                 Button(cacheCleared ? "Cache cleared" : "Clear cover cache", systemImage: "photo.stack") {
-                    URLCache.shared.removeAllCachedResponses()
-                    // The app's own session has its own cache.
-                    Task { await clearSessionCache() }
+                    AppSession.shared.configuration.urlCache?.removeAllCachedResponses()
+                    ImageLoader.shared.clearMemory()
                     cacheCleared = true
                 }
                 .disabled(cacheCleared)
-            } footer: { Text("Covers are cached on this device so the library opens quickly.") }
+            } footer: { Text("Covers are cached on this device, up to 512 MB, so the library opens quickly.") }
             Section {
                 Button("Disconnect from server", role: .destructive) { confirmingDisconnect = true }
             }
@@ -47,9 +49,5 @@ struct SettingsView: View {
     private func loadProfileName() async {
         guard let api = app.api, let id = app.profileId else { return }
         profileName = (try? await api.profiles())?.first { $0.id == id }?.name
-    }
-
-    private func clearSessionCache() async {
-        app.api?.session.configuration.urlCache?.removeAllCachedResponses()
     }
 }

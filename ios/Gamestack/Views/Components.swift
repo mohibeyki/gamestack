@@ -18,24 +18,23 @@ struct ErrorStateView: View {
     }
 }
 
-/// A cover image loaded through the shared URLCache, with a tinted placeholder showing the title.
+/// A cover image loaded and downsampled by `ImageLoader` (memory plus the app's disk cache), with a tinted placeholder showing the title.
 struct CoverImage: View {
     let url: URL?
     let title: String
     var cornerRadius: CGFloat = 10
 
     var body: some View {
-        ZStack {
-            placeholder
-            if let url {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeIn(duration: 0.15))) { phase in
-                    switch phase {
-                    case .success(let image): image.resizable().scaledToFill()
-                    default: Color.clear
+        placeholder
+            .overlay {
+                if let url {
+                    GeometryReader { proxy in
+                        CachedImage(url: url, width: proxy.size.width)
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .clipped()
                     }
                 }
             }
-        }
         .aspectRatio(3.0 / 4.0, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(.white.opacity(0.08)))
@@ -83,21 +82,20 @@ struct StarRating: View {
         HStack(spacing: 4) {
             ForEach(1...5, id: \.self) { star in
                 let filled = star <= (rating ?? 0)
-                Image(systemName: filled ? "star.fill" : "star")
-                    .foregroundStyle(filled ? Color.yellow : Color.secondary)
-                    .onTapGesture { onChange?(rating == star ? nil : star) }
+                Button { onChange?(rating == star ? nil : star) } label: {
+                    Image(systemName: filled ? "star.fill" : "star")
+                        .foregroundStyle(filled ? Color.yellow : Color.secondary)
+                        .frame(minWidth: 28, minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(onChange == nil)
+                .accessibilityLabel(star == 1 ? "1 star" : "\(star) stars")
+                .accessibilityAddTraits(star == rating ? .isSelected : [])
             }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Your rating")
         .accessibilityValue(rating.map { "\($0) out of 5 stars" } ?? "Not rated")
-        .accessibilityAdjustableAction { direction in
-            guard let onChange else { return }
-            switch direction {
-            case .increment: onChange(min(5, (rating ?? 0) + 1))
-            case .decrement: onChange((rating ?? 0) <= 1 ? nil : (rating ?? 0) - 1)
-            @unknown default: break
-            }
-        }
     }
 }
