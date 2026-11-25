@@ -48,6 +48,19 @@ beforeEach(() => {
       relocate(body.card_ids, body.target_column_id);
       return new Response(JSON.stringify({ ok: true, column_id: body.target_column_id, previous, cards: [] }), { status: 200 });
     }
+    if (url === '/api/v1/cards/delete' || (init?.method === 'DELETE' && /^\/api\/v1\/cards\/\d+$/.test(url))) {
+      const ids: number[] = body ? body.card_ids : [Number(url.split('/').pop())];
+      columns = columns.map(c => ({ ...c, cards: c.cards.filter(x => !ids.includes(x.id)) }));
+      return new Response(null, { status: 204 });
+    }
+    if (url === '/api/v1/games' && init?.method === 'POST') {
+      const column = columns.find(c => c.id === body.column_id)!;
+      const id = 100 + body.igdb_id;
+      column.cards = [...column.cards, card(id, `Re-added ${body.igdb_id}`)];
+      column.cards[column.cards.length - 1].igdb_id = body.igdb_id;
+      column.cards[column.cards.length - 1].game.igdb_id = body.igdb_id;
+      return new Response(JSON.stringify({ game: {}, card_id: id, is_dlc: false }), { status: 201 });
+    }
     const single = url.match(/^\/api\/v1\/cards\/(\d+)\/move$/);
     if (single) { relocate([Number(single[1])], body.target_column_id, body.before_card_id); return new Response('{}', { status: 200 }); }
     return new Response('{}', { status: 200 });
@@ -222,4 +235,35 @@ describe('Bulk select and move', () => {
     expect(columns[1].cards.map(c => c.game.name).slice(0, 2)).toEqual(['Game 000', 'Game 001']);
     expect(columns[1].cards[500].game.name).toBe('Game 500');
   }, 30000);
+
+  it('removes the selected games after a confirmation and Undo adds them back in their places', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
+    fireEvent.click(tile('Celeste'));
+    fireEvent.click(tile('Zelda'));
+    fireEvent.click(within(bar()).getByRole('button', { name: /Remove from library/ }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('2 games'));
+    await screen.findByText('Removed 2 games from your library');
+    expect(calls.find(c => c.url === '/api/v1/cards/delete')!.body).toEqual({ card_ids: [2, 3] });
+    expect(names(2)).toEqual(['Dishonored']);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(names(2)).toEqual(['Re-added 2', 'Re-added 3', 'Dishonored']));
+    const adds = calls.filter(c => c.method === 'POST' && c.url === '/api/v1/games').map(c => c.body);
+    expect(adds).toEqual([{ igdb_id: 3, column_id: 2 }, { igdb_id: 2, column_id: 2 }]);
+    confirm.mockRestore();
+  });
+
+  it('removes nothing when the confirmation is declined, and removes one game from its dialog', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await open();
+    fireEvent.click(tile('Hades'));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Hades' })).getByRole('button', { name: /Remove from library/ }));
+    expect(calls.some(c => c.method === 'DELETE')).toBe(false);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Hades' })).getByRole('button', { name: /Remove from library/ }));
+    await screen.findByText('Removed Hades from your library');
+    expect(calls.find(c => c.method === 'DELETE')!.url).toBe('/api/v1/cards/1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    confirm.mockRestore();
+  });
 });

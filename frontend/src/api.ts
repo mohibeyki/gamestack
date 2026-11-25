@@ -214,6 +214,8 @@ export const api = {
   reorderColumns: (column_ids: number[]) => request('/api/v1/columns/order', { method: 'PUT', body: JSON.stringify({ column_ids }) }),
   moveCards: (card_ids: number[], target_column_id: number) => request<{ ok: boolean; column_id: number; previous: BulkPrevious[]; cards: Card[] }>('/api/v1/cards/move', { method: 'POST', body: JSON.stringify({ card_ids, target_column_id }) }),
   moveCard: (id: number, target_column_id: number, before_card_id: number | null) => request(`/api/v1/cards/${id}/move`, { method: 'PATCH', body: JSON.stringify({ target_column_id, before_card_id }) }),
+  deleteCard: (id: number) => request<void>(`/api/v1/cards/${id}`, { method: 'DELETE' }),
+  deleteCards: (card_ids: number[]) => request<void>('/api/v1/cards/delete', { method: 'POST', body: JSON.stringify({ card_ids }) }),
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),
   addGame: (igdb_id: number, column_id?: number) => request<{ game: GameSummary; card_id: number | null; is_dlc: boolean }>('/api/v1/games', { method: 'POST', body: JSON.stringify({ igdb_id, column_id }) }),

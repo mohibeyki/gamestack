@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Gamepad2, Plus, Search, Star, Trophy, X } from 'lucide-react';
+import { Gamepad2, Plus, Search, Star, Trash2, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
@@ -72,7 +72,7 @@ function totalHours(card: Card): number | null {
   return known.length ? known.reduce((sum, minutes) => sum + minutes, 0) / 60 : null;
 }
 
-export function GameDetail({ card, status, onClose, onSaved }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void> }) {
+export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void>; onRemove?: () => void }) {
   const [notes, setNotes] = useState(card.notes ?? '');
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
@@ -116,7 +116,7 @@ export function GameDetail({ card, status, onClose, onSaved }: { card: Card; sta
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="detail-footer">
       {error && <div className="notice notice-error">{error}</div>}
-      <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
+      <div className="modal-actions">{onRemove && <button className="button button-secondary remove-button" onClick={onRemove}><Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
     </div>
   </section></div>;
 }

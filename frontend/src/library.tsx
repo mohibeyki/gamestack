@@ -405,6 +405,49 @@ export default function LibraryPage() {
     }
     catch (e) { await refresh(); setError(e instanceof Error ? e.message : 'Could not move game'); }
   }
+  // Removes games from the library after a confirmation. Undo adds each one back to its old status (the
+  // server restores rating, notes and finish date) and places it before the game that followed it.
+  async function removeCards(cards: Card[]) {
+    const current = boardRef.current;
+    if (!current || bulkBusy || cards.length === 0) return;
+    const label = cards.length === 1 ? `“${cards[0].game.name}”` : `${cards.length} games`;
+    if (!window.confirm(`Remove ${label} from your library? Store syncs will not add ${cards.length === 1 ? 'it' : 'them'} back. Ratings, notes and finish dates are kept if you add ${cards.length === 1 ? 'it' : 'them'} again.`)) return;
+    const gone = new Set(cards.map(item => item.id));
+    const info = current.columns.flatMap(column => column.cards.map((item, index) => ({ card: item, columnId: column.id, index, followingIgdb: column.cards[index + 1]?.game.igdb_id ?? null })))
+      .filter(item => gone.has(item.card.id));
+    setMenuFor(null); setBulkBusy(true); setError('');
+    const ids = info.map(item => item.card.id);
+    let removed = 0;
+    try {
+      for (let start = 0; start < ids.length; start += BULK_BATCH) {
+        const batch = ids.slice(start, start + BULK_BATCH);
+        if (batch.length === 1) await api.deleteCard(batch[0]); else await api.deleteCards(batch);
+        removed += batch.length;
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not remove games');
+    }
+    const done = info.slice(0, removed);
+    await refresh();
+    setBulkBusy(false);
+    if (done.length === 0) return;
+    setDetailId(null); endSelecting();
+    setToast({ message: done.length === 1 ? `Removed ${done[0].card.game.name} from your library` : `Removed ${done.length} games from your library`, undo: () => { setToast(null); void undoRemove(done); } });
+  }
+  async function undoRemove(items: { card: Card; columnId: number; index: number; followingIgdb: number | null }[]) {
+    const restored = new Map<number, number>(); // igdb_id -> card id of games added back in this undo
+    try {
+      for (const item of [...items].sort((a, b) => b.index - a.index)) {
+        const result = await api.addGame(item.card.igdb_id, item.columnId);
+        if (result.card_id == null) continue;
+        restored.set(item.card.igdb_id, result.card_id);
+        const column = boardRef.current?.columns.find(c => c.id === item.columnId);
+        const before = item.followingIgdb == null ? null : restored.get(item.followingIgdb) ?? column?.cards.find(c => c.game.igdb_id === item.followingIgdb)?.id ?? null;
+        if (before != null) await api.moveCard(result.card_id, item.columnId, before);
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not undo the removal'); }
+    await refresh();
+  }
   function endSelecting() { setSelecting(false); setSelected(new Set()); setBulkMenu(false); anchorRef.current = null; }
   // A click on a cover: opens the game, or (in select mode, or with Cmd/Ctrl held) toggles it; Shift extends from the last one.
   function clickTile(entry: Entry, event: MouseEvent) {
@@ -553,12 +596,13 @@ export default function LibraryPage() {
             {columns.map(target => <button key={target.id} role="menuitem" onClick={() => void moveSelected(target)}>{target.name}</button>)}
           </div>}
         </div>
+        <button className="button button-secondary" disabled={selectedCount === 0 || bulkBusy} onClick={() => void removeCards(entries.filter(entry => selected.has(entry.card.id)).map(entry => entry.card))}><Trash2 size={15} aria-hidden="true" /> Remove from library</button>
         <button className="button button-secondary" disabled={selectedCount === 0} onClick={() => { setSelected(new Set()); anchorRef.current = null; setBulkMenu(false); }}>Clear</button>
         <button className="button button-secondary" onClick={endSelecting}>Done</button>
       </div>
     </div>}
     {toast && <div className={`toast ${selecting ? 'above-bar' : ''}`} role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
-    {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} />}
+    {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={() => void removeCards([detail])} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
     {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
   </main>;
