@@ -10,6 +10,7 @@ The web app and other clients use the same JSON API under `/api/v1`. There is no
 | `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress) and `dlc`. |
 | `PATCH /cards/{id}/move`, `PATCH /cards/{id}`, `POST/PATCH/DELETE /columns...` | Move and edit cards, manage statuses. A move (`{"target_column_id", "before_card_id"?}`) returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. |
 | `POST /cards/move` | Move several cards to one status at once (see below). |
+| `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
 | `GET /igdb/search?q=`, `POST /games` | Find an IGDB game and add it to the library. |
 | `GET /games/{igdb_id}` | One game: `game`, `igdb_data`, `card`, `stores`, `dlc`. |
 | `GET /activity?days=90` | Playtime gained per UTC day and per game (see Playtime history below). |
@@ -226,3 +227,23 @@ Appends the cards to the end of the target status in the order given (so `[12, 7
 ```
 
 `previous` is each card's status, position and `before_card_id` before the move (the id of the card that followed it in that status, whether or not that card moved too, or `null` if it was last), for an Undo. A request holds at most 500 cards; a client with more sends several requests and undoes the last one first. There is no bulk undo call: put the cards back with `PATCH /cards/{id}/move` (`target_column_id` the old `column_id`, `before_card_id` the old one). Do it for each original status, from the highest old `position` to the lowest, not in request order: a card that followed another is then already back when the other is put before it. If a `before_card_id` card is no longer in that status (it was deleted or moved by someone else in the meantime), send `null` instead, which puts the card at the end. The web app does this.
+
+## Removing games
+
+### `DELETE /cards/{id}`
+
+Removes the card from the profile's library and renumbers the positions of its status. `204` with no body; `404` for an unknown card or another profile's card.
+
+### `POST /cards/delete`
+
+```json
+{"card_ids": [12, 7, 31]}
+```
+
+Removes several cards at once. `204`, all or nothing: if any card is missing or belongs to another profile the answer is `404` and nothing is removed. `card_ids` has 1 to 500 distinct ids (`422` when empty or too long, `400` when an id repeats).
+
+What removal means:
+
+- The game is recorded as **dismissed** for the profile, with the card's rating, notes and finish date. Store syncs (Steam, PlayStation, GOG), the Steam wishlist import and re-matching never create a card for a dismissed game. Their store items stay, so playtime, trophies and achievements are still stored and keep feeding playtime history; the game is just not in the library, so the board, stats, export, year in review and upcoming releases no longer list it. `GET /games/{igdb_id}` still works and returns `"card": null`.
+- Adding the game again on purpose clears the dismissal: `POST /games`, a CSV import, or matching a store item to it by hand (`.../match`). The new card gets the rating, notes and finish date it had when it was removed.
+- There is no undo call. To undo, `POST /games` with the old `igdb_id` and the old `column_id`, then `PATCH /cards/{id}/move` with the new card id and `before_card_id` as for a bulk move. The web app does this.
