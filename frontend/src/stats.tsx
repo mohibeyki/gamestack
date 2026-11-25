@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Gamepad2, LoaderCircle } from 'lucide-react';
+import { Gamepad2, LoaderCircle, Sparkles } from 'lucide-react';
 import { Activity, api, Stats } from './api';
 import { ActivitySections, CHART_WEEKS } from './activity';
 import { RarestList } from './achievements';
@@ -121,7 +121,7 @@ export default function StatsPage() {
   if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
   if (!stats) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
   return <main className="page stats-page">
-    <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Stats</h1><p className="subheading">{stats.game_count === 0 ? 'Add or sync some games and your numbers will show up here.' : 'A look at your library from what is already stored locally.'}</p></div></div>
+    <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Stats</h1><p className="subheading">{stats.game_count === 0 ? 'Add or sync some games and your numbers will show up here.' : 'A look at your library from what is already stored locally.'}</p></div><Link className="button button-secondary review-link" to="/stats/review"><Sparkles size={16} aria-hidden="true" />Year in review</Link></div>
     <StatsView stats={stats} activity={activity} />
   </main>;
 }

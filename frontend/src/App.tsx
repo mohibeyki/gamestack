@@ -8,6 +8,7 @@ import { Cover, GameDetail } from './game';
 import AchievementsPage from './achievements';
 import LibraryPage from './library';
 import StatsPage from './stats';
+import ReviewPage from './review';
 
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
 type Store = 'steam' | 'psn' | 'gog';
@@ -338,7 +339,7 @@ export default function App() {
 }
 
 function Workspace() {
-  return <BrowserRouter><Navigation /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/stats" element={<StatsPage />} /><Route path="/achievements" element={<AchievementsPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} /><Route path="*" element={<NotFound />} /></Routes></BrowserRouter>;
+  return <BrowserRouter><Navigation /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/stats" element={<StatsPage />} /><Route path="/stats/review" element={<ReviewPage />} /><Route path="/stats/review/:year" element={<ReviewPage />} /><Route path="/achievements" element={<AchievementsPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} /><Route path="*" element={<NotFound />} /></Routes></BrowserRouter>;
 }
 
 function DetailRoute() {

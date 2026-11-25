@@ -64,6 +64,18 @@ export type ActivityGame = { igdb_id: number; title: string; cover_url: string |
 export type Activity = { days: number; from: string; to: string; total_minutes: number; by_day: { date: string; minutes: number }[]; games: ActivityGame[] };
 export type PlaytimePoint = { date: string; minutes: number };
 export type GameActivity = { igdb_id: number; playtime_history: PlaytimePoint[] };
+export type ReviewGame = { igdb_id: number; title: string; cover_url: string | null };
+export type YearReview = {
+  year: number; years: number[]; empty: boolean;
+  finished: { count: number; games: (ReviewGame & { finish_date: string; user_rating: number | null })[] };
+  perfect: { count: number; platinums: number; games: (ReviewGame & { store: 'steam' | 'psn'; kind: 'platinum' | 'complete'; earned_at: string })[] };
+  achievements: { unlocked: number; rarest: Unlock | null };
+  // available is false (figures null) when no snapshot history existed by the end of the year; partial when it began during the year.
+  playtime: { available: boolean; partial: boolean; total_minutes: number | null; top_games: (ReviewGame & { minutes: number })[] };
+  added: { count: number; games: ReviewGame[] };
+  genres: { name: string; count: number }[];
+  by_month: { month: string; finished: number; unlocks: number; minutes: number | null }[];
+};
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
@@ -160,6 +172,7 @@ export const api = {
   deleteProfile: (id: number) => request<void>(`/api/v1/profiles/${id}`, { method: 'DELETE' }),
   stats: () => request<Stats>('/api/v1/stats'),
   activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
+  review: (year: number) => request<YearReview>(`/api/v1/review/${year}`),
   gameActivity: (id: number) => request<GameActivity>(`/api/v1/games/${id}/activity`),
   board: () => request<Board>('/api/v1/board'),
   createColumn: (name: string) => request<{ id: number; name: string; position: number }>('/api/v1/columns', { method: 'POST', body: JSON.stringify({ name }) }),
