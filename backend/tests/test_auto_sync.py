@@ -2,25 +2,14 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import select
 
 from app import main
 from app.config import get_settings
-from app.database import Base, get_db
+from app.database import get_db
 from app.integrations import save_credentials
 from app.models import SyncRun, utcnow
-
-HEADER = "X-Gamestack-Profile"
-
-
-@pytest.fixture
-def factory():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    engine.dispose()
+from tests.helpers import HEADER
 
 
 @pytest.fixture

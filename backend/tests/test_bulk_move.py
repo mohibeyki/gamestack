@@ -1,10 +1,9 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
 """POST /cards/move: several cards to one status, in order, all or nothing, scoped to the profile."""
 
 from sqlalchemy import select
 
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile
-from tests.test_mvp import client, seed_board, session_factory  # noqa: F401  (fixtures)
+from tests.helpers import seed_board
 
 
 def card_ids(session_factory, *igdb_ids):

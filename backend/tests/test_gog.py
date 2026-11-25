@@ -7,178 +7,26 @@ import sqlite3
 import subprocess
 import sys
 from datetime import timedelta
-from pathlib import Path
 
-import httpx
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app import gog, main, matching
 from app import igdb as igdb_module
 from app.config import get_settings
-from app.database import Base, get_db
+from app.database import Base
 from app.integrations import credentials_for, save_credentials
 from app.models import BoardCard, GOGLibraryItem, IGDBGame, IntegrationCredential, SyncRun, utcnow
 from app.security import decrypt_secret
-from tests.test_stats import add_card, make_profile
+from tests.fakes import CODE, LOGIN_TOKEN, gog_connect, gog_fake_igdb, gog_run_sync, product
+from tests.helpers import BACKEND, HEADER, add_card, make_profile, new_profile
 
-BACKEND = Path(__file__).resolve().parents[1]
-HEADER = "X-Gamestack-Profile"
-CODE = "AbCd-123_xyz" * 6
-LOGIN_TOKEN = "gog-user-id-9999"
+pytestmark = pytest.mark.usefixtures("no_background")
 
 
 @pytest.fixture
-def factory():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def client(factory):
-    def override():
-        with factory() as db:
-            yield db
-
-    main.app.dependency_overrides[get_db] = override
-    with TestClient(main.app) as c:
-        yield c
-    main.app.dependency_overrides.clear()
-
-
-class FakeGOG:
-    """Stands in for httpx.request; records calls and answers by URL."""
-
-    def __init__(self):
-        self.calls: list[tuple[str, str, dict]] = []
-        self.products: list[dict] = []
-        self.page_size = 2
-        self.reject_code = False
-        self.refresh_status = 200
-        self.library_status = 200
-        self.reported_total: int | None = None
-        self.token_n = 0
-        self.token_error = "invalid_grant"
-
-    def __call__(self, method, url, **kw):
-        self.calls.append((method, url, kw))
-        req = httpx.Request(method, url)
-        if url.endswith("/token"):
-            grant = kw["params"]["grant_type"]
-            if (grant == "authorization_code" and self.reject_code) or (
-                grant == "refresh_token" and self.refresh_status != 200
-            ):
-                status = self.refresh_status if grant == "refresh_token" else 400
-                return httpx.Response(status, json={"error": self.token_error}, request=req)
-            self.token_n += 1
-            return httpx.Response(
-                200,
-                json={
-                    "access_token": f"access-{self.token_n}",
-                    "expires_in": 3600,
-                    "refresh_token": f"refresh-{self.token_n}",
-                    "user_id": LOGIN_TOKEN,
-                },
-                request=req,
-            )
-        if url.endswith("/userData.json"):
-            return httpx.Response(200, json={"username": "galaxy_fan", "email": "me@example.com"}, request=req)
-        if url.endswith("/account/getFilteredProducts"):
-            if self.library_status != 200:
-                return httpx.Response(self.library_status, request=req)
-            page = kw["params"]["page"]
-            size = self.page_size
-            pages = max(1, -(-len(self.products) // size))
-            total = len(self.products) if self.reported_total is None else self.reported_total
-            return httpx.Response(
-                200,
-                json={
-                    "page": page,
-                    "totalPages": pages,
-                    "totalProducts": total,
-                    "products": self.products[(page - 1) * size : page * size],
-                },
-                request=req,
-            )
-        raise AssertionError(f"unexpected request {url}")
-
-
-@pytest.fixture
-def fake(monkeypatch):
-    f = FakeGOG()
-    monkeypatch.setattr(gog.httpx, "request", f)
-    return f
-
-
-@pytest.fixture(autouse=True)
-def no_background(monkeypatch):
-    monkeypatch.setattr(main, "_run_sync_task", lambda run_id: None)
-
-
-def product(pid, title, is_game=True, **extra):
-    return {
-        "id": pid,
-        "title": title,
-        "slug": title.lower().replace(" ", "_"),
-        "isGame": is_game,
-        "image": f"//images/{pid}",
-        **extra,
-    }
-
-
-def new_profile(client, name="Alice"):
-    response = client.post("/api/v1/profiles", json={"name": name})
-    assert response.status_code == 201, response.text
-    return response.json()["id"], {HEADER: str(response.json()["id"])}
-
-
-def connect(client, headers, code=CODE):
-    response = client.put("/api/v1/integrations/gog", json={"code": code}, headers=headers)
-    assert response.status_code == 200, response.text
-    return response
-
-
-def fake_igdb(monkeypatch, games: dict[str, int], *, ids: dict[str, int] | None = None, searches=None):
-    """Title search returns `games` (name -> igdb_id); the GOG id lookup returns `ids` (product id -> igdb_id)."""
-
-    def search(db, pid, t, limit=10, **kw):
-        if searches is not None:
-            searches.append(t)
-        return [{"id": i, "name": n} for n, i in games.items()]
-
-    def add(db, pid, igdb_id):
-        game = db.get(IGDBGame, igdb_id)
-        if not game:
-            game = IGDBGame(igdb_id=igdb_id, name=f"G{igdb_id}", raw_data={"game_type": 0})
-            db.add(game)
-            db.flush()
-        return game
-
-    monkeypatch.setattr(matching, "search_games", search)
-    monkeypatch.setattr(matching, "add_game_by_id", add)
-    monkeypatch.setattr(
-        igdb_module, "get_games_by_ids", lambda db, pid, ids: [{"id": i, "name": f"G{i}", "game_type": 0} for i in ids]
-    )
-    monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
-    seen: list[tuple] = []
-    monkeypatch.setattr(
-        igdb_module, "external_game_map", lambda db, pid, uids, source: seen.append((uids, source)) or dict(ids or {})
-    )
-    return seen
-
-
-def run_sync(client, factory, headers):
-    response = client.post("/api/v1/sync/gog", headers=headers)
-    assert response.status_code == 202, response.text
-    with factory() as db:
-        gog.run_sync(db, response.json()["id"])
-        run = db.get(SyncRun, response.json()["id"])
-        return run.status, run.summary, run.error_message
+def fake(fake_gog):
+    return fake_gog
 
 
 def expire_access(factory, pid):
@@ -225,7 +73,7 @@ def test_login_url_is_served_by_the_backend_and_follows_the_endpoint_settings(cl
 def test_connect_exchanges_a_code_or_url_and_stores_only_encrypted_tokens(client, factory, fake):
     pid, h = new_profile(client)
     url = f"https://embed.gog.com/on_login_success?origin=client&code={CODE}"
-    body = connect(client, h, url).json()
+    body = gog_connect(client, h, url).json()
     assert body == {"configured": True, "username": "galaxy_fan"}
     method, endpoint, kw = fake.calls[0]
     assert (method, endpoint) == ("GET", "https://auth.gog.com/token")
@@ -267,7 +115,7 @@ def test_bad_code_is_a_400_and_a_rejected_one_is_a_502(client, fake):
 def test_test_endpoint_and_disconnect(client, fake):
     _, h = new_profile(client)
     assert client.post("/api/v1/integrations/gog/test", headers=h).status_code == 409
-    connect(client, h)
+    gog_connect(client, h)
     assert client.post("/api/v1/integrations/gog/test", headers=h).json() == {
         "connected": True,
         "username": "galaxy_fan",
@@ -284,7 +132,7 @@ def test_test_endpoint_and_disconnect(client, fake):
 
 def test_expired_access_token_is_refreshed_and_persisted(client, factory, fake):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     expire_access(factory, pid)
     assert client.post("/api/v1/integrations/gog/test", headers=h).status_code == 200
     refresh = [c for c in fake.calls if c[2].get("params", {}).get("grant_type") == "refresh_token"]
@@ -300,7 +148,7 @@ def test_expired_access_token_is_refreshed_and_persisted(client, factory, fake):
 
 def test_failed_refresh_asks_to_reconnect_and_stops_auto_sync(client, factory, fake):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     expire_access(factory, pid)
     fake.refresh_status = 400
     response = client.post("/api/v1/integrations/gog/test", headers=h)
@@ -314,13 +162,13 @@ def test_failed_refresh_asks_to_reconnect_and_stops_auto_sync(client, factory, f
     assert client.post("/api/v1/sync/gog", headers=h).status_code == 409
     # Connecting again with a fresh code clears it.
     fake.refresh_status = 200
-    connect(client, h)
+    gog_connect(client, h)
     assert client.get("/api/v1/integrations", headers=h).json()["gog"]["needs_reconnect"] is False
 
 
 def test_sync_paginates_filters_non_games_and_matches_by_gog_id_then_title(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [
         product(101, "Alpha"),
         product(102, "Beta Deluxe Edition"),
@@ -329,8 +177,8 @@ def test_sync_paginates_filters_non_games_and_matches_by_gog_id_then_title(clien
         product(105, "Delta"),
     ]
     searches: list[str] = []
-    seen = fake_igdb(monkeypatch, {"Beta": 2, "Delta": 4}, ids={"101": 1}, searches=searches)
-    status, summary, error = run_sync(client, factory, h)
+    seen = gog_fake_igdb(monkeypatch, {"Beta": 2, "Delta": 4}, ids={"101": 1}, searches=searches)
+    status, summary, error = gog_run_sync(client, factory, h)
     assert status == "completed", error
     pages = [c[2]["params"]["page"] for c in fake.calls if c[1].endswith("getFilteredProducts")]
     assert pages == [1, 2, 3]
@@ -357,10 +205,10 @@ def test_sync_paginates_filters_non_games_and_matches_by_gog_id_then_title(clien
 
 def test_unmatched_can_be_matched_manually_or_hidden(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(7, "Obscure"), product(8, "Tool")]
-    fake_igdb(monkeypatch, {})
-    run_sync(client, factory, h)
+    gog_fake_igdb(monkeypatch, {})
+    gog_run_sync(client, factory, h)
 
     def igdb_game(db, pid, igdb_id):
         game = IGDBGame(igdb_id=igdb_id, name="Obscure Game", raw_data={"game_type": 0})
@@ -380,12 +228,12 @@ def test_unmatched_can_be_matched_manually_or_hidden(client, factory, fake, monk
 
 def test_complete_response_removes_unowned_but_keeps_the_card(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha"), product(2, "Beta")]
-    fake_igdb(monkeypatch, {"Alpha": 1, "Beta": 2})
-    assert run_sync(client, factory, h)[0] == "completed"
+    gog_fake_igdb(monkeypatch, {"Alpha": 1, "Beta": 2})
+    assert gog_run_sync(client, factory, h)[0] == "completed"
     fake.products = [product(1, "Alpha")]
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = gog_run_sync(client, factory, h)
     assert status == "completed" and summary["removed"] == 1
     with factory() as db:
         assert [r.product_id for r in db.scalars(select(GOGLibraryItem))] == ["1"]
@@ -395,10 +243,10 @@ def test_complete_response_removes_unowned_but_keeps_the_card(client, factory, f
 @pytest.mark.parametrize("failure", ["http_error", "partial", "no_products"])
 def test_failed_or_partial_sync_removes_nothing(client, factory, fake, monkeypatch, failure):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha"), product(2, "Beta")]
-    fake_igdb(monkeypatch, {"Alpha": 1, "Beta": 2})
-    assert run_sync(client, factory, h)[0] == "completed"
+    gog_fake_igdb(monkeypatch, {"Alpha": 1, "Beta": 2})
+    assert gog_run_sync(client, factory, h)[0] == "completed"
     if failure == "http_error":
         fake.library_status = 500
     elif failure == "partial":
@@ -407,7 +255,7 @@ def test_failed_or_partial_sync_removes_nothing(client, factory, fake, monkeypat
     else:
         fake.products = []
         fake.reported_total = 2
-    status, summary, error = run_sync(client, factory, h)
+    status, summary, error = gog_run_sync(client, factory, h)
     assert status == "failed" and error and summary["removed"] == 0
     with factory() as db:
         assert sorted(r.product_id for r in db.scalars(select(GOGLibraryItem))) == ["1", "2"]
@@ -415,38 +263,38 @@ def test_failed_or_partial_sync_removes_nothing(client, factory, fake, monkeypat
 
 def test_a_rejected_refresh_during_sync_fails_the_run_and_flags_reconnect(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha")]
-    fake_igdb(monkeypatch, {})
+    gog_fake_igdb(monkeypatch, {})
     expire_access(factory, pid)
     fake.refresh_status = 401
-    status, _, error = run_sync(client, factory, h)
+    status, _, error = gog_run_sync(client, factory, h)
     assert status == "failed" and error == gog.EXPIRED
     assert client.get("/api/v1/integrations", headers=h).json()["gog"]["needs_reconnect"] is True
 
 
 def test_igdb_failure_keeps_the_row_for_a_retry(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha")]
-    fake_igdb(monkeypatch, {})
+    gog_fake_igdb(monkeypatch, {})
 
     def boom(*a, **k):
         raise gog.IGDBError("down")
 
     monkeypatch.setattr(igdb_module, "external_game_map", boom)
     monkeypatch.setattr(matching, "search_games", boom)
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = gog_run_sync(client, factory, h)
     assert status == "completed" and summary["igdb_lookup_errors"] == 2 and summary["unmatched"] == 1
 
 
 def test_profiles_are_isolated_and_secrets_never_leak(client, factory, fake, monkeypatch):
     a, ha = new_profile(client, "Alice")
     b, hb = new_profile(client, "Bob")
-    connect(client, ha)
+    gog_connect(client, ha)
     fake.products = [product(1, "Alpha")]
-    fake_igdb(monkeypatch, {"Alpha": 1})
-    assert run_sync(client, factory, ha)[0] == "completed"
+    gog_fake_igdb(monkeypatch, {"Alpha": 1})
+    assert gog_run_sync(client, factory, ha)[0] == "completed"
     assert client.get("/api/v1/integrations", headers=hb).json()["gog"]["configured"] is False
     assert client.post("/api/v1/sync/gog", headers=hb).status_code == 409
     assert client.get("/api/v1/sync/gog/items", headers=hb).json() == {"items": []}
@@ -465,10 +313,10 @@ def test_profiles_are_isolated_and_secrets_never_leak(client, factory, fake, mon
 
 def test_detail_stats_and_export_include_gog(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha"), product(2, "Beta")]
-    fake_igdb(monkeypatch, {"Alpha": 1, "Beta": 2})
-    run_sync(client, factory, h)
+    gog_fake_igdb(monkeypatch, {"Alpha": 1, "Beta": 2})
+    gog_run_sync(client, factory, h)
     detail = client.get("/api/v1/games/1", headers=h).json()
     assert detail["stores"] == [
         {
@@ -512,7 +360,7 @@ def test_auto_sync_includes_gog(client, factory, monkeypatch):
 
 def test_deleting_a_profile_removes_its_gog_rows(client, factory, fake):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     with factory() as db:
         db.add(GOGLibraryItem(profile_id=pid, product_id="1", source_title="X", raw_data={}))
         db.commit()
@@ -571,10 +419,10 @@ def test_migration_0008_matches_create_all(tmp_path):
 
 def test_resync_keeps_what_the_user_classified(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(8, "Tool"), product(9, "Soundtrack Disc", is_game=False)]
-    fake_igdb(monkeypatch, {})
-    run_sync(client, factory, h)
+    gog_fake_igdb(monkeypatch, {})
+    gog_run_sync(client, factory, h)
     assert (
         client.patch("/api/v1/sync/gog/items/8/classification", json={"app_type": "other"}, headers=h).status_code
         == 200
@@ -582,7 +430,7 @@ def test_resync_keeps_what_the_user_classified(client, factory, fake, monkeypatc
     assert (
         client.patch("/api/v1/sync/gog/items/9/classification", json={"app_type": "game"}, headers=h).status_code == 200
     )
-    assert run_sync(client, factory, h)[0] == "completed"
+    assert gog_run_sync(client, factory, h)[0] == "completed"
     with factory() as db:
         assert db.get(GOGLibraryItem, (pid, "8")).app_type == "other"
         assert db.get(GOGLibraryItem, (pid, "9")).app_type == "game"
@@ -591,17 +439,17 @@ def test_resync_keeps_what_the_user_classified(client, factory, fake, monkeypatc
 
 def test_a_rejected_library_request_fails_the_run(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha")]
-    fake_igdb(monkeypatch, {})
+    gog_fake_igdb(monkeypatch, {})
     fake.library_status = 401
-    status, _, error = run_sync(client, factory, h)
+    status, _, error = gog_run_sync(client, factory, h)
     assert status == "failed" and error == gog.EXPIRED
 
 
 def test_a_transient_refresh_failure_does_not_flag_reconnect(client, factory, fake):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     expire_access(factory, pid)
     for status, error in ((500, "server_error"), (400, "temporarily_unavailable")):
         fake.refresh_status, fake.token_error = status, error
@@ -613,20 +461,20 @@ def test_a_transient_refresh_failure_does_not_flag_reconnect(client, factory, fa
 @pytest.mark.parametrize("total", ["many", [1], {"n": 1}])
 def test_a_garbled_total_is_a_clear_error_not_a_crash(client, factory, fake, monkeypatch, total):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha")]
     fake.reported_total = total
-    fake_igdb(monkeypatch, {})
-    status, _, error = run_sync(client, factory, h)
+    gog_fake_igdb(monkeypatch, {})
+    status, _, error = gog_run_sync(client, factory, h)
     assert status == "failed" and error == "GOG returned an unexpected owned games list"
 
 
 def test_the_reported_total_is_stored_as_reported(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    gog_connect(client, h)
     fake.products = [product(1, "Alpha"), product(2, "Beta"), product(3, "Gamma")]
     fake.reported_total = "3"  # GOG may send numbers as strings
-    fake_igdb(monkeypatch, {})
-    status, summary, _ = run_sync(client, factory, h)
+    gog_fake_igdb(monkeypatch, {})
+    status, summary, _ = gog_run_sync(client, factory, h)
     assert status == "completed"
     assert summary["gog_reported_count"] == 3 and summary["gog_unique_count"] == 3

@@ -1,19 +1,15 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
 """Removing games from the library: DELETE /cards/{id}, POST /cards/delete, and syncs not re-adding them."""
 
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 
 from sqlalchemy import create_engine, inspect, select
 
 from app.database import Base
 from app.models import BoardCard, DismissedGame, IGDBGame, Profile, SteamLibraryItem
-from tests.test_mvp import client, seed_board, session_factory  # noqa: F401  (fixtures)
-from tests.test_steam_wishlist import make_profile, run_sync, wish
-
-BACKEND = Path(__file__).resolve().parents[1]
+from tests.fakes import wish, wishlist_profile, wishlist_sync
+from tests.helpers import BACKEND, seed_board
 
 
 def card_id(factory, igdb_id):
@@ -117,16 +113,16 @@ def test_adding_again_clears_the_dismissal_and_restores_personal_fields(client, 
 
 def test_a_steam_sync_does_not_re_add_a_removed_game_but_keeps_the_store_item(session_factory, monkeypatch):
     with session_factory() as db:
-        uid, _ = make_profile(db)
+        uid, _ = wishlist_profile(db)
         owned = [{"appid": 10, "name": "Game 501", "playtime_forever": 30}]
-        run_sync(db, uid, monkeypatch, wishlist=[], owned=owned, igdb_map={"10": 501})
+        wishlist_sync(db, uid, monkeypatch, wishlist=[], owned=owned, igdb_map={"10": 501})
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 501))
         assert card is not None
         db.add(DismissedGame(profile_id=uid, igdb_id=501))
         db.delete(card)
         db.commit()
         owned[0]["playtime_forever"] = 90
-        run, _ = run_sync(db, uid, monkeypatch, wishlist=[], owned=owned, igdb_map={"10": 501})
+        run, _ = wishlist_sync(db, uid, monkeypatch, wishlist=[], owned=owned, igdb_map={"10": 501})
         assert run.status == "completed"
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 501)) is None
         item = db.get(SteamLibraryItem, (uid, "10"))
@@ -136,13 +132,13 @@ def test_a_steam_sync_does_not_re_add_a_removed_game_but_keeps_the_store_item(se
 
 def test_the_wishlist_does_not_re_add_a_removed_game(session_factory, monkeypatch):
     with session_factory() as db:
-        uid, _ = make_profile(db)
-        run_sync(db, uid, monkeypatch, wishlist=[wish(10), wish(20)], igdb_map={"10": 501, "20": 502})
+        uid, _ = wishlist_profile(db)
+        wishlist_sync(db, uid, monkeypatch, wishlist=[wish(10), wish(20)], igdb_map={"10": 501, "20": 502})
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 501))
         db.add(DismissedGame(profile_id=uid, igdb_id=501))
         db.delete(card)
         db.commit()
-        run, _ = run_sync(db, uid, monkeypatch, wishlist=[wish(10), wish(20)], igdb_map={"10": 501, "20": 502})
+        run, _ = wishlist_sync(db, uid, monkeypatch, wishlist=[wish(10), wish(20)], igdb_map={"10": 501, "20": 502})
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 501)) is None
         assert run.summary["wishlist_added"] == 0
 

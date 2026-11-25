@@ -1,16 +1,21 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_gog are re-declared as test arguments)
 """Sync run bookkeeping: the atomic claim, the startup cleanup and the heartbeat column migrations."""
 
 import sqlite3
 import subprocess
 import sys
 
+import pytest
 from sqlalchemy import create_engine, inspect
 
 from app import runs
 from app.database import Base
 from app.models import Profile, SyncRun
-from tests.test_gog import BACKEND, client, connect, factory, fake, fake_igdb, new_profile, product  # noqa: F401
+from tests.helpers import BACKEND
+
+
+@pytest.fixture
+def fake(fake_gog):
+    return fake_gog
 
 
 def make_run(factory, platform="gog", status="queued", **fields):
@@ -76,7 +81,11 @@ def test_startup_fails_runs_left_over_from_a_dead_process(factory, monkeypatch):
 
     monkeypatch.setattr(main, "SessionLocal", factory)
 
-    queued, running, done = make_run(factory), make_run(factory, status="running"), make_run(factory, status="completed")
+    queued, running, done = (
+        make_run(factory),
+        make_run(factory, status="running"),
+        make_run(factory, status="completed"),
+    )
 
     async def start():
         async with main.lifespan(main.app):

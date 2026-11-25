@@ -1,33 +1,12 @@
-# ruff: noqa: F811  (pytest fixtures shared from other test modules are re-declared as test arguments)
 """Year in review: finished games, trophies, playtime history limits, additions, genres and profile isolation."""
 
-from datetime import date, datetime, timezone
+from datetime import date
 
 from sqlalchemy import select
 
 from app import review
-from app.models import Achievement, BoardCard, BoardColumn, IGDBGame, PSNLibraryItem, SteamLibraryItem
-from tests.test_activity import record, steam_item  # noqa: F401
-from tests.test_psn import HEADER, client, factory, new_profile  # noqa: F401
-
-NOW = datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
-
-
-def utc(y, m, d, h=12):
-    return datetime(y, m, d, h, tzinfo=timezone.utc)
-
-
-def add_game(factory, igdb_id, name=None, genres=()):
-    with factory() as db:
-        db.add(
-            IGDBGame(
-                igdb_id=igdb_id,
-                name=name or f"Game {igdb_id}",
-                cover_url=f"//c/{igdb_id}.jpg",
-                raw_data={"genres": [{"id": i, "name": g} for i, g in enumerate(genres)]},
-            )
-        )
-        db.commit()
+from app.models import BoardCard, BoardColumn, PSNLibraryItem, SteamLibraryItem
+from tests.helpers import NOW, add_game, new_profile, record, steam_item, trophies, utc
 
 
 def add_card(factory, pid, igdb_id, finished=None, created=None, rating=None):
@@ -44,27 +23,6 @@ def add_card(factory, pid, igdb_id, finished=None, created=None, rating=None):
                 **({"created_at": created} if created else {}),
             )
         )
-        db.commit()
-
-
-def trophies(factory, pid, store, key, item, rows):
-    """rows: (id, earned_at or None, trophy_type, rarity)."""
-    with factory() as db:
-        for ach_id, when, kind, rarity in rows:
-            db.add(
-                Achievement(
-                    profile_id=pid,
-                    store=store,
-                    item_key=item,
-                    game_key=key,
-                    achievement_id=ach_id,
-                    name=ach_id,
-                    earned=when is not None,
-                    earned_at=when,
-                    trophy_type=kind,
-                    rarity=rarity,
-                )  # fmt: skip
-            )
         db.commit()
 
 

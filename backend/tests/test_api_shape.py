@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
 """API polish: UTC timestamps with an offset, date-only fields, and the full card on move."""
 
 from datetime import date, datetime, timezone
@@ -6,7 +5,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import select
 
 from app.models import BoardCard, IGDBGame, SteamLibraryItem, SyncRun, iso_utc
-from tests.test_mvp import client, seed_board, session_factory  # noqa: F401  (fixtures)
+from tests.helpers import seed_board
 
 
 def test_iso_utc_always_has_an_offset():

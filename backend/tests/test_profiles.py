@@ -1,18 +1,11 @@
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import select
 
 from app import main
 from app.board import ensure_card
-from app.config import get_settings
-from app.database import Base, get_db
 from app.integrations import credentials_for
 from app.models import (
     BoardCard,
@@ -23,47 +16,7 @@ from app.models import (
     SteamLibraryItem,
     SyncRun,
 )
-
-BACKEND = Path(__file__).resolve().parents[1]
-HEADER = "X-Gamestack-Profile"
-
-
-@pytest.fixture
-def factory():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def settings_env(monkeypatch):
-    def apply(**values):
-        for key, value in values.items():
-            monkeypatch.setenv(key.upper(), value)
-        get_settings.cache_clear()
-
-    yield apply
-    monkeypatch.undo()
-    get_settings.cache_clear()
-
-
-@pytest.fixture
-def client(factory):
-    def override():
-        with factory() as db:
-            yield db
-
-    main.app.dependency_overrides[get_db] = override
-    with TestClient(main.app) as c:
-        yield c
-    main.app.dependency_overrides.clear()
-
-
-def new_profile(client, name):
-    response = client.post("/api/v1/profiles", json={"name": name})
-    assert response.status_code == 201, response.text
-    return response.json()["id"], {HEADER: str(response.json()["id"])}
+from tests.helpers import BACKEND, HEADER, new_profile
 
 
 def add_game(factory, igdb_id=1):
@@ -215,7 +168,9 @@ def test_steam_id_is_personal_but_the_api_key_can_be_shared(client, factory, set
         }
 
 
-def test_a_second_sync_is_refused_while_one_is_active_and_runs_are_per_profile(client, factory, settings_env, monkeypatch):
+def test_a_second_sync_is_refused_while_one_is_active_and_runs_are_per_profile(
+    client, factory, settings_env, monkeypatch
+):
     settings_env(steam_api_key="shared-key")
     monkeypatch.setattr(main, "_run_sync_task", lambda run_id: None)
     pid, alice = new_profile(client, "Alice")

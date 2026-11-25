@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (pytest fixtures shared from other test modules are re-declared as test arguments)
 """Playtime snapshots and the activity history: sync recording, derived activity, the API, cleanup and the migration."""
 
 import sqlite3
@@ -11,27 +10,16 @@ from sqlalchemy import create_engine, inspect, select
 
 from app import activity
 from app.database import Base
-from app.models import IGDBGame, PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem
-from tests.test_achievements import CREDS, FakeSteam, steam_fake, steam_sync  # noqa: F401  (fixtures)
-from tests.test_psn import (  # noqa: F401  (fixtures)
-    BACKEND,
-    HEADER,
-    client,
-    connect,
-    factory,
-    fake,
-    fake_igdb,
-    new_profile,
-    no_background,
-    run_sync,
-)
+from app.models import PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem
+from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync
+from tests.helpers import BACKEND, NOW, at, game, new_profile, record, steam_item
 
-NOW = datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
+pytestmark = pytest.mark.usefixtures("no_background")
 
 
-def at(days_ago, hour=12):
-    day = (NOW - timedelta(days=days_ago)).date()
-    return datetime(day.year, day.month, day.day, hour, tzinfo=timezone.utc)
+@pytest.fixture
+def fake(fake_psn):
+    return fake_psn
 
 
 def snaps(factory, pid, store="steam"):
@@ -42,25 +30,6 @@ def snaps(factory, pid, store="steam"):
             .order_by(PlaytimeSnapshot.id)
         ).all()
         return [(r.item_key, r.playtime_minutes) for r in rows]
-
-
-def record(factory, pid, items, when, store="steam"):
-    with factory() as db:
-        added = activity.record_snapshots(db, pid, store, items, when)
-        db.commit()
-        return added
-
-
-def game(factory, igdb_id, name=None):
-    with factory() as db:
-        db.add(IGDBGame(igdb_id=igdb_id, name=name or f"Game {igdb_id}", cover_url=f"//c/{igdb_id}.jpg", raw_data={}))
-        db.commit()
-
-
-def steam_item(factory, pid, app_id, igdb_id=None):
-    with factory() as db:
-        db.add(SteamLibraryItem(profile_id=pid, app_id=app_id, source_title=f"App {app_id}", igdb_id=igdb_id))
-        db.commit()
 
 
 def new_profile_id(factory):
@@ -136,19 +105,19 @@ def psn_titles(fake, minutes):
 
 def test_psn_sync_records_snapshots_only_when_playtime_changed(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {"Game One": 700})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {"Game One": 700})
     psn_titles(fake, 120)
-    assert run_sync(client, factory, h)[0] == "completed"
-    assert run_sync(client, factory, h)[0] == "completed"
+    assert psn_run_sync(client, factory, h)[0] == "completed"
+    assert psn_run_sync(client, factory, h)[0] == "completed"
     assert len(snaps(factory, pid, "psn")) == 1
     psn_titles(fake, 150)
-    assert run_sync(client, factory, h)[0] == "completed"
+    assert psn_run_sync(client, factory, h)[0] == "completed"
     with factory() as db:
         key = db.scalars(select(PSNLibraryItem.title_id)).first()
     assert snaps(factory, pid, "psn") == [(key, 120), (key, 150)]
     fake.titles = []
-    assert run_sync(client, factory, h)[0] == "completed"
+    assert psn_run_sync(client, factory, h)[0] == "completed"
     assert snaps(factory, pid, "psn") == [(key, 120), (key, 150)]  # the item is gone, its history stays
 
 

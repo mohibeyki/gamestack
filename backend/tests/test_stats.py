@@ -1,29 +1,9 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
 """The Stats endpoint: computations, profile isolation and empty profiles."""
 
 from datetime import date
 
-from app.models import BoardCard, BoardColumn, IGDBGame, Profile, PSNLibraryItem, SteamLibraryItem
-from tests.test_mvp import client, session_factory  # noqa: F401  (fixtures)
-
-HEADER = "X-Gamestack-Profile"
-
-
-def make_profile(db, name, statuses=("Backlog", "Finished")):
-    profile = Profile(name=name, name_key=name.lower())
-    db.add(profile)
-    db.flush()
-    columns = [BoardColumn(profile_id=profile.id, name=n, position=(i + 1) * 1024) for i, n in enumerate(statuses)]
-    db.add_all(columns)
-    db.flush()
-    return profile, columns
-
-
-def add_card(db, profile, column, igdb_id, name, **fields):
-    if not db.get(IGDBGame, igdb_id):
-        db.add(IGDBGame(igdb_id=igdb_id, name=name, slug=name.lower(), raw_data={}, cover_url=f"//cover/{igdb_id}"))
-        db.flush()
-    db.add(BoardCard(profile_id=profile.id, igdb_id=igdb_id, column_id=column.id, position=1024, **fields))
+from app.models import IGDBGame, PSNLibraryItem, SteamLibraryItem
+from tests.helpers import HEADER, add_card, make_profile
 
 
 def test_empty_profile_has_zeroed_stats(client, session_factory):

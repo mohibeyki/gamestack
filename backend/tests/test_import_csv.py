@@ -1,11 +1,8 @@
 import pytest
-from sqlalchemy import create_engine, func, select
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import func, select
 
 from app import igdb, import_csv
 from app.board import seed_profile_board
-from app.database import Base
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile
 
 CSV = (
@@ -16,15 +13,6 @@ CSV = (
     "3,,Gamma,Puzzle,Steam\n"
     "9,,Missing,Puzzle,Steam\n"
 )
-
-
-@pytest.fixture
-def session_factory():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    Base.metadata.drop_all(engine)
-    engine.dispose()
 
 
 @pytest.fixture

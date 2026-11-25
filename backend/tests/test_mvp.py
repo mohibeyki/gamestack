@@ -1,66 +1,10 @@
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import select
 
 from app import igdb as igdb_module
 from app import steam
-from app.database import Base, get_db
-from app.database import engine as app_engine
-from app.main import app
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
 from app.security import decrypt_secret, encrypt_secret
-
-
-@pytest.fixture
-def session_factory():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    yield factory
-    Base.metadata.drop_all(engine)
-    engine.dispose()
-
-
-@pytest.fixture
-def client(session_factory):
-    def override_db():
-        with session_factory() as db:
-            yield db
-
-    Base.metadata.create_all(app_engine)
-    app.dependency_overrides[get_db] = override_db
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
-
-
-def seed_board(factory, client):
-    with factory() as db:
-        user = Profile(name="Me", name_key="me")
-        db.add(user)
-        db.flush()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
-        wishlist = BoardColumn(profile_id=user.id, name="Wishlist", position=1024)
-        owned = BoardColumn(profile_id=user.id, name="Owned", position=2048)
-        completed = BoardColumn(profile_id=user.id, name="Completed", position=3072)
-        db.add_all([wishlist, owned, completed])
-        db.flush()
-        first = IGDBGame(igdb_id=101, name="Alpha", slug="alpha", raw_data={})
-        second = IGDBGame(igdb_id=102, name="Beta", slug="beta", raw_data={})
-        third = IGDBGame(igdb_id=103, name="Gamma", slug="gamma", raw_data={})
-        db.add_all([first, second, third])
-        db.flush()
-        db.add_all(
-            [
-                BoardCard(profile_id=user.id, igdb_id=101, column_id=wishlist.id, position=1024),
-                BoardCard(profile_id=user.id, igdb_id=102, column_id=wishlist.id, position=2048),
-                BoardCard(profile_id=user.id, igdb_id=103, column_id=owned.id, position=1024),
-            ]
-        )
-        db.commit()
-        return wishlist.id, owned.id, completed.id
+from tests.helpers import seed_board
 
 
 def test_board_returns_ordered_columns_and_compact_cards(client, session_factory):

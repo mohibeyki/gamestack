@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (pytest fixtures shared from other test modules are re-declared as test arguments)
 """A removed (dismissed) game is hidden from every list and total built from achievements and playtime history."""
 
 from datetime import datetime, timezone
@@ -8,10 +7,20 @@ from sqlalchemy import select
 
 from app import activity, main, review
 from app.models import DismissedGame
-from tests.test_achievements import ach, put, seed_library, t  # noqa: F401
-from tests.test_activity import at, game, record, steam_item  # noqa: F401
-from tests.test_psn import client, factory, new_profile  # noqa: F401
-from tests.test_review import NOW, add_game, trophies, utc
+from tests.helpers import (
+    NOW,
+    ach,
+    add_game,
+    at,
+    game,
+    new_profile,
+    put,
+    record,
+    seed_library,
+    steam_item,
+    trophies,
+    utc,
+)
 
 
 @pytest.fixture

@@ -4,41 +4,17 @@ import sqlite3
 import subprocess
 import sys
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, inspect, select
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app import igdb, main, runs
-from app.database import Base, get_db
+from app import igdb, runs
+from app.database import Base
 from app.integrations import save_credentials
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SyncRun, utcnow
+from tests.helpers import BACKEND
 
-BACKEND = Path(__file__).resolve().parents[1]
 HOUR = 3600
-
-
-@pytest.fixture
-def factory():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def client(factory):
-    def override():
-        with factory() as db:
-            yield db
-
-    main.app.dependency_overrides[get_db] = override
-    with TestClient(main.app) as c:
-        yield c
-    main.app.dependency_overrides.clear()
 
 
 class FakeIGDB:

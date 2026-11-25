@@ -1,10 +1,8 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
 """Steam achievement progress: fetching, storage, Completed placement, API output and the migration."""
 
 import sqlite3
 import subprocess
 import sys
-from pathlib import Path
 
 import httpx
 import pytest
@@ -14,9 +12,8 @@ from app import igdb as igdb_module
 from app import steam
 from app.database import Base
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
-from tests.test_mvp import client, seed_board, session_factory  # noqa: F401  (fixtures)
+from tests.helpers import BACKEND, seed_board
 
-BACKEND = Path(__file__).resolve().parents[1]
 CREDS = {"api_key": "x", "steam_id": "1"}
 
 
@@ -308,7 +305,7 @@ def test_one_failing_game_keeps_its_old_values_and_the_rest_continue(session_fac
         assert db.get(SteamLibraryItem, (uid, "20")).achievements_earned == 2
 
 
-def test_api_exposes_progress_like_trophies(client, session_factory, monkeypatch):  # noqa: F811
+def test_api_exposes_progress_like_trophies(client, session_factory, monkeypatch):
     seed_board(session_factory, client)
     with session_factory() as db:
         uid = db.scalar(select(Profile.id))

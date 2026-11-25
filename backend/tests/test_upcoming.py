@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
 """GET /upcoming: release windows, date precision, grouping, platforms, profile scoping."""
 
 from datetime import date, datetime, timezone
@@ -7,7 +6,6 @@ import pytest
 
 from app import upcoming
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile
-from tests.test_mvp import client, session_factory  # noqa: F401  (fixtures)
 
 TODAY = date(2026, 11, 24)
 

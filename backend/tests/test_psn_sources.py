@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_psn are re-declared as test arguments)
 """PlayStation sync phases 2-5: purchased games, trophies, better matching, suggestions, reconnect, backoff."""
 
 import json
@@ -6,47 +5,20 @@ import sqlite3
 import subprocess
 import sys
 
+import pytest
 from sqlalchemy import select
 
 from app import matching, psn
 from app.models import BoardCard, BoardColumn, PSNLibraryItem
-from tests.test_psn import (  # noqa: F401  (fixtures)
-    BACKEND,
-    client,
-    connect,
-    factory,
-    fake,
-    fake_igdb,
-    new_profile,
-    no_background,
-    run_sync,
-    title,
-)
+from tests.fakes import bought, psn_connect, psn_fake_igdb, psn_run_sync, title, trophy
+from tests.helpers import BACKEND, new_profile
+
+pytestmark = pytest.mark.usefixtures("no_background")
 
 
-def bought(tid, name, concept, platform="PS5", membership="NONE", product=None):
-    return {
-        "titleId": tid,
-        "conceptId": str(concept) if concept else None,
-        "name": name,
-        "platform": platform,
-        "membership": membership,
-        "productId": product or f"UP0000-{tid}_00-PRODUCT",
-        "image": {"url": f"https://image.api.playstation.com/{tid}.png"},
-        "isActive": True,
-    }
-
-
-def trophy(np_id, name, platform="PS4", progress=0, platinum=0, last="2024-05-01T00:00:00Z"):
-    return {
-        "npCommunicationId": np_id,
-        "trophyTitleName": name,
-        "trophyTitlePlatform": platform,
-        "trophyTitleIconUrl": f"https://image.api.playstation.com/trophy/{np_id}.png",
-        "progress": progress,
-        "earnedTrophies": {"platinum": platinum, "gold": 1, "silver": 2, "bronze": 3},
-        "lastUpdatedDateTime": last,
-    }
+@pytest.fixture
+def fake(fake_psn):
+    return fake_psn
 
 
 def row(factory, pid, key):
@@ -56,8 +28,8 @@ def row(factory, pid, key):
 
 def test_purchased_games_merge_with_played_and_flag_ps_plus(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {})
     fake.titles = [title("PPSA1", "Played And Bought", "ps5_native_game", "PT5H", concept=1)]
     fake.purchased = [
         bought("PPSA1", "Played And Bought", 1),
@@ -65,7 +37,7 @@ def test_purchased_games_merge_with_played_and_flag_ps_plus(client, factory, fak
         bought("CUSA3", "Bought Twice", 3, membership="PS_PLUS"),
         bought("PPSA3", "Bought Twice", 3, membership="NONE"),
     ]
-    status, summary, error = run_sync(client, factory, h)
+    status, summary, error = psn_run_sync(client, factory, h)
     assert status == "completed", error
     assert summary["purchased_items"] == 4 and summary["played_items"] == 1 and summary["psn_items"] == 3
     both = row(factory, pid, "concept:1")
@@ -79,14 +51,14 @@ def test_purchased_games_merge_with_played_and_flag_ps_plus(client, factory, fak
 
 def test_a_failed_purchased_list_is_reported_and_keeps_what_only_it_knew(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {})
     fake.purchased = [bought("CUSA2", "Freebie", 2, membership="PS_PLUS")]
     fake.titles = [title("PPSA1", "Played", "ps5_native_game", "PT1H", concept=1)]
-    assert run_sync(client, factory, h)[0] == "completed"
+    assert psn_run_sync(client, factory, h)[0] == "completed"
     fake.purchased_status = 500
     monkeypatch.setattr(psn, "_sleep", lambda s: None)
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed"
     assert [s["source"] for s in summary["skipped_sources"]] == ["purchased"]
     kept = row(factory, pid, "concept:2")
@@ -96,19 +68,19 @@ def test_a_failed_purchased_list_is_reported_and_keeps_what_only_it_knew(client,
 
 def test_every_list_failing_fails_the_run(client, factory, fake, monkeypatch):
     _, h = new_profile(client)
-    connect(client, h)
+    psn_connect(client, h)
     monkeypatch.setattr(psn, "_sleep", lambda s: None)
     fake.total = 9  # played: partial
     fake.purchased_status = 404
     fake.trophy_status = 404
-    status, _, error = run_sync(client, factory, h)
+    status, _, error = psn_run_sync(client, factory, h)
     assert status == "failed" and "partial library" in error
 
 
 def test_trophies_link_by_title_id_then_by_name_and_old_consoles_become_items(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {})
     fake.titles = [
         title("CUSA1", "Linked Game", "ps4_game", "PT2H", concept=1),
         title("CUSA2", "Named Game™", "ps4_game", "PT2H", concept=2),
@@ -119,7 +91,7 @@ def test_trophies_link_by_title_id_then_by_name_and_old_consoles_become_items(cl
         trophy("NPWR2_00", "Named Game", progress=100, platinum=1, last="2024-06-01T00:00:00Z"),
         trophy("NPWR3_00", "Old Vita Game", platform="PSVITA", progress=10),
     ]
-    status, summary, error = run_sync(client, factory, h)
+    status, summary, error = psn_run_sync(client, factory, h)
     assert status == "completed", error
     assert summary["trophy_titles"] == 3 and summary["linked_trophies"] == 2 and summary["psn_items"] == 3
     linked = row(factory, pid, "concept:1")
@@ -131,17 +103,17 @@ def test_trophies_link_by_title_id_then_by_name_and_old_consoles_become_items(cl
     # Links are cached on the rows: a second sync does not ask Sony again.
     link_calls = len([c for c in fake.calls if c[1].endswith("/titles/trophyTitles")])
     assert link_calls == 1
-    run_sync(client, factory, h)
+    psn_run_sync(client, factory, h)
     assert len([c for c in fake.calls if c[1].endswith("/titles/trophyTitles")]) == link_calls
 
 
 def test_a_platinum_puts_a_new_card_in_completed_but_never_moves_an_existing_one(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {"Plat Game": 700})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {"Plat Game": 700})
     fake.titles = [title("CUSA1", "Plat Game", "ps4_game", "PT20H", concept=1)]
     fake.trophies = [trophy("NPWR1_00", "Plat Game", progress=100, platinum=1)]
-    assert run_sync(client, factory, h)[0] == "completed"
+    assert psn_run_sync(client, factory, h)[0] == "completed"
     with factory() as db:
         card = db.scalar(select(BoardCard).where(BoardCard.profile_id == pid, BoardCard.igdb_id == 700))
         assert db.get(BoardColumn, card.column_id).name == "Completed"
@@ -151,26 +123,26 @@ def test_a_platinum_puts_a_new_card_in_completed_but_never_moves_an_existing_one
 
 def test_playstation_store_ids_match_before_titles(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    psn_connect(client, h)
     searches = []
-    fake_igdb(monkeypatch, {}, store={"UP0000-CUSA9_00-PRODUCT": 901}, searches=searches)
+    psn_fake_igdb(monkeypatch, {}, store={"UP0000-CUSA9_00-PRODUCT": 901}, searches=searches)
     fake.purchased = [bought("CUSA9", "Some Odd Store Name", 9, platform="PS4")]
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed" and summary["matched_by_store_id"] == 1
     assert row(factory, pid, "concept:9").match_method == "store_id" and searches == []
 
 
 def test_platform_search_uses_alternative_names_and_edition_suffixes(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    psn_connect(client, h)
     searches = []
-    fake_igdb(monkeypatch, {"Biohazard Village": 11, "Days Gone": 12}, alt={"Biohazard Village": ["Resident Evil Village"]},
+    psn_fake_igdb(monkeypatch, {"Biohazard Village": 11, "Days Gone": 12}, alt={"Biohazard Village": ["Resident Evil Village"]},
               searches=searches)  # fmt: skip
     fake.titles = [
         title("PPSA1", "Resident Evil Village", "ps5_native_game", "PT1H", concept=1),
         title("CUSA2", "Days Gone Digital Deluxe Edition", "ps4_game", "PT1H", concept=2),
     ]
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed" and summary["matched_by_platform_search"] == 2
     assert row(factory, pid, "concept:1").igdb_id == 11 and row(factory, pid, "concept:2").igdb_id == 12
     assert ("Resident Evil Village", [167]) in searches
@@ -180,10 +152,10 @@ def test_platform_search_uses_alternative_names_and_edition_suffixes(client, fac
 def test_ambiguous_titles_stay_unmatched_and_suggestions_rank_exact_first(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
     _, other = new_profile(client, "Bob")
-    connect(client, h)
-    fake_igdb(monkeypatch, {"Doom": 1, "Doom ": 2})  # two games normalise to the same name
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {"Doom": 1, "Doom ": 2})  # two games normalise to the same name
     fake.titles = [title("CUSA1", "Doom", "ps4_game", "PT1H", concept=1)]
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert summary["unmatched"] == 1
     monkeypatch.setattr(
         matching,
@@ -203,33 +175,33 @@ def test_ambiguous_titles_stay_unmatched_and_suggestions_rank_exact_first(client
 
 def test_a_rejected_refresh_asks_to_reconnect_and_stops_auto_sync(client, factory, fake):
     pid, h = new_profile(client)
-    connect(client, h)
+    psn_connect(client, h)
     with factory() as db:
         from app.integrations import credentials_for, save_credentials
 
         creds = credentials_for(db, pid, "psn")
         save_credentials(db, pid, "psn", {**creds, "access_expires_at": "2000-01-01T00:00:00+00:00"})
     fake.refresh_status = 400
-    status, _, error = run_sync(client, factory, h)
+    status, _, error = psn_run_sync(client, factory, h)
     assert status == "failed" and error == psn.EXPIRED
     state = client.get("/api/v1/integrations", headers=h).json()["psn"]
     assert state["needs_reconnect"] is True and state["configured"] is False
     assert client.post("/api/v1/sync/psn", headers=h).status_code == 409
     fake.refresh_status = 200
-    connect(client, h)  # a fresh NPSSO clears it
+    psn_connect(client, h)  # a fresh NPSSO clears it
     state = client.get("/api/v1/integrations", headers=h).json()["psn"]
     assert state["needs_reconnect"] is False and state["configured"] is True
 
 
 def test_rate_limits_are_retried_with_backoff(client, factory, fake, monkeypatch):
     _, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {})
     waits = []
     monkeypatch.setattr(psn, "_sleep", waits.append)
     fake.statuses = [429, 503]
     fake.titles = [title("CUSA1", "Game", "ps4_game", "PT1H")]
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed" and summary["played_items"] == 1 and waits == [1.0, 1.0]
 
 
@@ -283,10 +255,10 @@ def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatc
 def test_purchased_request_matches_the_web_library(client, factory, fake, monkeypatch):
     """Sony rejects larger pages with HTTP 400; ask exactly like library.playstation.com does."""
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {})
     fake.purchased = [bought(f"PPSA{i}", f"Game {i}", 100 + i) for i in range(30)]
-    run_sync(client, factory, h)
+    psn_run_sync(client, factory, h)
     calls = [kw for method, url, kw in fake.calls if url.endswith("/graphql/v1/op")]
     sizes = [json.loads(kw["params"]["variables"])["size"] for kw in calls]
     assert sizes == [24, 24]  # 30 games: one full page, then a short one
@@ -297,15 +269,15 @@ def test_purchased_request_matches_the_web_library(client, factory, fake, monkey
 
 def test_played_service_gives_ownership_and_ps_plus_when_purchased_list_fails(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {})
     fake.purchased_status = 400
     fake.titles = [
         {**title("PPSA1", "Bought Game", "ps5_native_game", "PT5H", concept=1), "service": "none(purchased)"},
         {**title("PPSA2", "Plus Game", "ps5_native_game", "PT2H", concept=2), "service": "ps_plus"},
         {**title("PPSA3", "Free Game", "ps5_native_game", "PT1H", concept=3), "service": "other"},
     ]
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed"
     assert [s["source"] for s in summary["skipped_sources"]] == ["purchased"]
     items = {i["title"]: i for i in client.get("/api/v1/sync/psn/items", headers=h).json()["items"]}
@@ -337,9 +309,9 @@ def test_purchases_without_concept_join_their_played_and_same_named_entries():
 
 def test_non_games_are_stored_as_other_and_never_matched(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
+    psn_connect(client, h)
     searches: list = []
-    fake_igdb(monkeypatch, {"Real Game": 7}, searches=searches)
+    psn_fake_igdb(monkeypatch, {"Real Game": 7}, searches=searches)
     fake.purchased = [
         bought("CUSA1", "Spotify", None),
         bought("CUSA2", "FIFA 16 DEMO", None),
@@ -347,7 +319,7 @@ def test_non_games_are_stored_as_other_and_never_matched(client, factory, fake, 
         bought("CUSA4", "Real Game", None),
         bought("CUSA5", "Demon's Souls", None),  # "demo" only as a whole word
     ]
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed" and summary["other_items"] == 3
     with factory() as db:
         kinds = {r.source_title: r.app_type for r in db.scalars(select(PSNLibraryItem)).all()}
@@ -359,8 +331,8 @@ def test_non_games_are_stored_as_other_and_never_matched(client, factory, fake, 
 
 def test_unplayed_ps_plus_games_stay_out_of_the_library(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    connect(client, h)
-    fake_igdb(monkeypatch, {"Claimed Only": 1, "Claimed And Played": 2, "Claimed With Trophies": 3})
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {"Claimed Only": 1, "Claimed And Played": 2, "Claimed With Trophies": 3})
     fake.purchased = [
         bought("CUSA1", "Claimed Only", None, membership="PS_PLUS"),
         bought("CUSA2", "Claimed And Played", 22, membership="PS_PLUS"),
@@ -370,7 +342,7 @@ def test_unplayed_ps_plus_games_stay_out_of_the_library(client, factory, fake, m
     fake.titles = [title("CUSA2", "Claimed And Played", "ps4_game", "PT2H", concept=22)]
     fake.trophies = [trophy("NPWR3_00", "Claimed With Trophies", progress=10)]
     fake.links = {"CUSA3": ["NPWR3_00"]}
-    status, summary, _ = run_sync(client, factory, h)
+    status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed"
     assert summary["ps_plus_unplayed"] == 2 and summary["unmatched"] == 0
     with factory() as db:

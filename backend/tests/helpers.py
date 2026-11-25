@@ -1,0 +1,163 @@
+"""Small helpers shared by the test modules: profiles, board seeds, playtime and achievement rows."""
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from app import activity
+from app.models import (
+    Achievement,
+    BoardCard,
+    BoardColumn,
+    IGDBGame,
+    Profile,
+    SteamLibraryItem,
+)
+
+BACKEND = Path(__file__).resolve().parents[1]
+HEADER = "X-Gamestack-Profile"
+
+
+def new_profile(client, name="Alice"):
+    response = client.post("/api/v1/profiles", json={"name": name})
+    assert response.status_code == 201, response.text
+    return response.json()["id"], {HEADER: str(response.json()["id"])}
+
+
+def make_profile(db, name, statuses=("Backlog", "Finished")):
+    profile = Profile(name=name, name_key=name.lower())
+    db.add(profile)
+    db.flush()
+    columns = [BoardColumn(profile_id=profile.id, name=n, position=(i + 1) * 1024) for i, n in enumerate(statuses)]
+    db.add_all(columns)
+    db.flush()
+    return profile, columns
+
+
+def add_card(db, profile, column, igdb_id, name, **fields):
+    if not db.get(IGDBGame, igdb_id):
+        db.add(IGDBGame(igdb_id=igdb_id, name=name, slug=name.lower(), raw_data={}, cover_url=f"//cover/{igdb_id}"))
+        db.flush()
+    db.add(BoardCard(profile_id=profile.id, igdb_id=igdb_id, column_id=column.id, position=1024, **fields))
+
+
+def seed_board(factory, client):
+    with factory() as db:
+        user = Profile(name="Me", name_key="me")
+        db.add(user)
+        db.flush()
+        client.headers["X-Gamestack-Profile"] = str(user.id)
+        wishlist = BoardColumn(profile_id=user.id, name="Wishlist", position=1024)
+        owned = BoardColumn(profile_id=user.id, name="Owned", position=2048)
+        completed = BoardColumn(profile_id=user.id, name="Completed", position=3072)
+        db.add_all([wishlist, owned, completed])
+        db.flush()
+        first = IGDBGame(igdb_id=101, name="Alpha", slug="alpha", raw_data={})
+        second = IGDBGame(igdb_id=102, name="Beta", slug="beta", raw_data={})
+        third = IGDBGame(igdb_id=103, name="Gamma", slug="gamma", raw_data={})
+        db.add_all([first, second, third])
+        db.flush()
+        db.add_all(
+            [
+                BoardCard(profile_id=user.id, igdb_id=101, column_id=wishlist.id, position=1024),
+                BoardCard(profile_id=user.id, igdb_id=102, column_id=wishlist.id, position=2048),
+                BoardCard(profile_id=user.id, igdb_id=103, column_id=owned.id, position=1024),
+            ]
+        )
+        db.commit()
+        return wishlist.id, owned.id, completed.id
+
+
+NOW = datetime(2026, 11, 24, 15, 0, tzinfo=timezone.utc)
+
+
+def at(days_ago, hour=12):
+    day = (NOW - timedelta(days=days_ago)).date()
+    return datetime(day.year, day.month, day.day, hour, tzinfo=timezone.utc)
+
+
+def record(factory, pid, items, when, store="steam"):
+    with factory() as db:
+        added = activity.record_snapshots(db, pid, store, items, when)
+        db.commit()
+        return added
+
+
+def game(factory, igdb_id, name=None):
+    with factory() as db:
+        db.add(IGDBGame(igdb_id=igdb_id, name=name or f"Game {igdb_id}", cover_url=f"//c/{igdb_id}.jpg", raw_data={}))
+        db.commit()
+
+
+def steam_item(factory, pid, app_id, igdb_id=None):
+    with factory() as db:
+        db.add(SteamLibraryItem(profile_id=pid, app_id=app_id, source_title=f"App {app_id}", igdb_id=igdb_id))
+        db.commit()
+
+
+def utc(y, m, d, h=12):
+    return datetime(y, m, d, h, tzinfo=timezone.utc)
+
+
+def add_game(factory, igdb_id, name=None, genres=()):
+    with factory() as db:
+        db.add(
+            IGDBGame(
+                igdb_id=igdb_id,
+                name=name or f"Game {igdb_id}",
+                cover_url=f"//c/{igdb_id}.jpg",
+                raw_data={"genres": [{"id": i, "name": g} for i, g in enumerate(genres)]},
+            )
+        )
+        db.commit()
+
+
+def trophies(factory, pid, store, key, item, rows):
+    """rows: (id, earned_at or None, trophy_type, rarity)."""
+    with factory() as db:
+        for ach_id, when, kind, rarity in rows:
+            db.add(
+                Achievement(
+                    profile_id=pid,
+                    store=store,
+                    item_key=item,
+                    game_key=key,
+                    achievement_id=ach_id,
+                    name=ach_id,
+                    earned=when is not None,
+                    earned_at=when,
+                    trophy_type=kind,
+                    rarity=rarity,
+                )  # fmt: skip
+            )
+        db.commit()
+
+
+CREDS = {"api_key": "x", "steam_id": "1"}
+
+
+def seed_library(factory, pid, igdb_id=500, *, steam_app="10"):
+    """A matched Steam item with achievements, for read-only API tests."""
+    with factory() as db:
+        if not db.get(IGDBGame, igdb_id):
+            db.add(IGDBGame(igdb_id=igdb_id, name=f"Game {igdb_id}", cover_url="//c/t_thumb/x.jpg", raw_data={}))
+        db.add(SteamLibraryItem(profile_id=pid, app_id=steam_app, source_title="Hades", igdb_id=igdb_id, raw_data={}))
+        db.commit()
+
+
+def t(day):
+    from datetime import datetime, timezone
+
+    return datetime(2026, 3, day, 12, tzinfo=timezone.utc)
+
+
+def put(factory, pid, items, *, store="steam", key="10", game_key=None):
+    from app.achievements import replace_achievements
+
+    with factory() as db:
+        replace_achievements(db, pid, store, key, game_key or key, items)
+        db.commit()
+
+
+def ach(i, name, *, earned=False, at=None, rarity=None, hidden=False, **extra):
+    return {"achievement_id": i, "name": name, "description": f"{name} text", "hidden": hidden, "earned": earned,
+            "earned_at": at, "rarity": rarity, **extra}  # fmt: skip

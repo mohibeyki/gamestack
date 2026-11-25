@@ -4,37 +4,15 @@ from datetime import timedelta
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app import igdb, main
 from app.config import get_settings
-from app.database import Base, get_db
+from app.database import get_db
 from app.models import BoardCard, IGDBGame, IGDBQueryCache, Profile, SteamLibraryItem, utcnow
 
 H: dict[str, str] = {}
-
-
-@pytest.fixture
-def factory():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-    engine.dispose()
-
-
-@pytest.fixture
-def settings_env(monkeypatch):
-    def apply(**values):
-        for key, value in values.items():
-            monkeypatch.setenv(key.upper(), value)
-        get_settings.cache_clear()
-
-    yield apply
-    monkeypatch.undo()
-    get_settings.cache_clear()
 
 
 @pytest.fixture

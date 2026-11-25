@@ -1,4 +1,3 @@
-# ruff: noqa: F811  (pytest fixtures shared from test_mvp are re-declared as test arguments)
 """Library export: content, profile isolation, no secrets and the CSV round trip into import_csv."""
 
 import csv
@@ -19,10 +18,8 @@ from app.models import (
     SteamLibraryItem,
 )
 from app.security import encrypt_secret
-from tests.test_mvp import client, session_factory  # noqa: F401  (fixtures)
-from tests.test_stats import add_card, make_profile
+from tests.helpers import HEADER, add_card, make_profile
 
-HEADER = "X-Gamestack-Profile"
 SECRETS = ["STEAMID7656119800000000", "sekret-api-key", "npsso-token-value", "acct-12345", "psn-refresh-token"]
 
 
