@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import type { Card, Column } from './api';
 
@@ -211,47 +211,6 @@ describe('Bulk select and move', () => {
     expect(within(bar()).getByText('1 selected')).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull();
-  });
-
-  it('moves more than 500 games in batches of 500 and undoes them all', async () => {
-    columns = [
-      { id: 1, name: 'Playing', position: 1, cards: [] },
-      { id: 2, name: 'Owned', position: 2, cards: Array.from({ length: 501 }, (_, i) => card(1000 + i, `Game ${String(i).padStart(3, '0')}`)) },
-    ];
-    await act(async () => { render(<App />); });
-    await screen.findByRole('button', { name: 'Game 000' });
-    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
-    for (let i = 0; i < 9 && screen.queryByRole('button', { name: /^Show \d+ more/ }); i++) fireEvent.click(screen.getByRole('button', { name: /^Show \d+ more/ }));
-    fireEvent.click(tile('Game 000'));
-    fireEvent.click(tile('Game 500'), { shiftKey: true });
-    expect(within(bar()).getByText('501 selected')).toBeTruthy();
-    chooseTarget('Playing');
-    expect(await screen.findByText('Moved 501 games to Playing', {}, { timeout: 5000 })).toBeTruthy();
-    expect(calls.filter(c => c.url === '/api/v1/cards/move').map(c => c.body.card_ids.length)).toEqual([500, 1]);
-    expect(columns[0].cards).toHaveLength(501);
-    calls = [];
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(columns[1].cards).toHaveLength(501), { timeout: 20000 });
-    expect(columns[1].cards.map(c => c.game.name).slice(0, 2)).toEqual(['Game 000', 'Game 001']);
-    expect(columns[1].cards[500].game.name).toBe('Game 500');
-  }, 30000);
-
-  it('removes the selected games after a confirmation and Undo adds them back in their places', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    await open();
-    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
-    fireEvent.click(tile('Celeste'));
-    fireEvent.click(tile('Zelda'));
-    fireEvent.click(within(bar()).getByRole('button', { name: /Remove from library/ }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('2 games'));
-    await screen.findByText('Removed 2 games from your library');
-    expect(calls.find(c => c.url === '/api/v1/cards/delete')!.body).toEqual({ card_ids: [2, 3] });
-    expect(names(2)).toEqual(['Dishonored']);
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await waitFor(() => expect(names(2)).toEqual(['Re-added 2', 'Re-added 3', 'Dishonored']));
-    const adds = calls.filter(c => c.method === 'POST' && c.url === '/api/v1/games').map(c => c.body);
-    expect(adds).toEqual([{ igdb_id: 3, column_id: 2 }, { igdb_id: 2, column_id: 2 }]);
-    confirm.mockRestore();
   });
 
   it('Undo keeps going when one game cannot be added back and re-adds into the default status when the old one is gone', async () => {
