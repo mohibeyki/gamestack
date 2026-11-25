@@ -39,9 +39,8 @@ final class LibraryStore {
     }
 
     // Loading
+    /// Counts the loads started; only the newest may apply its result.
     private var generation = 0
-    /// The background load in flight and the generation it claimed; a newer generation makes it stale (its result is dropped), so a caller then starts a fresh one.
-    private var backgroundLoad: (generation: Int, task: Task<Void, Never>)?
     private var pollTask: Task<Void, Never>?
 
     // Memoized queries, keyed on what a window shows; dropped whenever the board changes.
@@ -105,23 +104,13 @@ final class LibraryStore {
 
     // MARK: loading
 
-    /// Loads the board. Concurrent calls never overwrite newer state with older: each load takes a generation
-    /// number and its result is dropped if anything newer (another load, a move) happened meanwhile. The work
-    /// runs in its own task, so cancelling a pull-to-refresh does not abort the request.
+    /// Loads the board. A result is applied only if its load is the newest one started and the board has not
+    /// changed since the fetch began (a move, an edit, a reset), so an older answer never brings back old state.
+    /// The work runs in its own task, so cancelling a pull-to-refresh does not abort the request.
     func load(_ mode: LoadMode = .manual) async {
-        if mode == .background {
-            if let running = backgroundLoad, running.generation == generation { await running.task.value; return }
-            generation += 1
-            let g = generation
-            let task = Task { await self.run(.background, generation: g) }
-            backgroundLoad = (g, task)
-            await task.value
-            if backgroundLoad?.generation == g { backgroundLoad = nil }
-        } else {
-            generation += 1
-            let g = generation
-            await Task { await self.run(mode, generation: g) }.value
-        }
+        generation += 1
+        let g = generation
+        await Task { await self.run(mode, generation: g) }.value
     }
 
     private func run(_ mode: LoadMode, generation g: Int) async {
@@ -137,10 +126,12 @@ final class LibraryStore {
                 phase = .loading
             }
         }
+        let version = boardVersion
+        let isCurrent = { g == self.generation && version == self.boardVersion }
         do {
             let data = try await api.boardData()
             let fresh = try await Task.detached { try APIClient.decode(Board.self, from: data) }.value
-            guard g == generation else { return }
+            guard isCurrent() else { return }
             board = fresh
             phase = .loaded
             offlineSince = nil
@@ -154,7 +145,7 @@ final class LibraryStore {
         } catch is CancellationError {
             return
         } catch {
-            guard g == generation else { return }
+            guard isCurrent() else { return }
             app.handle(error)
             if board == nil {
                 loadError = error
@@ -189,7 +180,6 @@ final class LibraryStore {
         if before == nil, let current = columns.first(where: { $0.cards.contains { $0.id == cardId } }), current.id == columnId { return }
         do {
             let result = try await api.moveCard(id: cardId, toColumn: columnId, before: before)
-            generation += 1 // a load that started before this move would bring back the old order
             if let card = result.card, board != nil {
                 board = LibraryLogic.relocate(board!, card: card, toColumn: columnId, before: before)
             } else {
@@ -235,7 +225,6 @@ final class LibraryStore {
                 let result = try await api.moveCards(ids: chunk, toColumn: columnId)
                 batches.append(result.previous)
                 moved += chunk.count
-                generation += 1
                 if let cards = result.cards, let current = board {
                     board = LibraryLogic.relocate(current, cards: cards, toColumn: columnId)
                 }
@@ -296,7 +285,6 @@ final class LibraryStore {
                 }
             }
         }
-        generation += 1
         if let working { board = working }
         if failed > 0 {
             actionError = "\(failed) of \(total) \(total == 1 ? "game" : "games") couldn't be put back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? "")
@@ -341,7 +329,6 @@ final class LibraryStore {
         if !removed.isEmpty, var board {
             let gone = Set(removed)
             for c in board.columns.indices { board.columns[c].cards.removeAll { gone.contains($0.id) } }
-            generation += 1
             self.board = board
             let undoable = removed.compactMap { memory[$0] }
             let message = "Removed \(removed.count) \(removed.count == 1 ? "game" : "games") from your library"
@@ -398,7 +385,6 @@ final class LibraryStore {
                 if error.isConnectionFailure || (error as? APIError) == .profileRequired || (error as? APIError) == .unsupported { stop = error; app.handle(error) }
             }
         }
-        generation += 1
         if failed > 0 {
             actionError = "\(failed) of \(items.count) \(items.count == 1 ? "game" : "games") couldn't be added back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? "")
         }
@@ -535,14 +521,12 @@ final class LibraryStore {
             app.handle(error)
             actionError = error.userMessage
         }
-        generation += 1
         await load(.background)
     }
 
     // MARK: reset
 
     func reset() {
-        generation += 1
         for edit in pending.values { edit.task?.cancel() }
         pending = [:]
         board = nil
