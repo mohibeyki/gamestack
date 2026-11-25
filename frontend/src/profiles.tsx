@@ -1,8 +1,10 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
-import { Check, Gamepad2, LoaderCircle, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Gamepad2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api, clearProfile, getLastProfileId, getProfileId, PROFILE_REQUIRED_EVENT, Profile, setProfileId } from './api';
 import './profiles.css';
 import { errorText } from './format';
+import { useAction } from './hooks';
+import { Loading, Notice } from './ui';
 
 const ProfileContext = createContext<{ profile: Profile; switchProfile: () => void } | null>(null);
 
@@ -34,8 +36,8 @@ export function ProfileGate({ children }: { children: ReactNode }) {
 
   if (profiles === null) {
     return error
-      ? <div className="profile-gate"><div className="notice notice-error">{error}</div><button className="button button-secondary" onClick={() => void load()}>Try again</button></div>
-      : <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
+      ? <div className="profile-gate"><Notice kind="error">{error}</Notice><button className="button button-secondary" onClick={() => void load()}>Try again</button></div>
+      : <Loading />;
   }
   const current = profiles.find(profile => profile.id === currentId);
   if (!current) {
@@ -55,14 +57,10 @@ function Avatar({ profile }: { profile: Profile }) {
 
 function NameForm({ initial = '', label, onSave, onCancel }: { initial?: string; label: string; onSave: (name: string) => Promise<void>; onCancel: () => void }) {
   const [name, setName] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  return <form className="profile-form" onSubmit={async event => {
+  const { busy, error, run } = useAction();
+  return <form className="profile-form" onSubmit={event => {
     event.preventDefault();
-    if (!name.trim() || busy) return;
-    setBusy(true); setError('');
-    try { await onSave(name.trim()); }
-    catch (e) { setError(errorText(e, 'Could not save')); setBusy(false); }
+    if (name.trim() && !busy) void run(() => onSave(name.trim()), 'Could not save');
   }}>
     <label>{label}<input autoFocus maxLength={40} value={name} disabled={busy} onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') onCancel(); }} /></label>
     <div className="profile-form-actions"><button type="submit" className="button button-primary" disabled={busy || !name.trim()}><Check size={14} /> Save</button><button type="button" className="button button-secondary" onClick={onCancel} disabled={busy}><X size={14} /> Cancel</button></div>
@@ -79,7 +77,8 @@ function ProfilePicker({ profiles, onChoose, onChanged, onDeleted }: { profiles:
 
   async function remove(profile: Profile) {
     if (!window.confirm(`Delete “${profile.name}” and everything in it (board, notes, ratings, Steam library, saved connections)? This cannot be undone.`)) return;
-    try { await api.deleteProfile(profile.id); onDeleted(profile.id); await onChanged(); setError(''); }
+    setError('');
+    try { await api.deleteProfile(profile.id); onDeleted(profile.id); await onChanged(); }
     catch (e) { setError(errorText(e, 'Could not delete profile')); }
   }
 
@@ -87,7 +86,7 @@ function ProfilePicker({ profiles, onChoose, onChanged, onDeleted }: { profiles:
     <div className="brand-mark"><Gamepad2 size={26} /></div>
     <h1>{profiles.length ? 'Who’s playing?' : 'Welcome to Gamestack'}</h1>
     {!profiles.length && <p className="profile-hint">Create a profile to get your own board, ratings and Steam library.</p>}
-    {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}
+    {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
     <ul className="profile-grid">
       {profiles.map(profile => <li key={profile.id}>
         {renaming === profile.id

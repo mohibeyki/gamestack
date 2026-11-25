@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Gamepad2, LoaderCircle } from 'lucide-react';
+import { Gamepad2 } from 'lucide-react';
 import { api, ReviewGame, YearReview } from './api';
 import { formatHours } from './activity';
 import './review.css';
-import { coverUrl, errorText } from './format';
+import { coverUrl } from './format';
+import { useLoad } from './hooks';
+import { Loading, Notice } from './ui';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -80,15 +81,9 @@ export default function ReviewPage() {
   const navigate = useNavigate();
   const thisYear = new Date().getFullYear();
   const year = Number(params.year ?? thisYear);
-  const [review, setReview] = useState<YearReview | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    setReview(null); setError('');
-    if (!Number.isInteger(year) || year < 1970 || year > 2100) { setError('That is not a year we can show.'); return; }
-    let live = true;
-    api.review(year).then(r => { if (live) setReview(r); }).catch(e => { if (live) setError(errorText(e, 'Could not load your year')); });
-    return () => { live = false; };
-  }, [year]);
+  // The previous year's data stays in `data` while the next one loads: show it only for the year on screen.
+  const { data, error } = useLoad(() => Number.isInteger(year) && year >= 1970 && year <= 2100 ? api.review(year) : Promise.reject(new Error('That is not a year we can show.')), [year], 'Could not load your year');
+  const review = data?.year === year ? data : null;
   const years = Array.from(new Set([thisYear, year, ...(review?.years ?? [])])).sort((a, b) => b - a);
   return <main className="page review-page">
     <Link className="review-back" to="/stats">← Stats</Link>
@@ -101,8 +96,8 @@ export default function ReviewPage() {
         </select>
       </label>
     </header>
-    {error && <div className="notice notice-error">{error}</div>}
-    {!error && !review && <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>}
+    {error && <Notice kind="error">{error}</Notice>}
+    {!error && !review && <Loading />}
     {review && (review.empty
       ? <div className="library-empty review-empty"><Gamepad2 size={34} aria-hidden="true" /><h2>Nothing to show for {year}</h2><p>No finished games, unlocks, new games or recorded playtime in {year}. Give a game a finish date and it will show up here.</p></div>
       : <ReviewView review={review} />)}

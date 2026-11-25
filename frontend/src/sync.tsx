@@ -3,7 +3,9 @@ import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldChec
 import { api, downloadExport, GameSummary, IntegrationStatuses, Store, SyncRun } from './api';
 import { daysUntil, errorText, STORE_NAME } from './format';
 import { Cover } from './game';
+import { useAction } from './hooks';
 import { Modal } from './modal';
+import { Notice } from './ui';
 
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
@@ -88,8 +90,8 @@ export default function SyncPage() {
   const hint = statuses && setupHint(statuses);
   return <main className="page sync-page">
     <div className="page-title-row"><div><div className="eyebrow">EVERYTHING IN ONE PLACE</div><h1>Connections</h1><p className="subheading">Bring your games together. Sync on your terms.</p></div><span className="privacy-note"><ShieldCheck size={16} /> Credentials are encrypted on the server</span></div>
-    {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')}><X size={16} /></button></div>}
-    {notice && <div className="notice notice-success"><Check size={17} />{notice}<button onClick={() => setNotice('')}><X size={16} /></button></div>}
+    {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
+    {notice && <Notice kind="success" onDismiss={() => setNotice('')}><Check size={17} />{notice}</Notice>}
     <div className="sync-overview" aria-label="Sync overview">
       <div><span>Library entries</span><strong>{statuses ? total : '—'}</strong><small>Stored in your library</small></div>
       <div><span>Needs a match</span><strong>{statuses ? unmatched.length : '—'}</strong><small>Ready for your review</small></div>
@@ -103,7 +105,7 @@ export default function SyncPage() {
       <IntegrationCard kind="gog" logo="GOG" title="GOG" description="Owned games and titles (unofficial API; no playtime)." connected={!!statuses?.gog?.configured} needsReconnect={!!statuses?.gog?.needs_reconnect} hint={statuses?.gog?.username ? `Signed in as ${statuses.gog.username}` : undefined} onConfigure={() => setModal('gog')} />
     </section>
     {(['steam', 'psn', 'gog'] as const).map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={starting === store || watching[store] != null} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
-    {hint && <div className="notice notice-info">{hint}</div>}
+    {hint && <Notice kind="info">{hint}</Notice>}
     <section className="sync-section"><div className="section-title"><div><h2>Unmatched titles</h2><p>Choose an IGDB game for each title. A successful match adds it to your library.</p></div><span className="count-badge">{unmatched.length}</span></div>
       {unmatched.length ? <div className="unmatched-list">{unmatched.map(item => <UnmatchedRow key={`${item.store}:${item.id}`} item={item} onMatched={reload} />)}</div> : <div className="empty-state"><Check size={20} /><span>No unmatched main games or DLC.</span></div>}
     </section>
@@ -129,7 +131,7 @@ function ExportSection() {
       <button className="button button-secondary" onClick={() => void save('json')} disabled={busy !== null}>{busy === 'json' ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} Export JSON</button>
       <button className="button button-secondary" onClick={() => void save('csv')} disabled={busy !== null}>{busy === 'csv' ? <LoaderCircle className="spin" size={16} /> : <Download size={16} />} Export CSV</button>
     </div>
-    {message && <div className={`notice ${message.ok ? 'notice-success' : 'notice-error'}`} role="status">{message.text}</div>}
+    {message && <Notice kind={message.ok ? 'success' : 'error'} role="status">{message.text}</Notice>}
   </section>;
 }
 
@@ -151,35 +153,28 @@ type TokenModalProps = {
 // The sign-in dialog for stores that hand over a one-time code (PlayStation, GOG).
 function TokenModal({ title, intro, steps, field, placeholder, empty, note, configured, save, test, disconnect, onClose, onSaved }: TokenModalProps) {
   const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  async function connect() {
+  const { busy, error, setError, run } = useAction();
+  function connect() {
     if (!code.trim()) { setError(empty); return; }
-    setBusy(true); setError(''); setMessage('');
-    try {
+    setMessage('');
+    void run(async () => {
       await save(code.trim());
       const account = await test();
       const successMessage = account ? `Connected to ${title} as ${account}.` : `Connected to ${title}.`;
       setMessage(successMessage);
       await onSaved(successMessage);
-    } catch (e) { setError(errorText(e, `Could not connect to ${title}`)); }
-    finally { setBusy(false); }
+    }, `Could not connect to ${title}`);
   }
-  async function disconnectStore() {
-    setBusy(true); setError('');
-    try { await disconnect(); await onSaved(`${title} disconnected.`); }
-    catch (e) { setError(errorText(e, 'Could not disconnect')); }
-    finally { setBusy(false); }
-  }
+  const disconnectStore = () => run(async () => { await disconnect(); await onSaved(`${title} disconnected.`); }, 'Could not disconnect');
   return <Modal label={`Connect ${title}`} className="credentials-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect {title}</h2>
     <p className="modal-intro">{intro}</p>
     <ol className="help-text">{steps}</ol>
     <label className="field-label">{field}<input type="password" autoComplete="new-password" value={code} onChange={e => setCode(e.target.value)} placeholder={configured ? 'Connected; paste a new code to reconnect' : placeholder} /></label>
     <p className="help-text">{note}</p>
-    {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
-    <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnectStore()}>Disconnect</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void connect()}>{busy ? 'Connecting…' : 'Connect & test'}</button></div>
+    {error && <Notice kind="error">{error}</Notice>}{message && <Notice kind="success">{message}</Notice>}
+    <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnectStore()}>Disconnect</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect & test'}</button></div>
   </Modal>;
 }
 
@@ -215,14 +210,13 @@ function CredentialsModal({ name, statuses, onClose, onSaved }: { name: 'steam' 
   const [clientSecret, setClientSecret] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [steamId, setSteamId] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const { busy, error, run } = useAction();
   const configured = !!statuses?.[name].configured;
   const sharedKey = !!statuses?.steam.shared_key;
-  async function saveAndTest() {
-    setBusy(true); setError(''); setMessage('');
-    try {
+  function saveAndTest() {
+    setMessage('');
+    void run(async () => {
       let successMessage: string;
       if (name === 'igdb') {
         if ((!clientId.trim() || !clientSecret) && !configured) throw new Error('Enter both Twitch Client ID and Client Secret.');
@@ -238,35 +232,23 @@ function CredentialsModal({ name, statuses, onClose, onSaved }: { name: 'steam' 
       }
       setMessage(successMessage);
       await onSaved(successMessage);
-    } catch (e) { setError(errorText(e, 'Could not save or test the connection')); }
-    finally { setBusy(false); }
+    }, 'Could not save or test the connection');
   }
   return <Modal label={`Connect ${name === 'igdb' ? 'IGDB' : 'Steam'}`} className="credentials-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect {name === 'igdb' ? 'IGDB' : 'Steam'}</h2>
     <p className="modal-intro">Credentials are encrypted in the server database and never sent back to the browser. They are used only by the backend.</p>
     {name === 'igdb' ? <><label className="field-label">Twitch Client ID<input autoComplete="off" value={clientId} onChange={e => setClientId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : ''} /></label><label className="field-label">Twitch Client Secret<input type="password" autoComplete="new-password" value={clientSecret} onChange={e => setClientSecret(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : ''} /></label><p className="help-text">IGDB credentials are created in the Twitch developer console.</p></> : <><label className="field-label">SteamID64<input autoComplete="off" inputMode="numeric" value={steamId} onChange={e => setSteamId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : '17-digit SteamID64'} /></label><label className="field-label">Steam Web API key{sharedKey ? ' (optional)' : ''}<input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : sharedKey ? 'This server already provides one' : ''} /></label><p className="help-text">Your Steam game details must be visible to the Steam Web API.</p></>}
-    {error && <div className="notice notice-error">{error}</div>}{message && <div className="notice notice-success">{message}</div>}
-    <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={() => void saveAndTest()}>{busy ? 'Saving & testing…' : 'Save & test connection'}</button></div>
+    {error && <Notice kind="error">{error}</Notice>}{message && <Notice kind="success">{message}</Notice>}
+    <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={saveAndTest}>{busy ? 'Saving & testing…' : 'Save & test connection'}</button></div>
   </Modal>;
 }
 
 function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () => Promise<void> }) {
   const [query, setQuery] = useState(item.title);
   const [results, setResults] = useState<GameSummary[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function search() {
-    setBusy(true); setError('');
-    try { setResults((await api.searchIGDB(query.trim())).results); }
-    catch (e) { setError(errorText(e, 'IGDB search failed')); }
-    finally { setBusy(false); }
-  }
-  async function choose(game: GameSummary) {
-    setBusy(true); setError('');
-    try { await api.matchItem(item.store, item.id, game.igdb_id); await onMatched(); }
-    catch (e) { setError(errorText(e, 'Could not save match')); }
-    finally { setBusy(false); }
-  }
+  const { busy, error, run } = useAction();
+  const search = () => run(async () => setResults((await api.searchIGDB(query.trim())).results), 'IGDB search failed');
+  const choose = (game: GameSummary) => run(async () => { await api.matchItem(item.store, item.id, game.igdb_id); await onMatched(); }, 'Could not save match');
   // Suggestions for PlayStation titles load once the row scrolls into view (straight away without IntersectionObserver).
   const rowRef = useRef<HTMLElement>(null);
   const [candidates, setCandidates] = useState<GameSummary[] | null>(null);
@@ -280,12 +262,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
     observer.observe(node);
     return () => { stopped = true; observer.disconnect(); };
   }, [item.store, item.id]);
-  async function markOther() {
-    setBusy(true); setError('');
-    try { await api.classifyItem(item.store, item.id, 'other'); await onMatched(); }
-    catch (e) { setError(errorText(e, 'Could not classify item')); }
-    finally { setBusy(false); }
-  }
+  const markOther = () => run(async () => { await api.classifyItem(item.store, item.id, 'other'); await onMatched(); }, 'Could not classify item');
   const sourceNames: Record<string, string> = { purchased: 'Owned', played: 'Played', trophies: 'Trophies' };
   return <article ref={rowRef} className="unmatched-item"><div className="unmatched-title">{item.image && <img className="unmatched-thumb" src={item.image} alt="" loading="lazy" />}<div><strong>{item.title}</strong><small>{item.store === 'steam' ? `Steam App ${item.id}` : item.store === 'gog' ? `GOG product ${item.id}` : item.platforms.join(' · ') || 'PlayStation'}{item.playtime ? ` · ${(item.playtime / 60).toFixed(1)}h` : ''}</small></div><span className="unmatched-pills"><span className="pill">{STORE_NAME[item.store]}</span>{item.app_type !== 'game' && <span className="pill">{item.app_type === 'dlc' ? 'DLC' : item.app_type}</span>}{(item.sources ?? []).map(source => <span key={source} className="pill">{sourceNames[source] ?? source}</span>)}{item.psPlus && <span className="pill">PS Plus</span>}{item.trophy != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />{item.trophy}%</span>}</span></div><form className="unmatched-search" onSubmit={e => { e.preventDefault(); void search(); }}><input value={query} onChange={e => setQuery(e.target.value)} aria-label={`Search IGDB for ${item.title}`} /><button className="button button-secondary" disabled={busy || !query.trim()}><Search size={15} /> Find match</button><button type="button" className="button button-secondary" disabled={busy} onClick={() => void markOther()}>Not a game / hide</button></form>{error && <p className="inline-error">{error}</p>}{item.store === 'psn' && candidates != null && (candidates.length > 0
     ? <div className="suggestions"><small>Suggestions</small><div className="match-results">{candidates.map(game => <button key={game.igdb_id} className="match-result" aria-label={`Match ${game.name}`} disabled={busy} onClick={() => void choose(game)}><Cover game={game} small /><span>{game.name}<small>{game.release_date?.slice(0, 4) ?? `IGDB #${game.igdb_id}`}</small></span><Check size={15} /></button>)}</div></div>

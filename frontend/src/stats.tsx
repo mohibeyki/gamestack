@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Gamepad2, LoaderCircle, Sparkles } from 'lucide-react';
+import { Gamepad2, Sparkles } from 'lucide-react';
 import { Activity, api, Stats } from './api';
 import { ActivitySections, CHART_WEEKS, formatHours } from './activity';
 import { RarestList } from './achievements';
 import './stats.css';
-import { coverUrl, errorText } from './format';
+import { coverUrl } from './format';
+import { useLoad } from './hooks';
+import { Loading, Notice } from './ui';
 
 // Backlog = games outside Wishlist, Finished, Completed, Gave up and Not gonna bother (and without a finish date).
 export function backlogNote(backlog: { games: number; unknown: number }): string {
@@ -108,14 +109,12 @@ export function StatsView({ stats, activity }: { stats: Stats; activity?: { long
 }
 
 export default function StatsPage() {
-  const [stats, setStats] = useState<Stats | null>(null);
-  const [activity, setActivity] = useState<{ long: Activity; recent: Activity } | null>(null);
-  const [error, setError] = useState('');
+  const { data: stats, error } = useLoad(() => api.stats(), [], 'Could not load stats');
   // Activity is optional: if it cannot be loaded the rest of the page still works.
-  useEffect(() => { Promise.all([api.activity(CHART_WEEKS * 7), api.activity(30)]).then(([long, recent]) => setActivity({ long, recent })).catch(() => setActivity(null)); }, []);
-  useEffect(() => { api.stats().then(setStats).catch(e => setError(errorText(e, 'Could not load stats'))); }, []);
-  if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
-  if (!stats) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
+  const { data: windows } = useLoad(() => Promise.all([api.activity(CHART_WEEKS * 7), api.activity(30)]), [], '');
+  const activity = windows && { long: windows[0], recent: windows[1] };
+  if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
+  if (!stats) return <Loading />;
   return <main className="page stats-page">
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Stats</h1><p className="subheading">{stats.game_count === 0 ? 'Add or sync some games and your numbers will show up here.' : 'A look at your library from what is already stored locally.'}</p></div><Link className="button button-secondary review-link" to="/stats/review"><Sparkles size={16} aria-hidden="true" />Year in review</Link></div>
     <StatsView stats={stats} activity={activity} />

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
 import { Activity, api, PlaytimePoint } from './api';
 import './activity.css';
 import { coverUrl } from './format';
+import { useLoad } from './hooks';
 
 export const CHART_WEEKS = 26;
 
@@ -89,13 +89,9 @@ export function Sparkline({ points }: { points: PlaytimePoint[] }) {
 }
 
 export function PlaytimeHistory({ igdbId }: { igdbId: number }) {
-  const [points, setPoints] = useState<PlaytimePoint[]>([]);
-  useEffect(() => {
-    let stale = false;
-    setPoints([]);
-    api.gameActivity(igdbId).then(d => { if (!stale) setPoints(d.playtime_history); }).catch(() => { /* a chart is optional */ });
-    return () => { stale = true; };
-  }, [igdbId]);
+  // A chart is optional: if it cannot be loaded there is simply none.
+  const { data } = useLoad(() => api.gameActivity(igdbId), [igdbId], '');
+  const points = data?.playtime_history ?? [];
   if (points.length < 2) return null;
   const day = (iso: string) => iso.slice(0, 10);
   return <div className="detail-section"><h3>Playtime history</h3>

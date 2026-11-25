@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarClock, Gamepad2, LoaderCircle } from 'lucide-react';
+import { CalendarClock, Gamepad2 } from 'lucide-react';
 import { api, Upcoming, UpcomingGame } from './api';
 import './upcoming.css';
-import { coverUrl, errorText } from './format';
+import { coverUrl } from './format';
+import { useLoad } from './hooks';
+import { Loading, Notice } from './ui';
 
 function UpcomingRow({ game }: { game: UpcomingGame }) {
   const cover = coverUrl(game.cover_url);
@@ -33,17 +34,11 @@ export function UpcomingView({ upcoming }: { upcoming: Upcoming }) {
 }
 
 export default function UpcomingPage() {
-  const [upcoming, setUpcoming] = useState<Upcoming | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let live = true;
-    api.upcoming().then(u => { if (live) setUpcoming(u); }).catch(e => { if (live) setError(errorText(e, 'Could not load upcoming releases')); });
-    return () => { live = false; };
-  }, []);
+  const { data: upcoming, error } = useLoad(() => api.upcoming(), [], 'Could not load upcoming releases');
   return <main className="page upcoming-page">
     <div className="page-title-row"><div><div className="eyebrow">COMING SOON</div><h1>Upcoming</h1><p className="subheading">Games in your library that release soon, or did in the last 30 days.</p></div></div>
-    {error && <div className="notice notice-error">{error}</div>}
-    {!error && !upcoming && <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>}
+    {error && <Notice kind="error">{error}</Notice>}
+    {!error && !upcoming && <Loading />}
     {upcoming && <UpcomingView upcoming={upcoming} />}
   </main>;
 }

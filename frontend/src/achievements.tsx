@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, LoaderCircle, Trophy } from 'lucide-react';
-import { Achievement, AchievementList, api, GameAchievements, TrophyType, Unlock } from './api';
+import { Award, Trophy } from 'lucide-react';
+import { Achievement, AchievementList, api, TrophyType, Unlock } from './api';
 import './achievements.css';
-import { coverUrl, errorText, STORE_NAME } from './format';
+import { coverUrl, STORE_NAME } from './format';
+import { useLoad } from './hooks';
+import { Loading, Notice } from './ui';
 
 export const TROPHY_LABEL: Record<TrophyType, string> = { platinum: 'Platinum', gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };
 
@@ -147,15 +149,9 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
 
 // The achievements and trophies of one game, per store. Renders nothing for a game without any.
 export function AchievementsSection({ igdbId }: { igdbId: number }) {
-  const [data, setData] = useState<GameAchievements | null>(null);
   const [reveal, setReveal] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let stale = false;
-    api.gameAchievements(igdbId, reveal).then(d => { if (!stale) setData(d); }).catch(e => { if (!stale) setError(errorText(e, 'Could not load achievements')); });
-    return () => { stale = true; };
-  }, [igdbId, reveal]);
-  if (error) return <div className="detail-section"><h3>Achievements</h3><div className="notice notice-error">{error}</div></div>;
+  const { data, error } = useLoad(() => api.gameAchievements(igdbId, reveal), [igdbId, reveal], 'Could not load achievements');
+  if (error) return <div className="detail-section"><h3>Achievements</h3><Notice kind="error">{error}</Notice></div>;
   const stores = data?.stores ?? [];
   if (!stores.length) return null;
   const anyHidden = stores.some(s => s.achievements.some(a => a.hidden && !a.earned));
@@ -166,16 +162,11 @@ export function AchievementsSection({ igdbId }: { igdbId: number }) {
 }
 
 export default function AchievementsPage() {
-  const [recent, setRecent] = useState<Unlock[] | null>(null);
-  const [rarest, setRarest] = useState<Unlock[]>([]);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    Promise.all([api.recentAchievements(200), api.stats()])
-      .then(([feed, stats]) => { setRecent(feed.unlocks); setRarest(stats.achievements?.rarest ?? []); })
-      .catch(e => setError(errorText(e, 'Could not load achievements')));
-  }, []);
-  if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
-  if (!recent) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
+  const { data, error } = useLoad(() => Promise.all([api.recentAchievements(200), api.stats()]), [], 'Could not load achievements');
+  if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
+  if (!data) return <Loading />;
+  const recent = data[0].unlocks;
+  const rarest = data[1].achievements?.rarest ?? [];
   return <main className="page stats-page">
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Achievements</h1>
       <p className="subheading">{recent.length === 0 ? 'Sync Steam or PlayStation and your unlocked achievements and trophies will show up here.' : 'Your latest unlocks across Steam and PlayStation.'}</p></div></div>

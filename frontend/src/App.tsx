@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Award, BarChart3, Cable, CalendarClock, Gamepad2, Library, LoaderCircle, Repeat2 } from 'lucide-react';
-import { api, GameDetailResponse } from './api';
+import { Award, BarChart3, Cable, CalendarClock, Gamepad2, Library, Repeat2 } from 'lucide-react';
+import { api } from './api';
 import { ProfileGate, useProfile } from './profiles';
 import './style.css';
-import { errorText } from './format';
+import { useLoad } from './hooks';
+import { Loading, Notice } from './ui';
 import { GameDetail } from './game';
 import AchievementsPage from './achievements';
 import LibraryPage from './library';
@@ -42,11 +43,10 @@ function Workspace() {
 function DetailRoute() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [data, setData] = useState<GameDetailResponse | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => { if (id) api.gameDetail(Number(id)).then(setData).catch(e => setError(errorText(e, 'Could not load the game'))); }, [id]);
-  if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
-  if (!data) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
+  const [saves, setSaves] = useState(0); // a save reloads the game
+  const { data, error } = useLoad(() => api.gameDetail(Number(id)), [id, saves], 'Could not load the game');
+  if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
+  if (!data) return <Loading />;
   const card = data.card && { ...data.card, igdb_id: data.game.igdb_id, position: 0, game: data.game, stores: data.stores, dlc: data.dlc };
-  return <main className="page"><button className="button button-secondary" onClick={() => navigate(-1)}>← Back</button><h1>{data.game.name}</h1>{card ? <GameDetail card={card} onClose={() => navigate(-1)} onSaved={async () => { setData(await api.gameDetail(Number(id))); }} /> : <p>This game is not in your library.</p>}</main>;
+  return <main className="page"><button className="button button-secondary" onClick={() => navigate(-1)}>← Back</button><h1>{data.game.name}</h1>{card ? <GameDetail card={card} onClose={() => navigate(-1)} onSaved={async () => setSaves(count => count + 1)} /> : <p>This game is not in your library.</p>}</main>;
 }

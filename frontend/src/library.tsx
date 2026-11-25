@@ -5,12 +5,14 @@ import { Link } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
 import { Entry, FILTERS, FilterKey, gogReconnectNotice, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { errorText, STORE_NAME } from './format';
+import { useLoad } from './hooks';
 import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
 import { AddGameModal, GameDetail } from './game';
 import { PickModal } from './library/PickModal';
 import { GridSkeleton, RecentStrip } from './library/RecentStrip';
 import { StatusManager } from './library/StatusManager';
 import { Tile } from './library/Tile';
+import { Notice } from './ui';
 import './library.css';
 
 const ALL = 'all';
@@ -70,14 +72,13 @@ export default function LibraryPage() {
   }, [isSyncing, refresh]);
   const syncing = syncingStores.map(store => STORE_NAME[store] ?? store);
 
-  // A PlayStation sign-in that is about to expire (or already has) is worth a nudge; the notice is optional.
-  const [psnNotice, setPsnNotice] = useState<string | null>(null);
-  const [gogNotice, setGogNotice] = useState<string | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    api.integrations().then(status => { if (!stopped) { setPsnNotice(reconnectNotice(status?.psn)); setGogNotice(gogReconnectNotice(status?.gog)); } }).catch(() => undefined);
-    return () => { stopped = true; };
-  }, []);
+  // A PlayStation or GOG sign-in that is about to expire (or already has) is worth a nudge; the notices are optional.
+  const { data: integrations } = useLoad(() => api.integrations(), [], '');
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const reconnects = [
+    { key: 'psn', text: reconnectNotice(integrations?.psn), label: 'Dismiss reconnect notice' },
+    { key: 'gog', text: gogReconnectNotice(integrations?.gog), label: 'Dismiss GOG reconnect notice' },
+  ].filter(item => item.text && !dismissed.includes(item.key));
 
   // "/" jumps to the search box, as on most sites, unless you are already typing somewhere.
   useEffect(() => {
@@ -310,9 +311,8 @@ export default function LibraryPage() {
         <span className="result-count" role="status" aria-label="Results">{list.length === 0 ? '' : `Showing ${visible.length} of ${list.length}`}</span>
       </div>
 
-      {psnNotice && <div className="notice notice-warning" role="status"><span>{psnNotice} <Link to="/sync">Reconnect</Link></span><button onClick={() => setPsnNotice(null)} aria-label="Dismiss reconnect notice"><X size={16} /></button></div>}
-      {gogNotice && <div className="notice notice-warning" role="status"><span>{gogNotice} <Link to="/sync">Reconnect</Link></span><button onClick={() => setGogNotice(null)} aria-label="Dismiss GOG reconnect notice"><X size={16} /></button></div>}
-      {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}
+      {reconnects.map(item => <Notice key={item.key} kind="warning" role="status" dismissLabel={item.label} onDismiss={() => setDismissed(list => [...list, item.key])}><span>{item.text} <Link to="/sync">Reconnect</Link></span></Notice>)}
+      {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
 
       {showRecent && <RecentStrip entries={recent} onOpen={card => setDetailId(card.id)} />}
       <div className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
