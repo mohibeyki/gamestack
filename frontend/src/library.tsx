@@ -36,7 +36,7 @@ const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
 ];
 
-export type Entry = { card: Card; column: Column };
+type Entry = { card: Card; column: Column };
 const REAUTH_DAYS = 7;
 
 function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
@@ -286,7 +286,6 @@ export default function LibraryPage() {
   boardRef.current = board;
   const searchRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState<Entry | null>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
@@ -586,7 +585,7 @@ export default function LibraryPage() {
       {error && <div className="notice notice-error"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}
 
       {showRecent && <RecentStrip entries={recent} onOpen={card => setDetailId(card.id)} />}
-      <div ref={gridRef} className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
+      <div className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
         {visible.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} showStatus={activeTab === ALL} compact={compact}
           menuOpen={menuFor === entry.card.id} selecting={selecting} selected={selected.has(entry.card.id)} onOpen={event => clickTile(entry, event)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}
       </div>

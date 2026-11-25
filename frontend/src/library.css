@@ -125,7 +125,6 @@
 .tile-art.skeleton { box-shadow: none; }
 .skeleton-line { height: 14px; width: 70%; border-radius: 6px; }
 @keyframes shimmer { to { background-position: -300% 0; } }
-@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
 .toast { display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 10px 10px 10px 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: #1d2230; box-shadow: 0 18px 40px #000a; font-size: 13.5px; pointer-events: auto; }
 .toast button { padding: 6px 10px; border: 0; border-radius: 8px; background: #8f82ff26; color: #e2deff; font-size: 13px; font-weight: 600; }
 .toast .toast-close { display: grid; padding: 6px; background: none; color: var(--muted); }
