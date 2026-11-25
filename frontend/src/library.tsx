@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
 import { Entry, FILTERS, FilterKey, gogReconnectNotice, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { errorText, STORE_NAME } from './format';
+import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
 import { AddGameModal, GameDetail } from './game';
 import { PickModal } from './library/PickModal';
 import { GridSkeleton, RecentStrip } from './library/RecentStrip';
@@ -14,8 +15,6 @@ import './library.css';
 
 const ALL = 'all';
 const PAGE_SIZE = 60;
-// The server accepts at most 500 cards per bulk move.
-const BULK_BATCH = 500;
 const SYNC_POLL_MS = 4000;
 
 function StatusTab({ id, label, count, active, onSelect }: { id: string; label: string; count: number; active: boolean; onSelect: () => void }) {
@@ -45,8 +44,6 @@ export default function LibraryPage() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const anchorRef = useRef<number | null>(null);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
-  const boardRef = useRef<Board | null>(null);
-  boardRef.current = board;
   const searchRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState<Entry | null>(null);
   const sensors = useSensors(
@@ -140,50 +137,44 @@ export default function LibraryPage() {
   const selectTab = (id: string) => { setTab(id); remember('tab', id); setShown(PAGE_SIZE); setMenuFor(null); };
   const toggleFilter = (key: FilterKey) => { setFilters(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); setShown(PAGE_SIZE); };
 
-  // Moves a card to the end of `target`, or before `before`. The board is always read from the ref and
-  // updated functionally, so a move that finishes later (or an Undo from a toast) never works on a stale copy.
-  async function moveCard(card: Card, target: Column, { undo = false, before = null }: { undo?: boolean; before?: number | null } = {}) {
+  // Moves a card to the end of `target`. Undo puts it back where it was, before the card that followed it.
+  async function moveCard(card: Card, target: Column) {
     setMenuFor(null);
-    const current = boardRef.current;
-    if (!current) return;
-    const origin = current.columns.find(column => column.cards.some(item => item.id === card.id));
-    // The card that followed it, so Undo can put it back in the same place.
-    const following = origin ? origin.cards[origin.cards.findIndex(item => item.id === card.id) + 1]?.id ?? null : null;
+    const origin = board?.columns.find(column => column.cards.some(item => item.id === card.id));
+    if (!board) return;
+    const index = origin ? origin.cards.findIndex(item => item.id === card.id) : -1;
+    const previous: BulkPrevious | null = origin ? { card_id: card.id, column_id: origin.id, position: index, before_card_id: origin.cards[index + 1]?.id ?? null } : null;
     // Show the move straight away; the server answer replaces it.
     setBoard(latest => latest && { ...latest, columns: latest.columns.map(column => {
       const rest = column.cards.filter(item => item.id !== card.id);
-      if (column.id !== target.id) return { ...column, cards: rest };
-      const at = before == null ? -1 : rest.findIndex(item => item.id === before);
-      return { ...column, cards: at < 0 ? [...rest, card] : [...rest.slice(0, at), card, ...rest.slice(at)] };
+      return column.id === target.id ? { ...column, cards: [...rest, card] } : { ...column, cards: rest };
     }) });
     try {
-      await api.moveCard(card.id, target.id, before); await refresh();
-      if (origin && origin.id !== target.id && !undo) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => {
-        setToast(null);
-        const column = boardRef.current?.columns.find(item => item.id === origin.id);
-        const stillThere = following != null && column?.cards.some(item => item.id === following);
-        void moveCard(card, origin, { undo: true, before: stillThere ? following : null });
-      } });
+      await api.moveCard(card.id, target.id, null); await refresh();
+      if (previous && previous.column_id !== target.id) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void undoMove([[previous]]); } });
     }
     catch (e) { await refresh(); setError(errorText(e, 'Could not move game')); }
+  }
+  // Undo of a move, newest batch first.
+  async function undoMove(batches: BulkPrevious[][]) {
+    try { for (const batch of [...batches].reverse()) await restorePlaces(batch); }
+    catch (e) { setError(errorText(e, 'Could not undo the move')); }
+    await refresh();
   }
   // Removes games from the library after a confirmation. Undo adds each one back to its old status (the
   // server restores rating, notes and finish date) and places it before the game that followed it.
   async function removeCards(cards: Card[], beforeRemove?: () => Promise<void>) {
-    const current = boardRef.current;
-    if (!current || bulkBusy || cards.length === 0) return;
+    if (!board || bulkBusy || cards.length === 0) return;
     const label = cards.length === 1 ? `“${cards[0].game.name}”` : `${cards.length} games`;
     if (!window.confirm(`Remove ${label} from your library? Store syncs will not add ${cards.length === 1 ? 'it' : 'them'} back. Ratings, notes and finish dates are kept if you add ${cards.length === 1 ? 'it' : 'them'} again.`)) return;
     const gone = new Set(cards.map(item => item.id));
-    const info = current.columns.flatMap(column => column.cards.map((item, index) => ({ card: item, columnId: column.id, index, followingIgdb: column.cards[index + 1]?.game.igdb_id ?? null })))
+    const info = board.columns.flatMap(column => column.cards.map((item, index) => ({ card: item, columnId: column.id, index, followingId: column.cards[index + 1]?.id ?? null })))
       .filter(item => gone.has(item.card.id));
     setMenuFor(null); setBulkBusy(true); setError('');
-    const ids = info.map(item => item.card.id);
     let removed = 0;
     try {
       if (beforeRemove) await beforeRemove(); // unsaved edits in the dialog go to the server first, so they are kept
-      for (let start = 0; start < ids.length; start += BULK_BATCH) {
-        const batch = ids.slice(start, start + BULK_BATCH);
+      for (const batch of chunks(info.map(item => item.card.id), BULK_BATCH)) {
         if (batch.length === 1) await api.deleteCard(batch[0]); else await api.deleteCards(batch);
         removed += batch.length;
       }
@@ -197,8 +188,8 @@ export default function LibraryPage() {
     setDetailId(null); endSelecting();
     setToast({ message: done.length === 1 ? `Removed ${done[0].card.game.name} from your library` : `Removed ${done.length} games from your library`, undo: () => { setToast(null); void undoRemove(done); } });
   }
-  async function undoRemove(items: { card: Card; columnId: number; index: number; followingIgdb: number | null }[]) {
-    const restored = new Map<number, number>(); // igdb_id -> card id of games added back in this undo
+  async function undoRemove(items: { card: Card; columnId: number; index: number; followingId: number | null }[]) {
+    const restored = new Map<number, number>(); // old card id -> id of the card added back in this undo
     let failed = 0, reason = '';
     for (const item of [...items].sort((a, b) => b.index - a.index)) {
       let columnId: number | null = item.columnId;
@@ -212,11 +203,9 @@ export default function LibraryPage() {
           result = await api.addGame(item.card.igdb_id);
         }
         if (result.card_id == null) continue;
-        restored.set(item.card.igdb_id, result.card_id);
-        if (columnId == null) continue;
-        const column = boardRef.current?.columns.find(c => c.id === columnId);
-        const before = item.followingIgdb == null ? null : restored.get(item.followingIgdb) ?? column?.cards.find(c => c.game.igdb_id === item.followingIgdb)?.id ?? null;
-        if (before != null) await api.moveCard(result.card_id, columnId, before).catch(() => undefined); // restored, just not in its old place
+        restored.set(item.card.id, result.card_id);
+        if (columnId == null || item.followingId == null) continue;
+        await putBack(result.card_id, columnId, restored.get(item.followingId) ?? item.followingId).catch(() => undefined); // restored, just not in its old place
       } catch (e) { failed++; reason ||= errorText(e, 'Could not undo the removal'); }
     }
     await refresh();
@@ -243,47 +232,25 @@ export default function LibraryPage() {
   }
   // Moves the selected cards (in library order), at most BULK_BATCH per request; Undo puts each back where it was.
   async function moveSelected(target: Column) {
-    const current = boardRef.current;
-    if (!current || bulkBusy) return;
+    if (!board || bulkBusy) return;
     const chosen = entries.filter(entry => selected.has(entry.card.id) && entry.column.id !== target.id);
     setBulkMenu(false);
     if (chosen.length === 0) { setError(`The selected games are already in ${target.name}.`); return; }
-    const ids = chosen.map(entry => entry.card.id);
     const batches: BulkPrevious[][] = [];
+    let failure = '';
     setBulkBusy(true); setError('');
     try {
-      for (let start = 0; start < ids.length; start += BULK_BATCH) {
-        const result = await api.moveCards(ids.slice(start, start + BULK_BATCH), target.id);
-        batches.push(result.previous);
-      }
-      await refresh();
-      endSelecting();
-      setToast({ message: `Moved ${chosen.length} ${chosen.length === 1 ? 'game' : 'games'} to ${target.name}`, undo: () => { setToast(null); void undoBulk(batches); } });
-    } catch (e) {
-      await refresh();
-      const done = batches.reduce((sum, batch) => sum + batch.length, 0);
-      const message = errorText(e, 'Could not move games');
-      setError(done > 0 ? `${message} (${done} of ${ids.length} games were moved)` : message);
-      if (done > 0) setToast({ message: `Moved ${done} of ${ids.length} games to ${target.name}`, undo: () => { setToast(null); void undoBulk(batches); } });
-    }
-    finally { setBulkBusy(false); }
-  }
-  // Undo, newest batch first. Within a batch, highest old position first, so the card that followed it
-  // (`before_card_id`) is already back if it moved too; if it is no longer in that status, use the end.
-  async function undoBulk(batches: BulkPrevious[][]) {
-    const restored = new Set<number>();
-    try {
-      for (const batch of [...batches].reverse()) {
-        for (const item of [...batch].sort((a, b) => b.position - a.position)) {
-          const column = boardRef.current?.columns.find(c => c.id === item.column_id);
-          const before = item.before_card_id;
-          const there = before != null && (restored.has(before) || column?.cards.some(c => c.id === before));
-          await api.moveCard(item.card_id, item.column_id, there ? before : null);
-          restored.add(item.card_id);
-        }
-      }
-    } catch (e) { setError(errorText(e, 'Could not undo the move')); }
+      for (const batch of chunks(chosen.map(entry => entry.card.id), BULK_BATCH)) batches.push((await api.moveCards(batch, target.id)).previous);
+    } catch (e) { failure = errorText(e, 'Could not move games'); }
     await refresh();
+    const done = batches.reduce((sum, batch) => sum + batch.length, 0);
+    if (!failure) endSelecting();
+    else setError(done > 0 ? `${failure} (${done} of ${chosen.length} games were moved)` : failure);
+    if (done > 0) {
+      const what = done === chosen.length ? `${done} ${done === 1 ? 'game' : 'games'}` : `${done} of ${chosen.length} games`;
+      setToast({ message: `Moved ${what} to ${target.name}`, undo: () => { setToast(null); void undoMove(batches); } });
+    }
+    setBulkBusy(false);
   }
   useEffect(() => {
     if (!selecting) return;
