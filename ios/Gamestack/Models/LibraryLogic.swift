@@ -3,7 +3,7 @@ import Foundation
 // Pure library logic, mirroring frontend/src/library.tsx so the app and web UI agree.
 
 enum SortKey: String, CaseIterable, Identifiable, Sendable {
-    case manual, title, played, recent, release, rating
+    case manual, title, played, recent, release, rating, beat
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -13,15 +13,17 @@ enum SortKey: String, CaseIterable, Identifiable, Sendable {
         case .recent: "Recently played"
         case .release: "Newest release"
         case .rating: "My rating"
+        case .beat: "Shortest to beat"
         }
     }
 }
 
 enum FilterKey: String, CaseIterable, Identifiable, Sendable {
-    case unplayed, steam, psn, gog, platinum, rated, dlc
+    case short, unplayed, steam, psn, gog, platinum, rated, dlc
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .short: "Short (< \(Int(TimeToBeat.shortHours)) h)"
         case .unplayed: "Unplayed"
         case .steam: "Steam"
         case .psn: "PlayStation"
@@ -34,6 +36,7 @@ enum FilterKey: String, CaseIterable, Identifiable, Sendable {
 
     func matches(_ card: Card) -> Bool {
         switch self {
+        case .short: card.game.isShort // unknown time to beat is not short
         case .unplayed: card.hoursPlayed == 0 // unknown playtime is not unplayed
         case .steam: card.hasStore("Steam")
         case .psn: card.hasStore("PlayStation")
@@ -60,6 +63,19 @@ struct Entry: Hashable, Identifiable, Sendable {
     }
 
     init(card: Card, column: Column) { self.init(card: card, columnId: column.id, columnName: column.name) }
+}
+
+extension TimeToBeat {
+    /// "Short" games take less than this many hours to beat.
+    static let shortHours = 10.0
+
+    /// The one estimate used for sorting, filtering and picking: the main story, else the rushed run, else everything.
+    var estimate: Double? { normally ?? hastily ?? completely }
+}
+
+extension GameSummary {
+    var beatHours: Double? { timeToBeat?.estimate }
+    var isShort: Bool { beatHours.map { $0 < TimeToBeat.shortHours } ?? false }
 }
 
 extension Card {
@@ -103,6 +119,22 @@ struct LibraryCounts: Equatable, Sendable {
 }
 
 enum LibraryLogic {
+    /// Games worth suggesting for "what should I play next": the Playlist, else Owned, without the ones already
+    /// done (every trophy or achievement earned). Also says which list they came from.
+    static func pickCandidates(in columns: [Column]) -> (cards: [Card], source: String) {
+        func named(_ name: String) -> Column? { columns.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == name } }
+        let playlist = named("playlist")
+        let usePlaylist = !(playlist?.cards.isEmpty ?? true)
+        let pool = usePlaylist ? playlist!.cards : (named("owned")?.cards ?? [])
+        return (pool.filter { !$0.isCompleted }, usePlaylist ? "Playlist" : "Owned games")
+    }
+
+    /// A random card from `pool` other than `avoid` (unless it is the only one).
+    static func pick(from pool: [Card], avoiding avoid: Int? = nil, using generator: inout some RandomNumberGenerator) -> Card? {
+        let others = pool.count > 1 ? pool.filter { $0.id != avoid } : pool
+        return others.randomElement(using: &generator)
+    }
+
     static func entries(in board: Board, columnId: Int?) -> [Entry] {
         board.columns
             .filter { columnId == nil || $0.id == columnId }
@@ -129,6 +161,13 @@ enum LibraryLogic {
         case .recent: return decorated(entries, key: { $0.card.lastPlayed })
         case .release: return decorated(entries, key: { $0.card.game.releaseDate ?? "" })
         case .rating: return decorated(entries, key: { $0.card.userRating ?? -1 })
+        case .beat:
+            // Ascending, unknown last, ties by title.
+            return entries.sorted { a, b in
+                let (x, y) = (a.card.game.beatHours ?? .infinity, b.card.game.beatHours ?? .infinity)
+                if x != y { return x < y }
+                return a.card.game.name.localizedStandardCompare(b.card.game.name) == .orderedAscending
+            }
         }
     }
 

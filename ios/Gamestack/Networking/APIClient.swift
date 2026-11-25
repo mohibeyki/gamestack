@@ -12,6 +12,8 @@ enum APIError: LocalizedError, Equatable {
     case invalidURL
     /// iOS refused a plain-HTTP connection (App Transport Security).
     case insecureConnection
+    /// The server is older than this app and lacks the endpoint (404 or 405 for the route itself).
+    case unsupported
 
     var errorDescription: String? {
         switch self {
@@ -21,6 +23,7 @@ enum APIError: LocalizedError, Equatable {
         case .server(_, let message): message
         case .decoding: "The server sent a response this app doesn't understand. Is the app up to date?"
         case .invalidURL: "That server address doesn't look right."
+        case .unsupported: "Your Gamestack server is too old for this yet. Update the server, then try again."
         case .insecureConnection: "iOS blocked this plain HTTP connection. Use an https:// address for the server, or a private network address."
         }
     }
@@ -122,7 +125,7 @@ struct APIClient: Sendable {
     }
 
     @discardableResult
-    private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
+    fileprivate func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
         let request = try makeRequest(method, path, query: query, body: body)
         let data: Data
         let response: URLResponse
@@ -153,7 +156,7 @@ struct APIClient: Sendable {
         return nil
     }
 
-    private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+    fileprivate func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         try Self.decode(T.self, from: try await send("GET", path, query: query))
     }
 
@@ -293,5 +296,60 @@ extension APIClient {
             let response: RecentUnlocks = try await get("/api/v1/achievements/recent", query: [URLQueryItem(name: "limit", value: String(limit))])
             return response.unlocks
         } catch APIError.notFound { return nil }
+    }
+}
+
+// MARK: Activity, review, upcoming, bulk edits, wishlist
+
+extension APIClient {
+    /// `GET /api/v1/activity?days=N`. Nil on 404 (a server without playtime history), so the UI hides the section.
+    func activity(days: Int) async throws -> Activity? {
+        do { return try await get("/api/v1/activity", query: [URLQueryItem(name: "days", value: String(days))]) }
+        catch APIError.notFound { return nil }
+    }
+
+    /// `GET /api/v1/games/{igdb_id}/activity`; nil on 404.
+    func gameActivity(igdbId: Int) async throws -> GameActivity? {
+        do { return try await get("/api/v1/games/\(igdbId)/activity") }
+        catch APIError.notFound { return nil }
+    }
+
+    func review(year: Int) async throws -> YearReview { try await get("/api/v1/review/\(year)") }
+
+    /// `today` is the device's local date (`yyyy-MM-dd`), so "Out now" follows the user's calendar.
+    func upcoming(today: String = DateParsing.dayString(.now)) async throws -> Upcoming {
+        try await get("/api/v1/upcoming", query: [URLQueryItem(name: "today", value: today)])
+    }
+
+    static let bulkLimit = 500
+
+    /// `POST /api/v1/cards/move` for at most `bulkLimit` cards: appends them to the end of a status in the order given.
+    func moveCards(ids: [Int], toColumn columnId: Int) async throws -> BulkMoveResult {
+        try Self.decode(BulkMoveResult.self, from: try await send("POST", "/api/v1/cards/move", body: try json(["card_ids": ids, "target_column_id": columnId])))
+    }
+
+    /// `DELETE /api/v1/cards/{id}`. Throws `APIError.unsupported` when the server does not have the endpoint yet.
+    func removeCard(id: Int) async throws {
+        do { try await send("DELETE", "/api/v1/cards/\(id)") } catch { throw Self.unsupportedIfMissing(error) }
+    }
+
+    /// `POST /api/v1/cards/delete` for at most `bulkLimit` cards.
+    func removeCards(ids: [Int]) async throws {
+        do { try await send("POST", "/api/v1/cards/delete", body: try json(["card_ids": ids])) } catch { throw Self.unsupportedIfMissing(error) }
+    }
+
+    /// An older server has no such route: FastAPI answers 405 (the path exists for other methods) or a bare 404 "Not Found".
+    /// A card that is really missing answers 404 with its own message.
+    static func unsupportedIfMissing(_ error: Error) -> Error {
+        switch error as? APIError {
+        case .server(405, _)?: return APIError.unsupported
+        case .notFound(let message)? where message.caseInsensitiveCompare("Not Found") == .orderedSame: return APIError.unsupported
+        default: return error
+        }
+    }
+
+    /// `PUT /api/v1/integrations/steam/settings`.
+    func setSteamWishlistImport(_ on: Bool) async throws {
+        try await send("PUT", "/api/v1/integrations/steam/settings", body: try json(["import_wishlist": on]))
     }
 }
