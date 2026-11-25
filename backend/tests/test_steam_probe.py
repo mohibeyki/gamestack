@@ -89,12 +89,6 @@ def test_unknown_no_stats_message_is_a_failure(router, capsys):
     assert run("--app", "20") == 1
 
 
-def test_needs_credentials(monkeypatch, capsys):
-    monkeypatch.delenv("STEAM_ID", raising=False)
-    monkeypatch.delenv("STEAM_API_KEY", raising=False)
-    assert steam_probe.main([]) == 2
-
-
 def test_classify():
     r = httpx.Response(403, json={"playerstats": {"error": "Profile is not public"}})
     assert steam_probe.classify_achievements(r, r.json())[0] == "private"

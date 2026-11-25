@@ -211,27 +211,6 @@ def test_rate_limits_are_retried_with_backoff(client, factory, fake, monkeypatch
     assert status == "completed" and summary["played_items"] == 1 and waits == [1.0, 1.0]
 
 
-def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake, monkeypatch, capsys, tmp_path):
-    from probes import psn_probe
-
-    monkeypatch.setenv("PSN_NPSSO", "b" * 64)
-    fake.titles = [title("CUSA1", "Probe Game", "ps4_game", "PT3H", concept=1)]
-    fake.purchased = [bought("CUSA1", "Probe Game", 1)]
-    fake.trophies = [{**trophy("NPWR1_00", "Probe Game", progress=50), "accountId": "123"}]
-    fake.links = {"CUSA1": ["NPWR1_00"]}
-    monkeypatch.setattr(psn, "_request", psn._request)  # --verbose wraps it; restore it for later tests
-    assert psn_probe.main(["--save", str(tmp_path), "--verbose"]) == 0
-    out = capsys.readouterr().out
-    assert ", 0 failed." in out and "1 games after merging; 1 trophy lists attached" in out
-    assert "access-" not in out and "refresh-" not in out and "b" * 64 not in out
-    saved = (tmp_path / "trophies.json").read_text()
-    assert '"<removed>"' in saved and "123" not in saved
-    fake.purchased_status = 500
-    monkeypatch.setattr(psn, "_sleep", lambda s: None)
-    assert psn_probe.main([]) == 1
-    assert "FAIL  purchased games" in capsys.readouterr().out
-
-
 def test_purchased_request_matches_the_web_library(client, factory, fake, monkeypatch):
     """Sony rejects larger pages with HTTP 400; ask exactly like library.playstation.com does."""
     pid, h = new_profile(client)

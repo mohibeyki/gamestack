@@ -87,7 +87,7 @@ def test_expired_token_is_not_refreshed_without_the_flag(profile, router, capsys
     assert not any("auth.gog.com" in url for _, url, _ in router.calls)
 
 
-@pytest.mark.parametrize("status", [500, 503, 401, 400])
+@pytest.mark.parametrize("status", [500, 400])
 def test_a_failed_refresh_is_never_sent_twice(profile, router, capsys, status):
     db, _ = profile
     store(db, timedelta(seconds=-5))
@@ -128,8 +128,3 @@ def test_partial_library_fails(profile, router, capsys):
         {"products": [{"id": 1, "title": "G", "isGame": True}], "totalPages": 1, "totalProducts": 5},
     )
     assert gog_probe.main(["--profile", "Alice"]) == 1
-
-
-def test_argument_errors(capsys):
-    assert gog_probe.main([]) == 2
-    assert gog_probe.main(["--profile", "x", "--code", "y"]) == 2

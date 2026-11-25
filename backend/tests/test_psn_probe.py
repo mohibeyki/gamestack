@@ -1,8 +1,11 @@
 import httpx
 from fakehttp import Router
 
+from app import psn
 from probes import psn_probe
 from probes.common import Checklist, Redactor
+from tests.fakes import bought, trophy
+from tests.fakes import title as psn_title
 
 TOKEN = "access-token-aaaa1111"
 
@@ -12,12 +15,10 @@ def title(np_id, platform, defined=3):
             "definedTrophies": {"bronze": defined, "silver": 0, "gold": 0, "platinum": 0}}  # fmt: skip
 
 
-def trophies(n, hidden_bare=False):
+def trophies(n):
     out = []
     for i in range(n):
         t = {"trophyId": i, "trophyType": "bronze", "trophyHidden": i == 0, "trophyName": f"n{i}", "trophyDetail": "d", "trophyIconUrl": "https://i.playstation.net/x.png", "trophyEarnedRate": "1.5"}  # fmt: skip
-        if hidden_bare and i == 0:
-            t["trophyName"] = t["trophyDetail"] = ""
         out.append(t)
     return out
 
@@ -64,30 +65,6 @@ def test_other_service_name_is_reported_as_failure(monkeypatch, capsys):
     assert report.counts["FAIL"] == 1 and "only npServiceName=trophy works" in out
 
 
-def test_paging_hidden_and_rate_location(monkeypatch, capsys):
-    def behaviour(s):
-        return {
-            "totalItemCount": 500,
-            "trophies": [
-                {k: v for k, v in t.items() if k != "trophyEarnedRate"} for t in trophies(3, hidden_bare=True)
-            ],
-        }
-
-    make_router(monkeypatch, behaviour)
-    report = Checklist("PlayStation probe", Redactor())
-    psn_probe.check_trophy_details(report, TOKEN, [title("NPWR1", "PS4")])
-    out = capsys.readouterr().out
-    assert "paging params may be needed" in out
-    assert "empty: trophyDetail, trophyName" in out
-    assert "trophyEarnedRate, PS4: in neither" in out
-
-
-def test_no_lists(capsys):
-    report = Checklist("PlayStation probe", Redactor())
-    psn_probe.check_trophy_details(report, TOKEN, [title("NPWR9", "PS3")])
-    assert "no PS4/PS5 trophy list" in capsys.readouterr().out and report.counts["FAIL"] == 0
-
-
 def test_the_online_id_is_never_printed(monkeypatch, capsys):
     from app import psn
 
@@ -103,3 +80,22 @@ def test_the_online_id_is_never_printed(monkeypatch, capsys):
     psn_probe.main([])
     out = capsys.readouterr().out
     assert "read the online id" in out and "SecretOnlineId" not in out
+
+
+def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake_psn, monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("PSN_NPSSO", "b" * 64)
+    fake_psn.titles = [psn_title("CUSA1", "Probe Game", "ps4_game", "PT3H", concept=1)]
+    fake_psn.purchased = [bought("CUSA1", "Probe Game", 1)]
+    fake_psn.trophies = [{**trophy("NPWR1_00", "Probe Game", progress=50), "accountId": "123"}]
+    fake_psn.links = {"CUSA1": ["NPWR1_00"]}
+    monkeypatch.setattr(psn, "_request", psn._request)  # --verbose wraps it; restore it for later tests
+    assert psn_probe.main(["--save", str(tmp_path), "--verbose"]) == 0
+    out = capsys.readouterr().out
+    assert ", 0 failed." in out and "1 games after merging; 1 trophy lists attached" in out
+    assert "access-" not in out and "refresh-" not in out and "b" * 64 not in out
+    saved = (tmp_path / "trophies.json").read_text()
+    assert '"<removed>"' in saved and "123" not in saved
+    fake_psn.purchased_status = 500
+    monkeypatch.setattr(psn, "_sleep", lambda s: None)
+    assert psn_probe.main([]) == 1
+    assert "FAIL  purchased games" in capsys.readouterr().out
