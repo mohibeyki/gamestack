@@ -239,6 +239,10 @@ final class FeatureTests: GamestackUITestCase {
         waitUntil { Backend.card(id) == nil }
         waitUntil { !self.tile(id).exists }
         expect(app.staticTexts["Removed 1 game from your library"])
+
+        app.buttons["toast-undo"].tap()
+        waitUntil(15, "The game should be back in Wishlist") { Backend.status(of: id) == "Wishlist" }
+        waitUntil { self.tile(id).exists }
     }
 
     func testRemoveFromGameDetail() throws {

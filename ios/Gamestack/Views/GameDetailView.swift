@@ -193,7 +193,7 @@ struct GameDetailView: View {
                 .accessibilityIdentifier("remove-from-library")
                 .confirmationDialog("Remove \(detail?.game.name ?? "this game") from your library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
                     Button("Remove from library", role: .destructive) { Task { await removeFromLibrary(cardId) } }
-                } message: { Text("Its notes, rating and finish date are deleted, and syncs will not add it back.") }
+                } message: { Text("Syncs won't add it back. Add it again later to restore its notes, rating and finish date.") }
         }
     }
 

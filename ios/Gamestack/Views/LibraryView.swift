@@ -11,6 +11,8 @@ struct LibraryView: View {
     @State private var showingAdd = false
     @State private var showingPick = false
     @State private var confirmingRemoveSelected = false
+    /// A bulk move or removal is on its way: the selection bar waits for it.
+    @State private var working = false
 
     private var sort: SortKey { SortKey(rawValue: sortRaw) ?? .manual }
     private var column: Column? { library.column(columnId) }
@@ -48,7 +50,7 @@ struct LibraryView: View {
         .confirmationDialog("Remove \(selectedCount) \(selectedCount == 1 ? "game" : "games") from your library?",
                             isPresented: $confirmingRemoveSelected, titleVisibility: .visible) {
             Button("Remove from library", role: .destructive) { Task { await removeSelected() } }
-        } message: { Text("Their notes, ratings and finish dates are deleted, and syncs will not add them back.") }
+        } message: { Text("Syncs won't add them back. Add them again later to restore their notes, ratings and finish dates.") }
         .background {
             // Invisible: gives iPad and Mac the usual Cmd-F to jump to the search field.
             Button("Search") { searchPresented = true }
@@ -56,6 +58,7 @@ struct LibraryView: View {
                 .opacity(0)
                 .accessibilityHidden(true)
         }
+        .background { menuShortcuts }
     }
 
     @ViewBuilder private var content: some View {
@@ -169,15 +172,28 @@ struct LibraryView: View {
                 // Select, Pick for me and Refresh live in a menu: six buttons do not fit a phone's navigation bar.
                 Menu {
                     Button { window.selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
-                        .keyboardShortcut("s", modifiers: [.command, .shift])
                     Button { showingPick = true } label: { Label("Pick for me", systemImage: "dice") }
                         .disabled(pickIsEmpty)
-                        .keyboardShortcut("p", modifiers: .command)
                     Button { Task { await library.load(.manual) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                        .keyboardShortcut("r", modifiers: .command)
                 } label: { Label("More", systemImage: "ellipsis.circle") }
             }
         }
+    }
+
+    /// Cmd-Shift-S, Cmd-P and Cmd-R. Shortcuts of buttons inside a toolbar Menu may not register until the menu has
+    /// been opened, so the keys live on invisible buttons (like the status shortcuts in MainView).
+    private var menuShortcuts: some View {
+        Group {
+            Button("Select") { if !window.selecting { window.selecting = true } }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+            Button("Pick for me") { if !pickIsEmpty { showingPick = true } }
+                .keyboardShortcut("p", modifiers: .command)
+            Button("Refresh") { Task { await library.load(.manual) } }
+                .keyboardShortcut("r", modifiers: .command)
+        }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var pickIsEmpty: Bool { LibraryLogic.pickCandidates(in: library.columns).cards.isEmpty }
@@ -195,11 +211,11 @@ struct LibraryView: View {
                 }
             } label: { Label("Move to…", systemImage: "arrow.right.square").lineLimit(1).fixedSize() }
                 .buttonStyle(.borderedProminent)
-                .disabled(selectedCount == 0)
+                .disabled(selectedCount == 0 || working)
                 .accessibilityIdentifier("selection-move")
             Button(role: .destructive) { confirmingRemoveSelected = true } label: { Label("Remove", systemImage: "trash").labelStyle(.iconOnly) }
                 .buttonStyle(.bordered)
-                .disabled(selectedCount == 0)
+                .disabled(selectedCount == 0 || working)
                 .accessibilityIdentifier("selection-remove")
         }
         .padding(.horizontal).padding(.vertical, 10)
@@ -213,10 +229,14 @@ struct LibraryView: View {
             library.actionError = "The selected games are already in \(column.name)."
             return
         }
+        working = true
+        defer { working = false }
         if await library.moveMany(cardIds: chosen.map(\.id), toColumn: column.id) > 0 { window.endSelecting() }
     }
 
     private func removeSelected() async {
+        working = true
+        defer { working = false }
         if await library.remove(cardIds: selectedEntries.map(\.id)) { window.endSelecting() }
         else { window.selected = window.selected.intersection(library.columns.flatMap(\.cards).map(\.id)) }
     }
@@ -286,7 +306,7 @@ struct GameTile: View {
         }
         .confirmationDialog("Remove \(card.game.name) from your library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
             Button("Remove from library", role: .destructive) { Task { await library.remove(cardIds: [card.id]) } }
-        } message: { Text("Its notes, rating and finish date are deleted, and syncs will not add it back.") }
+        } message: { Text("Syncs won't add it back. Add it again later to restore its notes, rating and finish date.") }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(window.selecting ? "Selects or deselects the game" : "Opens the game")

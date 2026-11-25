@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// The profile's board, shared by every window: loading (with an on-disk copy for instant and offline
 /// launches), the single poller, and the edits that change a card. Per-window state (search, filters, sort,
@@ -39,7 +40,8 @@ final class LibraryStore {
 
     // Loading
     private var generation = 0
-    private var backgroundLoad: Task<Void, Never>?
+    /// The background load in flight and the generation it claimed; a newer generation makes it stale (its result is dropped), so a caller then starts a fresh one.
+    private var backgroundLoad: (generation: Int, task: Task<Void, Never>)?
     private var probedKey: String?
     private var pollTask: Task<Void, Never>?
 
@@ -109,20 +111,22 @@ final class LibraryStore {
     /// runs in its own task, so cancelling a pull-to-refresh does not abort the request.
     func load(_ mode: LoadMode = .initial) async {
         if mode == .background {
-            if let running = backgroundLoad { await running.value; return }
-            let task = Task { await self.run(.background) }
-            backgroundLoad = task
+            if let running = backgroundLoad, running.generation == generation { await running.task.value; return }
+            generation += 1
+            let g = generation
+            let task = Task { await self.run(.background, generation: g) }
+            backgroundLoad = (g, task)
             await task.value
-            backgroundLoad = nil
+            if backgroundLoad?.generation == g { backgroundLoad = nil }
         } else {
-            await Task { await self.run(mode) }.value
+            generation += 1
+            let g = generation
+            await Task { await self.run(mode, generation: g) }.value
         }
     }
 
-    private func run(_ mode: LoadMode) async {
+    private func run(_ mode: LoadMode, generation g: Int) async {
         guard let api = app.api, let server = app.serverURL, let profile = app.profileId else { return }
-        generation += 1
-        let g = generation
         let key = BoardCache.key(server: server, profile: profile)
         if board == nil {
             let directory = cacheDirectory
@@ -213,8 +217,11 @@ final class LibraryStore {
         let toast = Toast(message: message, undo: undo)
         self.toast = toast
         toastTask?.cancel()
+        // Spoken, because a toast appears and goes without moving VoiceOver's focus; with VoiceOver on it stays until dismissed.
+        UIAccessibility.post(notification: .announcement, argument: undo == nil ? message : "\(message). Undo is available.")
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(12))
+            while !Task.isCancelled, UIAccessibility.isVoiceOverRunning { try? await Task.sleep(for: .seconds(2)) }
             if !Task.isCancelled, self?.toast?.id == toast.id { self?.toast = nil }
         }
     }
@@ -239,8 +246,8 @@ final class LibraryStore {
                 batches.append(result.previous)
                 moved += chunk.count
                 generation += 1
-                if let cards = result.cards, board != nil {
-                    for card in cards { board = LibraryLogic.relocate(board!, card: card, toColumn: columnId, before: nil) }
+                if let cards = result.cards, let current = board {
+                    board = LibraryLogic.relocate(current, cards: cards, toColumn: columnId)
                 }
             } catch {
                 failure = error
@@ -261,31 +268,75 @@ final class LibraryStore {
 
     /// Puts moved cards back, newest request first. Within one, highest old position first (docs/API.md), so the card
     /// that followed another is already back when the other is put before it; a follower that is no longer in
-    /// that status means "at the end".
+    /// that status means "at the end". The board is reloaded first, so followers are checked against the server's
+    /// current state. A card that cannot be put back (the follower vanished meanwhile: 400, retried at the end;
+    /// the card itself is gone: 404) does not stop the others; the count that failed is reported.
     func undoMoves(_ batches: [[BulkMoveResult.Previous]]) async {
         guard let api = app.api else { return }
         dismissToast()
-        do {
-            for batch in batches.reversed() {
-                for item in batch.sorted(by: { $0.position > $1.position }) {
-                    let before = item.beforeCardId.flatMap { id in column(item.columnId)?.cards.contains { $0.id == id } == true ? id : nil }
-                    let result = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: before)
-                    generation += 1
-                    if let card = result.card, board != nil { board = LibraryLogic.relocate(board!, card: card, toColumn: item.columnId, before: before) }
+        await load(.background)
+        var working = board
+        var total = 0, failed = 0
+        var stop: Error?
+        for batch in batches.reversed() {
+            for item in batch.sorted(by: { $0.position > $1.position }) {
+                total += 1
+                if stop != nil { failed += 1; continue }
+                let before = item.beforeCardId.flatMap { id in
+                    working?.columns.first { $0.id == item.columnId }?.cards.contains { $0.id == id } == true ? id : nil
+                }
+                do {
+                    let result: MoveResult
+                    do { result = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: before) }
+                    catch APIError.server(400, _) where before != nil {
+                        result = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: nil)
+                        if let card = result.card, let w = working { working = LibraryLogic.relocate(w, card: card, toColumn: item.columnId, before: nil) }
+                        continue
+                    }
+                    if let card = result.card, let w = working { working = LibraryLogic.relocate(w, card: card, toColumn: item.columnId, before: before) }
+                } catch APIError.notFound {
+                    failed += 1
+                } catch APIError.server(400, _) {
+                    failed += 1
+                } catch is CancellationError {
+                    stop = CancellationError(); failed += 1
+                } catch {
+                    stop = error; failed += 1
+                    app.handle(error)
                 }
             }
-        } catch {
-            app.handle(error)
-            actionError = "Couldn't undo the move. \(error.userMessage)"
+        }
+        generation += 1
+        if let working { board = working }
+        if failed > 0 {
+            actionError = "\(failed) of \(total) \(total == 1 ? "game" : "games") couldn't be put back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? "")
         }
         await load(.background)
     }
 
+    /// What `remove` remembers about a card, to add it back.
+    struct RemovedCard: Hashable, Sendable {
+        let cardId: Int
+        let igdbId: Int
+        let columnId: Int
+        /// Its place in its status (0 is first).
+        let index: Int
+        /// The card that followed it in its status, or nil when it was last.
+        let beforeCardId: Int?
+    }
+
     /// "Remove from library": deletes cards (and, on the server, keeps syncs from adding them back). Returns whether
-    /// every card was removed.
+    /// every card was removed. A toast offers Undo, which adds the games again (`POST /games`) and puts them back in place.
     @discardableResult
     func remove(cardIds: [Int]) async -> Bool {
         guard let api = app.api, !cardIds.isEmpty else { return false }
+        var memory: [Int: RemovedCard] = [:]
+        for column in columns {
+            for (index, card) in column.cards.enumerated() where cardIds.contains(card.id) {
+                memory[card.id] = RemovedCard(cardId: card.id, igdbId: card.igdbId, columnId: column.id, index: index,
+                                              beforeCardId: column.cards.indices.contains(index + 1) ? column.cards[index + 1].id : nil)
+            }
+        }
         var removed: [Int] = []
         var failure: Error?
         for chunk in cardIds.chunked(into: APIClient.bulkLimit) {
@@ -302,7 +353,13 @@ final class LibraryStore {
             for c in board.columns.indices { board.columns[c].cards.removeAll { gone.contains($0.id) } }
             generation += 1
             self.board = board
-            showToast("Removed \(removed.count) \(removed.count == 1 ? "game" : "games") from your library")
+            let undoable = removed.compactMap { memory[$0] }
+            let message = "Removed \(removed.count) \(removed.count == 1 ? "game" : "games") from your library"
+            if undoable.isEmpty {
+                showToast(message)
+            } else {
+                showToast(message) { [weak self] in await self?.undoRemove(undoable) }
+            }
         }
         if let failure {
             app.handle(failure)
@@ -310,6 +367,52 @@ final class LibraryStore {
             await load(.background)
         }
         return failure == nil
+    }
+
+    /// Adds removed games back, highest old position first (a card's follower is then back before it, so it can go in
+    /// front of it). Each is added into its old status, or without one (the server's default) when that status is gone
+    /// (400), then moved in front of its old follower. A game that fails does not stop the others.
+    func undoRemove(_ items: [RemovedCard]) async {
+        guard let api = app.api else { return }
+        dismissToast()
+        await load(.background)
+        var newIds: [Int: Int] = [:] // old card id -> the card created now
+        var failed = 0
+        var stop: Error?
+        // Followers come later in their status, so process from the last card back to the first.
+        let order = items.sorted { lhs, rhs in
+            lhs.columnId == rhs.columnId ? lhs.index > rhs.index : lhs.columnId < rhs.columnId
+        }
+        for item in order {
+            if stop != nil { failed += 1; continue }
+            do {
+                var restoredColumn = true
+                let added: AddGameResponse
+                do { added = try await api.addGame(igdbId: item.igdbId, columnId: item.columnId) }
+                catch APIError.server(400, _) {
+                    restoredColumn = false
+                    added = try await api.addGame(igdbId: item.igdbId, columnId: nil)
+                }
+                guard let newId = added.cardId else { failed += 1; continue }
+                newIds[item.cardId] = newId
+                guard restoredColumn else { continue } // the status is gone: the game is in the default one
+                let follower = item.beforeCardId.map { newIds[$0] ?? $0 }
+                if let follower {
+                    do { _ = try await api.moveCard(id: newId, toColumn: item.columnId, before: follower) }
+                    catch APIError.server(400, _) { /* the follower is gone: the end is fine */ }
+                }
+            } catch is CancellationError {
+                stop = CancellationError(); failed += 1
+            } catch {
+                failed += 1
+                if error.isConnectionFailure || (error as? APIError) == .profileRequired || (error as? APIError) == .unsupported { stop = error; app.handle(error) }
+            }
+        }
+        generation += 1
+        if failed > 0 {
+            actionError = "\(failed) of \(items.count) \(items.count == 1 ? "game" : "games") couldn't be added back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? "")
+        }
+        await load(.background)
     }
 
     // MARK: editing cards

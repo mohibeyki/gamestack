@@ -29,7 +29,6 @@ enum APIError: LocalizedError, Equatable {
     }
 
     var isUnreachable: Bool { if case .unreachable = self { return true } else { return false } }
-    var isNotFound: Bool { if case .notFound = self { return true } else { return false } }
 }
 
 enum ServerURL {
@@ -188,8 +187,6 @@ struct APIClient: Sendable {
 
     // MARK: board and cards
 
-    func board() async throws -> Board { try Self.decode(Board.self, from: try await boardData()) }
-
     /// The raw board JSON, so the app can keep a copy for the next launch.
     func boardData() async throws -> Data { try await send("GET", "/api/v1/board") }
 
@@ -323,9 +320,11 @@ extension APIClient {
 
     static let bulkLimit = 500
 
-    /// `POST /api/v1/cards/move` for at most `bulkLimit` cards: appends them to the end of a status in the order given.
+    /// `POST /api/v1/cards/move` for at most `bulkLimit` cards: appends them to the end of a status in the order given. Throws `APIError.unsupported` on a server without the endpoint.
     func moveCards(ids: [Int], toColumn columnId: Int) async throws -> BulkMoveResult {
-        try Self.decode(BulkMoveResult.self, from: try await send("POST", "/api/v1/cards/move", body: try json(["card_ids": ids, "target_column_id": columnId])))
+        do {
+            return try Self.decode(BulkMoveResult.self, from: try await send("POST", "/api/v1/cards/move", body: try json(["card_ids": ids, "target_column_id": columnId])))
+        } catch { throw Self.unsupportedIfMissing(error) }
     }
 
     /// `DELETE /api/v1/cards/{id}`. Throws `APIError.unsupported` when the server does not have the endpoint yet.
