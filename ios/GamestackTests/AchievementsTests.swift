@@ -77,8 +77,8 @@ struct AchievementsTests {
         #expect(AchievementText.rarity(2.54) == "2.5%")
         #expect(AchievementText.rarity(42.5) == "43%")
         #expect(AchievementText.rarity(nil) == nil)
-        #expect(StatsView.monthLabel("2026-03") == Calendar.current.shortMonthSymbols[2])
-        #expect(StatsView.monthLabel("bad") == "bad")
+        #expect(Format.monthLabel("2026-03") == Calendar.current.shortMonthSymbols[2])
+        #expect(Format.monthLabel("bad") == "bad")
     }
 
     @Test func requestUsesRevealQuery() throws {

@@ -9,6 +9,14 @@ struct Profile: Codable, Hashable, Identifiable, Sendable {
 
 struct ProfileList: Codable, Sendable { let profiles: [Profile] }
 
+/// IGDB time to beat in hours (docs/API.md); each figure can be missing.
+struct TimeToBeat: Codable, Hashable, Sendable {
+    var hastily: Double?
+    var normally: Double?
+    var completely: Double?
+    var count: Int?
+}
+
 struct GameSummary: Codable, Hashable, Identifiable, Sendable {
     let igdbId: Int
     let name: String
@@ -16,6 +24,8 @@ struct GameSummary: Codable, Hashable, Identifiable, Sendable {
     var coverUrl: String?
     var aggregatedRating: Double?
     var releaseDate: String?
+    /// Absent on older servers, null when IGDB has no figure.
+    var timeToBeat: TimeToBeat?
     var id: Int { igdbId }
 }
 
@@ -101,6 +111,14 @@ struct GameDetail: Codable, Sendable {
     var card: CardDetail?
     var stores: [StoreSource]
     var dlc: [GameSummary]
+}
+
+/// `PATCH /cards/{id}/move`. `card` (the moved card in board shape) is absent on older servers.
+struct MoveResult: Codable, Sendable {
+    var cardId: Int?
+    var columnId: Int?
+    var position: Int?
+    var card: Card?
 }
 
 struct CardUpdateResult: Codable, Sendable {

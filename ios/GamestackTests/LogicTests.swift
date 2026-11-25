@@ -123,7 +123,7 @@ struct LibraryLogicTests {
             Column(id: 2, name: "B", position: 2, cards: [cards[1]]),
         ], syncing: nil)
         #expect(LibraryLogic.entries(in: b, columnId: 2).map(\.card.id) == [2])
-        #expect(LibraryLogic.entries(in: b, columnId: nil).map(\.column.name) == ["A", "B"])
+        #expect(LibraryLogic.entries(in: b, columnId: nil).map(\.columnName) == ["A", "B"])
     }
 
     @Test func playtimeAndProgressHelpers() {
@@ -139,6 +139,17 @@ struct LibraryLogicTests {
         #expect(Format.hours(12.6) == "13h")
         #expect(Format.playtime(minutes: 90) == "1.5 h")
         #expect(Format.playtime(minutes: 60 * 1234) == "1,234 h")
+    }
+
+    @Test func timeToBeatText() {
+        #expect(Format.timeToBeat(nil) == nil)
+        #expect(Format.timeToBeat(TimeToBeat(hastily: 8.5, normally: 12.0, completely: 20.3, count: 14)) == "~12 h main · 20 h complete")
+        #expect(Format.timeToBeat(TimeToBeat(hastily: 8.5, normally: nil, completely: nil)) == "~8.5 h main")
+        #expect(Format.timeToBeat(TimeToBeat(hastily: nil, normally: nil, completely: 30)) == "~30 h complete")
+        #expect(Format.timeToBeat(TimeToBeat(hastily: nil, normally: 5, completely: 5.2)) == "~5 h main")
+        #expect(Format.timeToBeat(TimeToBeat()) == nil)
+        let g = try? APIClient.decode(GameSummary.self, from: Data(#"{"igdb_id":1,"name":"x","time_to_beat":{"hastily":1.5,"normally":null,"completely":3.0,"count":null}}"#.utf8))
+        #expect(g?.timeToBeat?.hastily == 1.5)
     }
 
     @Test func syncingMessage() {

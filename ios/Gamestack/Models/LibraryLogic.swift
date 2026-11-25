@@ -45,11 +45,21 @@ enum FilterKey: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A card with the column it lives in (the "All" view mixes columns).
+/// A card with the status it lives in (the "All" view mixes statuses). Holds the id and name only, not the
+/// whole column with all its cards.
 struct Entry: Hashable, Identifiable, Sendable {
     let card: Card
-    let column: Column
+    let columnId: Int
+    let columnName: String
     var id: Int { card.id }
+
+    init(card: Card, columnId: Int, columnName: String) {
+        self.card = card
+        self.columnId = columnId
+        self.columnName = columnName
+    }
+
+    init(card: Card, column: Column) { self.init(card: card, columnId: column.id, columnName: column.name) }
 }
 
 extension Card {
@@ -87,6 +97,11 @@ extension Card {
     }
 }
 
+struct LibraryCounts: Equatable, Sendable {
+    var all = 0
+    var byColumn: [Int: Int] = [:]
+}
+
 enum LibraryLogic {
     static func entries(in board: Board, columnId: Int?) -> [Entry] {
         board.columns
@@ -103,25 +118,48 @@ enum LibraryLogic {
         }
     }
 
+    /// Sorts without re-deriving a key per comparison: keys (parsed dates, summed hours) are computed once per
+    /// entry, then a stable sort keeps ties in the user's order.
     static func sort(_ entries: [Entry], by key: SortKey) -> [Entry] {
         switch key {
-        case .manual: entries
-        case .title: entries.sorted { $0.card.game.name.localizedStandardCompare($1.card.game.name) == .orderedAscending }
-        case .played: entries.stableSorted { ($0.card.hoursPlayed ?? -1) > ($1.card.hoursPlayed ?? -1) } // unknown last
-        case .recent: entries.stableSorted { $0.card.lastPlayed > $1.card.lastPlayed }
-        case .release: entries.stableSorted { ($0.card.game.releaseDate ?? "") > ($1.card.game.releaseDate ?? "") }
-        case .rating: entries.stableSorted { ($0.card.userRating ?? -1) > ($1.card.userRating ?? -1) }
+        case .manual: return entries
+        case .title:
+            return entries.sorted { $0.card.game.name.localizedStandardCompare($1.card.game.name) == .orderedAscending }
+        case .played: return decorated(entries, key: { $0.card.hoursPlayed ?? -1 }) // unknown last
+        case .recent: return decorated(entries, key: { $0.card.lastPlayed })
+        case .release: return decorated(entries, key: { $0.card.game.releaseDate ?? "" })
+        case .rating: return decorated(entries, key: { $0.card.userRating ?? -1 })
         }
     }
 
+    /// Descending, stable sort on a key computed once per entry.
+    private static func decorated<K: Comparable>(_ entries: [Entry], key: (Entry) -> K) -> [Entry] {
+        entries.enumerated()
+            .map { (offset: $0.offset, key: key($0.element), entry: $0.element) }
+            .sorted { $0.key != $1.key ? $0.key > $1.key : $0.offset < $1.offset }
+            .map(\.entry)
+    }
+
+    /// Where a moved card lands: the server's answer applied to a local board, so no reload is needed.
+    /// `before` is the card it was dropped in front of (nil: end of the status). The other cards keep their
+    /// relative order, which is all the board relies on.
+    static func relocate(_ board: Board, card: Card, toColumn columnId: Int, before: Int?) -> Board {
+        var board = board
+        for c in board.columns.indices { board.columns[c].cards.removeAll { $0.id == card.id } }
+        guard let target = board.columns.firstIndex(where: { $0.id == columnId }) else { return board }
+        let index = before.flatMap { id in board.columns[target].cards.firstIndex { $0.id == id } } ?? board.columns[target].cards.endIndex
+        board.columns[target].cards.insert(card, at: index)
+        return board
+    }
+
     /// Counts per column after search and filters, plus the total for "All", so the tabs show where a match lives.
-    static func counts(in board: Board, search: String, filters: Set<FilterKey>) -> (all: Int, byColumn: [Int: Int]) {
+    static func counts(in board: Board, search: String, filters: Set<FilterKey>) -> LibraryCounts {
         var byColumn: [Int: Int] = [:]
         for column in board.columns {
             let entries = column.cards.map { Entry(card: $0, column: column) }
             byColumn[column.id] = filter(entries, search: search, filters: filters).count
         }
-        return (byColumn.values.reduce(0, +), byColumn)
+        return LibraryCounts(all: byColumn.values.reduce(0, +), byColumn: byColumn)
     }
 }
 
@@ -154,6 +192,27 @@ enum Format {
         items.count < 2 ? items.joined() : items.dropLast().joined(separator: ", ") + " and " + items[items.count - 1]
     }
 
+    /// "~12 h main · 20 h complete" from IGDB's time to beat, or nil when there is no figure. The main figure is
+    /// the main story, else the rushed run; the full time is left out when it adds nothing.
+    static func timeToBeat(_ t: TimeToBeat?) -> String? {
+        guard let t else { return nil }
+        func h(_ v: Double) -> String { v < 10 ? String(format: "%g h", (v * 10).rounded() / 10) : "\(Int(v.rounded())) h" }
+        let main = t.normally ?? t.hastily
+        switch (main, t.completely) {
+        case let (main?, full?) where abs(full - main) >= 0.5: return "~\(h(main)) main · \(h(full)) complete"
+        case let (main?, _): return "~\(h(main)) main"
+        case let (nil, full?): return "~\(h(full)) complete"
+        default: return nil
+        }
+    }
+
+    /// "2026-03" -> "Mar".
+    static func monthLabel(_ month: String) -> String {
+        let parts = month.split(separator: "-")
+        guard parts.count == 2, let m = Int(parts[1]), (1...12).contains(m) else { return month }
+        return Calendar.current.shortMonthSymbols[m - 1]
+    }
+
     static let storeNames = ["steam": "Steam", "psn": "PlayStation", "gog": "GOG"]
 
     /// "Updating from Steam and GOG…" for the sync indicator, or nil when nothing is syncing.
@@ -164,29 +223,91 @@ enum Format {
 }
 
 enum DateParsing {
-    /// Parses the server's ISO strings: `2024-03-05`, `2024-03-05T10:20:30`, with or without fractions or zone.
-    static func date(_ text: String?) -> Date? {
+    /// Parses the server's ISO strings without formatters (they are slow to build and this runs for every card):
+    /// - `2024-03-05`: a calendar day, read in `timeZone` (the local one by default) so it is not shown a day
+    ///   early west of UTC;
+    /// - `2024-03-05T10:20:30`, with optional fractional seconds: an instant, UTC when no zone is given;
+    /// - the same with `Z` or an offset such as `+00:00` / `-0500`.
+    static func date(_ text: String?, timeZone: TimeZone = .current) -> Date? {
         guard let text, !text.isEmpty else { return nil }
-        let withZone = ISO8601DateFormatter()
-        withZone.formatOptions = [.withInternetDateTime]
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withZone.date(from: text) ?? withFraction.date(from: text) { return d }
-        let naive = DateFormatter()
-        naive.locale = Locale(identifier: "en_US_POSIX")
-        naive.timeZone = TimeZone(identifier: "UTC")
-        for format in ["yyyy-MM-dd'T'HH:mm:ss.SSSSSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"] {
-            naive.dateFormat = format
-            if let d = naive.date(from: text) { return d }
+        let u = Array(text.utf8)
+        var i = 0
+        func digits(_ count: Int) -> Int? {
+            guard i + count <= u.count else { return nil }
+            var value = 0
+            for k in i..<i + count {
+                guard (48...57).contains(u[k]) else { return nil }
+                value = value * 10 + Int(u[k] - 48)
+            }
+            i += count
+            return value
         }
-        return nil
+        func skip(_ c: Character) -> Bool {
+            guard i < u.count, u[i] == c.asciiValue else { return false }
+            i += 1
+            return true
+        }
+        guard let year = digits(4), skip("-"), let month = digits(2), skip("-"), let day = digits(2),
+              (1...12).contains(month), (1...31).contains(day) else { return nil }
+        if i == u.count {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            return calendar.date(from: DateComponents(year: year, month: month, day: day))
+        }
+        guard skip("T") || skip(" "), let hour = digits(2), skip(":"), let minute = digits(2),
+              hour < 24, minute < 60 else { return nil }
+        var second = 0
+        var fraction = 0.0
+        if skip(":") {
+            guard let s = digits(2), s < 61 else { return nil }
+            second = s
+            if skip(".") || skip(",") {
+                var scale = 0.1
+                var any = false
+                while i < u.count, (48...57).contains(u[i]) {
+                    fraction += Double(u[i] - 48) * scale
+                    scale /= 10
+                    i += 1
+                    any = true
+                }
+                guard any else { return nil }
+            }
+        }
+        var offset = 0 // seconds east of UTC
+        if i < u.count {
+            if skip("Z") || skip("z") {
+                offset = 0
+            } else if u[i] == UInt8(ascii: "+") || u[i] == UInt8(ascii: "-") {
+                let sign = u[i] == UInt8(ascii: "-") ? -1 : 1
+                i += 1
+                guard let oh = digits(2) else { return nil }
+                _ = skip(":")
+                let om = digits(2) ?? 0
+                offset = sign * (oh * 3600 + om * 60)
+            }
+            guard i == u.count else { return nil }
+        }
+        let days = daysFromCivil(year: year, month: month, day: day)
+        let seconds = Double(days * 86400 + hour * 3600 + minute * 60 + second - offset) + fraction
+        return Date(timeIntervalSince1970: seconds)
     }
 
-    static func dayString(_ date: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f.string(from: date)
+    /// Days since 1970-01-01 of a proleptic Gregorian date.
+    private static func daysFromCivil(year: Int, month: Int, day: Int) -> Int {
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let doy = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
+    }
+
+    /// `yyyy-MM-dd` for a date picked in `timeZone`, the format the server stores finish dates in.
+    static func dayString(_ date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
     }
 }
 
