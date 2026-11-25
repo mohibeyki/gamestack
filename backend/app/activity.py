@@ -150,20 +150,19 @@ def window_start(days: int, now: datetime) -> datetime:
     return datetime.combine(today - timedelta(days=days - 1), time.min, tzinfo=timezone.utc)
 
 
-def gains(db: Session, profile_id: int, start: datetime, end: datetime, now: datetime | None = None):
-    """(snapshot, minutes gained, igdb_id or None) for every increase captured in [start, end) and not after `now`,
-    oldest first. Increases are measured against each item's high-water mark before `start`. Games the profile
-    removed from its library are left out."""
+def gains(
+    db: Session, profile_id: int, start: datetime, end: datetime | None = None, now: datetime | None = None
+):
+    """(snapshot, minutes gained, igdb_id or None) for every increase captured from `start` (until `end`, when given,
+    exclusive) and not after `now`, oldest first. Increases are measured against each item's high-water mark before
+    `start`. Games the profile removed from its library are left out."""
     now = aware(now or utcnow())
-    rows = db.scalars(
-        select(PlaytimeSnapshot)
-        .where(
-            PlaytimeSnapshot.profile_id == profile_id,
-            PlaytimeSnapshot.captured_at >= start,
-            PlaytimeSnapshot.captured_at < end,
-        )
-        .order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)
-    ).all()
+    query = select(PlaytimeSnapshot).where(
+        PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at >= start
+    )
+    if end is not None:
+        query = query.where(PlaytimeSnapshot.captured_at < end)
+    rows = db.scalars(query.order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)).all()
     previous = _high_water(db, profile_id, start)
     game_ids = _game_ids(db, profile_id)
     hidden = _dismissed(db, profile_id)
@@ -179,24 +178,11 @@ def gains(db: Session, profile_id: int, start: datetime, end: datetime, now: dat
 def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: datetime | None = None) -> dict[str, Any]:
     now = now or utcnow()
     start = window_start(days, now)
-    in_window = db.scalars(
-        select(PlaytimeSnapshot)
-        .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at >= start)
-        .order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)
-    ).all()
-    previous = _high_water(db, profile_id, start)
-    game_ids = _game_ids(db, profile_id)
-    hidden = _dismissed(db, profile_id)
     by_day: dict[date, int] = defaultdict(int)
     by_game: dict[int, int] = defaultdict(int)
     last_active: dict[int, datetime] = {}
-    for row, gained in _increases(in_window, previous):
+    for row, gained, igdb_id in gains(db, profile_id, start, now=now):
         when = aware(row.captured_at)
-        if when > aware(now):
-            continue
-        igdb_id = game_ids.get((row.store, row.item_key), row.igdb_id)
-        if igdb_id in hidden:
-            continue
         by_day[when.astimezone(timezone.utc).date()] += gained
         if igdb_id is not None:
             by_game[igdb_id] += gained
