@@ -3,9 +3,13 @@ item whose playtime changed, and activity is derived from the differences betwee
 
 The approximation: a positive difference is attributed to the day of the *later* snapshot, whenever the playing really
 happened. With the daily automatic sync that is roughly a day of granularity; a game played over three days between
-two syncs counts entirely on the day of the second sync. Negative differences (a store reset or corrected the total)
-count as nothing, and the lower value becomes the new base. The first snapshot of an item is a baseline: the playtime
-it already had is not activity. Days are UTC days.
+two syncs counts entirely on the day of the second sync. Gains are measured against each item's high-water mark:
+a dip (a store reset or corrected total) counts as nothing and playtime only counts again once it passes the highest
+value seen before, so a dip and recovery is never counted twice. The first snapshot of an item present when a store's
+history began is a baseline: the playtime it already had is not activity. An item that first appears after that (a
+new purchase) gets a 0-minute snapshot written just before its first real one, so what it was played in between
+counts. Snapshots outlive their store item (they go with the profile); an item that no longer exists is attributed to
+the game recorded in its snapshots. Days are UTC days.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Iterable
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .models import IGDBGame, PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem, aware, iso_utc, utcnow
@@ -36,6 +40,13 @@ def record_snapshots(
     if not items:
         return 0
     now = aware(now or utcnow()).astimezone(timezone.utc)  # SQLite would store the wall clock of another offset
+    last_capture = db.scalar(
+        select(func.max(PlaytimeSnapshot.captured_at)).where(
+            PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.store == store
+        )
+    )
+    # An item new to a store with history was not there at its first capture: it started from nothing.
+    zero_at = min(aware(last_capture), now - timedelta(microseconds=1)) if last_capture is not None else None
     latest_ids = (
         select(func.max(PlaytimeSnapshot.id))
         .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.store == store)
@@ -49,6 +60,18 @@ def record_snapshots(
     for key, igdb_id, minutes in items:
         if last.get(key) == minutes:
             continue
+        if key not in last and zero_at is not None and minutes > 0:
+            db.add(
+                PlaytimeSnapshot(
+                    profile_id=profile_id,
+                    store=store,
+                    item_key=key,
+                    igdb_id=igdb_id,
+                    captured_at=zero_at,
+                    playtime_minutes=0,
+                )
+            )
+            added += 1
         db.add(
             PlaytimeSnapshot(
                 profile_id=profile_id,
@@ -62,16 +85,6 @@ def record_snapshots(
         added += 1
     db.flush()
     return added
-
-
-def delete_item(db: Session, profile_id: int, store: str, item_key: str) -> None:
-    db.execute(
-        delete(PlaytimeSnapshot).where(
-            PlaytimeSnapshot.profile_id == profile_id,
-            PlaytimeSnapshot.store == store,
-            PlaytimeSnapshot.item_key == item_key,
-        )
-    )
 
 
 def _game_ids(db: Session, profile_id: int) -> dict[tuple[str, str], int]:
@@ -92,16 +105,29 @@ def _game_ids(db: Session, profile_id: int) -> dict[tuple[str, str], int]:
     return ids
 
 
+def _high_water(db: Session, profile_id: int, start: datetime) -> dict[tuple[str, str], int]:
+    """Each item's highest playtime in snapshots before `start`."""
+    return {
+        (store, key): minutes
+        for store, key, minutes in db.execute(
+            select(PlaytimeSnapshot.store, PlaytimeSnapshot.item_key, func.max(PlaytimeSnapshot.playtime_minutes))
+            .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at < start)
+            .group_by(PlaytimeSnapshot.store, PlaytimeSnapshot.item_key)
+        )
+    }
+
+
 def _increases(rows: list[PlaytimeSnapshot], previous: dict[tuple[str, str], int]):
-    """(snapshot, minutes gained) for each snapshot, oldest first; `previous` is each item's value before them."""
-    last = dict(previous)
+    """(snapshot, minutes gained) for each snapshot, oldest first; `previous` is each item's high-water mark before
+    them. Only what passes the highest value seen so far counts, so a dip and recovery is not counted twice."""
+    high = dict(previous)
     for row in rows:
         key = (row.store, row.item_key)
-        base = last.get(key)
-        last[key] = row.playtime_minutes
+        base = high.get(key)
         if base is None:
-            continue  # baseline
-        if row.playtime_minutes > base:
+            high[key] = row.playtime_minutes  # baseline
+        elif row.playtime_minutes > base:
+            high[key] = row.playtime_minutes
             yield row, row.playtime_minutes - base
 
 
@@ -113,7 +139,7 @@ def window_start(days: int, now: datetime) -> datetime:
 
 def gains(db: Session, profile_id: int, start: datetime, end: datetime, now: datetime | None = None):
     """(snapshot, minutes gained, igdb_id or None) for every increase captured in [start, end) and not after `now`,
-    oldest first. Increases are measured against each item's last snapshot before `start`."""
+    oldest first. Increases are measured against each item's high-water mark before `start`."""
     now = aware(now or utcnow())
     rows = db.scalars(
         select(PlaytimeSnapshot)
@@ -124,15 +150,7 @@ def gains(db: Session, profile_id: int, start: datetime, end: datetime, now: dat
         )
         .order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)
     ).all()
-    earlier_ids = (
-        select(func.max(PlaytimeSnapshot.id))
-        .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at < start)
-        .group_by(PlaytimeSnapshot.store, PlaytimeSnapshot.item_key)
-    )
-    previous = {
-        (row.store, row.item_key): row.playtime_minutes
-        for row in db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.id.in_(earlier_ids)))
-    }
+    previous = _high_water(db, profile_id, start)
     game_ids = _game_ids(db, profile_id)
     return [
         (row, gained, game_ids.get((row.store, row.item_key), row.igdb_id))
@@ -149,15 +167,7 @@ def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: dateti
         .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at >= start)
         .order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)
     ).all()
-    earlier_ids = (
-        select(func.max(PlaytimeSnapshot.id))
-        .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at < start)
-        .group_by(PlaytimeSnapshot.store, PlaytimeSnapshot.item_key)
-    )
-    previous = {
-        (row.store, row.item_key): row.playtime_minutes
-        for row in db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.id.in_(earlier_ids)))
-    }
+    previous = _high_water(db, profile_id, start)
     game_ids = _game_ids(db, profile_id)
     by_day: dict[date, int] = defaultdict(int)
     by_game: dict[int, int] = defaultdict(int)
@@ -203,7 +213,9 @@ def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: dateti
 
 
 def game_history(db: Session, profile_id: int, igdb_id: int) -> list[dict[str, Any]]:
-    """Cumulative playtime of one game over time (all its store items added up), one point per snapshot."""
+    """Cumulative playtime of one game over time (all its store items added up): one point per capture time, with
+    every item carried forward at its latest value. It starts at the first capture where every item has a snapshot,
+    so an item's baseline joining later does not look like a climb."""
     game_ids = _game_ids(db, profile_id)
     keys = {key[1] for key, matched in game_ids.items() if matched == igdb_id}
     rows = [
@@ -218,9 +230,19 @@ def game_history(db: Session, profile_id: int, igdb_id: int) -> list[dict[str, A
         )
         if game_ids.get((row.store, row.item_key), row.igdb_id) == igdb_id
     ]
+    first: dict[tuple[str, str], datetime] = {}
+    for row in rows:
+        first.setdefault((row.store, row.item_key), aware(row.captured_at))
+    if not rows:
+        return []
+    ready = max(first.values())
     current: dict[tuple[str, str], int] = {}
     points: list[dict[str, Any]] = []
-    for row in rows:
+    for index, row in enumerate(rows):
         current[(row.store, row.item_key)] = row.playtime_minutes
-        points.append({"date": iso_utc(row.captured_at), "minutes": sum(current.values())})
+        when = aware(row.captured_at)
+        if index + 1 < len(rows) and aware(rows[index + 1].captured_at) == when:
+            continue  # more snapshots at this capture time: emit once, after all of them
+        if when >= ready:
+            points.append({"date": iso_utc(row.captured_at), "minutes": sum(current.values())})
     return points

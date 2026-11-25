@@ -642,7 +642,6 @@ def run_sync(db: Session, run_id: int) -> None:
         for app_id, row in existing_rows.items():
             if app_id not in current:
                 delete_item(db, profile_id, "steam", app_id)
-                activity.delete_item(db, profile_id, "steam", app_id)
                 db.delete(row)
                 counts["removed"] += 1
         db.commit()

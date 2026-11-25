@@ -177,9 +177,9 @@ def test_playtime_from_snapshots_partial_and_unavailable(client, factory):
         past = review.review(db, pid, 2025, NOW)
         future = review.review(db, pid, 2027, NOW)
     assert year["playtime"]["available"] and year["playtime"]["partial"]
-    assert year["playtime"]["total_minutes"] == 60 + 240 + 40
-    assert [(g["title"], g["minutes"]) for g in year["playtime"]["top_games"]] == [("Alpha", 300), ("Beta", 40)]
-    assert [m["minutes"] for m in year["by_month"]][2:5] == [60, 40, 240]
+    assert year["playtime"]["total_minutes"] == 60 + 240 + 50  # Beta's first session counts: 0 then 10 then 50
+    assert [(g["title"], g["minutes"]) for g in year["playtime"]["top_games"]] == [("Alpha", 300), ("Beta", 50)]
+    assert [m["minutes"] for m in year["by_month"]][2:5] == [60, 50, 240]
     assert not year["empty"]
     assert past["playtime"]["available"] is False and past["playtime"]["total_minutes"] is None
     assert future["playtime"]["available"] is False

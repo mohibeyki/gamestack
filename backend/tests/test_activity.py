@@ -63,6 +63,16 @@ def steam_item(factory, pid, app_id, igdb_id=None):
         db.commit()
 
 
+def new_profile_id(factory):
+    from app.models import Profile
+
+    with factory() as db:
+        profile = Profile(name="Solo", name_key="solo")
+        db.add(profile)
+        db.commit()
+        return profile.id
+
+
 def get_activity(client, h, days=90, now=NOW, monkeypatch=None):
     return client.get("/api/v1/activity", params={"days": days}, headers=h)
 
@@ -104,7 +114,7 @@ def test_steam_sync_records_snapshots_only_when_playtime_changed(client, factory
     assert snaps(factory, pid)[2:] == [("10", 160)]
 
 
-def test_removed_steam_item_loses_its_snapshots(client, factory, steam_fake, monkeypatch):
+def test_removed_steam_item_keeps_its_snapshots(client, factory, steam_fake, monkeypatch):
     pid, _ = new_profile(client)
     owned = [
         {"appid": 10, "name": "Alpha", "playtime_forever": 100},
@@ -113,7 +123,7 @@ def test_removed_steam_item_loses_its_snapshots(client, factory, steam_fake, mon
     steam_fake.player = {"10": [], "11": []}
     steam_sync(factory, pid, owned, monkeypatch)
     steam_sync(factory, pid, owned[:1], monkeypatch)
-    assert snaps(factory, pid) == [("10", 100)]
+    assert snaps(factory, pid) == [("10", 100), ("11", 5)]
 
 
 def psn_titles(fake, minutes):
@@ -139,7 +149,7 @@ def test_psn_sync_records_snapshots_only_when_playtime_changed(client, factory, 
     assert snaps(factory, pid, "psn") == [(key, 120), (key, 150)]
     fake.titles = []
     assert run_sync(client, factory, h)[0] == "completed"
-    assert snaps(factory, pid, "psn") == []  # the item is gone
+    assert snaps(factory, pid, "psn") == [(key, 120), (key, 150)]  # the item is gone, its history stays
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -163,15 +173,15 @@ def test_activity_counts_positive_deltas_on_the_later_snapshot_day(client, facto
     ]  # fmt: skip
 
 
-def test_negative_deltas_are_ignored_and_the_lower_value_is_the_new_base(client, factory, frozen):
+def test_negative_deltas_are_ignored_and_a_recovery_is_not_counted_twice(client, factory, frozen):
     pid, h = new_profile(client)
     game(factory, 1)
     steam_item(factory, pid, "10", 1)
-    for days_ago, minutes in [(6, 500), (5, 100), (4, 130)]:  # reset, then 30 more
+    for days_ago, minutes in [(6, 500), (5, 100), (4, 130), (3, 520)]:  # dip, then back above the old high
         record(factory, pid, [("10", 1, minutes)], at(days_ago))
     body = get_activity(client, h, 30).json()
-    assert body["total_minutes"] == 30
-    assert [d["minutes"] for d in body["by_day"] if d["minutes"]] == [30]
+    assert body["total_minutes"] == 20  # only what passed the high-water mark of 500
+    assert [d["minutes"] for d in body["by_day"] if d["minutes"]] == [20]
 
 
 def test_window_bounds_use_whole_utc_days_and_the_snapshot_before_the_window(client, factory, frozen):
@@ -279,9 +289,95 @@ def test_game_history_is_cumulative_across_stores(client, factory):
     record(factory, pid, [("10", 1, 150)], at(1))
     body = client.get("/api/v1/games/1/activity", headers=h).json()
     assert body["igdb_id"] == 1
-    assert [p["minutes"] for p in body["playtime_history"]] == [100, 130, 190, 210]
-    assert body["playtime_history"][0]["date"] == at(4).isoformat()
+    assert [p["minutes"] for p in body["playtime_history"]] == [190, 210]  # starts once both stores have a baseline
+    assert body["playtime_history"][0]["date"] == at(2).isoformat()
     assert client.get("/api/v1/games/999/activity", headers=h).status_code == 404
+
+
+def test_first_session_of_an_item_new_to_a_store_with_history_counts(client, factory, frozen):
+    pid, h = new_profile(client)
+    game(factory, 1)
+    game(factory, 2)
+    steam_item(factory, pid, "10", 1)
+    steam_item(factory, pid, "20", 2)
+    record(factory, pid, [("10", 1, 600)], at(5))  # the store's history begins: baseline
+    record(factory, pid, [("10", 1, 660), ("20", 2, 300)], at(3))  # a new purchase, 300 min already played
+    record(factory, pid, [("20", 2, 360)], at(2))
+    assert snaps(factory, pid) == [("10", 600), ("10", 660), ("20", 0), ("20", 300), ("20", 360)]
+    body = get_activity(client, h, 30).json()
+    assert body["total_minutes"] == 60 + 300 + 60
+    assert {g["igdb_id"]: g["minutes"] for g in body["games"]} == {1: 60, 2: 360}
+
+
+def test_items_present_at_the_first_sync_and_unplayed_new_items_get_no_zero_row(factory):
+    pid = new_profile_id(factory)
+    record(factory, pid, [("10", 1, 600), ("11", 1, 5)], at(5))
+    assert snaps(factory, pid) == [("10", 600), ("11", 5)]  # baselines only
+    record(factory, pid, [("12", 1, 0)], at(4))  # new but never played
+    assert snaps(factory, pid) == [("10", 600), ("11", 5), ("12", 0)]
+
+
+def test_dip_and_recovery_counts_once(client, factory, frozen):
+    pid, h = new_profile(client)
+    game(factory, 1)
+    steam_item(factory, pid, "10", 1)
+    for days_ago, minutes in [(5, 6000), (4, 0), (3, 6000)]:
+        record(factory, pid, [("10", 1, minutes)], at(days_ago))
+    assert get_activity(client, h, 30).json()["total_minutes"] == 0
+    record(factory, pid, [("10", 1, 6030)], at(2))
+    assert get_activity(client, h, 30).json()["total_minutes"] == 30
+
+
+def test_high_water_mark_carries_over_from_before_the_window(client, factory, frozen):
+    pid, h = new_profile(client)
+    game(factory, 1)
+    steam_item(factory, pid, "10", 1)
+    record(factory, pid, [("10", 1, 500)], at(20))
+    record(factory, pid, [("10", 1, 100)], at(12))  # dip, before the 7-day window
+    record(factory, pid, [("10", 1, 530)], at(2))
+    assert get_activity(client, h, 7).json()["total_minutes"] == 30
+
+
+def test_removed_item_history_is_still_attributed_to_its_game(client, factory, frozen):
+    pid, h = new_profile(client)
+    game(factory, 1)
+    steam_item(factory, pid, "10", 1)
+    record(factory, pid, [("10", 1, 100)], at(5))
+    record(factory, pid, [("10", 1, 160)], at(4))
+    with factory() as db:
+        db.delete(db.get(SteamLibraryItem, (pid, "10")))
+        db.commit()
+    body = get_activity(client, h, 30).json()
+    assert body["total_minutes"] == 60
+    assert [(g["igdb_id"], g["minutes"]) for g in body["games"]] == [(1, 60)]
+    history = client.get("/api/v1/games/1/activity", headers=h).json()["playtime_history"]
+    assert [p["minutes"] for p in history] == [100, 160]
+
+
+def test_game_history_has_no_fake_climb_when_a_second_store_joins(client, factory):
+    pid, h = new_profile(client)
+    game(factory, 1)
+    steam_item(factory, pid, "10", 1)
+    with factory() as db:
+        db.add(PSNLibraryItem(profile_id=pid, title_id="concept:1", source_title="x", igdb_id=1))
+        db.commit()
+    record(factory, pid, [("10", 1, 600)], at(5))
+    record(factory, pid, [("10", 1, 620)], at(4))
+    record(factory, pid, [("concept:1", 1, 300)], at(3), store="psn")  # PlayStation history begins here
+    record(factory, pid, [("10", 1, 640)], at(2))
+    history = client.get("/api/v1/games/1/activity", headers=h).json()["playtime_history"]
+    assert [p["minutes"] for p in history] == [920, 940]
+
+
+def test_game_history_has_one_point_per_capture_time(client, factory):
+    pid, h = new_profile(client)
+    game(factory, 1)
+    steam_item(factory, pid, "10", 1)
+    steam_item(factory, pid, "11", 1)
+    record(factory, pid, [("10", 1, 100), ("11", 1, 50)], at(3))
+    record(factory, pid, [("10", 1, 110), ("11", 1, 70)], at(2))
+    history = client.get("/api/v1/games/1/activity", headers=h).json()["playtime_history"]
+    assert [p["minutes"] for p in history] == [150, 180]
 
 
 # ---------------------------------------------------------------------------------------------------

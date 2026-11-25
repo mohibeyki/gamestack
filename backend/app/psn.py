@@ -1162,7 +1162,6 @@ def run_sync(db: Session, run_id: int) -> None:
         for row in rows:
             if row.title_id not in merged and not (_sources_of(row) & failed):
                 delete_item(db, profile_id, "psn", row.title_id)
-                activity.delete_item(db, profile_id, "psn", row.title_id)
                 db.delete(row)
                 counts["removed"] += 1
         db.commit()
