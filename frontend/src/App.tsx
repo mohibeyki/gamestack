@@ -329,11 +329,11 @@ function Navigation() {
   return <header className="app-header">
     <Link to="/" className="brand"><span className="brand-mark"><Gamepad2 size={20} /></span><span className="brand-name">gamestack</span></Link>
     <nav aria-label="Main navigation">
-      <Link className={location === '/' ? 'active' : ''} aria-current={location === '/' ? 'page' : undefined} to="/"><Library size={18} />Library</Link>
-      <Link className={location.startsWith('/upcoming') ? 'active' : ''} aria-current={location.startsWith('/upcoming') ? 'page' : undefined} to="/upcoming"><CalendarClock size={18} />Upcoming</Link>
-      <Link className={location.startsWith('/stats') ? 'active' : ''} aria-current={location.startsWith('/stats') ? 'page' : undefined} to="/stats"><BarChart3 size={18} />Stats</Link>
-      <Link className={location.startsWith('/achievements') ? 'active' : ''} aria-current={location.startsWith('/achievements') ? 'page' : undefined} to="/achievements"><Award size={18} />Achievements</Link>
-      <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} />Sync</Link>
+      <Link className={location === '/' ? 'active' : ''} aria-current={location === '/' ? 'page' : undefined} to="/"><Library size={18} /><span className="nav-label">Library</span></Link>
+      <Link className={location.startsWith('/upcoming') ? 'active' : ''} aria-current={location.startsWith('/upcoming') ? 'page' : undefined} to="/upcoming"><CalendarClock size={18} /><span className="nav-label">Upcoming</span></Link>
+      <Link className={location.startsWith('/stats') ? 'active' : ''} aria-current={location.startsWith('/stats') ? 'page' : undefined} to="/stats"><BarChart3 size={18} /><span className="nav-label">Stats</span></Link>
+      <Link className={location.startsWith('/achievements') ? 'active' : ''} aria-current={location.startsWith('/achievements') ? 'page' : undefined} to="/achievements"><Award size={18} /><span className="nav-label">Achievements</span></Link>
+      <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} /><span className="nav-label">Sync</span></Link>
     </nav>
     <button className="profile-switch" onClick={switchProfile} title="Switch profile" aria-label={`Playing as ${profile.name}. Switch profile`}><span className="profile-dot" aria-hidden="true">{profile.name.slice(0, 1).toUpperCase()}</span><b className="badge-name">{profile.name}</b><Repeat2 size={14} aria-hidden="true" /></button>
   </header>;

@@ -316,4 +316,15 @@ describe('Bulk select and move', () => {
     expect(calls.some(c => c.method === 'PATCH')).toBe(false);
     confirm.mockRestore();
   });
+
+  it('keeps the toast in the same fixed stack as the selection bar, so it never overlaps it', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
+    fireEvent.click(tile('Celeste'));
+    fireEvent.click(within(bar()).getByRole('button', { name: /Move to/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Wishlist' }));
+    const toast = await screen.findByRole('status');
+    expect(toast.parentElement).toBe(bar().parentElement);
+    expect(toast.parentElement!.className).toBe('float-stack');
+  });
 });

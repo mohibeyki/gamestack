@@ -599,21 +599,23 @@ export default function LibraryPage() {
     {left > 0 && <div className="load-more"><button className="button button-secondary" onClick={() => setShown(count => count + PAGE_SIZE)}>Show {Math.min(left, PAGE_SIZE)} more</button></div>}
 
     {picking && candidates.length > 0 && <PickModal candidates={candidates} source={columns.find(column => column.name.trim().toLowerCase() === 'playlist')?.cards.length ? 'Playlist' : 'Owned games'} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
-    {selecting && <div className="select-bar" role="region" aria-label="Selection">
-      <strong>{selectedCount} selected</strong>
-      <div className="select-actions">
-        <div className="select-move">
-          <button className="button button-primary" aria-haspopup="menu" aria-expanded={bulkMenu} disabled={selectedCount === 0 || bulkBusy} onClick={() => setBulkMenu(open => !open)}>{bulkBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <MoveRight size={15} aria-hidden="true" />} Move to…</button>
-          {bulkMenu && <div className="select-menu" role="menu" aria-label="Move selected games to">
-            {columns.map(target => <button key={target.id} role="menuitem" onClick={() => void moveSelected(target)}>{target.name}</button>)}
-          </div>}
+    {(toast || selecting) && <div className="float-stack">
+      {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
+      {selecting && <div className="select-bar" role="region" aria-label="Selection">
+        <strong>{selectedCount} selected</strong>
+        <div className="select-actions">
+          <div className="select-move">
+            <button className="button button-primary" aria-haspopup="menu" aria-expanded={bulkMenu} disabled={selectedCount === 0 || bulkBusy} onClick={() => setBulkMenu(open => !open)}>{bulkBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <MoveRight size={15} aria-hidden="true" />} Move to…</button>
+            {bulkMenu && <div className="select-menu" role="menu" aria-label="Move selected games to">
+              {columns.map(target => <button key={target.id} role="menuitem" onClick={() => void moveSelected(target)}>{target.name}</button>)}
+            </div>}
+          </div>
+          <button className="button button-secondary" disabled={selectedCount === 0 || bulkBusy} onClick={() => void removeCards(entries.filter(entry => selected.has(entry.card.id)).map(entry => entry.card))}><Trash2 size={15} aria-hidden="true" /> Remove from library</button>
+          <button className="button button-secondary" disabled={selectedCount === 0} onClick={() => { setSelected(new Set()); anchorRef.current = null; setBulkMenu(false); }}>Clear</button>
+          <button className="button button-secondary" onClick={endSelecting}>Done</button>
         </div>
-        <button className="button button-secondary" disabled={selectedCount === 0 || bulkBusy} onClick={() => void removeCards(entries.filter(entry => selected.has(entry.card.id)).map(entry => entry.card))}><Trash2 size={15} aria-hidden="true" /> Remove from library</button>
-        <button className="button button-secondary" disabled={selectedCount === 0} onClick={() => { setSelected(new Set()); anchorRef.current = null; setBulkMenu(false); }}>Clear</button>
-        <button className="button button-secondary" onClick={endSelecting}>Done</button>
-      </div>
+      </div>}
     </div>}
-    {toast && <div className={`toast ${selecting ? 'above-bar' : ''}`} role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}<button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
     {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={saveEdits => void removeCards([detail], saveEdits)} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
     {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
