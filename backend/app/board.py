@@ -152,3 +152,11 @@ def link_dlc_parent(db: Session, game: IGDBGame) -> None:
     )
     if not exists:
         db.add(GameRelationship(parent_igdb_id=parent_id, child_igdb_id=game.igdb_id, kind="dlc"))
+
+
+def link_item(db: Session, row: Any, game: IGDBGame, method: str) -> None:
+    """Record that a store item is this IGDB game (and whether it is DLC, nested under its base game)."""
+    row.igdb_id = game.igdb_id
+    row.match_method = method
+    row.app_type = "dlc" if is_dlc(game) else "game"
+    link_dlc_parent(db, game)

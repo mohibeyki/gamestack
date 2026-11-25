@@ -264,13 +264,14 @@ def _dismissed_game(session_factory, client, igdb_id=101):
 
 
 def test_a_new_steam_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
-    from app import steam
+    from app.board import ensure_card, link_item
 
     profile_id, game = _dismissed_game(session_factory, client)
     with session_factory() as db:
         row = SteamLibraryItem(profile_id=profile_id, app_id="77", source_title="Alpha")
         db.add(row)
-        steam._attach_game(db, profile_id, row, game, "exact_title")
+        link_item(db, row, game, "exact_title")
+        ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
         db.commit()
         assert row.igdb_id == 101
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
@@ -278,14 +279,15 @@ def test_a_new_steam_store_row_matching_a_removed_game_creates_no_card(client, s
 
 
 def test_a_new_psn_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
-    from app import psn
+    from app.board import ensure_card, link_item
     from app.models import PSNLibraryItem
 
     profile_id, game = _dismissed_game(session_factory, client)
     with session_factory() as db:
         row = PSNLibraryItem(profile_id=profile_id, title_id="PPSA1", source_title="Alpha")
         db.add(row)
-        psn._attach_game(db, profile_id, row, game, "exact_title")
+        link_item(db, row, game, "exact_title")
+        ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
         db.commit()
         assert row.igdb_id == 101
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
@@ -293,14 +295,15 @@ def test_a_new_psn_store_row_matching_a_removed_game_creates_no_card(client, ses
 
 
 def test_a_new_gog_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
-    from app import gog
+    from app.board import ensure_card, link_item
     from app.models import GOGLibraryItem
 
     profile_id, game = _dismissed_game(session_factory, client)
     with session_factory() as db:
         row = GOGLibraryItem(profile_id=profile_id, product_id="9", source_title="Alpha")
         db.add(row)
-        gog._attach_game(db, profile_id, row, game, "exact_title")
+        link_item(db, row, game, "exact_title")
+        ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
         db.commit()
         assert row.igdb_id == 101
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None

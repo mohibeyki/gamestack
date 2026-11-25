@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -229,11 +228,6 @@ def external_game_map(db: Session, profile_id: int, uids: list[str], source: int
                 candidates.setdefault(str(uid), set()).add(int(game))
     # If IGDB has multiple mappings for a store id, force manual resolution.
     return {uid: next(iter(ids)) for uid, ids in candidates.items() if len(ids) == 1}
-
-
-def normalized_title(title: str) -> str:
-    text = title.casefold()
-    return re.sub(r"[^a-z0-9]+", "", text)
 
 
 def upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBGame]:

@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import gog, main, steam
+from app import gog, main, matching
 from app.config import get_settings
 from app.database import Base, get_db
 from app.integrations import credentials_for, save_credentials
@@ -158,8 +158,8 @@ def fake_igdb(monkeypatch, games: dict[str, int], *, ids: dict[str, int] | None 
             db.flush()
         return game
 
-    monkeypatch.setattr(steam, "search_games", search)
-    monkeypatch.setattr(steam, "add_game_by_id", add)
+    monkeypatch.setattr(matching, "search_games", search)
+    monkeypatch.setattr(matching, "add_game_by_id", add)
     monkeypatch.setattr(gog, "add_game_by_id", add)
     seen: list[tuple] = []
     monkeypatch.setattr(
@@ -431,7 +431,7 @@ def test_igdb_failure_keeps_the_row_for_a_retry(client, factory, fake, monkeypat
         raise gog.IGDBError("down")
 
     monkeypatch.setattr(gog, "external_game_map", boom)
-    monkeypatch.setattr(steam, "search_games", boom)
+    monkeypatch.setattr(matching, "search_games", boom)
     status, summary, _ = run_sync(client, factory, h)
     assert status == "completed" and summary["igdb_lookup_errors"] == 2 and summary["unmatched"] == 1
 

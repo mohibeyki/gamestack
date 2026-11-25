@@ -22,7 +22,7 @@ from . import activity as activity_data
 from . import gog, psn
 from . import review as review_data
 from . import upcoming as upcoming_data
-from .board import ensure_card, is_dlc, link_dlc_parent
+from .board import ensure_card, is_dlc, link_item
 from .config import get_settings
 from .database import SessionLocal, get_db, is_sqlite
 from .export import build_export, export_csv, filename_for
@@ -36,6 +36,7 @@ from .integrations import (
     merge_credentials,
     save_credentials,
 )
+from .matching import suggestions
 from .models import (
     BoardCard,
     BoardColumn,
@@ -1028,7 +1029,7 @@ def store_unmatched(store: str, profile: Profile = Depends(active_profile), db: 
 def psn_candidates(title_id: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     row = _item_or_404(db, profile, STORES_BY_NAME["psn"], title_id)
     try:
-        return {"candidates": psn.suggestions(db, profile.id, row)}
+        return {"candidates": suggestions(db, profile.id, row.source_title, psn.igdb_platforms(row))}
     except IGDBError as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -1061,12 +1062,9 @@ def match_store_item(
         game = add_game_by_id(db, profile.id, payload.igdb_id)
     except IGDBError as exc:
         raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
-    row.igdb_id = game.igdb_id
-    row.match_method = "manual"
-    row.app_type = "dlc" if is_dlc(game) else "game"
-    # Owned games default to Owned; an existing card keeps its placement. DLC nests under its base game.
+    link_item(db, row, game, "manual")
+    # Owned games default to Owned; an existing card keeps its placement.
     ensure_card(db, profile.id, game, default_column="owned", explicit=True)
-    link_dlc_parent(db, game)
     db.commit()
     return {"matched": True, "game": _game_summary(game)}
 

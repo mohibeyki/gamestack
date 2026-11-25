@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, inspect, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app import main, psn, steam
+from app import main, matching, psn, steam
 from app.database import Base, get_db
 from app.integrations import credentials_for, save_credentials
 from app.models import BoardCard, IGDBGame, IntegrationCredential, PSNLibraryItem, SyncRun, utcnow
@@ -178,8 +178,7 @@ def fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] | Non
             for n, i in games.items()
         ]
 
-    monkeypatch.setattr(steam, "search_games", search)
-    monkeypatch.setattr(psn, "search_games", search)
+    monkeypatch.setattr(matching, "search_games", search)
     monkeypatch.setattr(psn, "external_game_map", lambda db, pid, uids, source: dict(store or {}))
 
     def add(db, pid, igdb_id):
@@ -190,7 +189,7 @@ def fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] | Non
             db.flush()
         return game
 
-    monkeypatch.setattr(steam, "add_game_by_id", add)
+    monkeypatch.setattr(matching, "add_game_by_id", add)
     monkeypatch.setattr(psn, "add_game_by_id", add)
 
 
@@ -252,7 +251,7 @@ def test_title_cleanup():
         "God of War": "God of War",
     }
     for raw, expected in cases.items():
-        assert psn.clean_title(raw) == expected
+        assert matching.clean_title(raw) == expected
 
 
 def test_connect_stores_tokens_never_the_npsso(client, factory, fake):
@@ -435,8 +434,7 @@ def test_igdb_errors_are_counted_and_sync_continues(client, factory, fake, monke
     def boom(*_a, **_k):
         raise steam.IGDBError("IGDB down")
 
-    monkeypatch.setattr(steam, "search_games", boom)
-    monkeypatch.setattr(psn, "search_games", boom)
+    monkeypatch.setattr(matching, "search_games", boom)
     monkeypatch.setattr(psn, "external_game_map", lambda *a: {})
     fake.titles = [title("CUSA3", "Whatever", "ps4_game", "PT1H")]
     status, summary, _ = run_sync(client, factory, h)

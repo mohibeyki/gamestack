@@ -20,6 +20,7 @@ from typing import Any, Callable
 from urllib.parse import urlparse
 
 from . import psn
+from .matching import title_variants
 
 PRIVATE_KEYS = {"accountId", "onlineId", "npId", "accountUUID"}
 
@@ -257,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  - {entry['title']} [{', '.join(sorted(entry['platforms'])) or '?'}] "
             f"{'/'.join(sorted(entry['sources']))}, {entry['playtime'] // 60}h{trophy}"
-            f" -> searches IGDB for {psn.title_variants(entry['title'])}"
+            f" -> searches IGDB for {title_variants(entry['title'])}"
         )
     if args.save:
         print(f"\nSamples written to {args.save}. Review them before committing.")

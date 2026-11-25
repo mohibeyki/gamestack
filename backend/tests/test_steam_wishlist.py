@@ -442,9 +442,10 @@ def test_other_statuses_are_left_alone_when_a_game_is_attached(session_factory):
         assert card_column(db, uid, 2) == "Owned" and card.position == 2048  # the end, behind game 3
 
 
-def test_store_attach_promotes_for_psn_and_gog(session_factory):
-    from app import gog, psn
-    from app.models import GOGLibraryItem, PSNLibraryItem
+def test_store_matching_promotes_for_psn_and_gog(session_factory):
+    from app import psn
+    from app.board import ensure_card
+    from app.models import PSNLibraryItem
 
     with session_factory() as db:
         uid, cols = make_profile(db, columns=("Wishlist", "Owned", "Completed"))
@@ -453,19 +454,13 @@ def test_store_attach_promotes_for_psn_and_gog(session_factory):
             db.flush()
             db.add(BoardCard(profile_id=uid, igdb_id=igdb_id, column_id=cols["Wishlist"].id, position=igdb_id * 1024))
         db.flush()
-        gog._attach_game(
-            db, uid, GOGLibraryItem(profile_id=uid, product_id="1", source_title="G1"), db.get(IGDBGame, 1), "x"
-        )
-        psn._attach_game(
-            db, uid, PSNLibraryItem(profile_id=uid, title_id="2", source_title="G2"), db.get(IGDBGame, 2), "x"
-        )
-        psn._attach_game(
-            db,
-            uid,
-            PSNLibraryItem(profile_id=uid, title_id="3", source_title="G3", platinum=True),
-            db.get(IGDBGame, 3),
-            "x",
-        )
+        plain = PSNLibraryItem(profile_id=uid, title_id="2", source_title="G2")
+        platinum = PSNLibraryItem(profile_id=uid, title_id="3", source_title="G3", platinum=True)
+        ensure_card(db, uid, db.get(IGDBGame, 1), default_column="owned", promote_wishlist=True)  # GOG
+        for row, igdb_id in ((plain, 2), (platinum, 3)):
+            ensure_card(
+                db, uid, db.get(IGDBGame, igdb_id), default_column=psn._default_column(row), promote_wishlist=True
+            )
         assert [card_column(db, uid, i) for i in (1, 2, 3)] == ["Owned", "Owned", "Completed"]
 
 

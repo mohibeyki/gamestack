@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from . import activity
 from .achievements import replace_achievements
-from .board import ensure_card, is_dlc, link_dlc_parent
+from .board import ensure_card, link_item
 from .config import get_settings
 from .igdb import (
     EXTERNAL_PLAYSTATION_STORE_US,
@@ -30,14 +30,12 @@ from .igdb import (
     IGDBError,
     add_game_by_id,
     external_game_map,
-    normalized_title,
-    search_games,
 )
 from .integrations import credentials_for, psn_status, save_credentials
-from .models import Achievement, IGDBGame, PSNLibraryItem, utcnow
+from .matching import clean_title, match_by_title, normalized_title
+from .models import Achievement, PSNLibraryItem, utcnow
 from .runs import count_rows, remove_absent, run_job
-from .steam import match_exact_title
-from .util import clip, from_timestamp, https_url, split_list
+from .util import clip, split_list
 
 logger = logging.getLogger(__name__)
 
@@ -90,21 +88,6 @@ def parse_duration_minutes(value: Any) -> int:
         return 0
     days, hours, minutes, seconds = (float(part) if part else 0 for part in match.groups())
     return int(days * 1440 + hours * 60 + minutes + seconds // 60)
-
-
-_SYMBOLS = re.compile(r"[™®©]")
-_PLATFORM_TAG = re.compile(r"\s*(?:[-–—:]\s*)?\(?\s*PS[45](?:\s*(?:&|and|/|,|\+)\s*PS[45])*\s*\)?\s*$", re.IGNORECASE)
-
-
-def clean_title(title: str) -> str:
-    """Drop trademark symbols and trailing platform tags so the title can be compared with IGDB's."""
-    text = " ".join(_SYMBOLS.sub("", title or "").split())
-    while True:
-        stripped = _PLATFORM_TAG.sub("", text).strip()
-        if stripped == text or not stripped:
-            break
-        text = stripped
-    return text or " ".join(_SYMBOLS.sub("", title or "").split())
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -919,97 +902,15 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
 # ---------------------------------------------------------------------------------------------------
 # matching
 
-_EDITION = re.compile(
-    r"\s*(?:[-–—:]\s*)?\(?(?:standard|digital|deluxe|digital deluxe|ultimate|complete|gold|premium|definitive|"
-    r"game of the year|goty|launch|special|collector'?s|anniversary|enhanced|ps[45])\s+edition\)?\s*$",
-    re.IGNORECASE,
-)
 
-
-def title_variants(title: str) -> list[str]:
-    """The cleaned title, then the same without a trailing edition name ("… Deluxe Edition")."""
-    cleaned = clean_title(title)
-    variants = [cleaned]
-    stripped = _EDITION.sub("", cleaned).strip()
-    if stripped and stripped != cleaned:
-        variants.append(stripped)
-    return variants
-
-
-def _igdb_platforms(row: PSNLibraryItem) -> list[int]:
+def igdb_platforms(row: PSNLibraryItem) -> list[int]:
     ids = [PLATFORM_IDS[p] for p in split_list(row.platforms) if p in PLATFORM_IDS]
     return ids or [PLATFORM_IDS["PS4"], PLATFORM_IDS["PS5"]]
 
 
-def _names(record: dict[str, Any]) -> set[str]:
-    names = {normalized_title(str(record.get("name") or ""))}
-    for alt in record.get("alternative_names") or []:
-        if isinstance(alt, dict) and alt.get("name"):
-            names.add(normalized_title(str(alt["name"])))
-    return names - {""}
-
-
-def match_by_title(db: Session, profile_id: int, row: PSNLibraryItem) -> tuple[IGDBGame | None, str]:
-    """Search IGDB on the row's PlayStation platforms (names and alternative names), then without the
-    platform filter; try the title without an edition suffix too. Only a single exact hit counts."""
-    for variant in title_variants(row.source_title):
-        wanted = normalized_title(variant)
-        if not wanted:
-            continue
-        results = search_games(
-            db, profile_id, variant, limit=10, platforms=_igdb_platforms(row), with_alternative_names=True
-        )
-        hits = {int(r["id"]) for r in results if r.get("id") and wanted in _names(r)}
-        if len(hits) == 1:
-            return add_game_by_id(db, profile_id, next(iter(hits))), "platform_search"
-        game = match_exact_title(db, profile_id, variant)
-        if game:
-            return game, "exact_title"
-    return None, ""
-
-
-def suggestions(db: Session, profile_id: int, row: PSNLibraryItem, limit: int = 6) -> list[dict[str, Any]]:
-    """IGDB candidates for manual matching, exact name matches first. Not saved to the catalog."""
-    variant = title_variants(row.source_title)[0]
-    results = search_games(
-        db, profile_id, variant, limit=12, platforms=_igdb_platforms(row), with_alternative_names=True
-    )
-    if not results:
-        results = search_games(db, profile_id, variant, limit=12, with_alternative_names=True)
-    wanted = normalized_title(variant)
-    results = sorted(results, key=lambda r: wanted not in _names(r))
-    out: list[dict[str, Any]] = []
-    seen: set[int] = set()
-    for record in results:
-        if not record.get("id") or not record.get("name") or int(record["id"]) in seen:
-            continue
-        seen.add(int(record["id"]))
-        cover = record.get("cover") if isinstance(record.get("cover"), dict) else {}
-        url = cover.get("url")
-        released = record.get("first_release_date")
-        out.append(
-            {
-                "igdb_id": int(record["id"]),
-                "name": str(record["name"]),
-                "slug": record.get("slug"),
-                "cover_url": https_url(url),
-                "aggregated_rating": record.get("aggregated_rating"),
-                "release_date": released_at.date().isoformat() if (released_at := from_timestamp(released)) else None,
-            }
-        )
-        if len(out) == limit:
-            break
-    return out
-
-
-def _attach_game(db: Session, profile_id: int, row: PSNLibraryItem, game: IGDBGame, match_method: str) -> None:
-    row.igdb_id = game.igdb_id
-    row.match_method = match_method
-    row.app_type = "dlc" if is_dlc(game) else "game"
-    # A new card goes to Completed when the trophies say so, otherwise Owned. Existing cards stay put.
-    finished = is_perfect(row.platinum, row.trophy_progress)
-    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned", promote_wishlist=True)
-    link_dlc_parent(db, game)
+def _default_column(row: PSNLibraryItem) -> str:
+    """A new card goes to Completed when the trophies say so, otherwise Owned. Existing cards stay put."""
+    return "completed" if is_perfect(row.platinum, row.trophy_progress) else "owned"
 
 
 def is_perfect(platinum: bool | None, trophy_progress: int | None) -> bool:
@@ -1040,7 +941,9 @@ def _match_rows(
         if len(ids) != 1:
             continue
         try:
-            _attach_game(db, profile_id, row, add_game_by_id(db, profile_id, next(iter(ids))), "store_id")
+            game = add_game_by_id(db, profile_id, next(iter(ids)))
+            link_item(db, row, game, "store_id")
+            ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
             counts["matched_by_store_id"] += 1
             db.commit()
         except IGDBError:
@@ -1051,12 +954,13 @@ def _match_rows(
         if row.igdb_id is not None:
             continue
         try:
-            game, method = match_by_title(db, profile_id, row)
+            game, method = match_by_title(db, profile_id, row.source_title, igdb_platforms(row))
         except IGDBError:
             counts["igdb_lookup_errors"] += 1
             continue
         if game:
-            _attach_game(db, profile_id, row, game, method)
+            link_item(db, row, game, method)
+            ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
             counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
             db.commit()
 

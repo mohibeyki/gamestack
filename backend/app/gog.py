@@ -21,7 +21,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .board import ensure_card, is_dlc, link_dlc_parent
+from .board import ensure_card, link_item
 from .config import get_settings
 from .igdb import (
     EXTERNAL_GOG,
@@ -30,10 +30,9 @@ from .igdb import (
     external_game_map,
 )
 from .integrations import GOG_CLIENT_ID, credentials_for, gog_redirect_uri, gog_status, save_credentials
-from .models import GOGLibraryItem, IGDBGame, utcnow
-from .psn import title_variants
+from .matching import match_by_title
+from .models import GOGLibraryItem, utcnow
 from .runs import count_rows, remove_absent, run_job, unmatched_games
-from .steam import match_exact_title
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -295,24 +294,6 @@ def _store_rows(db: Session, profile_id: int, products: list[dict[str, Any]]) ->
 # matching
 
 
-def match_by_title(db: Session, profile_id: int, title: str) -> IGDBGame | None:
-    """A single exact IGDB hit for the title, then for the title without an edition suffix."""
-    for variant in title_variants(title):
-        game = match_exact_title(db, profile_id, variant)
-        if game:
-            return game
-    return None
-
-
-def _attach_game(db: Session, profile_id: int, row: GOGLibraryItem, game: IGDBGame, match_method: str) -> None:
-    row.igdb_id = game.igdb_id
-    row.match_method = match_method
-    row.app_type = "dlc" if is_dlc(game) else "game"
-    # Owned games land in Owned; an existing card keeps the user's placement.
-    ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
-    link_dlc_parent(db, game)
-
-
 def _match_rows(
     db: Session,
     profile_id: int,
@@ -334,7 +315,9 @@ def _match_rows(
         if igdb_id is None:
             continue
         try:
-            _attach_game(db, profile_id, row, add_game_by_id(db, profile_id, igdb_id), "gog_id")
+            game = add_game_by_id(db, profile_id, igdb_id)
+            link_item(db, row, game, "gog_id")
+            ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
             counts["matched_by_gog_id"] += 1
             db.commit()
         except IGDBError:
@@ -345,12 +328,13 @@ def _match_rows(
         if row.igdb_id is not None:
             continue
         try:
-            game = match_by_title(db, profile_id, row.source_title)
+            game, _method = match_by_title(db, profile_id, row.source_title)
         except IGDBError:
             counts["igdb_lookup_errors"] += 1
             continue
         if game:
-            _attach_game(db, profile_id, row, game, "exact_title")
+            link_item(db, row, game, "exact_title")
+            ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
             counts["matched_by_title"] += 1
             db.commit()
 

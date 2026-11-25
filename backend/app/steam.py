@@ -13,20 +13,18 @@ from sqlalchemy.orm import Session
 
 from . import activity
 from .achievements import aware, delete_item, replace_achievements
-from .board import column_by_name, ensure_card, is_dlc, link_dlc_parent
+from .board import column_by_name, ensure_card, is_dlc, link_item
 from .config import get_settings
 from .igdb import (
     EXTERNAL_STEAM,
     IGDBError,
-    add_game_by_id,
     external_game_map,
     get_games_by_ids,
-    normalized_title,
     refresh_time_to_beat,
-    search_games,
     upsert_igdb_games,
 )
 from .integrations import credentials_for
+from .matching import match_exact_title
 from .models import (
     Achievement,
     BoardCard,
@@ -632,28 +630,10 @@ def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]])
     return current
 
 
-def match_exact_title(db: Session, profile_id: int, title: str) -> IGDBGame | None:
-    """The single IGDB game whose normalized name equals the title's, or None when there are none or several."""
-    if not title:
-        return None
-    results = search_games(db, profile_id, title, limit=10)
-    wanted = normalized_title(title)
-    exact = [item for item in results if item.get("id") and normalized_title(str(item.get("name", ""))) == wanted]
-    unique = {int(item["id"]): item for item in exact}
-    if len(unique) != 1:
-        return None
-    return add_game_by_id(db, profile_id, next(iter(unique)))
-
-
-def _attach_game(db: Session, profile_id: int, row: SteamLibraryItem, game: IGDBGame, match_method: str) -> None:
-    row.igdb_id = game.igdb_id
-    row.match_method = match_method
-    row.app_type = "dlc" if is_dlc(game) else "game"
-    # Steam-owned games land in Owned, or in Completed with every achievement earned. An existing card
-    # keeps the user's placement.
+def _default_column(row: SteamLibraryItem) -> str:
+    """A new card of a Steam-owned game goes to Owned, or to Completed with every achievement earned."""
     finished = bool(row.achievements_total) and (row.achievements_earned or 0) >= row.achievements_total
-    ensure_card(db, profile_id, game, default_column="completed" if finished else "owned", promote_wishlist=True)
-    link_dlc_parent(db, game)
+    return "completed" if finished else "owned"
 
 
 def run_sync(db: Session, run_id: int) -> None:
@@ -726,7 +706,8 @@ def _sync(
         row = existing_rows.get(app_id)
         game = models_by_id.get(igdb_id)
         if row and game:
-            _attach_game(db, profile_id, row, game, "steam_app_id")
+            link_item(db, row, game, "steam_app_id")
+            ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
             counts["matched_by_app_id"] += 1
     db.commit()
 
@@ -743,7 +724,8 @@ def _sync(
             counts["igdb_lookup_errors"] += 1
             continue
         if game:
-            _attach_game(db, profile_id, row, game, "exact_title")
+            link_item(db, row, game, "exact_title")
+            ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
             counts["matched_by_title"] += 1
         else:
             counts["unmatched"] += 1
