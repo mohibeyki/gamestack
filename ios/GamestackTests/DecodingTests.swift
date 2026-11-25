@@ -75,6 +75,55 @@ struct DecodingTests {
         #expect(running.isActive)
     }
 
+    @Test func achievementLists() throws {
+        let steam = try #require(try decode(GameAchievements.self, "achievements_steam").stores.first)
+        #expect(steam.summary.byType == nil)
+        #expect(steam.achievements[0].trophyType == nil)
+        #expect(steam.achievements[0].iconLockedUrl?.hasSuffix("_gray.jpg") == true)
+        let hidden = try #require(steam.achievements.first { $0.hidden && !$0.earned })
+        #expect(hidden.iconUrl == nil && hidden.iconLockedUrl == nil)
+        let psn = try #require(try decode(GameAchievements.self, "achievements_psn").stores.first)
+        #expect(psn.summary.byType?["platinum"]?.earned == 1)
+        #expect(psn.summary.byType?["gold"]?.total == 2)
+        #expect(psn.achievements[0].trophyType == .platinum)
+        #expect(psn.achievements[0].iconLockedUrl == nil)
+    }
+
+    /// The server repeats ids across games and stores; the composite ids keep SwiftUI's ForEach rows unique.
+    @Test func identities() throws {
+        func unlock(_ extra: String) throws -> Unlock {
+            let json = #"{"igdb_id":1,"game_name":"G","store":"psn","id":"5","name":"N"\#(extra)}"#
+            return try APIClient.decode(Unlock.self, from: Data(json.utf8))
+        }
+        #expect(try unlock(#","game_key":"NPWR1_00""#).id != unlock(#","game_key":"NPWR2_00""#).id)
+        let json = #"""
+        {"year":2026,"years":[2026],"empty":false,"finished":{"count":0,"games":[]},
+         "perfect":{"count":2,"platinums":1,"games":[
+           {"igdb_id":1,"title":"A","cover_url":null,"store":"psn","kind":"platinum","earned_at":"2026-01-09T12:00:00+00:00"},
+           {"igdb_id":1,"title":"A","cover_url":null,"store":"steam","kind":"complete","earned_at":"2026-01-09T12:00:00+00:00"}]},
+         "achievements":{"unlocked":3,"rarest":null},
+         "playtime":{"available":false,"partial":false,"total_minutes":null,"top_games":[]},
+         "added":{"count":0,"games":[]},"genres":[],"by_month":[]}
+        """#
+        let review = try APIClient.decode(YearReview.self, from: Data(json.utf8))
+        #expect(Set(review.perfect.games.map(\.id)).count == 2) // platinum on one store, 100% on another
+    }
+
+    @Test func wishlistLine() throws {
+        let run = try #require(try decode(SyncRunList.self, "sync_runs_wishlist").runs.first)
+        #expect(run.wishlistLine == "12 wishlisted on Steam, 7 added · 2 not matched to IGDB")
+        #expect(run.counters.map(\.key) == ["matched", "unmatched"]) // wishlist keys have their own line
+        #expect(try #require(try decode(SyncRunList.self, "sync_runs").runs.last).wishlistLine == nil)
+        func syncRun(_ summary: String, status: String = "completed", platform: String = "steam") throws -> SyncRun {
+            try APIClient.decode(SyncRun.self, from: Data(#"{"id":1,"platform":"\#(platform)","status":"\#(status)","summary":\#(summary)}"#.utf8))
+        }
+        #expect(try syncRun(#"{"wishlist_items":0,"wishlist_added":0}"#).wishlistLine == "0 wishlisted on Steam, 0 added")
+        #expect(try syncRun(#"{"wishlist_items":3}"#).wishlistLine == "3 wishlisted on Steam, 0 added")
+        #expect(try syncRun(#"{"matched":2}"#).wishlistLine == nil) // the step did not finish
+        #expect(try syncRun(#"{"wishlist_items":3}"#, status: "failed").wishlistLine == nil)
+        #expect(try syncRun(#"{"wishlist_items":3}"#, platform: "gog").wishlistLine == nil)
+    }
+
     @Test func errors() {
         #expect(APIClient.detail(from: Data(#"{"detail":"Profile not found"}"#.utf8)) == "Profile not found")
         #expect(APIClient.detail(from: Data(#"{"detail":[{"msg":"too short"},{"msg":"bad"}]}"#.utf8)) == "too short bad")

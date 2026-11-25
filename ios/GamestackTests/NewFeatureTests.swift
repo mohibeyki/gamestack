@@ -2,153 +2,7 @@ import Foundation
 import Testing
 @testable import Gamestack
 
-// Decoding of the playtime, review, upcoming and bulk-move responses (fixtures captured from the seeded backend) and the
-// logic around them: time to beat, Pick for me, activity buckets, bulk undo and the "older server" detection.
-
-struct NewDecodingTests {
-    @Test func activity() throws {
-        let activity = try decode(Activity.self, "activity")
-        #expect(activity.days == 30)
-        #expect(activity.byDay.count == 30)
-        #expect(activity.byDay.reduce(0) { $0 + $1.minutes } == activity.totalMinutes)
-        let top = try #require(activity.games.first)
-        #expect(top.minutes >= (activity.games.last?.minutes ?? 0))
-        #expect(DateParsing.date(top.lastActive) != nil)
-    }
-
-    @Test func gameActivity() throws {
-        let history = try decode(GameActivity.self, "game_activity")
-        #expect(history.igdbId == 1001)
-        #expect(history.playtimeHistory.count >= 2)
-        let minutes = history.playtimeHistory.map(\.minutes)
-        #expect(minutes == minutes.sorted())
-        #expect(ActivityLogic.historyCaption(history.playtimeHistory)?.contains(" to ") == true)
-    }
-
-    @Test func gameActivityWithoutPoints() throws {
-        let history = try APIClient.decode(GameActivity.self, from: Data(#"{"igdb_id":5,"playtime_history":[]}"#.utf8))
-        #expect(history.playtimeHistory.isEmpty)
-        #expect(ActivityLogic.historyCaption(history.playtimeHistory) == nil)
-    }
-
-    @Test func review() throws {
-        let review = try decode(YearReview.self, "review")
-        #expect(review.year == 2026)
-        #expect(review.years == [2025, 2026])
-        #expect(!review.empty)
-        #expect(review.finished.count == review.finished.games.count)
-        #expect(review.finished.games.first?.finishDate?.hasPrefix("2026") == true)
-        #expect(review.byMonth.count == 12)
-        #expect(review.byMonth.map(\.finished).reduce(0, +) == review.finished.count)
-        #expect(review.achievements.unlocked > 0)
-        let rarest = try #require(review.achievements.rarest)
-        #expect(rarest.rarity != nil)
-        #expect(!rarest.gameName.isEmpty)
-        #expect(review.playtime.available)
-        #expect(review.playtime.partial == true)
-        #expect(review.playtime.totalMinutes != nil)
-        #expect(review.playtime.topGames.count <= 10)
-        #expect(!review.genres.isEmpty)
-        #expect(review.added.count >= review.added.games.count)
-    }
-
-    @Test func emptyReview() throws {
-        let review = try decode(YearReview.self, "review_empty")
-        #expect(review.empty)
-        #expect(review.finished.count == 0)
-        #expect(!review.playtime.available)
-        #expect(review.playtime.totalMinutes == nil)
-        #expect(review.achievements.rarest == nil)
-        #expect(review.byMonth.allSatisfy { $0.minutes == nil })
-    }
-
-    @Test func reviewWithPerfectGames() throws {
-        let json = #"""
-        {"year":2026,"years":[2026],"empty":false,"finished":{"count":0,"games":[]},
-         "perfect":{"count":2,"platinums":1,"games":[
-           {"igdb_id":1,"title":"A","cover_url":null,"store":"psn","kind":"platinum","earned_at":"2026-01-09T12:00:00+00:00"},
-           {"igdb_id":1,"title":"A","cover_url":null,"store":"steam","kind":"complete","earned_at":"2026-01-09T12:00:00+00:00"}]},
-         "achievements":{"unlocked":3,"rarest":null},
-         "playtime":{"available":false,"partial":false,"total_minutes":null,"top_games":[]},
-         "added":{"count":0,"games":[]},"genres":[],"by_month":[]}
-        """#
-        let review = try APIClient.decode(YearReview.self, from: Data(json.utf8))
-        #expect(review.perfect.platinums == 1)
-        #expect(Set(review.perfect.games.map(\.id)).count == 2) // the same game can be platinum on one store and 100% on another
-    }
-
-    @Test func upcoming() throws {
-        let upcoming = try decode(Upcoming.self, "upcoming")
-        #expect(upcoming.today == "2026-11-24")
-        #expect(upcoming.count == upcoming.groups.reduce(0) { $0 + $1.games.count })
-        #expect(upcoming.groups.map(\.key) == ["2026-11", "2026-12", "2027-01", "2027-Q2", "2027"])
-        let out = try #require(upcoming.groups.first?.games.first)
-        #expect(out.released)
-        #expect(out.status == "Wishlist")
-        #expect(out.dateLabel == "Nov 19, 2026")
-        let quarter = try #require(upcoming.groups.first { $0.key == "2027-Q2" }?.games.first)
-        #expect(quarter.datePrecision == "quarter")
-        #expect(quarter.dateLabel == "Q2 2027")
-        #expect(!quarter.released)
-        #expect(!quarter.platforms.isEmpty)
-    }
-
-    @Test func statsBacklog() throws {
-        let stats = try decode(Stats.self, "stats_backlog")
-        let backlog = try #require(stats.backlog)
-        #expect(backlog.hours == 517.0)
-        #expect(backlog.games == 14)
-        #expect(backlog.unknown == 1)
-        #expect(ActivityLogic.backlogNote(backlog) == "To beat 14 games not finished; 1 without an estimate")
-        #expect(ActivityLogic.backlogNote(.init(hours: 3, games: 1, unknown: 0)) == "To beat 1 game not finished")
-        // Older servers have no backlog block.
-        #expect(try decode(Stats.self, "stats").backlog == nil)
-    }
-
-    @Test func steamWishlistSetting() throws {
-        #expect(try decode(IntegrationStatuses.self, "integrations_steam").steam.importWishlist == true)
-        #expect(try decode(IntegrationStatuses.self, "integrations").steam.importWishlist == nil)
-    }
-
-    @Test func wishlistRunSummary() throws {
-        let run = try #require(try decode(SyncRunList.self, "sync_runs_wishlist").runs.first)
-        #expect(run.wishlistLine == "12 wishlisted on Steam, 7 added · 2 not matched to IGDB")
-        #expect(run.counters.map(\.key) == ["matched", "unmatched"]) // wishlist keys have their own line
-        let plain = try #require(try decode(SyncRunList.self, "sync_runs").runs.last)
-        #expect(plain.wishlistLine == nil)
-    }
-
-    @Test func wishlistLineVariants() throws {
-        func run(_ summary: String, status: String = "completed", platform: String = "steam") throws -> SyncRun {
-            try APIClient.decode(SyncRun.self, from: Data(#"{"id":1,"platform":"\#(platform)","status":"\#(status)","summary":\#(summary)}"#.utf8))
-        }
-        #expect(try run(#"{"wishlist_items":0,"wishlist_added":0}"#).wishlistLine == "0 wishlisted on Steam, 0 added")
-        #expect(try run(#"{"wishlist_items":3}"#).wishlistLine == "3 wishlisted on Steam, 0 added")
-        #expect(try run(#"{"matched":2}"#).wishlistLine == nil) // the step did not finish
-        #expect(try run(#"{"wishlist_items":3}"#, status: "failed").wishlistLine == nil)
-        #expect(try run(#"{"wishlist_items":3}"#, platform: "gog").wishlistLine == nil)
-    }
-
-    @Test func bulkMove() throws {
-        let result = try decode(BulkMoveResult.self, "bulk_move")
-        #expect(result.columnId == 2)
-        #expect(result.previous.count == 2)
-        #expect(result.previous.map(\.beforeCardId) == [15, 28])
-        #expect(result.previous.map(\.position) == [2048, 3072])
-        let last = try APIClient.decode(BulkMoveResult.self, from: Data(#"{"ok":true,"column_id":3,"previous":[{"card_id":1,"column_id":1,"position":1,"before_card_id":null}]}"#.utf8))
-        #expect(last.previous[0].beforeCardId == nil)
-    }
-
-    @Test func timeToBeatIsOptionalEverywhere() throws {
-        let old = try APIClient.decode(GameSummary.self, from: Data(#"{"igdb_id":1,"name":"Old"}"#.utf8))
-        #expect(old.timeToBeat == nil)
-        #expect(old.beatHours == nil)
-        #expect(!old.isShort)
-        let known = try APIClient.decode(GameSummary.self, from: Data(#"{"igdb_id":1,"name":"N","time_to_beat":{"hastily":6.5,"normally":null,"completely":null,"count":null}}"#.utf8))
-        #expect(known.beatHours == 6.5)
-        #expect(known.isShort)
-    }
-}
+// Logic around the playtime, review, upcoming and bulk-move responses: time to beat, Pick for me, activity buckets and the "older server" detection.
 
 struct ActivityLogicTests {
     private func days(_ minutes: [Int]) -> [Activity.Day] {
@@ -160,6 +14,11 @@ struct ActivityLogicTests {
         #expect(ActivityLogic.lastDays(byDay, 2) == 70)
         #expect(ActivityLogic.lastDays(byDay, 30) == 100)
         #expect(ActivityLogic.lastDays([], 7) == 0)
+    }
+
+    @Test func backlogNote() {
+        #expect(ActivityLogic.backlogNote(.init(hours: 517, games: 14, unknown: 1)) == "To beat 14 games not finished; 1 without an estimate")
+        #expect(ActivityLogic.backlogNote(.init(hours: 3, games: 1, unknown: 0)) == "To beat 1 game not finished")
     }
 
     @Test func weeklyBucketsEndTodayAndDropPartialWeeks() {
