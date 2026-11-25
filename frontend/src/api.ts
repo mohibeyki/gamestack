@@ -59,6 +59,11 @@ export type Stats = {
   achievements: AchievementStats;
   top_played: { igdb_id: number; name: string; cover_url: string | null; minutes: number }[];
 };
+export type ActivityGame = { igdb_id: number; title: string; cover_url: string | null; minutes: number; last_active: string };
+// Playtime gained per UTC day (oldest first, every day of the window) and per game, derived from sync snapshots.
+export type Activity = { days: number; from: string; to: string; total_minutes: number; by_day: { date: string; minutes: number }[]; games: ActivityGame[] };
+export type PlaytimePoint = { date: string; minutes: number };
+export type GameActivity = { igdb_id: number; playtime_history: PlaytimePoint[] };
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
@@ -154,6 +159,8 @@ export const api = {
   renameProfile: (id: number, name: string) => request<Profile>(`/api/v1/profiles/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
   deleteProfile: (id: number) => request<void>(`/api/v1/profiles/${id}`, { method: 'DELETE' }),
   stats: () => request<Stats>('/api/v1/stats'),
+  activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
+  gameActivity: (id: number) => request<GameActivity>(`/api/v1/games/${id}/activity`),
   board: () => request<Board>('/api/v1/board'),
   createColumn: (name: string) => request<{ id: number; name: string; position: number }>('/api/v1/columns', { method: 'POST', body: JSON.stringify({ name }) }),
   renameColumn: (id: number, name: string) => request(`/api/v1/columns/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),

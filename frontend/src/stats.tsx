@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2, LoaderCircle } from 'lucide-react';
-import { api, Stats } from './api';
+import { Activity, api, Stats } from './api';
+import { ActivitySections, CHART_WEEKS } from './activity';
 import { RarestList } from './achievements';
 import './stats.css';
 
@@ -32,7 +33,7 @@ function BarRows({ rows, label }: { rows: { key: string; label: string; value: n
   </ul>;
 }
 
-export function StatsView({ stats }: { stats: Stats }) {
+export function StatsView({ stats, activity }: { stats: Stats; activity?: { long: Activity; recent: Activity } | null }) {
   const { playtime, ratings } = stats;
   const stores = [
     { key: 'steam', label: 'Steam', value: playtime.steam_minutes, text: formatPlaytime(playtime.steam_minutes) },
@@ -78,6 +79,7 @@ export function StatsView({ stats }: { stats: Stats }) {
           : <p className="stats-empty">Add a finish date to a game to see your years.</p>}
       </section>
     </div>
+    {activity && <ActivitySections long={activity.long} recent={activity.recent} />}
     <section className="stats-panel" aria-label="Achievements"><h2>Achievements</h2>
       {stats.achievements.total > 0
         ? <>
@@ -111,12 +113,15 @@ export function StatsView({ stats }: { stats: Stats }) {
 
 export default function StatsPage() {
   const [stats, setStats] = useState<Stats | null>(null);
+  const [activity, setActivity] = useState<{ long: Activity; recent: Activity } | null>(null);
   const [error, setError] = useState('');
+  // Activity is optional: if it cannot be loaded the rest of the page still works.
+  useEffect(() => { Promise.all([api.activity(CHART_WEEKS * 7), api.activity(30)]).then(([long, recent]) => setActivity({ long, recent })).catch(() => setActivity(null)); }, []);
   useEffect(() => { api.stats().then(setStats).catch(e => setError(e instanceof Error ? e.message : 'Could not load stats')); }, []);
   if (error) return <main className="page"><div className="notice notice-error">{error}</div></main>;
   if (!stats) return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
   return <main className="page stats-page">
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Stats</h1><p className="subheading">{stats.game_count === 0 ? 'Add or sync some games and your numbers will show up here.' : 'A look at your library from what is already stored locally.'}</p></div></div>
-    <StatsView stats={stats} />
+    <StatsView stats={stats} activity={activity} />
   </main>;
 }

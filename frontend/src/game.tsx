@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Gamepad2, Plus, Search, Star, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, Column, GameSummary, SteamSource } from './api';
+import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
 
 // Closes the topmost dialog on Escape.
@@ -110,6 +111,7 @@ export function GameDetail({ card, status, onClose, onSaved }: { card: Card; sta
       <label className="field-label">Notes<textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Your notes…" /></label>
     </div>
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>{card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
+    <PlaytimeHistory igdbId={card.igdb_id} />
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="detail-footer">
