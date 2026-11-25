@@ -52,12 +52,133 @@ class Probe:
         print(f"  OK    {name}{': ' + detail if detail else ''}")
         return result
 
+    def note(self, level: str, message: str, where: str = "") -> None:
+        """A checklist line: OK, INFO, WARN or FAIL (FAIL counts as a failed step)."""
+        if level == "FAIL":
+            self.failures += 1
+        print(f"  {level:<5} {message}" + (f"  [{where}]" if where else ""))
+
     def keep(self, name: str, data: Any) -> None:
         if self.save is None or data is None:
             return
         self.save.mkdir(parents=True, exist_ok=True)
         sample = data[:20] if isinstance(data, list) else data
         (self.save / f"{name}.json").write_text(json.dumps(_scrub(sample), indent=2, default=str))
+
+
+def pick_trophy_lists(trophies: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """One PS5-only, one PS4-only and one cross-gen (PS4,PS5) list, whichever the account has."""
+    chosen: dict[str, dict[str, Any]] = {}
+    for title in trophies:
+        platforms = {p.strip().upper() for p in str(title.get("trophyTitlePlatform") or "").split(",") if p.strip()}
+        kind = "cross-gen PS4+PS5" if {"PS4", "PS5"} <= platforms else "PS5" if platforms == {"PS5"} else (
+            "PS4" if platforms == {"PS4"} else None
+        )  # fmt: skip
+        if kind and kind not in chosen and title.get("npCommunicationId"):
+            chosen[kind] = title
+    order = ["PS5", "PS4", "cross-gen PS4+PS5"]
+    return [(kind, chosen[kind]) for kind in order if kind in chosen]
+
+
+def _probe_get(token: str, url: str, params: dict[str, Any]) -> tuple[int | None, Any]:
+    """One request without retries: (status, parsed body or None)."""
+    try:
+        response = psn._request("GET", url, params=params, headers={"Authorization": f"Bearer {token}"})
+    except psn.PSNError:
+        return None, None
+    try:
+        return response.status_code, response.json()
+    except ValueError:
+        return response.status_code, None
+
+
+def check_trophy_details(probe: "Probe", token: str, trophies: list[dict[str, Any]]) -> None:
+    """The trophy detail endpoints (psn.fetch_trophy_list): the app's service name first, then the other."""
+    where = "psn.fetch_trophy_list / trophy_service"
+    lists = pick_trophy_lists(trophies)
+    if not lists:
+        probe.note("WARN", "trophy details: no PS4/PS5 trophy list on the account to check", where)
+        return
+    base = f"{psn.get_settings().psn_api_url}/api/trophy/v1"
+    for kind, title in lists:
+        np_id = str(title["npCommunicationId"])
+        path = f"npCommunicationIds/{psn.quote(np_id, safe='')}/trophyGroups/all/trophies"
+        ours = psn.trophy_service(title.get("trophyTitlePlatform"))
+        label = f"{kind} list ({title.get('trophyTitlePlatform')}), app uses npServiceName={ours}"
+        worked = None
+        for service in (ours, "trophy2" if ours == "trophy" else "trophy"):
+            status, defined = _probe_get(token, f"{base}/{path}", {"npServiceName": service})
+            if status == 200 and isinstance(defined, dict) and isinstance(defined.get("trophies"), list):
+                worked = service
+                break
+            print(f"        {label}: npServiceName={service} -> HTTP {status}")
+        if worked is None:
+            probe.note("FAIL", f"trophy details, {label}: neither service name works", where)
+            continue
+        if worked == ours:
+            probe.note("OK", f"trophy details, {label}: works", where)
+        else:
+            probe.note(
+                "FAIL",
+                f"trophy details, {label}: only npServiceName={worked} works; trophy_service is wrong for this kind",
+                where,
+            )
+        listed = defined["trophies"]
+        _, mine = _probe_get(token, f"{base}/users/me/{path}", {"npServiceName": worked})
+        earned = (mine.get("trophies") if isinstance(mine, dict) else None) or []
+        fields = sorted({k for t in listed if isinstance(t, dict) for k in t})
+        expected = (
+            sum((title.get("definedTrophies") or {}).values())
+            if isinstance(title.get("definedTrophies"), dict)
+            else None
+        )
+        total = defined.get("totalItemCount")
+        detail = (
+            f"{len(listed)} trophies, totalItemCount {total}, "
+            f"nextOffset {defined.get('nextOffset')}, title says {expected}"
+        )
+        paged = (total is not None and total != len(listed)) or (expected is not None and expected != len(listed))
+        probe.note(
+            "WARN" if paged else "OK",
+            f"trophy list size, {kind}: "
+            f"{'paging params may be needed' if paged else 'one response holds the whole list'}"
+            f" ({detail})",
+            where,
+        )
+        if not listed:
+            probe.note("WARN", f"trophy details, {kind}: the list came back empty; field checks skipped", where)
+            continue
+        missing = {"trophyId", "trophyType", "trophyName", "trophyDetail", "trophyIconUrl", "trophyHidden"} - set(
+            fields
+        )
+        probe.note(
+            "FAIL" if missing else "OK",
+            f"definition fields, {kind}: {('missing ' + ', '.join(sorted(missing))) if missing else ', '.join(fields)}",
+            where,
+        )
+        hidden = [t for t in listed if isinstance(t, dict) and t.get("trophyHidden")]
+        if hidden:
+            lacking = sorted(
+                {f for t in hidden for f in ("trophyName", "trophyDetail", "trophyIconUrl") if not t.get(f)}
+            )
+            probe.note(
+                "WARN" if lacking else "OK",
+                f"hidden trophies, {kind}: {len(hidden)} hidden"
+                f"; {('empty: ' + ', '.join(lacking)) if lacking else 'name, detail and icon all present'}",
+                where,
+            )
+        else:
+            probe.note("INFO", f"hidden trophies, {kind}: none in this list (hidden field presence untested)", where)
+        in_defined = sum(1 for t in listed if isinstance(t, dict) and "trophyEarnedRate" in t)
+        in_mine = sum(1 for t in earned if isinstance(t, dict) and "trophyEarnedRate" in t)
+        place = "definitions" if in_defined else "user response" if in_mine else "neither"
+        probe.note(
+            "OK" if place != "neither" else "WARN",
+            f"trophyEarnedRate, {kind}: in {place}"
+            f" ({in_defined}/{len(listed)} definitions, {in_mine}/{len(earned)} user rows)",
+            "psn._rate",
+        )
+        probe.keep(f"trophies_{kind.split()[0].lower()}", listed)
 
 
 def _trace_requests() -> None:
@@ -120,6 +241,8 @@ def main(argv: list[str] | None = None) -> int:
         lambda: psn.fetch_trophy_links(token, title_ids),
         lambda r: f"{sum(1 for v in r.values() if v)} of {len(r)} sampled titles have trophies",
     )
+    if trophies:
+        check_trophy_details(probe, token, trophies)
     for name, data in (("played", played), ("purchased", purchased), ("trophies", trophies), ("links", links)):
         probe.keep(name, data)
 
