@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 struct GameDetailView: View {
@@ -18,6 +19,7 @@ struct GameDetailView: View {
     @State private var showSaved = false
     @State private var adding = false
     @State private var dlcNotice: String?
+    @State private var confirmingRemove = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -61,6 +63,7 @@ struct GameDetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header(detail)
                 if !detail.stores.isEmpty { storesSection(detail.stores) }
+                PlaytimeHistorySection(igdbId: igdbId)
                 if let cardId { cardSection(cardId) } else { notInLibrary }
                 AchievementsSection(igdbId: igdbId)
                 if !detail.dlc.isEmpty { dlcSection(detail.dlc) }
@@ -185,6 +188,12 @@ struct GameDetailView: View {
                 .animation(.default, value: showSaved)
                 .animation(.default, value: savingNotes)
             }
+            Button("Remove from library", systemImage: "trash", role: .destructive) { confirmingRemove = true }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("remove-from-library")
+                .confirmationDialog("Remove \(detail?.game.name ?? "this game") from your library?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+                    Button("Remove from library", role: .destructive) { Task { await removeFromLibrary(cardId) } }
+                } message: { Text("Its notes, rating and finish date are deleted, and syncs will not add it back.") }
         }
     }
 
@@ -262,6 +271,11 @@ struct GameDetailView: View {
         }
     }
 
+    private func removeFromLibrary(_ cardId: Int) async {
+        notes = savedNotes // nothing left to save for a card that is going away
+        if await library.remove(cardIds: [cardId]) { await load() }
+    }
+
     /// Saves what is typed, one request at a time; text typed during a save goes out right after it.
     private func saveNotes() async {
         guard let cardId, !savingNotes else { return }
@@ -321,6 +335,51 @@ private struct StoreRow: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack { Text(label).font(.footnote); Spacer(); Text(text).font(.footnote.monospacedDigit()) }
             ProgressView(value: Double(percent ?? 0), total: 100)
+        }
+    }
+}
+
+
+/// Cumulative playtime over the syncs, as a line; only drawn from two points on (docs/API.md).
+struct PlaytimeHistorySection: View {
+    let igdbId: Int
+    @Environment(AppModel.self) private var app
+    @State private var points: [GameActivity.Point] = []
+
+    private struct Sample: Identifiable { let date: Date; let hours: Double; var id: Date { date } }
+    private var samples: [Sample] {
+        points.compactMap { point in DateParsing.date(point.date).map { Sample(date: $0, hours: Double(point.minutes) / 60) } }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if points.count >= 2 {
+                Text("Playtime history").font(.headline)
+                let samples = self.samples
+                Chart(samples) { sample in
+                    AreaMark(x: .value("Date", sample.date), y: .value("Hours", sample.hours))
+                        .foregroundStyle(.tint.opacity(0.15))
+                    LineMark(x: .value("Date", sample.date), y: .value("Hours", sample.hours))
+                        .foregroundStyle(.tint)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                    if sample.id == samples.last?.id {
+                        PointMark(x: .value("Date", sample.date), y: .value("Hours", sample.hours)).foregroundStyle(.tint)
+                    }
+                }
+                .chartYAxis { AxisMarks(position: .leading) { AxisGridLine(); AxisValueLabel() } }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 110)
+                .accessibilityLabel("Playtime history")
+                .accessibilityValue(ActivityLogic.historyCaption(points) ?? "")
+                if let caption = ActivityLogic.historyCaption(points) {
+                    Text(caption).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityIdentifier("playtime-history")
+        .task(id: igdbId) {
+            guard let api = app.api else { return }
+            points = (try? await api.gameActivity(igdbId: igdbId))?.playtimeHistory ?? []
         }
     }
 }

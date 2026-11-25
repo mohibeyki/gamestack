@@ -49,6 +49,10 @@ struct SyncView: View {
             Section {
                 storeRow(.steam, configured: integrations?.steam.configured == true,
                          detail: integrations?.steam.steamIdHint.map { "Steam ID \($0)" })
+                if integrations?.steam.configured == true, let wishlist = integrations?.steam.importWishlist {
+                    Toggle("Import Steam wishlist", isOn: Binding(get: { wishlist }, set: { on in Task { await setWishlist(on) } }))
+                        .accessibilityIdentifier("wishlist-toggle")
+                }
                 storeRow(.psn, configured: integrations?.psn.configured == true,
                          detail: integrations?.psn.onlineId.map { "Signed in as \($0)" },
                          warning: ConnectionNotice.psn(integrations?.psn))
@@ -181,6 +185,20 @@ struct SyncView: View {
         }
     }
 
+    /// Shows the new value at once; goes back to the old one when the server refuses.
+    private func setWishlist(_ on: Bool) async {
+        guard let api = app.api, integrations?.steam.importWishlist != nil else { return }
+        let before = integrations?.steam.importWishlist
+        integrations?.steam.importWishlist = on
+        do {
+            try await api.setSteamWishlistImport(on)
+        } catch {
+            app.handle(error)
+            integrations?.steam.importWishlist = before
+            self.error = error.userMessage
+        }
+    }
+
     private func hide(_ item: UnmatchedItem) async {
         guard let api = app.api else { return }
         do {
@@ -211,8 +229,11 @@ private struct RunRow: View {
                 Text(run.counters.map { "\($0.key.replacingOccurrences(of: "_", with: " ")) \($0.value)" }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            if let line = run.wishlistLine {
+                Text(line).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("run-wishlist-\(run.id)")
+            }
             ForEach(Array(run.skippedSources.enumerated()), id: \.offset) { _, skipped in
-                Text("Skipped \(skipped.source): \(skipped.error)").font(.footnote).foregroundStyle(.orange)
+                Text("Skipped \(skipped.source == "wishlist" ? "Steam wishlist" : skipped.source): \(skipped.error)").font(.footnote).foregroundStyle(.orange)
             }
             if let message = run.errorMessage, !message.isEmpty {
                 Text(message).font(.footnote).foregroundStyle(.red)

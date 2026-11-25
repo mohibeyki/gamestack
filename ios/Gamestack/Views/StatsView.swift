@@ -5,6 +5,9 @@ struct StatsView: View {
     @Environment(AppModel.self) private var app
     @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 150
     @State private var stats: Stats?
+    /// 26 weeks for the chart and totals, 30 days for "Most played lately"; nil on a server without playtime history.
+    @State private var longActivity: Activity?
+    @State private var recentActivity: Activity?
     @State private var error: String?
     @State private var unreachable = false
 
@@ -33,8 +36,13 @@ struct StatsView: View {
                     tile("Finished", "\(stats.finishedCount)", "Finished or completed")
                     tile("Platinum / 100%", "\(stats.perfectCount)", "Every trophy or achievement")
                     tile("Average rating", stats.ratings.average.map { String(format: "%.1f / 5", $0) } ?? "—", "\(stats.ratings.rated) rated")
+                    if let backlog = stats.backlog {
+                        tile("Backlog hours", Format.playtime(minutes: Int((backlog.hours * 60).rounded())), ActivityLogic.backlogNote(backlog))
+                    }
                 }
+                reviewLink
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)], spacing: 16) {
+                    if let long = longActivity, let recent = recentActivity { activityPanels(long: long, recent: recent) }
                     panel("Games per status") {
                         Chart(stats.columnCounts) { item in
                             BarMark(x: .value("Games", item.count), y: .value("Status", item.name))
@@ -80,7 +88,9 @@ struct StatsView: View {
                             empty("Add finish dates to your games to see them here.")
                         } else {
                             Chart(stats.finishedByYear) { year in
-                                BarMark(x: .value("Year", String(year.year)), y: .value("Games", year.count))
+                                // A fixed width: with a single year a default bar would fill the whole panel.
+                                BarMark(x: .value("Year", String(year.year)), y: .value("Games", year.count),
+                                        width: stats.finishedByYear.count < 4 ? .fixed(44) : .ratio(0.6))
                                     .annotation(position: .top) { Text("\(year.count)").font(.caption).foregroundStyle(.secondary) }
                             }
                             .frame(height: 160)
@@ -130,6 +140,78 @@ struct StatsView: View {
         .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
     }
 
+    private var reviewLink: some View {
+        NavigationLink {
+            ReviewView()
+        } label: {
+            HStack {
+                Label("Year in review", systemImage: "sparkles")
+                    .font(.headline)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("year-in-review-link")
+    }
+
+    @ViewBuilder private func activityPanels(long: Activity, recent: Activity) -> some View {
+        let weeks = ActivityLogic.weeklyBuckets(long.byDay)
+        panel("Recent activity") {
+            if long.totalMinutes > 0 || recent.totalMinutes > 0 {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 10, alignment: .top)], spacing: 10) {
+                    miniTile("Last 7 days", ActivityLogic.hours(minutes: ActivityLogic.lastDays(long.byDay, 7)))
+                    miniTile("Last 30 days", ActivityLogic.hours(minutes: ActivityLogic.lastDays(long.byDay, 30)))
+                }
+                if !weeks.isEmpty {
+                    Chart(weeks) { week in
+                        BarMark(x: .value("Week", week.start), y: .value("Hours", Double(week.minutes) / 60), width: .ratio(0.7))
+                            .foregroundStyle(.tint)
+                            .accessibilityLabel(ActivityLogic.weekLabel(week))
+                    }
+                    .chartXAxis(.hidden)
+                    .frame(height: 110)
+                    Text("Last \(weeks.count) weeks. Playtime is recorded at each sync, so a day shows what the stores reported that day.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                empty("No activity yet. Gamestack records playtime at every Steam and PlayStation sync, so it shows up after a game gains playtime between two syncs.")
+            }
+        }
+        panel("Most played lately") {
+            if recent.games.isEmpty {
+                empty("Nothing played in the last 30 days.")
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(recent.games.prefix(10)) { game in
+                        NavigationLink(value: game.igdbId) {
+                            HStack(spacing: 10) {
+                                CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.title, cornerRadius: 4).frame(width: 32)
+                                Text(game.title).lineLimit(1)
+                                Spacer()
+                                Text(ActivityLogic.hours(minutes: game.minutes)).foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    private func miniTile(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.footnote).foregroundStyle(.secondary)
+            Text(value).font(.title2.bold()).minimumScaleFactor(0.6).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
     private func tile(_ label: String, _ value: String, _ note: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label).font(.footnote).foregroundStyle(.secondary)
@@ -161,6 +243,10 @@ struct StatsView: View {
         do {
             stats = try await api.stats()
             error = nil
+            // Optional: a server without activity just has no such panels.
+            async let long = api.activity(days: ActivityLogic.chartWeeks * 7)
+            async let recent = api.activity(days: 30)
+            (longActivity, recentActivity) = ((try? await long) ?? longActivity, (try? await recent) ?? recentActivity)
         } catch is CancellationError {
         } catch {
             app.handle(error)
