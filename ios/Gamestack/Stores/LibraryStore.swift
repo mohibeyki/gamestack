@@ -9,8 +9,8 @@ import UIKit
 final class LibraryStore {
     enum Phase: Equatable { case idle, loading, loaded, failed }
 
-    /// How a load was asked for. Only the board is re-read in the background; the rest (integrations, the
-    /// achievements probe) is fetched on the first and manual loads.
+    /// How a load was asked for. Only the board is re-read in the background; the integrations are
+    /// fetched on the first and manual loads.
     enum LoadMode { case manual, background }
 
     private let app: AppModel
@@ -22,8 +22,6 @@ final class LibraryStore {
     /// Why the first load failed (set with `phase == .failed`).
     private(set) var loadError: Error?
     private(set) var integrations: IntegrationStatuses?
-    /// False once the server answers 404 for the achievements endpoints (an older server): the UI hides them.
-    private(set) var achievementsSupported = true
     /// Set while the board on screen could not be refreshed because the server is unreachable.
     private(set) var offlineSince: Date?
     /// When the board on screen was last read from the server (or saved copy).
@@ -44,7 +42,6 @@ final class LibraryStore {
     private var generation = 0
     /// The background load in flight and the generation it claimed; a newer generation makes it stale (its result is dropped), so a caller then starts a fresh one.
     private var backgroundLoad: (generation: Int, task: Task<Void, Never>)?
-    private var probedKey: String?
     private var pollTask: Task<Void, Never>?
 
     // Memoized queries, keyed on what a window shows; dropped whenever the board changes.
@@ -153,7 +150,6 @@ final class LibraryStore {
             if mode != .background {
                 // Integrations only drive a banner; failing to read them must not hide the library.
                 integrations = try? await api.integrations()
-                await probeAchievements(api, key: key)
             }
         } catch is CancellationError {
             return
@@ -169,15 +165,6 @@ final class LibraryStore {
                 actionError = error.userMessage
             }
         }
-    }
-
-    /// Whether the server has the achievements endpoints; asked once per server and profile.
-    private func probeAchievements(_ api: APIClient, key: String) async {
-        guard probedKey != key else { return }
-        do {
-            achievementsSupported = try await api.recentAchievements(limit: 1) != nil
-            probedKey = key
-        } catch {}
     }
 
     /// Starts the one poller (idempotent): while a store is syncing, or the server was unreachable, re-read the
@@ -563,8 +550,6 @@ final class LibraryStore {
         integrations = nil
         offlineSince = nil
         updatedAt = nil
-        probedKey = nil
-        achievementsSupported = true
         dismissToast()
     }
 }

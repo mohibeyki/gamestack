@@ -113,10 +113,8 @@ struct SidebarView: View {
                     .accessibilityIdentifier("sidebar-stats")
                 NavigationLink(value: Destination.upcoming) { Label("Upcoming", systemImage: "calendar") }
                     .accessibilityIdentifier("sidebar-upcoming")
-                if library.achievementsSupported {
-                    NavigationLink(value: Destination.achievements) { Label("Achievements", systemImage: "trophy") }
-                        .accessibilityIdentifier("sidebar-achievements")
-                }
+                NavigationLink(value: Destination.achievements) { Label("Achievements", systemImage: "trophy") }
+                    .accessibilityIdentifier("sidebar-achievements")
                 NavigationLink(value: Destination.sync) {
                     HStack {
                         Label("Sync", systemImage: "arrow.triangle.2.circlepath")
