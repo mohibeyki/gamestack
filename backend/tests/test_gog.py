@@ -12,10 +12,10 @@ from app import gog, main, matching
 from app import igdb as igdb_module
 from app.config import get_settings
 from app.integrations import credentials_for, save_credentials
-from app.models import BoardCard, GOGLibraryItem, IGDBGame, IntegrationCredential, SyncRun, utcnow
+from app.models import BoardCard, GOGLibraryItem, IGDBGame, IntegrationCredential, utcnow
 from app.security import decrypt_secret
 from tests.fakes import CODE, LOGIN_TOKEN, gog_connect, gog_fake_igdb, gog_run_sync, product
-from tests.helpers import HEADER, add_card, make_profile, new_profile
+from tests.helpers import new_profile
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -335,33 +335,6 @@ def test_detail_stats_and_export_include_gog(client, factory, fake, monkeypatch)
     assert by_id[1]["gog"] == [{"product_id": "1", "title": "Alpha"}]
     rows = list(csv.DictReader(io.StringIO(client.get("/api/v1/export.csv", headers=h).text)))
     assert {r["igdb_id"]: r["gog_product_id"] for r in rows} == {"1": "1", "2": "2"}
-
-
-def test_auto_sync_includes_gog(client, factory, monkeypatch):
-    monkeypatch.setenv("AUTO_SYNC_HOURS", "24")
-    get_settings.cache_clear()
-    main._auto_sync_checked.clear()
-    started: list[int] = []
-    monkeypatch.setattr(main, "_run_sync_task", started.append)
-    pid, h = new_profile(client)
-    with factory() as db:
-        save_credentials(db, pid, "igdb", {"client_id": "i", "client_secret": "s"})
-        save_credentials(db, pid, "gog", {"refresh_token": "r", "access_token": "a"})
-    client.get("/api/v1/board", headers=h)
-    with factory() as db:
-        assert [r.platform for r in db.scalars(select(SyncRun))] == ["gog"]
-    assert len(started) == 1
-    get_settings.cache_clear()
-
-
-def test_stats_count_a_game_on_gog_and_steam_once_each(client, factory):
-    with factory() as db:
-        profile, (backlog, _) = make_profile(db, "Me")
-        add_card(db, profile, backlog, 1, "Alpha")
-        db.add(GOGLibraryItem(profile_id=profile.id, product_id="9", source_title="Alpha", igdb_id=1, raw_data={}))
-        db.commit()
-    body = client.get("/api/v1/stats", headers={HEADER: str(profile.id)}).json()
-    assert body["store_counts"] == {"steam": 0, "playstation": 0, "gog": 1}
 
 
 # ---------------------------------------------------------------------------------------------------

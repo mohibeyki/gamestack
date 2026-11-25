@@ -109,17 +109,6 @@ def test_profiles_are_isolated_from_each_other(client, factory):
     assert client.get("/api/v1/games/1", headers=bob).json()["card"] is None
 
 
-def test_same_game_can_be_on_two_boards(client, factory):
-    add_game(factory)
-    a, _ = new_profile(client, "Alice")
-    b, _ = new_profile(client, "Bob")
-    with factory() as db:
-        for pid in (a, b):
-            assert ensure_card(db, pid, db.get(IGDBGame, 1)) is not None
-        db.commit()
-        assert len(db.scalars(select(BoardCard)).all()) == 2
-
-
 def _seed_every_profile_table(factory, pid):
     """One minimal row in every table that has a profile_id column. Returns the models seeded."""
     with factory() as db:

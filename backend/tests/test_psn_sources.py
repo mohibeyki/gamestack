@@ -116,6 +116,15 @@ def test_a_platinum_puts_a_new_card_in_completed_but_never_moves_an_existing_one
         assert db.get(BoardColumn, card.column_id).name == "Completed"
     stores = client.get("/api/v1/games/700", headers=h).json()["stores"]
     assert stores[0]["platinum"] is True and stores[0]["trophy_progress"] == 100
+    with factory() as db:  # the user moves the card; the next sync leaves it where it is
+        owned = db.scalar(select(BoardColumn).where(BoardColumn.profile_id == pid, BoardColumn.name == "Owned"))
+        db.scalar(select(BoardCard).where(BoardCard.profile_id == pid, BoardCard.igdb_id == 700)).column_id = owned.id
+        db.commit()
+    fake.titles[0]["playDuration"] = "PT21H"
+    assert psn_run_sync(client, factory, h)[0] == "completed"
+    with factory() as db:
+        card = db.scalar(select(BoardCard).where(BoardCard.profile_id == pid, BoardCard.igdb_id == 700))
+        assert db.get(BoardColumn, card.column_id).name == "Owned"
 
 
 def test_playstation_store_ids_match_before_titles(client, factory, fake, monkeypatch):

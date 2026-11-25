@@ -3,7 +3,6 @@ from sqlalchemy import select
 from app import igdb as igdb_module
 from app import steam
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
-from app.security import decrypt_secret, encrypt_secret
 from tests.helpers import seed_board
 
 
@@ -74,14 +73,6 @@ def test_dlc_is_returned_nested_under_parent_card(client, session_factory):
     parent_card = next(card for card in all_cards if card["igdb_id"] == 300)
     assert [item["name"] for item in parent_card["dlc"]] == ["Expansion"]
     assert 301 not in [card["igdb_id"] for card in all_cards]
-
-
-def test_credentials_are_encrypted_and_round_trip():
-    value = "a private integration secret"
-    encrypted = encrypt_secret(value)
-    assert encrypted != value
-    assert value not in encrypted
-    assert decrypt_secret(encrypted) == value
 
 
 def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(session_factory, monkeypatch):

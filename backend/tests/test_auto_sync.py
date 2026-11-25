@@ -37,12 +37,14 @@ def client(factory, monkeypatch, started):
     get_settings.cache_clear()
 
 
-def connect(factory, profile_id, *, steam=True, igdb=True):
+def connect(factory, profile_id, *, steam=True, igdb=True, gog=False):
     with factory() as db:
         if igdb:
             save_credentials(db, profile_id, "igdb", {"client_id": "id", "client_secret": "secret"})
         if steam:
             save_credentials(db, profile_id, "steam", {"api_key": "key", "steam_id": "7" * 17})
+        if gog:
+            save_credentials(db, profile_id, "gog", {"refresh_token": "r", "access_token": "a"})
 
 
 def new_profile(client, factory, name="Alice", **kw):
@@ -70,10 +72,11 @@ def runs(factory, pid):
         return db.scalars(select(SyncRun).where(SyncRun.profile_id == pid).order_by(SyncRun.id)).all()
 
 
-def test_opening_the_app_starts_a_first_sync_when_none_exists(client, factory, started):
-    pid, h = new_profile(client, factory)
+@pytest.mark.parametrize(("store", "creds"), [("steam", {}), ("gog", {"steam": False, "gog": True})])
+def test_opening_the_app_starts_a_first_sync_when_none_exists(client, factory, started, store, creds):
+    pid, h = new_profile(client, factory, **creds)
     assert client.get("/api/v1/board", headers=h).status_code == 200
-    assert [(r.platform, r.status) for r in runs(factory, pid)] == [("steam", "queued")]
+    assert [(r.platform, r.status) for r in runs(factory, pid)] == [(store, "queued")]
     assert started == [runs(factory, pid)[0].id]
 
 

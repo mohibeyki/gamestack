@@ -1,8 +1,12 @@
 """Removing games from the library: DELETE /cards/{id}, POST /cards/delete, and syncs not re-adding them."""
 
+from datetime import datetime, timezone
+
+import pytest
 from sqlalchemy import select
 
-from app.models import BoardCard, DismissedGame, IGDBGame, Profile, SteamLibraryItem
+from app.board import ensure_card, link_item
+from app.models import BoardCard, DismissedGame, GOGLibraryItem, IGDBGame, Profile, PSNLibraryItem, SteamLibraryItem
 from tests.fakes import wish, wishlist_profile, wishlist_sync
 from tests.helpers import seed_board
 
@@ -33,11 +37,6 @@ def test_delete_card_returns_204_reindexes_and_remembers(client, session_factory
     assert client.get("/api/v1/games/101").json()["card"] is None
 
 
-def test_delete_unknown_card_is_404(client, session_factory):
-    seed_board(session_factory, client)
-    assert client.delete("/api/v1/cards/9999").status_code == 404
-
-
 def test_other_profiles_cards_are_untouchable(client, session_factory):
     seed_board(session_factory, client)
     mine = [card_id(session_factory, 101), card_id(session_factory, 102)]
@@ -47,6 +46,7 @@ def test_other_profiles_cards_are_untouchable(client, session_factory):
         db.commit()
         other_id = other.id
     headers = {"X-Gamestack-Profile": str(other_id)}
+    assert client.delete("/api/v1/cards/9999").status_code == 404
     assert client.delete(f"/api/v1/cards/{mine[0]}", headers=headers).status_code == 404
     assert client.post("/api/v1/cards/delete", json={"card_ids": mine}, headers=headers).status_code == 404
     assert card_id(session_factory, 101) == mine[0]
@@ -89,8 +89,14 @@ def test_board_stats_export_and_review_cope_with_a_removed_game(client, session_
 
 def test_adding_again_clears_the_dismissal_and_restores_personal_fields(client, session_factory, monkeypatch):
     wishlist, owned, _ = seed_board(session_factory, client)
+    original = datetime(2024, 5, 6, 7, tzinfo=timezone.utc)
+    with session_factory() as db:
+        db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)).created_at = original
+        db.commit()
     client.patch(f"/api/v1/cards/{card_id(session_factory, 101)}", json={"notes": "n", "finish_date": "2026-01-02"})
     client.delete(f"/api/v1/cards/{card_id(session_factory, 101)}")
+    with session_factory() as db:
+        assert db.scalar(select(DismissedGame.added_at)).replace(tzinfo=timezone.utc) == original
 
     def fake_add(db, profile_id, igdb_id):
         return db.get(IGDBGame, igdb_id)
@@ -104,6 +110,7 @@ def test_adding_again_clears_the_dismissal_and_restores_personal_fields(client, 
         assert db.scalars(select(DismissedGame)).all() == []
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101))
         assert card.column_id == owned and card.notes == "n" and card.finish_date.isoformat() == "2026-01-02"
+        assert card.created_at.replace(tzinfo=timezone.utc) == original  # the original added date comes back too
 
 
 def test_a_steam_sync_does_not_re_add_a_removed_game_but_keeps_the_store_item(session_factory, monkeypatch):
@@ -136,40 +143,6 @@ def test_the_wishlist_does_not_re_add_a_removed_game(session_factory, monkeypatc
         run, _ = wishlist_sync(db, uid, monkeypatch, wishlist=[wish(10), wish(20)], igdb_map={"10": 501, "20": 502})
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 501)) is None
         assert run.summary["wishlist_added"] == 0
-
-
-def test_a_manual_store_match_counts_as_wanting_the_game(client, session_factory):
-    from app.board import ensure_card
-
-    seed_board(session_factory, client)
-    client.delete(f"/api/v1/cards/{card_id(session_factory, 101)}")
-    with session_factory() as db:
-        profile_id = db.scalar(select(Profile.id))
-        game = db.get(IGDBGame, 101)
-        assert ensure_card(db, profile_id, game, default_column="owned") is None
-        assert ensure_card(db, profile_id, game, default_column="owned", explicit=True) is not None
-        db.commit()
-        assert db.scalars(select(DismissedGame)).all() == []
-
-
-def test_adding_again_restores_the_original_added_date(client, session_factory, monkeypatch):
-    from datetime import datetime, timezone
-
-    _, owned, _ = seed_board(session_factory, client)
-    original = datetime(2024, 5, 6, 7, tzinfo=timezone.utc)
-    with session_factory() as db:
-        db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)).created_at = original
-        db.commit()
-    client.delete(f"/api/v1/cards/{card_id(session_factory, 101)}")
-    with session_factory() as db:
-        assert db.scalar(select(DismissedGame.added_at)).replace(tzinfo=timezone.utc) == original
-    import app.main as main
-
-    monkeypatch.setattr(main, "add_game_by_id", lambda db, profile_id, igdb_id: db.get(IGDBGame, igdb_id))
-    assert client.post("/api/v1/games", json={"igdb_id": 101, "column_id": owned}).status_code == 201
-    with session_factory() as db:
-        card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101))
-        assert card.created_at.replace(tzinfo=timezone.utc) == original
 
 
 def test_a_dismissal_does_not_outlive_its_card_after_a_lost_race(client, session_factory):
@@ -205,12 +178,18 @@ def _dismissed_game(session_factory, client, igdb_id=101):
         return db.scalar(select(Profile.id)), db.get(IGDBGame, igdb_id)
 
 
-def test_a_new_steam_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
-    from app.board import ensure_card, link_item
-
+@pytest.mark.parametrize(
+    ("model", "key"),
+    [
+        (SteamLibraryItem, {"app_id": "77"}),
+        (PSNLibraryItem, {"title_id": "PPSA1"}),
+        (GOGLibraryItem, {"product_id": "9"}),
+    ],
+)
+def test_a_store_row_matching_a_removed_game_creates_no_card_until_matched_by_hand(client, session_factory, model, key):
     profile_id, game = _dismissed_game(session_factory, client)
     with session_factory() as db:
-        row = SteamLibraryItem(profile_id=profile_id, app_id="77", source_title="Alpha")
+        row = model(profile_id=profile_id, source_title="Alpha", **key)
         db.add(row)
         link_item(db, row, game, "exact_title")
         ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
@@ -218,35 +197,7 @@ def test_a_new_steam_store_row_matching_a_removed_game_creates_no_card(client, s
         assert row.igdb_id == 101
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
         assert db.get(DismissedGame, (profile_id, 101)) is not None
-
-
-def test_a_new_psn_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
-    from app.board import ensure_card, link_item
-    from app.models import PSNLibraryItem
-
-    profile_id, game = _dismissed_game(session_factory, client)
-    with session_factory() as db:
-        row = PSNLibraryItem(profile_id=profile_id, title_id="PPSA1", source_title="Alpha")
-        db.add(row)
-        link_item(db, row, game, "exact_title")
-        ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
+        # Matching the row by hand counts as wanting the game again.
+        assert ensure_card(db, profile_id, game, default_column="owned", explicit=True) is not None
         db.commit()
-        assert row.igdb_id == 101
-        assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
-        assert db.get(DismissedGame, (profile_id, 101)) is not None
-
-
-def test_a_new_gog_store_row_matching_a_removed_game_creates_no_card(client, session_factory):
-    from app.board import ensure_card, link_item
-    from app.models import GOGLibraryItem
-
-    profile_id, game = _dismissed_game(session_factory, client)
-    with session_factory() as db:
-        row = GOGLibraryItem(profile_id=profile_id, product_id="9", source_title="Alpha")
-        db.add(row)
-        link_item(db, row, game, "exact_title")
-        ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
-        db.commit()
-        assert row.igdb_id == 101
-        assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
-        assert db.get(DismissedGame, (profile_id, 101)) is not None
+        assert db.scalars(select(DismissedGame)).all() == []

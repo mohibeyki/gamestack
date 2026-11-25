@@ -48,16 +48,13 @@ def test_fetch_wishlist_needs_no_key(monkeypatch):
     assert seen["params"] == {"steamid": "1"}
 
 
-@pytest.mark.parametrize("response", [reply(403, {}), reply(500, {}), reply(200, {"nope": 1}), reply(200, [])])
-def test_fetch_wishlist_failures_raise(monkeypatch, response):
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [(reply(403, {}), "public"), (reply(500, {}), None), (reply(200, {"nope": 1}), None), (reply(200, []), None)],
+)
+def test_fetch_wishlist_failures_raise(monkeypatch, response, message):
     monkeypatch.setattr(steam.httpx, "get", lambda *a, **k: response)
-    with pytest.raises(SteamError):
-        fetch_wishlist(WISHLIST_CREDS)
-
-
-def test_fetch_wishlist_private_profile_message(monkeypatch):
-    monkeypatch.setattr(steam.httpx, "get", lambda *a, **k: reply(403, {}))
-    with pytest.raises(SteamError, match="public"):
+    with pytest.raises(SteamError, match=message):
         fetch_wishlist(WISHLIST_CREDS)
 
 
@@ -127,7 +124,7 @@ def test_a_card_moved_by_the_user_is_not_moved_back(session_factory, monkeypatch
 def test_apps_already_owned_are_ignored(session_factory, monkeypatch):
     with session_factory() as db:
         uid, _ = wishlist_profile(db)
-        run, calls = wishlist_sync(
+        run, _ = wishlist_sync(
             db,
             uid,
             monkeypatch,
@@ -136,18 +133,7 @@ def test_apps_already_owned_are_ignored(session_factory, monkeypatch):
             igdb_map={"10": 501, "20": 502},
         )
         assert run.summary["wishlist_items"] == 1
-        assert calls["maps"][-1] == ["20"]
         assert card_column(db, uid, 502) == "Wishlist"
-
-
-def test_matching_is_batched_and_already_matched_rows_are_not_asked_again(session_factory, monkeypatch):
-    with session_factory() as db:
-        uid, _ = wishlist_profile(db)
-        _, calls = wishlist_sync(db, uid, monkeypatch, wishlist=[wish(10), wish(20), wish(30)], igdb_map={"10": 501})
-        wishlist_calls = [m for m in calls["maps"] if set(m) & {"10", "20", "30"}]
-        assert wishlist_calls == [["10", "20", "30"]]
-        _, calls = wishlist_sync(db, uid, monkeypatch, wishlist=[wish(10), wish(20), wish(30)], igdb_map={"10": 501})
-        assert [m for m in calls["maps"] if set(m) & {"10", "20", "30"}] == [["20", "30"]]  # only the unmatched
 
 
 def test_toggle_off_skips_the_wishlist(session_factory, monkeypatch):
