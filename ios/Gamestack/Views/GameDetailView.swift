@@ -14,8 +14,11 @@ struct GameDetailView: View {
     @State private var savedNotes = ""
     @State private var hasFinishDate = false
     @State private var finishDate = Date()
-    @State private var saving = false
-    @State private var saveError: String?
+    @State private var savingNotes = false
+    @State private var showSaved = false
+    @State private var adding = false
+    @State private var dlcNotice: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     /// The live card from the board (so moves and edits show immediately), else what the detail call returned.
     private var entry: Entry? { library.card(igdbId: igdbId) }
@@ -34,10 +37,16 @@ struct GameDetailView: View {
         .navigationTitle(detail?.game.name ?? entry?.card.game.name ?? "Game")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: igdbId) { await load() }
-        .alert("Couldn't save", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(saveError ?? "") }
-        .onDisappear { if notes != savedNotes { Task { await saveNotes() } } }
+        // Notes save about a second after typing stops, when leaving the screen and when the app goes to the background.
+        .task(id: notes) {
+            guard notes != savedNotes else { return }
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled { await saveNotes() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { Task { await saveNotes() } }
+        }
+        .onDisappear { Task { await saveNotes() } }
     }
 
     // MARK: content
@@ -74,6 +83,9 @@ struct GameDetailView: View {
                     if !data.developerNames.isEmpty { Text(Format.joinList(Array(data.developerNames.prefix(3)))).foregroundStyle(.secondary) }
                     if !data.genreNames.isEmpty { Text(data.genreNames.joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary) }
                 }
+                if let beat = Format.timeToBeat(detail.game.timeToBeat) {
+                    Label(beat, systemImage: "hourglass").font(.subheadline).foregroundStyle(.secondary)
+                }
                 if let score = detail.game.aggregatedRating {
                     Label("IGDB \(Int(score.rounded()))/100", systemImage: "chart.bar.fill")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -99,31 +111,31 @@ struct GameDetailView: View {
                 Menu {
                     ForEach(library.columns) { column in
                         Button {
-                            Task { await library.move(cardId: cardId, to: column) }
+                            Task { await library.move(cardId: cardId, toColumn: column.id) }
                         } label: {
-                            if column.id == entry?.column.id { Label(column.name, systemImage: "checkmark") } else { Text(column.name) }
+                            if column.id == entry?.columnId { Label(column.name, systemImage: "checkmark") } else { Text(column.name) }
                         }
                     }
                 } label: {
                     HStack {
-                        Text(entry?.column.name ?? "Choose status")
+                        Text(entry?.columnName ?? "Choose status")
                         Spacer()
                         Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary)
                     }
                     .padding(12)
                     .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                .accessibilityLabel("Status, \(entry?.column.name ?? "none")")
+                .accessibilityLabel("Status, \(entry?.columnName ?? "none")")
             }
             section("Your rating") {
                 HStack {
                     StarRating(rating: entry?.card.userRating ?? detail?.card?.userRating) { rating in
-                        Task { await update(cardId, userRating: .some(rating)) }
+                        library.setRating(cardId: cardId, rating)
                     }
                     .font(.title2)
                     Spacer()
                     if (entry?.card.userRating ?? detail?.card?.userRating) != nil {
-                        Button("Clear") { Task { await update(cardId, userRating: .some(nil)) } }.font(.footnote)
+                        Button("Clear") { library.setRating(cardId: cardId, nil) }.font(.footnote)
                     }
                 }
             }
@@ -131,9 +143,9 @@ struct GameDetailView: View {
                 Toggle("Finish date", isOn: $hasFinishDate)
                     .onChange(of: hasFinishDate) { _, on in
                         if !on, (entry?.card.finishDate ?? detail?.card?.finishDate) != nil {
-                            Task { await update(cardId, finishDate: .some(nil)) }
+                            library.setFinishDate(cardId: cardId, nil)
                         } else if on, (entry?.card.finishDate ?? detail?.card?.finishDate) == nil {
-                            Task { await update(cardId, finishDate: .some(DateParsing.dayString(finishDate))) }
+                            library.setFinishDate(cardId: cardId, DateParsing.dayString(finishDate))
                         }
                     }
                 if hasFinishDate {
@@ -141,7 +153,7 @@ struct GameDetailView: View {
                         .onChange(of: finishDate) { _, date in
                             let day = DateParsing.dayString(date)
                             guard day != (entry?.card.finishDate ?? detail?.card?.finishDate) else { return }
-                            Task { await update(cardId, finishDate: .some(day)) }
+                            library.setFinishDate(cardId: cardId, day)
                         }
                 }
             }
@@ -154,17 +166,37 @@ struct GameDetailView: View {
                     .accessibilityLabel("Notes")
                 HStack {
                     Spacer()
-                    Button(saving ? "Saving…" : "Save notes") { Task { await saveNotes() } }
-                        .buttonStyle(.bordered)
-                        .disabled(notes == savedNotes || saving)
+                    if savingNotes {
+                        Text("Saving…").font(.footnote).foregroundStyle(.secondary)
+                    } else if showSaved && notes == savedNotes {
+                        Label("Saved", systemImage: "checkmark").font(.footnote).foregroundStyle(.secondary)
+                            .transition(.opacity)
+                    }
                 }
+                .animation(.default, value: showSaved)
+                .animation(.default, value: savingNotes)
             }
         }
     }
 
     private var notInLibrary: some View {
         section("Library") {
-            Text("This game isn't in your library. Add it from the library's + button.").foregroundStyle(.secondary)
+            Menu {
+                ForEach(library.columns) { column in
+                    Button(column.name) { Task { await addToLibrary(column) } }
+                }
+            } label: {
+                HStack {
+                    Label(adding ? "Adding…" : "Add to library", systemImage: "plus.circle.fill")
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .disabled(adding || library.columns.isEmpty)
+            .accessibilityHint("Choose the status to add this game to")
+            if let dlcNotice { Text(dlcNotice).font(.footnote).foregroundStyle(.secondary) }
         }
     }
 
@@ -195,6 +227,7 @@ struct GameDetailView: View {
             let remoteNotes = card?.notes ?? loaded.card?.notes ?? ""
             notes = remoteNotes
             savedNotes = remoteNotes
+            showSaved = false
             let finish = DateParsing.date(card?.finishDate ?? loaded.card?.finishDate)
             hasFinishDate = finish != nil
             finishDate = finish ?? .now
@@ -207,34 +240,29 @@ struct GameDetailView: View {
         }
     }
 
-    private func update(_ cardId: Int, userRating: Int?? = nil, finishDate: String?? = nil) async {
-        guard let api = app.api else { return }
+    private func addToLibrary(_ column: Column) async {
+        adding = true
+        defer { adding = false }
         do {
-            let result = try await api.updateCard(id: cardId, userRating: userRating, finishDate: finishDate)
-            library.apply(result)
-            if let detail, var card = detail.card, card.id == cardId {
-                card.userRating = result.userRating
-                card.finishDate = result.finishDate
-                self.detail?.card = card
-            }
+            let response = try await library.addGame(igdbId: igdbId, columnId: column.id)
+            if response.isDlc { dlcNotice = "This is DLC, so it is listed under its base game instead of getting a card of its own." }
+            await load()
+        } catch is CancellationError {
         } catch {
-            app.handle(error)
-            saveError = error.userMessage
+            library.actionError = error.userMessage
         }
     }
 
+    /// Saves what is typed, one request at a time; text typed during a save goes out right after it.
     private func saveNotes() async {
-        guard let api = app.api, let cardId, notes != savedNotes else { return }
-        saving = true
-        defer { saving = false }
-        let text = notes
-        do {
-            let result = try await api.updateCard(id: cardId, notes: .some(text))
+        guard let cardId, !savingNotes else { return }
+        savingNotes = true
+        defer { savingNotes = false }
+        while notes != savedNotes {
+            let text = notes
+            guard await library.saveNotes(cardId: cardId, text) else { return }
             savedNotes = text
-            library.apply(result)
-        } catch {
-            app.handle(error)
-            saveError = error.userMessage
+            showSaved = true
         }
     }
 

@@ -38,7 +38,7 @@ struct SyncView: View {
         .sheet(item: $matching) { item in
             MatchSheet(item: item) {
                 await load()
-                await library.load(background: true)
+                await library.load(.background)
             }
         }
     }
@@ -151,17 +151,18 @@ struct SyncView: View {
 
     /// While a run is queued or running, refresh history every few seconds; reload the library when it ends.
     private func pollWhileActive() async {
-        var wasActive = false
+        var wasRunning = runs.contains(where: \.isActive)
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(3))
             if Task.isCancelled { return }
-            let active = !activeStores.isEmpty
-            if active, let api = app.api, let latest = try? await api.syncRuns() { runs = latest }
-            if wasActive && runs.allSatisfy({ !$0.isActive }) {
+            if !activeStores.isEmpty, let api = app.api, let latest = try? await api.syncRuns() { runs = latest }
+            // Reload once, when the runs go from active to finished (not while the board still says syncing).
+            let running = runs.contains(where: \.isActive)
+            if wasRunning && !running {
                 await load()
-                await library.load(background: true)
+                await library.load(.background)
             }
-            wasActive = active
+            wasRunning = running
         }
     }
 
@@ -172,7 +173,7 @@ struct SyncView: View {
         do {
             _ = try await api.startSync(store)
             runs = (try? await api.syncRuns()) ?? runs
-            await library.load(background: true)
+            await library.load(.background)
             error = nil
         } catch {
             app.handle(error)

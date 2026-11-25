@@ -16,6 +16,8 @@ struct AddGameView: View {
     @State private var error: String?
     @State private var adding: Int?
     @State private var added: Set<Int> = []
+    /// Added games that IGDB lists as DLC: the server links them to their base game instead of making a card.
+    @State private var addedAsDLC: Set<Int> = []
 
     private var targetName: String { library.column(columnId)?.name ?? "your library" }
 
@@ -33,7 +35,9 @@ struct AddGameView: View {
                             if let year = result.releaseDate?.prefix(4) { Text(String(year)).font(.footnote).foregroundStyle(.secondary) }
                         }
                         Spacer()
-                        if added.contains(result.igdbId) {
+                        if addedAsDLC.contains(result.igdbId) {
+                            Label("Added as DLC", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.footnote)
+                        } else if added.contains(result.igdbId) {
                             Label("Added", systemImage: "checkmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(.green)
                         } else if adding == result.igdbId {
                             ProgressView()
@@ -83,15 +87,13 @@ struct AddGameView: View {
     }
 
     private func add(_ result: IGDBSearchResult) async {
-        guard let api = app.api else { return }
         adding = result.igdbId
         defer { adding = nil }
         do {
-            _ = try await api.addGame(igdbId: result.igdbId, columnId: columnId)
+            let response = try await library.addGame(igdbId: result.igdbId, columnId: columnId)
             added.insert(result.igdbId)
-            await library.load(background: true)
+            if response.isDlc { addedAsDLC.insert(result.igdbId) }
         } catch {
-            app.handle(error)
             self.error = error.userMessage
         }
     }

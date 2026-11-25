@@ -18,15 +18,17 @@ xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'plat
 
 ## Features
 
-Library with status sidebar and counts, adaptive cover grid, search (Cmd-F), filters, sorts, move via context menu or by dragging a cover onto a status (iPad/Mac), the "Updating from ..." sync indicator, game detail (rating, finish date, notes, stores, DLC), IGDB add, stats (Swift Charts), and a Sync screen (Sync now, history, link or hide unmatched titles). Cmd-R refreshes, Cmd-N adds a game. Connecting stores (Steam key, PlayStation NPSSO, GOG code) and exporting stay in the web app.
+Library with status sidebar and counts, adaptive cover grid, search (Cmd-F), filters, sorts, move via context menu or by dragging a cover onto a status (iPad/Mac), drag a cover onto another cover to reorder it under "My order", the "Updating from ..." sync indicator, game detail (rating, finish date, notes, stores, DLC), IGDB add, stats (Swift Charts), and a Sync screen (Sync now, history, link or hide unmatched titles). Cmd-R refreshes, Cmd-N adds a game, Cmd-0 shows All games and Cmd-1 to Cmd-9 the statuses in sidebar order. Statuses can be created, renamed, reordered and deleted (when empty) in Settings. A game that is not in the library has an "Add to library" menu; notes autosave; IGDB time to beat (`time_to_beat`) is shown in the game detail.
+
+The last board is kept per server and profile in Caches, so the app opens at once; when the server cannot be reached it shows that copy under an "Offline · updated ..." banner and retries. Each window has its own status, search, filters and sort. Connecting stores (Steam key, PlayStation NPSSO, GOG code) and exporting stay in the web app.
 
 Per-achievement details appear on a game only when the server has `GET /api/v1/games/{igdb_id}/achievements`; on a 404 the section is hidden.
 
 ## Layout
 
-- `Gamestack/Networking`: `APIClient` (async/await, snake_case Codable), server URL and cover URL normalization.
+- `Gamestack/Networking`: `APIClient` (async/await, snake_case Codable), server URL and cover URL normalization, and `ImageLoader`/`CachedImage` (covers downsampled to tile size, memory cache plus the app's 512 MB URLCache; IGDB `t_cover_big_2x` when the tile needs more than 227 px).
 - `Gamestack/Models`: JSON models and pure library logic (filters, sorts, counts) mirroring the web UI.
-- `Gamestack/Stores`: `@Observable` `AppModel` (server, profile) and `LibraryStore` (board, polling).
+- `Gamestack/Stores`: `@Observable` `AppModel` (server, profile) and `LibraryStore` (the board shared by all windows: memoized queries, one poller, on-disk copy in `BoardCache`, edits). `WindowState` holds what is per window.
 - `Gamestack/Views`: small SwiftUI views. `GamestackTests`: tests with fixtures captured from the real backend.
 - `Config/Info.plist`: App Transport Security. The server is plain HTTP on a private network, so arbitrary loads are allowed (LAN, tailnet, `.lan`, `home.arpa`). `NSAllowsLocalNetworking` must not be added: it makes iOS ignore arbitrary loads and block http to fully qualified names.
 - `Tools/make-icon.swift` regenerates the app icon.

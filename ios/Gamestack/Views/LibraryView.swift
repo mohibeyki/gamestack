@@ -3,9 +3,9 @@ import SwiftUI
 struct LibraryView: View {
     let columnId: Int?
 
-    @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
-    @AppStorage("librarySort") private var sortRaw = SortKey.manual.rawValue
+    @Environment(WindowState.self) private var window
+    @SceneStorage("librarySort") private var sortRaw = SortKey.manual.rawValue
     @State private var searchPresented = false
     @State private var showingAdd = false
 
@@ -14,17 +14,15 @@ struct LibraryView: View {
     private var title: String { columnId == nil ? "All games" : (column?.name ?? "Library") }
 
     private var entries: [Entry] {
-        guard let board = library.board else { return [] }
-        let base = LibraryLogic.entries(in: board, columnId: columnId)
-        return LibraryLogic.sort(LibraryLogic.filter(base, search: library.search, filters: library.filters), by: sort)
+        library.entries(columnId: columnId, search: window.search, filters: window.filters, sort: sort)
     }
 
     var body: some View {
-        @Bindable var library = library
+        @Bindable var window = window
         Group {
             switch library.phase {
             case .failed(let message, let unreachable) where library.board == nil:
-                ErrorStateView(message: message, unreachable: unreachable) { Task { await library.load() } }
+                ErrorStateView(message: message, unreachable: unreachable) { Task { await library.load(.manual) } }
             case .idle, .loading:
                 if library.board == nil {
                     ProgressView("Loading your library…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -35,7 +33,7 @@ struct LibraryView: View {
         }
         .navigationTitle(title)
         .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
-        .searchable(text: $library.search, isPresented: $searchPresented, prompt: "Search \(title.lowercased())")
+        .searchable(text: $window.search, isPresented: $searchPresented, prompt: "Search \(title.lowercased())")
         .toolbar { toolbar }
         .sheet(isPresented: $showingAdd) { AddGameView(columnId: columnId) }
         .background {
@@ -59,13 +57,23 @@ struct LibraryView: View {
             .padding(.vertical, 12)
             if entries.isEmpty { emptyState }
         }
-        .refreshable { await library.load(background: true) }
+        .refreshable { await library.load(.manual) }
         .safeAreaInset(edge: .top, spacing: 0) { banners }
         .animation(.default, value: entries.map(\.id))
     }
 
     @ViewBuilder private var banners: some View {
         VStack(spacing: 6) {
+            if let since = library.offlineSince {
+                Label {
+                    Text("Offline · updated \(since, format: .relative(presentation: .named))")
+                } icon: {
+                    Image(systemName: "wifi.slash")
+                }
+                .font(.footnote.weight(.medium))
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(.orange.opacity(0.2), in: Capsule())
+            }
             if let message = Format.syncingMessage(library.syncing) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -76,7 +84,7 @@ struct LibraryView: View {
                 .accessibilityElement(children: .combine)
             }
             ForEach(notices, id: \.self) { notice in
-                Button { app.destination = .sync } label: {
+                Button { window.destination = .sync } label: {
                     Label("\(notice) Reconnect on the web.", systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
                         .padding(.horizontal, 12).padding(.vertical, 6)
@@ -94,7 +102,7 @@ struct LibraryView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        if library.search.isEmpty && library.filters.isEmpty {
+        if window.search.isEmpty && window.filters.isEmpty {
             ContentUnavailableView {
                 Label(columnId == nil ? "No games yet" : "Nothing in \(title)", systemImage: "gamecontroller")
             } description: {
@@ -104,7 +112,7 @@ struct LibraryView: View {
             }
             .padding(.top, 60)
         } else {
-            ContentUnavailableView.search(text: library.search)
+            ContentUnavailableView.search(text: window.search)
                 .padding(.top, 60)
         }
     }
@@ -114,16 +122,16 @@ struct LibraryView: View {
             Menu {
                 ForEach(FilterKey.allCases) { filter in
                     Toggle(filter.label, isOn: Binding(
-                        get: { library.filters.contains(filter) },
-                        set: { on in if on { library.filters.insert(filter) } else { library.filters.remove(filter) } }
+                        get: { window.filters.contains(filter) },
+                        set: { on in if on { window.filters.insert(filter) } else { window.filters.remove(filter) } }
                     ))
                 }
-                if !library.filters.isEmpty {
+                if !window.filters.isEmpty {
                     Divider()
-                    Button("Clear filters", role: .destructive) { library.filters = [] }
+                    Button("Clear filters", role: .destructive) { window.filters = [] }
                 }
             } label: {
-                Label("Filter", systemImage: library.filters.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                Label("Filter", systemImage: window.filters.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
             }
             Menu {
                 Picker("Sort", selection: $sortRaw) {
@@ -132,7 +140,7 @@ struct LibraryView: View {
             } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
             Button { showingAdd = true } label: { Label("Add game", systemImage: "plus") }
                 .keyboardShortcut("n", modifiers: .command)
-            Button { Task { await library.load(background: true) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+            Button { Task { await library.load(.manual) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 .keyboardShortcut("r", modifiers: .command)
         }
     }
@@ -144,6 +152,7 @@ struct GameTile: View {
     let showStatus: Bool
 
     @Environment(LibraryStore.self) private var library
+    @State private var dropTargeted = false
 
     private var card: Card { entry.card }
 
@@ -153,7 +162,7 @@ struct GameTile: View {
                 CoverImage(url: card.coverURL, title: card.game.name)
                     .overlay(alignment: .topLeading) { badges.padding(6) }
                     .overlay(alignment: .bottomLeading) {
-                        if showStatus { Badge(text: entry.column.name).padding(6) }
+                        if showStatus { Badge(text: entry.columnName).padding(6) }
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if let rating = card.userRating {
@@ -162,6 +171,12 @@ struct GameTile: View {
                     }
                     .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .hoverEffect(.lift)
+                    .overlay {
+                        // Another cover dragged over this one: dropping puts it in front of this one.
+                        if dropTargeted {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 3)
+                        }
+                    }
                 Text(card.game.name)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(2, reservesSpace: true)
@@ -173,15 +188,20 @@ struct GameTile: View {
         .draggable(DragPayload.text(cardId: card.id)) {
             CoverImage(url: card.coverURL, title: card.game.name).frame(width: 90)
         }
+        .dropDestination(for: String.self) { items, _ in
+            guard let id = items.compactMap(DragPayload.cardId).first, id != card.id else { return false }
+            Task { await library.move(cardId: id, toColumn: entry.columnId, before: card.id) }
+            return true
+        } isTargeted: { dropTargeted = $0 }
         .contextMenu {
             Menu("Move to", systemImage: "arrow.right.square") {
                 ForEach(library.columns) { column in
                     Button {
-                        Task { await library.move(cardId: card.id, to: column) }
+                        Task { await library.move(cardId: card.id, toColumn: column.id) }
                     } label: {
-                        if column.id == entry.column.id { Label(column.name, systemImage: "checkmark") } else { Text(column.name) }
+                        if column.id == entry.columnId { Label(column.name, systemImage: "checkmark") } else { Text(column.name) }
                     }
-                    .disabled(column.id == entry.column.id)
+                    .disabled(column.id == entry.columnId)
                 }
             }
         }
@@ -190,8 +210,8 @@ struct GameTile: View {
         .accessibilityHint("Opens the game")
         .accessibilityAddTraits(.isLink)
         .accessibilityActions {
-            ForEach(library.columns.filter { $0.id != entry.column.id }) { column in
-                Button("Move to \(column.name)") { Task { await library.move(cardId: card.id, to: column) } }
+            ForEach(library.columns.filter { $0.id != entry.columnId }) { column in
+                Button("Move to \(column.name)") { Task { await library.move(cardId: card.id, toColumn: column.id) } }
             }
         }
     }
@@ -227,7 +247,7 @@ struct GameTile: View {
 
     private var accessibilityLabel: String {
         var parts = [card.game.name]
-        if showStatus { parts.append(entry.column.name) }
+        if showStatus { parts.append(entry.columnName) }
         if let hours = card.hoursPlayed { parts.append(hours > 0 ? "\(Format.hours(hours)) played" : "unplayed") }
         if let progress = card.trophyProgress { parts.append("\(progress) percent trophies") }
         if card.hasPlatinum { parts.append("platinum") } else if card.isCompleted { parts.append("100 percent") }
