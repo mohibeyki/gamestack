@@ -31,3 +31,9 @@ data/
 .cache/
 
 *.tsbuildinfo
+
+# iOS app (Xcode)
+ios/DerivedData/
+ios/build/
+xcuserdata/
+*.xcuserstate
