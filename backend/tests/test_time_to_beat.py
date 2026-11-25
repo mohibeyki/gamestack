@@ -330,3 +330,28 @@ def test_migration_0012_adds_the_columns_like_create_all(tmp_path):
     with sqlite3.connect(db_file) as con:
         assert "ttb_normally" not in {r[1] for r in con.execute("PRAGMA table_info(igdb_games)")}
         assert con.execute("SELECT name FROM igdb_games").fetchone() == ("Old",)
+
+
+def test_games_that_are_not_due_cannot_starve_due_ones(factory, fake):
+    now = utcnow()
+    specs = [(i, "Owned", {"normally": 2}) for i in range(1, 8)] + [(8, "Owned", None), (9, "Owned", None)]
+    pid, _ = profile_with_games(factory, specs)
+    with factory() as db:
+        for i in range(1, 8):  # figures asked a day ago: fresh, and they sort ahead of the stale ones
+            db.get(IGDBGame, i).ttb_checked_at = now - timedelta(days=1)
+        db.get(IGDBGame, 8).ttb_checked_at = now - igdb.TTB_RECHECK_UNKNOWN - timedelta(days=1)  # no figure, due
+        db.get(IGDBGame, 9).ttb_checked_at = now - igdb.TTB_RECHECK_UNKNOWN + timedelta(days=1)  # no figure, not yet
+        db.commit()
+        igdb.backfill_time_to_beat(db, pid, limit=1)
+    asked = {int(x) for x in fake.ttb_calls()[0].split("game_id = (")[1].split(")")[0].split(",")}
+    assert asked == {8}
+
+
+def test_a_known_figure_is_refreshed_after_ninety_days(factory, fake):
+    pid, _ = profile_with_games(factory, [(1, "Owned", {"normally": 2}), (2, "Owned", {"normally": 2})])
+    with factory() as db:
+        db.get(IGDBGame, 1).ttb_checked_at = utcnow() - igdb.TTB_RECHECK_KNOWN - timedelta(days=1)
+        db.get(IGDBGame, 2).ttb_checked_at = utcnow() - igdb.TTB_RECHECK_UNKNOWN - timedelta(days=1)
+        db.commit()
+        igdb.backfill_time_to_beat(db, pid)
+    assert "game_id = (1);" in fake.ttb_calls()[0]

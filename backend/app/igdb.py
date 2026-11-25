@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -425,18 +425,32 @@ def ttb_due(game: IGDBGame, now: datetime | None = None) -> bool:
     return (now or utcnow()) - checked > (TTB_RECHECK_KNOWN if known else TTB_RECHECK_UNKNOWN)
 
 
+def _ttb_due_clause(now: datetime):
+    """SQL twin of ttb_due: never asked, or no figure and asked before the short recheck, or asked before the long."""
+    no_figure = and_(
+        *(
+            or_(column.is_(None), column == 0)
+            for column in (IGDBGame.ttb_hastily, IGDBGame.ttb_normally, IGDBGame.ttb_completely)
+        )
+    )
+    return or_(
+        IGDBGame.ttb_checked_at.is_(None),
+        and_(no_figure, IGDBGame.ttb_checked_at < now - TTB_RECHECK_UNKNOWN),
+        IGDBGame.ttb_checked_at < now - TTB_RECHECK_KNOWN,
+    )
+
+
 def backfill_time_to_beat(db: Session, profile_id: int, limit: int = 100) -> int:
     """Look up time to beat for at most `limit` of the profile's games never asked about, or due again.
 
-    Never-asked games come first. One IGDB request per 200 games, so a call is cheap and bounded.
+    Never-asked games come first, then the longest overdue. The due test runs in SQL before the limit, so games that
+    are not due can never crowd out ones that are. One IGDB request per 200 games, so a call is cheap and bounded.
     """
-    now = utcnow()
-    rows = db.execute(
-        select(IGDBGame)
+    due = db.scalars(
+        select(IGDBGame.igdb_id)
         .join(BoardCard, BoardCard.igdb_id == IGDBGame.igdb_id)
-        .where(BoardCard.profile_id == profile_id)
+        .where(BoardCard.profile_id == profile_id, _ttb_due_clause(utcnow()))
         .order_by(IGDBGame.ttb_checked_at.is_not(None), IGDBGame.ttb_checked_at, IGDBGame.igdb_id)
-        .limit(limit * 5)  # stale-but-fresh-enough games are skipped below
-    ).scalars()
-    due = [game.igdb_id for game in rows if ttb_due(game, now)][:limit]
+        .limit(limit)
+    ).all()
     return fetch_time_to_beat(db, profile_id, due) if due else 0
