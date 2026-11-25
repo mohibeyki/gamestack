@@ -140,7 +140,7 @@ def import_rows(
             if is_dlc(game):
                 summary.skipped.append(f"{label}: DLC, which has no card of its own")
                 continue
-            ensure_card(db, profile.id, game, target.id)
+            ensure_card(db, profile.id, game, target.id, explicit=True)
             db.commit()
             seen.add(igdb_id)  # only after it worked, so a duplicate row can still retry a failed one
         except IGDBError as exc:

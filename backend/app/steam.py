@@ -544,8 +544,8 @@ def sync_wishlist(
         if row.igdb_id in in_library:
             figures["wishlist_in_library"] += 1
         elif column is not None:
-            ensure_card(db, profile_id, game, column_id=column.id)
-            figures["wishlist_added"] += 1
+            if ensure_card(db, profile_id, game, column_id=column.id) is not None:  # None: removed by the user
+                figures["wishlist_added"] += 1
     db.commit()
     counts.update(figures)
     if column is None and figures["wishlist_matched"] > figures["wishlist_in_library"]:

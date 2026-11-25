@@ -116,6 +116,23 @@ class BoardCard(Base):
     column: Mapped[BoardColumn] = relationship(back_populates="cards")
 
 
+class DismissedGame(Base):
+    """A game the profile removed from its library. Store syncs and the Steam wishlist do not re-add it.
+
+    Adding it again on purpose (search, IGDB id, CSV import, matching a store item by hand) deletes this row.
+    The card's personal fields are kept so that re-adding restores them.
+    """
+
+    __tablename__ = "dismissed_games"
+
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    igdb_id: Mapped[int] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="CASCADE"), primary_key=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    user_rating: Mapped[int | None] = mapped_column(Integer)
+    finish_date: Mapped[date | None] = mapped_column(Date)
+    dismissed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SteamLibraryItem(Base):
     __tablename__ = "steam_library_items"
 

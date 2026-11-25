@@ -25,6 +25,10 @@ class CardsMove(BaseModel):
     target_column_id: int
 
 
+class CardsDelete(BaseModel):
+    card_ids: list[int] = Field(min_length=1, max_length=500)
+
+
 class CardUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=20000)
     user_rating: int | None = Field(default=None, ge=1, le=5)

@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .models import BoardCard, BoardColumn, GameRelationship, IGDBGame
+from .models import BoardCard, BoardColumn, DismissedGame, GameRelationship, IGDBGame
 
 DEFAULT_COLUMNS = ["Wishlist", "Owned", "Playlist", "Finished", "Completed", "Gave up", "Not gonna bother"]
 # IGDB categories 1, 2 and 4 describe DLC / expansion content.
@@ -76,12 +76,17 @@ def ensure_card(
     column_id: int | None = None,
     default_column: str = "wishlist",
     promote_wishlist: bool = False,
+    explicit: bool = False,
 ) -> BoardCard | None:
     """Return the user's card for a game, creating it if needed. DLC never gets a card of its own.
 
     An existing card is never moved, so syncs cannot reset a user's placement or personal fields. The one
     exception is promote_wishlist (set when a store reports the game as owned): a card sitting in the
     status named "Wishlist" moves to the end of default_column; a card anywhere else stays put.
+
+    A game the profile removed from its library (a DismissedGame row) is not re-added by a sync: this returns
+    None. Callers acting on the user's own request pass explicit=True, which creates the card, restores its
+    rating, notes and finish date, and clears the dismissal.
     """
     column: BoardColumn | None = None
     if column_id is not None:
@@ -101,6 +106,9 @@ def ensure_card(
                     card.position = _end_position(db, profile_id, target.id)
                     db.flush()
         return card
+    dismissed = db.get(DismissedGame, (profile_id, game.igdb_id))
+    if dismissed is not None and not explicit:
+        return None
     if column is None:
         column = _placement_column(db, profile_id, default_column)
     card = BoardCard(
@@ -109,6 +117,8 @@ def ensure_card(
         column_id=column.id,
         position=_end_position(db, profile_id, column.id),
     )
+    if dismissed is not None:
+        card.notes, card.user_rating, card.finish_date = dismissed.notes, dismissed.user_rating, dismissed.finish_date
     try:
         # A savepoint, so losing a race against a concurrent sync only undoes this insert, not the whole run.
         with db.begin_nested():
@@ -121,6 +131,9 @@ def ensure_card(
         if existing is None:
             raise
         return existing
+    if dismissed is not None:
+        db.delete(dismissed)
+        db.flush()
     return card
 
 

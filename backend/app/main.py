@@ -39,6 +39,7 @@ from .integrations import (
 from .models import (
     BoardCard,
     BoardColumn,
+    DismissedGame,
     GameRelationship,
     GOGLibraryItem,
     IGDBGame,
@@ -54,6 +55,7 @@ from .profiles import router as profiles_router
 from .schemas import (
     AddIGDBGame,
     CardMove,
+    CardsDelete,
     CardsMove,
     CardUpdate,
     ColumnCreate,
@@ -696,6 +698,45 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
     }
 
 
+def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
+    """Delete cards, remember the games as dismissed (with their personal fields) and reindex the columns.
+    Store items, playtime and achievements stay; the games simply leave the library."""
+    columns = {card.column_id for card in cards}
+    for card in cards:
+        dismissed = db.get(DismissedGame, (profile_id, card.igdb_id))
+        if dismissed is None:
+            dismissed = DismissedGame(profile_id=profile_id, igdb_id=card.igdb_id)
+            db.add(dismissed)
+        dismissed.notes, dismissed.user_rating, dismissed.finish_date = card.notes, card.user_rating, card.finish_date
+        dismissed.dismissed_at = datetime.now(timezone.utc)
+        db.delete(card)
+    db.flush()
+    for column_id in columns:
+        _reindex(db, profile_id, column_id)
+    db.commit()
+
+
+@app.post("/api/v1/cards/delete", status_code=204)
+def delete_cards(payload: CardsDelete, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Remove several cards from the library. All of them go or none does."""
+    ids = payload.card_ids
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "card_ids must not repeat a card")
+    cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
+    if len(cards) != len(ids):  # another profile's card looks like a missing one
+        raise HTTPException(404, "Card not found")
+    _remove_cards(db, profile.id, list(cards))
+    return Response(status_code=204)
+
+
+@app.delete("/api/v1/cards/{card_id}", status_code=204)
+def delete_card(card_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Remove a card from the library (the game is not re-added by store syncs until added again)."""
+    card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
+    _remove_cards(db, profile.id, [card])
+    return Response(status_code=204)
+
+
 @app.patch("/api/v1/cards/{card_id}")
 def update_card(
     card_id: int, payload: CardUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
@@ -750,7 +791,7 @@ def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), d
         game = add_game_by_id(db, profile.id, payload.igdb_id)
     except IGDBError as exc:
         raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
-    card = ensure_card(db, profile.id, game, payload.column_id)
+    card = ensure_card(db, profile.id, game, payload.column_id, explicit=True)
     db.commit()
     return {"game": _game_summary(game), "card_id": card.id if card else None, "is_dlc": is_dlc(game)}
 
@@ -1164,7 +1205,7 @@ def _manual_match(db: Session, profile: Profile, row: SteamLibraryItem | PSNLibr
     row.match_method = "manual"
     row.app_type = "dlc" if is_dlc(game) else "game"
     # Owned games default to Owned; an existing card keeps its placement. DLC nests under its base game.
-    ensure_card(db, profile.id, game, default_column="owned")
+    ensure_card(db, profile.id, game, default_column="owned", explicit=True)
     link_dlc_parent(db, game)
     db.commit()
     return {"matched": True, "game": _game_summary(game)}
