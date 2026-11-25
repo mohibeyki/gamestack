@@ -408,7 +408,7 @@ def test_cleaned_exact_title_match_creates_an_owned_card_and_board_stores(client
             "app_id": "concept:5",
             "title": "Horizon Zero Dawn™ PS4",
             "playtime_forever": 180,
-            "last_played_at": "2024-02-01T10:00:00",
+            "last_played_at": "2024-02-01T10:00:00+00:00",
             "platforms": ["PS4"],
             "image_url": "https://img/CUSA2.png",
             "trophy_progress": None,

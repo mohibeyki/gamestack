@@ -24,6 +24,19 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def aware(value: datetime | None) -> datetime | None:
+    """SQLite hands datetimes back naive; they are always UTC."""
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def iso_utc(value: datetime | None) -> str | None:
+    """API timestamp: ISO 8601 in UTC with an explicit offset, e.g. 2026-11-25T02:51:07.037487+00:00."""
+    value = aware(value)
+    return value.astimezone(timezone.utc).isoformat() if value else None
+
+
 class Profile(Base):
     """A named workspace (board, Steam library, credentials). Chosen at startup; not a login."""
 

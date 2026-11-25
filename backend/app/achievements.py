@@ -12,23 +12,15 @@ from typing import Any
 from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session
 
-from .models import Achievement, PSNLibraryItem, SteamLibraryItem, utcnow
+from .models import Achievement, PSNLibraryItem, SteamLibraryItem, aware, iso_utc, utcnow
 
 HIDDEN_NAME = "Hidden achievement"
 TROPHY_TYPES = ("platinum", "gold", "silver", "bronze")
 MAX_RECENT = 200
 
 
-def aware(value: datetime | None) -> datetime | None:
-    """SQLite hands datetimes back naive; they are always UTC."""
-    if value is not None and value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value
-
-
 def _iso(value: datetime | None) -> str | None:
-    value = aware(value)
-    return value.isoformat() if value else None
+    return iso_utc(value)
 
 
 # ---------------------------------------------------------------------------------------------------

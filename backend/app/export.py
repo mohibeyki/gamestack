@@ -26,6 +26,7 @@ from .models import (
     Profile,
     PSNLibraryItem,
     SteamLibraryItem,
+    iso_utc,
 )
 
 EXPORT_FORMAT = "gamestack-export"
@@ -62,6 +63,8 @@ def filename_for(profile: Profile, extension: str, now: datetime | None = None) 
 
 
 def _iso(value: Any) -> str | None:
+    if isinstance(value, datetime):
+        return iso_utc(value)
     return value.isoformat() if value else None
 
 

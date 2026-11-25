@@ -68,10 +68,13 @@ def delete_credentials(db: Session, profile_id: int, platform: str) -> None:
 def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
     expires = creds.get("refresh_expires_at")
     configured = False
+    expires_out = None
     if creds.get("refresh_token") and expires:
         try:
             parsed = datetime.fromisoformat(str(expires))
-            configured = (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
+            parsed = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            configured = parsed > datetime.now(timezone.utc)
+            expires_out = parsed.astimezone(timezone.utc).isoformat()
         except ValueError:
             configured = False
     # Sony rejected the stored sign-in on refresh, or it ran out: the user has to paste a new NPSSO.
@@ -80,7 +83,7 @@ def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
     return {
         "configured": configured,
         "online_id": creds.get("online_id") or None,
-        "expires_at": expires if configured else None,
+        "expires_at": expires_out if configured else None,
         "needs_reconnect": needs_reconnect,
     }
 

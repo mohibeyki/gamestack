@@ -174,6 +174,13 @@ describe('groupUnlocks', () => {
     expect(dayLabel(new Date(2026, 10, 23, 23).toISOString(), now)).toBe('Yesterday');
     expect(dayLabel(null, now)).toBe('Earlier');
   });
+  it('reads API timestamps with an explicit UTC offset, with or without fractions', () => {
+    const at = new Date(2026, 10, 24, 1);
+    const utc = at.toISOString(); // ends in Z
+    expect(dayLabel(utc.replace('Z', '+00:00'), now)).toBe('Today');
+    expect(dayLabel(utc.replace('Z', '123+00:00'), now)).toBe('Today');
+    expect(Date.parse('2026-11-25T02:51:07.037487+00:00')).toBe(Date.parse('2026-11-25T02:51:07.037Z'));
+  });
   it('groups consecutive unlocks by day and then by game', () => {
     const days = groupUnlocks([unlock('a', 1, new Date(2026, 10, 24, 10)), unlock('b', 1, new Date(2026, 10, 24, 9)), unlock('c', 2, new Date(2026, 10, 24, 8)), unlock('d', 1, new Date(2026, 10, 23, 8))], now);
     expect(days.map(day => day.label)).toEqual(['Today', 'Yesterday']);

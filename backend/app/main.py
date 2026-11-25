@@ -34,6 +34,7 @@ from .models import (
     PSNLibraryItem,
     SteamLibraryItem,
     SyncRun,
+    iso_utc,
     utcnow,
 )
 from .profiles import PROFILE_HEADER, current_profile
@@ -162,14 +163,14 @@ def _store_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, A
         "app_id": item.app_id,
         "title": item.source_title,
         "playtime_forever": item.playtime_forever,
-        "last_played_at": item.last_played_at.isoformat() if item.last_played_at else None,
+        "last_played_at": iso_utc(item.last_played_at),
         # Same fields as PlayStation trophies, so a cover shows one progress figure whatever the store.
         "trophy_progress": None,
         "platinum": False,
         "achievements_earned": item.achievements_earned,
         "achievements_total": item.achievements_total,
         "perfect": False,
-        "last_trophy_at": item.last_achievement_at.isoformat() if item.last_achievement_at else None,
+        "last_trophy_at": iso_utc(item.last_achievement_at),
     }
     if item.achievements_total:
         earned = item.achievements_earned or 0
@@ -195,7 +196,7 @@ def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str,
         "app_id": item.title_id,
         "title": item.source_title,
         "playtime_forever": item.playtime_forever,
-        "last_played_at": item.last_played_at.isoformat() if item.last_played_at else None,
+        "last_played_at": iso_utc(item.last_played_at),
         "platforms": _platform_list(item.platforms),
         "image_url": item.image_url,
         "trophy_progress": item.trophy_progress,
@@ -203,7 +204,7 @@ def _psn_store_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str,
         "perfect": psn.is_perfect(item.platinum, item.trophy_progress),
         "ps_plus": bool(item.ps_plus),
         "owned": _psn_owned(item),
-        "last_trophy_at": item.last_trophy_at.isoformat() if item.last_trophy_at else None,
+        "last_trophy_at": iso_utc(item.last_trophy_at),
     }
 
 
@@ -215,7 +216,7 @@ def _psn_item_out(row: PSNLibraryItem) -> dict[str, Any]:
         "igdb_id": row.igdb_id,
         "platforms": _platform_list(row.platforms),
         "playtime_forever": row.playtime_forever,
-        "last_played_at": row.last_played_at.isoformat() if row.last_played_at else None,
+        "last_played_at": iso_utc(row.last_played_at),
         "sources": _psn_sources(row),
         "owned": _psn_owned(row),
         "ps_plus": bool(row.ps_plus),
@@ -280,6 +281,47 @@ def _card_fields(card: BoardCard) -> dict[str, Any]:
     }
 
 
+def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict[str, Any] | None]:
+    """Board-card JSON for each card (None for a card whose game is missing), in the order given."""
+    stores_by_game = _stores_by_game(db, profile_id)
+    card_game_ids = {card.igdb_id for card in cards}
+    dlc_by_parent: dict[int, list[int]] = {}
+    if card_game_ids:
+        for rel in db.scalars(
+            select(GameRelationship).where(
+                GameRelationship.kind == "dlc", GameRelationship.parent_igdb_id.in_(card_game_ids)
+            )
+        ):
+            dlc_by_parent.setdefault(rel.parent_igdb_id, []).append(rel.child_igdb_id)
+    dlc_ids = {child for children in dlc_by_parent.values() for child in children}
+    dlc_games = (
+        {
+            g.igdb_id: g
+            for g in db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(dlc_ids)).options(defer(IGDBGame.raw_data)))
+        }
+        if dlc_ids
+        else {}
+    )
+    out: list[dict[str, Any] | None] = []
+    for card in cards:
+        game = card.game
+        if not game:
+            out.append(None)
+            continue
+        out.append(
+            {
+                "id": card.id,
+                "igdb_id": game.igdb_id,
+                "position": card.position,
+                **_card_fields(card),
+                "game": _game_summary(game),
+                "stores": stores_by_game.get(game.igdb_id, []),
+                "dlc": [_game_summary(dlc_games[i]) for i in dlc_by_parent.get(game.igdb_id, []) if i in dlc_games],
+            }
+        )
+    return out
+
+
 def _reindex(db: Session, profile_id: int, column_id: int) -> None:
     cards = db.scalars(
         select(BoardCard)
@@ -302,8 +344,8 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
         "id": run.id,
         "platform": run.platform,
         "status": run.status,
-        "started_at": run.started_at.isoformat() if run.started_at else None,
-        "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+        "started_at": iso_utc(run.started_at),
+        "finished_at": iso_utc(run.finished_at),
         "summary": run.summary or {},
         "error_message": run.error_message,
     }
@@ -417,41 +459,10 @@ def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(
         .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
         .order_by(BoardCard.column_id, BoardCard.position, BoardCard.id)
     ).all()
-    stores_by_game = _stores_by_game(db, profile.id)
-    card_game_ids = {card.igdb_id for card in cards}
-    dlc_by_parent: dict[int, list[int]] = {}
-    if card_game_ids:
-        for rel in db.scalars(
-            select(GameRelationship).where(
-                GameRelationship.kind == "dlc", GameRelationship.parent_igdb_id.in_(card_game_ids)
-            )
-        ):
-            dlc_by_parent.setdefault(rel.parent_igdb_id, []).append(rel.child_igdb_id)
-    dlc_ids = {child for children in dlc_by_parent.values() for child in children}
-    dlc_games = (
-        {
-            g.igdb_id: g
-            for g in db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(dlc_ids)).options(defer(IGDBGame.raw_data)))
-        }
-        if dlc_ids
-        else {}
-    )
     cards_by_column: dict[int, list[dict[str, Any]]] = {column.id: [] for column in columns}
-    for card in cards:
-        game = card.game
-        if not game:
-            continue
-        cards_by_column.setdefault(card.column_id, []).append(
-            {
-                "id": card.id,
-                "igdb_id": game.igdb_id,
-                "position": card.position,
-                **_card_fields(card),
-                "game": _game_summary(game),
-                "stores": stores_by_game.get(game.igdb_id, []),
-                "dlc": [_game_summary(dlc_games[i]) for i in dlc_by_parent.get(game.igdb_id, []) if i in dlc_games],
-            }
-        )
+    for card, out in zip(cards, _cards_out(db, profile.id, cards)):
+        if out:
+            cards_by_column.setdefault(card.column_id, []).append(out)
     return {
         "columns": [
             {"id": c.id, "name": c.name, "position": c.position, "cards": cards_by_column.get(c.id, [])}
@@ -547,7 +558,8 @@ def move_card(
     if origin_id != target.id:
         _reindex(db, profile.id, origin_id)
     db.commit()
-    return {"ok": True, "card_id": card.id, "column_id": card.column_id, "position": card.position}
+    full = _cards_out(db, profile.id, [card])[0]
+    return {"ok": True, "card_id": card.id, "column_id": card.column_id, "position": card.position, "card": full}
 
 
 @app.patch("/api/v1/cards/{card_id}")
@@ -912,7 +924,7 @@ def steam_items(profile: Profile = Depends(active_profile), db: Session = Depend
                 "app_type": row.app_type,
                 "igdb_id": row.igdb_id,
                 "playtime_forever": row.playtime_forever,
-                "last_played_at": row.last_played_at.isoformat() if row.last_played_at else None,
+                "last_played_at": iso_utc(row.last_played_at),
                 "achievements_earned": row.achievements_earned,
                 "achievements_total": row.achievements_total,
             }
