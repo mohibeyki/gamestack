@@ -49,7 +49,7 @@ struct AchievementIcon: View {
                 .grayscale(locked ? 1 : 0)
                 .opacity(locked ? 0.55 : 1)
             } else {
-                Image(systemName: "trophy").foregroundStyle(.secondary)
+                Image(systemName: locked ? "questionmark" : "trophy").foregroundStyle(.secondary)
             }
         }
         .frame(width: size, height: size)

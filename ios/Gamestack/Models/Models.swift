@@ -365,12 +365,14 @@ struct Unlock: Codable, Hashable, Identifiable, Sendable {
     var trophyType: TrophyType?
     var earnedAt: String?
     var rarity: Double?
+    /// Trophy list id (PSN trophy ids repeat across lists); absent on older servers.
+    var gameKey: String?
     let achievementId: String
 
-    var id: String { "\(store):\(igdbId):\(achievementId)" }
+    var id: String { "\(store):\(gameKey ?? ""):\(igdbId):\(achievementId)" }
 
     enum CodingKeys: String, CodingKey {
-        case igdbId, gameName, coverUrl, store, name, description, iconUrl, trophyType, earnedAt, rarity
+        case igdbId, gameName, coverUrl, store, name, description, iconUrl, trophyType, earnedAt, rarity, gameKey
         case achievementId = "id"
     }
 }
