@@ -176,7 +176,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 
 ## Steam wishlist
 
-A Steam sync (after the owned games, unless the profile switched `import_wishlist` off) reads `IWishlistService/GetWishlist/v1` for the profile's SteamID, matches the apps to IGDB by Steam app id, and adds matched games that have no card yet to the status named "Wishlist" (case-insensitive). Existing cards are never moved or removed. Its figures are in the run's `summary`, present only when the wishlist was read:
+A Steam sync (after the owned games, unless the profile switched `import_wishlist` off) reads `IWishlistService/GetWishlist/v1` for the profile's SteamID, matches the apps to IGDB by Steam app id, and adds matched games that have no card yet to the status named "Wishlist" (case-insensitive). Existing cards are never moved or removed by this import. Its figures are in the run's `summary`, present only when the whole wishlist step finished (a failure part-way leaves them out, with the skip below):
 
 ```json
 {"wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2, "wishlist_in_library": 3, "wishlist_added": 7}
@@ -186,7 +186,7 @@ A Steam sync (after the owned games, unless the profile switched `import_wishlis
 
 ## Upcoming releases
 
-### `GET /upcoming`
+### `GET /upcoming?today=YYYY-MM-DD`
 
 The profile's cards (any status) whose earliest known release date is today or later, or within the last 30 days, grouped by period. Read from the local database; nothing is fetched. Games without a date, or whose only dates are IGDB's "to be determined", are left out.
 
@@ -204,7 +204,7 @@ The profile's cards (any status) whose earliest known release date is today or l
 }
 ```
 
-- `today` and `from` are UTC dates. Groups are in chronological order; within a group games are sorted by `release_date`, then title.
+- Query `today` (optional) is the client's local date, so `released` and the 30-day window follow the user's calendar instead of UTC. It is clamped to within one day of the UTC date (the most any time zones differ), and a malformed value is a 422; without it the UTC date is used. The web app and iOS send it. `today` and `from` in the response are the dates used. Groups are in chronological order; within a group games are sorted by `release_date`, then title.
 - `release_date` is the earliest date over IGDB's platforms and regions. `date_precision` is `"day"`, `"month"`, `"quarter"` or `"year"` as IGDB reports it; for the last two `release_date` is the date IGDB stores (usually the end of the period), so show `date_label` ("Nov 30, 2026", "Apr 2027", "Q2 2027", "2027") instead of formatting it.
 - Group `key` is `YYYY-MM` (day and month precision), `YYYY-Qn` or `YYYY`; a quarter or year group sorts after the exact months it spans. `released` is `release_date <= today`.
 - `platforms` are IGDB abbreviations (or names) from the stored game record; `status` is the name of the card's status.
@@ -225,4 +225,4 @@ Appends the cards to the end of the target status in the order given (so `[12, 7
  "cards": ["... the moved cards in the order given, in the same shape as the cards in GET /board, with their new positions"]}
 ```
 
-`previous` is each card's status and position before the move, for an Undo. There is no bulk undo call: put a card back with `PATCH /cards/{id}/move` (`target_column_id` its old status, `before_card_id` the card that followed it, or `null` for the end), last card of the original order first, so a moved neighbour is already back when it is used as `before_card_id`. The web app does this.
+`previous` is each card's status, position and `before_card_id` before the move (the id of the card that followed it in that status, whether or not that card moved too, or `null` if it was last), for an Undo. A request holds at most 500 cards; a client with more sends several requests and undoes the last one first. There is no bulk undo call: put the cards back with `PATCH /cards/{id}/move` (`target_column_id` the old `column_id`, `before_card_id` the old one). Do it for each original status, from the highest old `position` to the lowest, not in request order: a card that followed another is then already back when the other is put before it. If a `before_card_id` card is no longer in that status (it was deleted or moved by someone else in the meantime), send `null` instead, which puts the card at the end. The web app does this.
