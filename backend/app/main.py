@@ -27,7 +27,13 @@ from .database import SessionLocal, get_db, is_sqlite
 from .export import build_export, export_csv, filename_for
 from .igdb import IGDBError, add_game_by_id, backfill_time_to_beat, search_games
 from .igdb import test_connection as test_igdb_connection
-from .integrations import credentials_for, delete_credentials, integration_status, save_credentials
+from .integrations import (
+    credentials_for,
+    delete_credentials,
+    integration_status,
+    merge_credentials,
+    save_credentials,
+)
 from .models import (
     BoardCard,
     BoardColumn,
@@ -56,6 +62,7 @@ from .schemas import (
     PSNCredentials,
     SteamCredentials,
     SteamItemClassification,
+    SteamSettings,
 )
 from .security import CredentialError, validate_key
 from .steam import SteamError, run_sync
@@ -812,13 +819,25 @@ def set_steam_credentials(
     if not steam_id.isdigit() or len(steam_id) != 17:
         raise HTTPException(400, "SteamID64 must be a 17-digit number")
     # Store only what the profile typed, so a server-provided key is not copied into their row.
-    stored = {"steam_id": steam_id}
+    stored: dict[str, Any] = {"steam_id": steam_id}
+    if not existing["import_wishlist"]:
+        stored["import_wishlist"] = False
     if payload.api_key:
         stored["api_key"] = payload.api_key
     elif existing.get("api_key") and existing["api_key"] != get_settings().steam_api_key:
         stored["api_key"] = existing["api_key"]
     save_credentials(db, profile.id, "steam", stored)
     return {"configured": True, "steam_id_hint": "••••" + steam_id[-4:]}
+
+
+@app.put("/api/v1/integrations/steam/settings")
+def set_steam_settings(
+    payload: SteamSettings, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
+):
+    """Per-profile Steam options. Only the fields sent change; credentials are left as they are."""
+    if payload.import_wishlist is not None:
+        merge_credentials(db, profile.id, "steam", {"import_wishlist": payload.import_wishlist})
+    return {"import_wishlist": credentials_for(db, profile.id, "steam")["import_wishlist"]}
 
 
 @app.post("/api/v1/integrations/steam/test")

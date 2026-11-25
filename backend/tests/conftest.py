@@ -44,3 +44,13 @@ def _no_real_network(monkeypatch):
         raise httpx.ConnectError("network is disabled in tests")
 
     monkeypatch.setattr(httpx, "post", blocked)
+    monkeypatch.setattr(httpx, "get", blocked)
+
+
+@pytest.fixture(autouse=True)
+def _empty_steam_wishlist(monkeypatch):
+    """Steam syncs fetch the wishlist after the owned games; tests of other things see an empty one.
+    test_steam_wishlist.py patches the HTTP layer or this function itself."""
+    from app import steam
+
+    monkeypatch.setattr(steam, "fetch_wishlist", lambda creds: [])

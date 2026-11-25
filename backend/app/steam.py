@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from . import activity
 from .achievements import aware, delete_item, replace_achievements
-from .board import ensure_card, is_dlc, link_dlc_parent
+from .board import column_by_name, ensure_card, is_dlc, link_dlc_parent
 from .config import get_settings
 from .igdb import (
     IGDBError,
@@ -26,7 +26,17 @@ from .igdb import (
     upsert_igdb_games,
 )
 from .integrations import credentials_for
-from .models import Achievement, IGDBGame, SteamAppSchema, SteamLibraryItem, SteamSchemaFailure, SyncRun, utcnow
+from .models import (
+    Achievement,
+    BoardCard,
+    IGDBGame,
+    SteamAppSchema,
+    SteamLibraryItem,
+    SteamSchemaFailure,
+    SteamWishlistItem,
+    SyncRun,
+    utcnow,
+)
 from .runs import claim_run, heartbeat
 
 logger = logging.getLogger(__name__)
@@ -426,6 +436,122 @@ def _sync_achievements(
     return None
 
 
+def fetch_wishlist(creds: dict[str, Any]) -> list[dict[str, Any]]:
+    """The wishlist as Steam lists it ({appid, priority, date_added}), one entry per app. Raises SteamError.
+
+    The key is optional for this endpoint (a public wishlist needs none) but is sent when there is one.
+    """
+    params: dict[str, Any] = {"steamid": creds["steam_id"]}
+    if creds.get("api_key"):
+        params["key"] = creds["api_key"]
+    try:
+        body = _steam_get("IWishlistService/GetWishlist/v1/", params)
+    except SteamError as exc:
+        raise SteamError(f"{exc}; check that your Steam profile and its wishlist are public") from exc
+    result = body.get("response") if isinstance(body, dict) else None
+    items = result.get("items") if isinstance(result, dict) else None
+    if items is None and isinstance(result, dict):
+        items = []  # Steam answers with an empty object for an empty wishlist
+    if not isinstance(items, list):
+        raise SteamError("Steam returned no usable wishlist")
+    unique: dict[str, dict[str, Any]] = {}
+    for item in items:
+        if isinstance(item, dict) and str(item.get("appid") or "").strip():
+            unique.setdefault(str(item["appid"]).strip(), item)
+    return list(unique.values())
+
+
+def _timestamp(value: Any) -> datetime | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    try:
+        return datetime.fromtimestamp(value, timezone.utc)
+    except (ValueError, OSError, OverflowError):
+        return None
+
+
+def sync_wishlist(
+    db: Session,
+    profile_id: int,
+    creds: dict[str, Any],
+    owned_app_ids: set[str],
+    counts: dict[str, int],
+    skipped: list[dict[str, str]],
+    beat: Callable[[], None] = lambda: None,
+) -> None:
+    """Store the Steam wishlist and add its matched games to the profile's Wishlist status.
+
+    A game already in the library stays wherever it is, and a game that leaves the wishlist keeps its card.
+    Games that cannot be matched to IGDB are only counted (they are not owned, so they are not "unmatched
+    titles"). Raises SteamError or IGDBError; the caller records that as a skipped source.
+    """
+    items = [item for item in fetch_wishlist(creds) if str(item["appid"]).strip() not in owned_app_ids]
+    now = utcnow()
+    existing = {
+        row.app_id: row
+        for row in db.scalars(select(SteamWishlistItem).where(SteamWishlistItem.profile_id == profile_id)).all()
+    }
+    current: set[str] = set()
+    for item in items:
+        app_id = str(item["appid"]).strip()
+        current.add(app_id)
+        row = existing.get(app_id)
+        if row is None:
+            row = existing[app_id] = SteamWishlistItem(profile_id=profile_id, app_id=app_id, first_seen_at=now)
+            db.add(row)
+        priority = item.get("priority")
+        row.priority = priority if isinstance(priority, int) and not isinstance(priority, bool) else None
+        row.date_added = _timestamp(item.get("date_added"))
+        row.last_seen_at = now
+    for app_id in set(existing) - current:  # the response is complete, so these left the wishlist
+        db.delete(existing.pop(app_id))
+    db.commit()
+    counts.update(wishlist_items=len(current), wishlist_matched=0, wishlist_in_library=0, wishlist_added=0)
+
+    pending = sorted(app_id for app_id, row in existing.items() if row.igdb_id is None)
+    if pending:
+        beat()
+        direct = steam_external_game_map(db, profile_id, pending)
+        igdb_ids = sorted(set(direct.values()))
+        records = get_games_by_ids(db, profile_id, igdb_ids) if igdb_ids else []
+        saved = upsert_igdb_games(db, records) if records else []
+        if saved:
+            refresh_time_to_beat(db, profile_id, [game.igdb_id for game in saved])
+        known = {game.igdb_id for game in saved}
+        for app_id, igdb_id in direct.items():
+            if igdb_id in known:
+                existing[app_id].igdb_id = igdb_id
+        db.commit()
+
+    matched = [row for row in existing.values() if row.igdb_id is not None]
+    counts["wishlist_matched"] = len(matched)
+    counts["wishlist_unmatched"] = len(existing) - len(matched)
+    in_library = set(
+        db.scalars(
+            select(BoardCard.igdb_id).where(
+                BoardCard.profile_id == profile_id, BoardCard.igdb_id.in_([row.igdb_id for row in matched])
+            )
+        ).all()
+    )
+    column = column_by_name(db, profile_id, "Wishlist")
+    seen: set[int] = set()
+    for row in matched:
+        game = db.get(IGDBGame, row.igdb_id)
+        if game is None or row.igdb_id in seen or is_dlc(game):
+            continue
+        seen.add(row.igdb_id)
+        if row.igdb_id in in_library:
+            counts["wishlist_in_library"] += 1
+        elif column is not None:
+            ensure_card(db, profile_id, game, column_id=column.id)
+            counts["wishlist_added"] += 1
+    db.commit()
+    if column is None and counts["wishlist_matched"] > counts["wishlist_in_library"]:
+        skipped.append(
+            {"source": "wishlist", "error": "No status is named Wishlist, so no wishlist games were added"}
+        )
+
+
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
     creds = credentials_for(db, profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
@@ -661,6 +787,15 @@ def run_sync(db: Session, run_id: int) -> None:
                 )
             ).all()
         )
+        if creds.get("import_wishlist", True):
+            beat()
+            try:
+                sync_wishlist(db, profile_id, creds, set(current), counts, skipped, beat)
+            except (SteamError, IGDBError) as exc:
+                db.rollback()
+                logger.warning("Steam wishlist skipped: %s", exc)
+                skipped.append({"source": "wishlist", "error": str(exc)})
+        run = db.get(SyncRun, run_id)
         run.status = "completed"
         run.summary = {**counts, "steam_reported_count": reported_count, "skipped_sources": skipped}
         run.finished_at = utcnow()

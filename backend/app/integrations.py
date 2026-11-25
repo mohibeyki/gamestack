@@ -51,6 +51,8 @@ def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, st
         return {
             "api_key": stored.get("api_key") or settings.steam_api_key,
             "steam_id": stored.get("steam_id", ""),
+            # A per-profile choice, on unless switched off.
+            "import_wishlist": stored.get("import_wishlist", True) is not False,
         }
     if platform in ("psn", "gog"):
         # Personal, so never read from the environment. Holds tokens only, never the NPSSO or GOG code.
@@ -111,6 +113,11 @@ def save_credentials(db: Session, profile_id: int, platform: str, values: dict[s
     db.commit()
 
 
+def merge_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any]) -> None:
+    """Change some stored values of a profile's credentials row and keep the rest."""
+    save_credentials(db, profile_id, platform, {**_stored(db, profile_id, platform), **values})
+
+
 def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]]:
     settings = get_settings()
     igdb = credentials_for(db, profile_id, "igdb")
@@ -127,5 +134,6 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
             "configured": bool(steam.get("api_key") and steam_id),
             "steam_id_hint": ("••••" + steam_id[-4:]) if steam_id else None,
             "shared_key": bool(settings.steam_api_key),
+            "import_wishlist": steam["import_wishlist"],
         },
     }

@@ -28,6 +28,7 @@ from .models import (
     Profile,
     PSNLibraryItem,
     SteamLibraryItem,
+    SteamWishlistItem,
     SyncRun,
 )
 
@@ -113,6 +114,7 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db)):
         BoardCard,
         BoardColumn,
         SteamLibraryItem,
+        SteamWishlistItem,
         PSNLibraryItem,
         GOGLibraryItem,
         SyncRun,

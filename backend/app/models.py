@@ -140,6 +140,23 @@ class SteamLibraryItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class SteamWishlistItem(Base):
+    """One game on the profile's Steam wishlist, as of the last complete wishlist fetch. Kept apart from
+    `steam_library_items` so wishlisted games are never mistaken for owned ones (no stores, playtime or
+    "Unmatched titles" entry). Rows for games that left the wishlist are removed by the next sync; the board
+    cards the wishlist created are never touched."""
+
+    __tablename__ = "steam_wishlist_items"
+
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    app_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    igdb_id: Mapped[int | None] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="SET NULL"), index=True)
+    priority: Mapped[int | None] = mapped_column(Integer)
+    date_added: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class PSNLibraryItem(Base):
     """One row per PlayStation game concept, so the PS4 and PS5 versions of a game are a single item."""
 

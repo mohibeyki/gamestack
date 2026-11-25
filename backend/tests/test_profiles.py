@@ -203,13 +203,18 @@ def test_steam_id_is_personal_but_the_api_key_can_be_shared(client, factory, set
         "configured": False,
         "steam_id_hint": None,
         "shared_key": True,
+        "import_wishlist": True,
     }
     saved = client.put("/api/v1/integrations/steam", json={"steam_id": "76561198000000000"}, headers=alice)
     assert saved.status_code == 200
     assert client.get("/api/v1/integrations", headers=alice).json()["steam"]["configured"] is True
     assert client.get("/api/v1/integrations", headers=bob).json()["steam"]["configured"] is False
     with factory() as db:
-        assert credentials_for(db, int(bob[HEADER]), "steam") == {"api_key": "shared-key", "steam_id": ""}
+        assert credentials_for(db, int(bob[HEADER]), "steam") == {
+            "api_key": "shared-key",
+            "steam_id": "",
+            "import_wishlist": True,
+        }
 
 
 def test_stale_sync_does_not_block_new_syncs_but_fresh_one_does(client, factory, settings_env, monkeypatch):

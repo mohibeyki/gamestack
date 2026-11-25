@@ -67,6 +67,10 @@ class SteamCredentials(BaseModel):
         return value
 
 
+class SteamSettings(BaseModel):
+    import_wishlist: bool | None = None
+
+
 class PSNCredentials(BaseModel):
     npsso: str = Field(max_length=4000)
 
