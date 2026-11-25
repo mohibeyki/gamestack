@@ -10,6 +10,12 @@ export type GameSummary = {
   time_to_beat?: TimeToBeat | null;
 };
 
+export type UpcomingGame = {
+  igdb_id: number; title: string; cover_url: string | null; release_date: string; date_precision: 'day' | 'month' | 'quarter' | 'year';
+  date_label: string; released: boolean; platforms: string[]; card_id: number; column_id: number; status: string;
+};
+export type Upcoming = { today: string; from: string; count: number; groups: { key: string; label: string; games: UpcomingGame[] }[] };
+
 export type DLC = GameSummary;
 export type SteamSource = {
   platform: string; app_id: string; title: string; playtime_forever?: number | null; last_played_at?: string | null;
@@ -172,6 +178,7 @@ export const api = {
   deleteProfile: (id: number) => request<void>(`/api/v1/profiles/${id}`, { method: 'DELETE' }),
   stats: () => request<Stats>('/api/v1/stats'),
   activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
+  upcoming: () => request<Upcoming>('/api/v1/upcoming'),
   review: (year: number) => request<YearReview>(`/api/v1/review/${year}`),
   gameActivity: (id: number) => request<GameActivity>(`/api/v1/games/${id}/activity`),
   board: () => request<Board>('/api/v1/board'),
