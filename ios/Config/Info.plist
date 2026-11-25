@@ -4,14 +4,14 @@
 <dict>
 	<!--
 	Gamestack is a self-hosted app reached over plain HTTP on a private network: a LAN address
-	(http://192.168.1.10:8080), a .local name, or a tailnet hostname or IP. NSAllowsLocalNetworking covers
-	local addresses; iOS cannot tell that a tailnet/VPN hostname is private, so arbitrary loads are allowed
-	too. The user types the server address, and only that server is contacted (plus cover images).
+	(http://192.168.1.10:8080), a .local name, a tailnet hostname or a home DNS name (.lan, home.arpa).
+	iOS cannot tell that such a name is private, so arbitrary loads are allowed. Do not add
+	NSAllowsLocalNetworking next to it: when present, iOS ignores NSAllowsArbitraryLoads and blocks plain
+	HTTP to every fully qualified name. The user types the server address, and only that server is
+	contacted (plus cover images).
 	-->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>

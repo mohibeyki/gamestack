@@ -28,7 +28,7 @@ Per-achievement details appear on a game only when the server has `GET /api/v1/g
 - `Gamestack/Models`: JSON models and pure library logic (filters, sorts, counts) mirroring the web UI.
 - `Gamestack/Stores`: `@Observable` `AppModel` (server, profile) and `LibraryStore` (board, polling).
 - `Gamestack/Views`: small SwiftUI views. `GamestackTests`: tests with fixtures captured from the real backend.
-- `Config/Info.plist`: App Transport Security. The server is plain HTTP on a private network, so local networking and arbitrary loads (tailnet names) are allowed.
+- `Config/Info.plist`: App Transport Security. The server is plain HTTP on a private network, so arbitrary loads are allowed (LAN, tailnet, `.lan`, `home.arpa`). `NSAllowsLocalNetworking` must not be added: it makes iOS ignore arbitrary loads and block http to fully qualified names.
 - `Tools/make-icon.swift` regenerates the app icon.
 
 The project uses synchronized folders, so new files are picked up without editing the `.xcodeproj`.

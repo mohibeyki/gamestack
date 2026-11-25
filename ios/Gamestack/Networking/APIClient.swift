@@ -9,6 +9,8 @@ enum APIError: LocalizedError, Equatable {
     case server(status: Int, message: String)
     case decoding(String)
     case invalidURL
+    /// iOS refused a plain-HTTP connection (App Transport Security).
+    case insecureConnection
 
     var errorDescription: String? {
         switch self {
@@ -18,6 +20,7 @@ enum APIError: LocalizedError, Equatable {
         case .server(_, let message): message
         case .decoding: "The server sent a response this app doesn't understand. Is the app up to date?"
         case .invalidURL: "That server address doesn't look right."
+        case .insecureConnection: "iOS blocked this plain HTTP connection. Use an https:// address for the server, or a private network address."
         }
     }
 
@@ -104,6 +107,7 @@ struct APIClient: Sendable {
         do { (data, response) = try await session.data(for: request) }
         catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+        catch let error as URLError where error.code == .appTransportSecurityRequiresSecureConnection { throw APIError.insecureConnection }
         catch { throw APIError.unreachable(error.localizedDescription) }
         guard let http = response as? HTTPURLResponse else { throw APIError.unreachable("No HTTP response") }
         guard (200..<300).contains(http.statusCode) else {
