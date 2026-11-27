@@ -154,3 +154,27 @@ def test_upgraded_installs_are_queued_for_an_achievements_backfill(tmp_path):
             None,
             2,
         )
+
+
+def test_a_database_behind_head_is_copied_to_bak_before_upgrading_and_a_current_one_is_not(tmp_path):
+    from alembic.config import Config
+
+    from app.migrate import BACKEND, backup_before_upgrade
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
+    db_file = tmp_path / "old.db"
+    alembic(db_file, "upgrade", "0017")
+    engine = create_engine(f"sqlite:///{db_file}")
+
+    backup = backup_before_upgrade(cfg, engine)
+
+    assert backup == tmp_path / "old.db.bak"
+    assert sqlite3.connect(backup).execute("select version_num from alembic_version").fetchone() == ("0017_drop_steam_schema_failures",)
+    assert backup_before_upgrade(cfg, engine) == backup  # a second run replaces the single copy
+
+    alembic(db_file, "upgrade", "head")
+    backup.unlink()
+    assert backup_before_upgrade(cfg, engine) is None
+    assert not backup.exists()
+    assert backup_before_upgrade(cfg, create_engine("sqlite://")) is None

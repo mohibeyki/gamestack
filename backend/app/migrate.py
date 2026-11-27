@@ -1,14 +1,18 @@
 """Bring the database to the current schema. Run with: python -m app.migrate
 
 * Empty database  -> create the current schema and stamp it as up to date.
-* Existing database -> run the Alembic migrations (this is what upgrades single-user data).
+* Existing database -> run the Alembic migrations (this is what upgrades single-user data). If it is behind
+  the newest revision, a consistent copy is first written next to it as `<file>.bak` (only the newest is kept).
 """
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 from alembic.config import Config
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect
 
 from alembic import command
@@ -19,6 +23,26 @@ from .database import Base, engine
 BACKEND = Path(__file__).resolve().parents[1]
 
 
+def backup_before_upgrade(cfg: Config, db_engine=engine) -> Path | None:
+    """Copy the database file to `<file>.bak` if it exists and is behind head. Returns the copy, or None."""
+    name = db_engine.url.database
+    if not name or name == ":memory:" or not Path(name).is_file():
+        return None
+    with db_engine.connect() as conn:
+        current = MigrationContext.configure(conn).get_current_revision()
+    if current == ScriptDirectory.from_config(cfg).get_current_head():
+        return None
+    backup = Path(name + ".bak")
+    backup.unlink(missing_ok=True)  # VACUUM INTO refuses to overwrite
+    copy = sqlite3.connect(name)
+    try:
+        copy.execute("VACUUM INTO ?", (str(backup),))
+    finally:
+        copy.close()
+    print(f"Backed up the database to {backup} before upgrading it")
+    return backup
+
+
 def migrate() -> None:
     cfg = Config(str(BACKEND / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
@@ -27,6 +51,7 @@ def migrate() -> None:
         Base.metadata.create_all(engine)
         command.stamp(cfg, "head")
     else:
+        backup_before_upgrade(cfg)
         command.upgrade(cfg, "head")
 
 
