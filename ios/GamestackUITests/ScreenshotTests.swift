@@ -76,6 +76,10 @@ final class ScreenshotTests: GamestackUITestCase {
             self.chooseFromMore("Select")
             self.tile(1013).tap(); self.tile(1015).tap()
         }
+        capture("progress", mode: mode, destination: "progress", dark: dark, textSize: textSize, ready: "Almost there")
+        capture("progress-lower", mode: mode, destination: "progress", dark: dark, textSize: textSize, ready: "Almost there") {
+            self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow)
+        }
         capture("achievements", mode: mode, destination: "achievements", dark: dark, textSize: textSize, ready: "Achievements")
         capture("sync", mode: mode, destination: "sync", dark: dark, textSize: textSize, ready: "Sync")
         capture("settings", mode: mode, destination: "settings", dark: dark, textSize: textSize, ready: "Settings")

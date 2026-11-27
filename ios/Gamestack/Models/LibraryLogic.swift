@@ -86,6 +86,8 @@ extension Card {
     /// Every trophy or achievement earned, as the server computes it per store.
     var isCompleted: Bool { stores.contains { $0.perfect == true } }
     var hasPlatinum: Bool { psnStores.contains { $0.platinum == true } }
+    /// The cover's trophy mark: the server's `platinum`, or what the store rows say on an older server.
+    var showsCompletionMark: Bool { platinum ?? (hasPlatinum || isCompleted) }
     var hasPSPlus: Bool { psnStores.contains { $0.psPlus == true } }
 
     var trophyProgress: Int? { stores.compactMap(\.trophyProgress).max() }

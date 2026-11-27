@@ -25,7 +25,7 @@ enum Debug {
 
     /// `-debugAppearance dark|light`: launch arguments cannot set the simulator's appearance.
     static var appearance: ColorScheme? { ["dark": ColorScheme.dark, "light": .light][defaults.string(forKey: "debugAppearance") ?? ""] }
-    /// `-debugDestination library|stats|sync|settings|achievements|upcoming`.
+    /// `-debugDestination library|stats|progress|sync|settings|achievements|upcoming`.
     static var destination: Destination? { defaults.string(forKey: "debugDestination").flatMap(Destination.init(stored:)) }
     /// `-debugGame <igdb id>`: shows that game's detail instead of the library.
     static var game: Int? { defaults.integer(forKey: "debugGame") > 0 ? defaults.integer(forKey: "debugGame") : nil }

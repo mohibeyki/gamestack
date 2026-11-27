@@ -131,6 +131,10 @@ struct AchievementListView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(list.storeLabel).font(.subheadline.weight(.semibold))
+                if let label = ProgressText.completionLabel(list.completion) {
+                    Badge(text: label, systemImage: "trophy.fill", tint: .indigo.opacity(0.9))
+                        .accessibilityIdentifier("completion-\(list.gameKey)")
+                }
                 Spacer()
                 Text("\(summary.earned) / \(summary.total) · \(summary.percent)%").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             }

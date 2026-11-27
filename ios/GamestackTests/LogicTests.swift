@@ -304,3 +304,30 @@ struct AchievementLogicTests {
         #expect(Format.monthLabel("bad") == "bad")
     }
 }
+
+struct ProgressTextTests {
+    private func goal(_ goal: Int?, done: Int, expected: Double?, onTrack: Bool?) -> Goals.Goal {
+        Goals.Goal(goal: goal, done: done, expectedByNow: expected, onTrack: onTrack)
+    }
+
+    @Test func goalStatus() {
+        #expect(ProgressText.goalStatus(goal(12, done: 7, expected: 11.0, onTrack: false)) == "Behind by 4")
+        #expect(ProgressText.goalStatus(goal(12, done: 7, expected: 7.9, onTrack: true)) == "On track")
+        #expect(ProgressText.goalStatus(goal(nil, done: 2, expected: nil, onTrack: nil)) == nil)
+    }
+
+    @Test func paceSentence() {
+        let pace = Completion.Pace(finishedLast12Months: 6, perMonth: 0.5, backlog: 40, monthsToClear: 80)
+        #expect(ProgressText.pace(pace) == "You finished 6 games in the last 12 months (0.5 a month). At that pace your backlog of 40 games takes about 80 months to clear.")
+        let idle = Completion.Pace(finishedLast12Months: 0, perMonth: 0, backlog: 1, monthsToClear: nil)
+        #expect(ProgressText.pace(idle) == "You haven't finished a game in the last 12 months, so there is no pace to measure yet. Your backlog is 1 game.")
+    }
+
+    @Test func tierAndCompletionLabels() {
+        #expect(ProgressText.tierName(0) == nil)
+        #expect(ProgressText.tierName(3) == "Gold")
+        #expect(ProgressText.tierName(9) == "Diamond")
+        #expect(ProgressText.completionLabel("mastered") == "100%")
+        #expect(ProgressText.completionLabel(nil) == nil)
+    }
+}

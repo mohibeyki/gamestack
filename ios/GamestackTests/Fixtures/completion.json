@@ -1,0 +1,22 @@
+{
+  "trophy_case": [
+    {"igdb_id": 113112, "game_name": "Hades", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co1.jpg",
+     "store": "steam", "game_key": "1145360", "kind": "mastered",
+     "earned_at": "2026-02-01T12:00:00+00:00", "total": 49, "rarest_rarity": 0.5},
+    {"igdb_id": 1942, "game_name": "Bloodborne", "cover_url": null,
+     "store": "psn", "game_key": "NPWR1_00", "kind": "platinum",
+     "earned_at": null, "total": 34, "rarest_rarity": null}
+  ],
+  "totals": {"platinum": 3, "mastered": 1, "by_year": [{"year": 2025, "count": 1}, {"year": 2026, "count": 3}]},
+  "almost_there": [
+    {"igdb_id": 7346, "game_name": "Celeste", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co2.jpg",
+     "store": "steam", "game_key": "504230",
+     "earned": 30, "total": 32, "percent": 93, "remaining": 2,
+     "next": [{"id": "ACH_X", "name": "Hidden achievement", "rarity": 3.1, "hidden": true}]}
+  ],
+  "quick_wins": [
+    {"igdb_id": 1942, "game_name": "Short Game", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co3.jpg",
+     "main_hours": 6.0, "played_hours": 4.5, "remaining_hours": 1.5}
+  ],
+  "pace": {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 40, "months_to_clear": 80}
+}

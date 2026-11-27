@@ -352,3 +352,16 @@ extension APIClient {
         try await send("PUT", "/api/v1/integrations/steam/settings", body: try json(["import_wishlist": on]))
     }
 }
+
+// MARK: Progress: completion, goals, badges
+
+extension APIClient {
+    func completion() async throws -> Completion { try await get("/api/v1/completion") }
+    func goals() async throws -> Goals { try await get("/api/v1/goals") }
+    func badges() async throws -> BadgeList { try await get("/api/v1/badges") }
+
+    /// `PUT /api/v1/goals` replaces both goals; nil clears one.
+    func setGoals(finished: Int?, platinums: Int?) async throws -> Goals {
+        try await call("PUT", "/api/v1/goals", ["goal_finished_per_year": finished, "goal_platinums_per_year": platinums])
+    }
+}

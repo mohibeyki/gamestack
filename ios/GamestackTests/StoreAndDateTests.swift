@@ -52,7 +52,7 @@ struct ImageURLTests {
 
 struct DestinationTests {
     @Test func storedFormRoundTrips() {
-        for d: Destination in [.library(columnId: nil), .library(columnId: 12), .stats, .achievements, .sync, .settings] {
+        for d: Destination in [.library(columnId: nil), .library(columnId: 12), .stats, .progress, .achievements, .sync, .settings] {
             #expect(Destination(stored: d.stored) == d)
         }
         #expect(Destination(stored: "nonsense") == nil)

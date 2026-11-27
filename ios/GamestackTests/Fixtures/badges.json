@@ -1,0 +1,13 @@
+{
+  "badges": [
+    {"id": "finisher", "name": "Finisher", "description": "Games finished", "tiers": [1, 10, 25, 50, 100],
+     "value": 12, "tier": 2, "next": 25,
+     "earned": [{"tier": 1, "threshold": 1, "earned_at": "2026-01-03T00:00:00+00:00"},
+                {"tier": 2, "threshold": 10, "earned_at": "2026-03-20T00:00:00+00:00"}]},
+    {"id": "streak", "name": "Streak", "description": "Longest run of months with a finished game", "tiers": [3, 6, 12],
+     "value": 0, "tier": 0, "next": 3, "earned": []}
+  ],
+  "milestones": [
+    {"badge_id": "finisher", "name": "Finisher", "tier": 2, "threshold": 10, "earned_at": "2026-03-20T00:00:00+00:00"}
+  ]
+}

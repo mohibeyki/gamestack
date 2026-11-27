@@ -125,8 +125,9 @@ struct GameTile: View {
 
     @ViewBuilder private var badges: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if card.hasPlatinum { Badge(text: "Platinum", systemImage: "trophy.fill", tint: .indigo.opacity(0.9)) }
-            else if card.isCompleted { Badge(text: "100%", systemImage: "trophy.fill", tint: .indigo.opacity(0.9)) }
+            if card.showsCompletionMark {
+                Badge(text: card.hasPlatinum ? "Platinum" : "100%", systemImage: "trophy.fill", tint: .indigo.opacity(0.9))
+            }
             if card.hasPSPlus { Badge(text: "PS Plus", tint: .blue.opacity(0.9)) }
         }
     }
@@ -160,7 +161,7 @@ struct GameTile: View {
         if showStatus { parts.append(entry.columnName) }
         if let hours = card.hoursPlayed { parts.append(hours > 0 ? "\(Format.hours(hours)) played" : "unplayed") }
         if let progress = card.trophyProgress { parts.append("\(progress) percent trophies") }
-        if card.hasPlatinum { parts.append("platinum") } else if card.isCompleted { parts.append("100 percent") }
+        if card.showsCompletionMark { parts.append(card.hasPlatinum ? "platinum" : "100 percent") }
         if let rating = card.userRating { parts.append("rated \(rating) out of 5") }
         return parts.joined(separator: ", ")
     }

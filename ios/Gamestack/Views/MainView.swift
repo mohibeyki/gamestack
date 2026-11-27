@@ -21,6 +21,7 @@ struct MainView: View {
                     case .library(let columnId):
                         if let game = Debug.game { GameDetailView(igdbId: game) } else { LibraryView(columnId: columnId) }
                     case .stats: StatsView()
+                    case .progress: ProgressScreen()
                     case .achievements: AchievementsScreen()
                     case .upcoming: UpcomingView()
                     case .sync: SyncView()
@@ -109,6 +110,8 @@ struct SidebarView: View {
                 }
             }
             Section("Insights") {
+                NavigationLink(value: Destination.progress) { Label("Progress", systemImage: "flag.checkered") }
+                    .accessibilityIdentifier("sidebar-progress")
                 NavigationLink(value: Destination.stats) { Label("Stats", systemImage: "chart.bar.xaxis") }
                     .accessibilityIdentifier("sidebar-stats")
                 NavigationLink(value: Destination.upcoming) { Label("Upcoming", systemImage: "calendar") }

@@ -23,6 +23,7 @@ private let fixtureTypes: [String: any (Decodable & Sendable).Type] = [
     "activity": Activity.self, "game_activity": GameActivity.self, "review": YearReview.self, "review_empty": YearReview.self,
     "upcoming": Upcoming.self, "bulk_move": BulkMoveResult.self, "achievements_steam": GameAchievements.self,
     "achievements_psn": GameAchievements.self, "achievements_recent": RecentUnlocks.self,
+    "completion": Completion.self, "completion_idle": Completion.self, "goals": Goals.self, "badges": BadgeList.self,
 ]
 
 struct DecodingTests {
@@ -107,6 +108,21 @@ struct DecodingTests {
         """#
         let review = try APIClient.decode(YearReview.self, from: Data(json.utf8))
         #expect(Set(review.perfect.games.map(\.id)).count == 2) // platinum on one store, 100% on another
+    }
+
+    @Test func progressEndpoints() throws {
+        let completion = try decode(Completion.self, "completion")
+        #expect(completion.totals.byYear.map(\.year) == [2025, 2026])
+        #expect(completion.trophyCase[1].earnedAt == nil && completion.trophyCase[1].rarestRarity == nil)
+        #expect(completion.almostThere[0].next[0].hidden)
+        #expect(completion.quickWins[0].remainingHours == 1.5)
+        #expect(completion.pace.monthsToClear == 80)
+        #expect(try decode(Completion.self, "completion_idle").pace.monthsToClear == nil)
+        let goals = try decode(Goals.self, "goals")
+        #expect(goals.finished.onTrack == false && goals.platinums.goal == nil)
+        let badges = try decode(BadgeList.self, "badges")
+        #expect(badges.badges[0].earned.count == 2 && badges.badges[1].tier == 0)
+        #expect(badges.milestones[0].id == "finisher:2")
     }
 
     @Test func wishlistLine() throws {

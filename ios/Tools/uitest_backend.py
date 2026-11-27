@@ -5,7 +5,7 @@
 
 Creates a brand new SQLite database in DIR (default: a fresh temp directory, never the repo's data/), with a fresh
 encryption key, applies the migrations, seeds one profile ("Ada") with ~30 games across the statuses (covers, store
-rows with playtime, achievements, time to beat, playtime snapshots over ~5 months, release dates that are upcoming or just
+rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, release dates that are upcoming or just
 passed, finish dates in two years, a Steam connection with a wishlist result) plus a second profile, then serves the API and the
 cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
 
@@ -86,6 +86,12 @@ STEAM_ACHIEVEMENTS = {  # igdb_id -> [(api name, name, description, hidden, rari
         ("C_SUMMIT", "Summit", "Reach the summit.", False, 76.0),
         ("C_BERRY", "Strawberries", "Collect every strawberry.", False, 5.4),
     ],
+    # A second 100% Steam game (Celeste is the first): every achievement earned.
+    1020: [
+        ("O_FIRST", "Memento Mortem", "Solve your first fate.", False, 61.0),
+        ("O_ALL", "Every Soul", "Name every soul on board.", False, 8.5),
+        ("O_END", "Final Word", "Reach the end.", False, 0.8),
+    ],
 }
 PSN_TROPHIES = [  # (id, name, description, type, rarity, earned)
     ("1", "Platinum Trophy", "Earn every trophy.", "platinum", 4.2, True),
@@ -131,6 +137,8 @@ def seed(base: str) -> None:
             seed_profile_board(db, profile.id)
         db.flush()
         ada = db.scalar(select(Profile).where(Profile.name_key == "ada"))
+        # Yearly goals for the Progress screen: well ahead on finished games, a platinum goal to set the sheet against.
+        ada.goal_finished_per_year, ada.goal_platinums_per_year = 8, 3
         columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == ada.id))}
 
         def release_for(igdb_id: int) -> tuple[date, list[dict]]:
@@ -218,7 +226,7 @@ def seed(base: str) -> None:
         db.add(GameRelationship(parent_igdb_id=1001, child_igdb_id=9100, kind="dlc"))
 
         for igdb_id, rows in STEAM_ACHIEVEMENTS.items():
-            earned_n = {1001: 3, 1004: 2, 1002: 2}[igdb_id]
+            earned_n = {1001: 3, 1004: 2, 1002: 2, 1020: 3}[igdb_id]
             replace_achievements(db, ada.id, "steam", str(igdb_id * 10), str(igdb_id * 10), [
                 {"achievement_id": api, "name": name, "description": desc, "hidden": hidden, "rarity": rarity,
                  "earned": i < earned_n, "earned_at": now - timedelta(days=4 + i * 20),

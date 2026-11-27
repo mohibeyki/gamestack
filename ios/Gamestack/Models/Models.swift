@@ -59,6 +59,10 @@ struct Card: Codable, Hashable, Identifiable, Sendable {
     var finishDate: String?
     var game: GameSummary
     var stores: [StoreSource]
+    /// Any of the game's achievement lists is platinum, complete or mastered (server-computed); nil on an older server.
+    var platinum: Bool?
+    /// The best achievement list's percent, nil without any.
+    var achievementPercent: Int?
     var dlc: [GameSummary]
 }
 
@@ -389,6 +393,8 @@ struct AchievementList: Codable, Hashable, Identifiable, Sendable {
     let title: String
     let summary: AchievementSummary
     let achievements: [Achievement]
+    /// "complete", "platinum", "mastered" or nil.
+    var completion: String?
     var id: String { "\(store):\(gameKey)" }
     var storeLabel: String { store == "psn" ? "PlayStation trophies" : "Steam achievements" }
 }

@@ -6,6 +6,7 @@ import SwiftUI
 enum Destination: Hashable {
     case library(columnId: Int?) // nil = All
     case stats
+    case progress
     case achievements
     case upcoming
     case sync
@@ -16,6 +17,7 @@ enum Destination: Hashable {
         switch self {
         case .library(let id): id.map { "library:\($0)" } ?? "library"
         case .stats: "stats"
+        case .progress: "progress"
         case .achievements: "achievements"
         case .upcoming: "upcoming"
         case .sync: "sync"
@@ -27,6 +29,7 @@ enum Destination: Hashable {
         switch stored {
         case "library": self = .library(columnId: nil)
         case "stats": self = .stats
+        case "progress": self = .progress
         case "achievements": self = .achievements
         case "upcoming": self = .upcoming
         case "sync": self = .sync
