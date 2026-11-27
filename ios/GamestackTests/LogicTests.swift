@@ -323,6 +323,14 @@ struct ProgressTextTests {
         #expect(ProgressText.pace(idle) == "You haven't finished a game in the last 12 months, so there is no pace to measure yet. Your backlog is 1 game.")
     }
 
+    @Test func targetAndGoneColdText() throws {
+        #expect(ProgressText.targetLabel("beat") == "Beat it")
+        #expect(ProgressText.targetLabel("complete") == "100% it")
+        #expect(ProgressText.targetLabel(nil) == nil)
+        let cold = try #require(try decode(Completion.self, "completion").goneCold.first)
+        #expect(ProgressText.goneCold(cold) == "Last played 85 days ago · 3.5 h played")
+    }
+
     @Test func tierAndCompletionLabels() {
         #expect(ProgressText.tierName(0) == nil)
         #expect(ProgressText.tierName(3) == "Gold")

@@ -57,6 +57,8 @@ struct Card: Codable, Hashable, Identifiable, Sendable {
     var notes: String
     var userRating: Int?
     var finishDate: String?
+    /// "beat", "complete" or nil (no target).
+    var target: String?
     var game: GameSummary
     var stores: [StoreSource]
     /// Any of the game's achievement lists is platinum, complete or mastered (server-computed); nil on an older server.
@@ -86,6 +88,7 @@ struct CardDetail: Codable, Hashable, Sendable {
     var notes: String
     var userRating: Int?
     var finishDate: String?
+    var target: String?
     var columnId: Int?
 }
 

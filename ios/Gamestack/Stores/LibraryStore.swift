@@ -385,21 +385,23 @@ final class LibraryStore {
 
     func setRating(cardId: Int, _ rating: Int?) { edit(cardId, rating: .some(rating)) }
     func setFinishDate(cardId: Int, _ day: String?) { edit(cardId, finishDate: .some(day)) }
+    func setTarget(cardId: Int, _ target: String?) { edit(cardId, target: .some(target)) }
 
     /// Changes the card on the board right away and sends the change after any earlier one. A failure puts this
     /// call's own previous values back, unless a newer edit has changed them since, and reports the error.
-    private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil) {
+    private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) {
         guard let api = app.api, let current = card(id: id) else { return }
-        let before = (rating: current.userRating, finishDate: current.finishDate)
+        let before = (rating: current.userRating, finishDate: current.finishDate, target: current.target)
         modify(id) {
             if let rating { $0.userRating = rating }
             if let finishDate { $0.finishDate = finishDate }
+            if let target { $0.target = target }
         }
         let previous = editChain
         editChain = Task { [weak self] in
             await previous?.value
             do {
-                _ = try await api.updateCard(id: id, userRating: rating, finishDate: finishDate)
+                _ = try await api.updateCard(id: id, userRating: rating, finishDate: finishDate, target: target)
             } catch is CancellationError {
             } catch {
                 guard let self else { return }
@@ -407,6 +409,7 @@ final class LibraryStore {
                 modify(id) {
                     if let rating, $0.userRating == rating { $0.userRating = before.rating }
                     if let finishDate, $0.finishDate == finishDate { $0.finishDate = before.finishDate }
+                    if let target, $0.target == target { $0.target = before.target }
                 }
                 actionError = error.userMessage
             }

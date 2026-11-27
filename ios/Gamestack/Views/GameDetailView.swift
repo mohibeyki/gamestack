@@ -28,6 +28,7 @@ struct GameDetailView: View {
     /// The board's card wins even when its value is nil (an edit just cleared it); the detail call's copy is only for
     /// a game that is not on the loaded board.
     private var currentRating: Int? { entry.map { $0.card.userRating } ?? detail?.card?.userRating }
+    private var currentTarget: String? { entry.map { $0.card.target } ?? detail?.card?.target }
     private var currentFinishDate: String? { entry.map { $0.card.finishDate } ?? detail?.card?.finishDate }
 
     var body: some View {
@@ -159,6 +160,16 @@ struct GameDetailView: View {
                             library.setFinishDate(cardId: cardId, day)
                         }
                 }
+            }
+            section("Target") {
+                Picker("Target", selection: Binding(get: { currentTarget }, set: { library.setTarget(cardId: cardId, $0) })) {
+                    Text("None").tag(String?.none)
+                    Text("Beat it").tag(String?.some("beat"))
+                    Text("100% it").tag(String?.some("complete"))
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityIdentifier("target-picker")
             }
             section("Notes") {
                 TextEditor(text: $notes)

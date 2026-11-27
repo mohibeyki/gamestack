@@ -8,6 +8,7 @@ struct ProgressScreen: View {
     @State private var badges: BadgeList?
     @State private var loadError: Error?
     @State private var editingGoals = false
+    @State private var expanded: Set<String> = []
 
     var body: some View {
         Group {
@@ -28,8 +29,10 @@ struct ProgressScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 goalsPanel(goals)
+                targetsPanel(completion.targets)
                 almostTherePanel(completion.almostThere)
                 quickWinsPanel(completion.quickWins)
+                goneColdPanel(completion.goneCold)
                 panel("Pace", id: "progress-pace") {
                     Text(ProgressText.pace(completion.pace)).font(.subheadline)
                 }
@@ -58,10 +61,36 @@ struct ProgressScreen: View {
         }
     }
 
+    private func targetsPanel(_ targets: [Completion.Target]) -> some View {
+        panel("Your targets", id: "progress-targets") {
+            if targets.isEmpty { empty("Pick Beat it or 100% it on a game's page and it is tracked here.") }
+            ForEach(targets) { game in
+                GameLink(igdbId: game.igdbId, id: "progress-target-\(game.igdbId)") {
+                    HStack(spacing: 12) {
+                        CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.gameName, cornerRadius: 6).frame(width: 40)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(game.gameName).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                            HStack {
+                                Text(ProgressText.targetLabel(game.target) ?? "").font(.footnote).foregroundStyle(.secondary)
+                                Spacer()
+                                if let progress = game.progress { Text("\(game.met ? 100 : progress)%").font(.footnote.monospacedDigit()) }
+                            }
+                            SwiftUI.ProgressView(value: Double(game.met ? 100 : game.progress ?? 0), total: 100)
+                                .tint(game.met ? Color.green : Color.accentColor)
+                        }
+                        if game.met {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Met")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func almostTherePanel(_ games: [Completion.AlmostThere]) -> some View {
         panel("Almost there", id: "progress-almost") {
             if games.isEmpty { empty("No game is past the halfway mark on its achievements yet. Play one a little more and it shows up here.") }
-            ForEach(games) { game in
+            ForEach(shown(games, "almost")) { game in
                 GameLink(igdbId: game.igdbId, id: "progress-almost-\(game.igdbId)") {
                     HStack(alignment: .top, spacing: 12) {
                         CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.gameName, cornerRadius: 6).frame(width: 48)
@@ -86,13 +115,14 @@ struct ProgressScreen: View {
                     }
                 }
             }
+            showAll(games.count, "almost")
         }
     }
 
     private func quickWinsPanel(_ games: [Completion.QuickWin]) -> some View {
         panel("Quick wins", id: "progress-wins") {
             if games.isEmpty { empty("Games with a known time to beat that you haven't finished show up here, shortest first.") }
-            ForEach(games) { game in
+            ForEach(shown(games, "wins")) { game in
                 GameLink(igdbId: game.igdbId, id: "progress-win-\(game.igdbId)") {
                     HStack(spacing: 12) {
                         CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.gameName, cornerRadius: 6).frame(width: 40)
@@ -107,6 +137,26 @@ struct ProgressScreen: View {
                     }
                 }
             }
+            showAll(games.count, "wins")
+        }
+    }
+
+    private func goneColdPanel(_ games: [Completion.GoneCold]) -> some View {
+        panel("Gone cold", id: "progress-cold") {
+            if games.isEmpty { empty("Games you played for an hour or more and left alone for a month or longer show up here.") }
+            ForEach(shown(games, "cold")) { game in
+                GameLink(igdbId: game.igdbId, id: "progress-cold-\(game.igdbId)") {
+                    HStack(spacing: 12) {
+                        CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.gameName, cornerRadius: 6).frame(width: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(game.gameName).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                            Text(ProgressText.goneCold(game)).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+            showAll(games.count, "cold")
         }
     }
 
@@ -177,6 +227,19 @@ struct ProgressScreen: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// The first 5 rows of a long list until "Show all" is tapped.
+    private func shown<Row>(_ rows: [Row], _ key: String) -> [Row] {
+        expanded.contains(key) ? rows : Array(rows.prefix(5))
+    }
+
+    @ViewBuilder private func showAll(_ count: Int, _ key: String) -> some View {
+        if count > 5 && !expanded.contains(key) {
+            Button("Show all (\(count))") { expanded.insert(key) }
+                .font(.subheadline)
+                .accessibilityIdentifier("progress-\(key)-show-all")
+        }
     }
 
     private func empty(_ text: String) -> some View {

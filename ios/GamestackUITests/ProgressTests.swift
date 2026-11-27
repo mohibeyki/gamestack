@@ -53,4 +53,40 @@ final class ProgressTests: GamestackUITestCase {
         element("progress-almost-1004").tap()
         expect(app.navigationBars["Hollow Knight"].firstMatch)
     }
+
+    /// Seeded: Hollow Knight (beat, in progress), Celeste (complete, met) and Sekiro (played, left alone for 90 days).
+    func testTargetsAndGoneColdSections() {
+        launch(destination: "progress")
+        let targets = expect(element("progress-targets"))
+        reveal(targets)
+        expect(element("progress-target-1004"), "Hollow Knight has a beat target")
+        expect(element("progress-target-1002"), "Celeste has a complete target")
+        let cold = element("progress-cold")
+        reveal(cold)
+        expect(cold)
+        let row = expect(element("progress-cold-1016"), "Sekiro has gone cold")
+        XCTAssertTrue(row.label.contains("Last played 90 days ago"), row.label)
+        XCTAssertTrue(row.label.contains("h played"), row.label)
+        shot("progress-targets-cold")
+    }
+
+    func testSetTargetFromGameDetail() {
+        func target(_ id: Int) -> String? {
+            let board = Backend.call("GET", "/board").json as? [String: Any]
+            let cards = (board?["columns"] as? [[String: Any]] ?? []).flatMap { $0["cards"] as? [[String: Any]] ?? [] }
+            return cards.first { $0["igdb_id"] as? Int == id }?["target"] as? String
+        }
+        XCTAssertNil(target(1005), "The seed has no target on Stardew Valley")
+        addTeardownBlock { Backend.call("PATCH", "/cards/\(Backend.card(1005)?.id ?? 0)", body: ["target": NSNull()]) }
+        launch(game: 1005)
+        let beat = app.buttons["Beat it"]
+        reveal(beat)
+        expect(beat).tap()
+        waitUntil { target(1005) == "beat" }
+        shot("target-picker")
+        app.buttons["None"].tap()
+        waitUntil { target(1005) == nil }
+        app.buttons["100% it"].tap()
+        waitUntil { target(1005) == "complete" }
+    }
 }

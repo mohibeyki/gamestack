@@ -199,16 +199,17 @@ struct APIClient: Sendable {
     }
 
     /// Only the keys passed are sent, so untouched fields are left alone. Pass `.some(nil)` to clear one.
-    func updateCard(id: Int, notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil) async throws -> CardUpdateResult {
-        try await call("PATCH", "/api/v1/cards/\(id)", Self.cardUpdateBody(notes: notes, userRating: userRating, finishDate: finishDate))
+    func updateCard(id: Int, notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) async throws -> CardUpdateResult {
+        try await call("PATCH", "/api/v1/cards/\(id)", Self.cardUpdateBody(notes: notes, userRating: userRating, finishDate: finishDate, target: target))
     }
 
     /// `updateValue` keeps a nil (to be sent as JSON null); `body[key] = nil` would drop the key and the clear would never reach the server.
-    static func cardUpdateBody(notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil) -> [String: Any?] {
+    static func cardUpdateBody(notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) -> [String: Any?] {
         var body: [String: Any?] = [:]
         if let notes { body.updateValue(notes as Any?, forKey: "notes") }
         if let userRating { body.updateValue(userRating as Any?, forKey: "user_rating") }
         if let finishDate { body.updateValue(finishDate as Any?, forKey: "finish_date") }
+        if let target { body.updateValue(target as Any?, forKey: "target") }
         return body
     }
 

@@ -22,6 +22,20 @@ enum ProgressText {
         return "You finished \(finished) in the last 12 months (\(rate) a month). At that pace your backlog of \(backlog) takes about \(months) month\(months == 1 ? "" : "s") to clear."
     }
 
+    /// "Beat it" or "100% it" for a card's target; nil without one.
+    static func targetLabel(_ target: String?) -> String? {
+        switch target {
+        case "beat": "Beat it"
+        case "complete": "100% it"
+        default: nil
+        }
+    }
+
+    /// "Last played 85 days ago · 3.5 h played".
+    static func goneCold(_ game: Completion.GoneCold) -> String {
+        "Last played \(game.daysAgo) day\(game.daysAgo == 1 ? "" : "s") ago · \(Format.playtime(minutes: Int((game.playedHours * 60).rounded()))) played"
+    }
+
     /// The badge's tier name for a number of tiers reached: bronze, silver, gold, platinum, diamond.
     static let tierNames = ["Bronze", "Silver", "Gold", "Platinum", "Diamond"]
     static func tierName(_ tier: Int) -> String? {

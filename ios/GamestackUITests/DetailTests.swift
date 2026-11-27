@@ -38,6 +38,7 @@ final class DetailTests: GamestackUITestCase {
         launch(game: 1001)
         let header = expect(app.staticTexts["Achievements"].firstMatch)
         reveal(header)
+        reveal(app.staticTexts["Escaped!"]) // the Target section pushes the list further down
         expect(app.staticTexts["Escaped!"])
         expect(element("playtime-history")) // game 1001 has snapshots, so the chart is above the list
         reveal(app.staticTexts["Hidden achievement"]) // the playtime chart pushes the list further down

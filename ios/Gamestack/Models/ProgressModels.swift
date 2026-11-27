@@ -56,6 +56,28 @@ struct Completion: Codable, Sendable {
         var id: Int { igdbId }
     }
 
+    struct Target: Codable, Hashable, Identifiable, Sendable {
+        let igdbId: Int
+        let gameName: String
+        var coverUrl: String?
+        /// "beat" or "complete".
+        let target: String
+        let met: Bool
+        /// 0 to 100, nil when unknown.
+        var progress: Int?
+        var id: Int { igdbId }
+    }
+
+    struct GoneCold: Codable, Hashable, Identifiable, Sendable {
+        let igdbId: Int
+        let gameName: String
+        var coverUrl: String?
+        let playedHours: Double
+        let lastPlayed: String
+        let daysAgo: Int
+        var id: Int { igdbId }
+    }
+
     struct Pace: Codable, Sendable {
         let finishedLast12Months: Int
         let perMonth: Double
@@ -68,6 +90,8 @@ struct Completion: Codable, Sendable {
     let totals: Totals
     let almostThere: [AlmostThere]
     let quickWins: [QuickWin]
+    let targets: [Target]
+    let goneCold: [GoneCold]
     let pace: Pace
 }
 

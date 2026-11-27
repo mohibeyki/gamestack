@@ -218,6 +218,34 @@ struct LibraryStoreTests {
         #expect(store.actionError == "boom")
     }
 
+    @Test func targetIsSetOptimisticallyAndSentAsNullWhenCleared() async throws {
+        let (store, _) = try makeStore()
+        store.install(Board(columns: [Column(id: 1, name: "A", position: 1, cards: [card(1)])], syncing: nil))
+        StubProtocol.bodies = []
+        StubProtocol.handler = { _ in (200, #"{"id":1,"notes":"","user_rating":null,"finish_date":null,"target":"beat"}"#) }
+        store.setTarget(cardId: 1, "beat")
+        #expect(store.card(igdbId: 1)?.card.target == "beat")
+        for _ in 0..<50 where StubProtocol.bodies.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(StubProtocol.bodies.first?.contains("beat") == true)
+        store.setTarget(cardId: 1, nil)
+        #expect(store.card(igdbId: 1)?.card.target == nil)
+        for _ in 0..<50 where StubProtocol.bodies.count < 2 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(StubProtocol.bodies.last?.contains("\"target\":null") == true)
+    }
+
+    @Test func failedTargetEditIsReverted() async throws {
+        let (store, _) = try makeStore()
+        var start = card(1)
+        start.target = "beat"
+        store.install(Board(columns: [Column(id: 1, name: "A", position: 1, cards: [start])], syncing: nil))
+        StubProtocol.handler = { _ in (500, #"{"detail":"boom"}"#) }
+        store.setTarget(cardId: 1, "complete")
+        #expect(store.card(igdbId: 1)?.card.target == "complete")
+        for _ in 0..<50 where store.actionError == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(store.card(igdbId: 1)?.card.target == "beat")
+        #expect(store.actionError == "boom")
+    }
+
     @Test func twoQuickRatingsAreSentInOrder() async throws {
         let (store, _) = try makeStore()
         store.install(Board(columns: [Column(id: 1, name: "A", position: 1, cards: [card(1, rating: 2)])], syncing: nil))

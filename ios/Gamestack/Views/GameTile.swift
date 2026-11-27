@@ -129,6 +129,13 @@ struct GameTile: View {
                 Badge(text: card.hasPlatinum ? "Platinum" : "100%", systemImage: "trophy.fill", tint: .indigo.opacity(0.9))
             }
             if card.hasPSPlus { Badge(text: "PS Plus", tint: .blue.opacity(0.9)) }
+            if let target = card.target {
+                Image(systemName: target == "beat" ? "flag.checkered" : "scope")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(5)
+                    .background(.black.opacity(0.55), in: Circle())
+            }
         }
     }
 
@@ -162,6 +169,7 @@ struct GameTile: View {
         if let hours = card.hoursPlayed { parts.append(hours > 0 ? "\(Format.hours(hours)) played" : "unplayed") }
         if let progress = card.trophyProgress { parts.append("\(progress) percent trophies") }
         if card.showsCompletionMark { parts.append(card.hasPlatinum ? "platinum" : "100 percent") }
+        if let label = ProgressText.targetLabel(card.target) { parts.append("target: \(label)") }
         if let rating = card.userRating { parts.append("rated \(rating) out of 5") }
         return parts.joined(separator: ", ")
     }

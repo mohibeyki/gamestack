@@ -5,7 +5,7 @@
 
 Creates a brand new SQLite database in DIR (default: a fresh temp directory, never the repo's data/), with a fresh
 encryption key, applies the migrations, seeds one profile ("Ada") with ~30 games across the statuses (covers, store
-rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, release dates that are upcoming or just
+rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, card targets, a gone-cold game, release dates that are upcoming or just
 passed, finish dates in two years, a Steam connection with a wishlist result) plus a second profile, then serves the API and the
 cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
 
@@ -67,6 +67,10 @@ GAMES = [
 RELEASES = {1014: (9, 0), 1015: (-6, 0), 1028: (45, 1), 1013: (None, 4), 1019: (None, 2)}
 # Known to the database but not in the library: the game detail offers "Add to library".
 NOT_IN_LIBRARY = [(9001, "Sifu"), (9002, "Journey")]
+# Card targets: Hollow Knight is a "beat" still in progress, Celeste (all 32 achievements) is a "complete" already met.
+TARGETS = {1004: "beat", 1002: "complete"}
+# Gone cold: unfinished with playtime, last played this many days ago (store date and playtime snapshots both).
+COLD_DAYS = {1016: 90}
 GOG_ITEMS = {1002: "1207666353", 1021: "1207665603"}
 
 STEAM_ACHIEVEMENTS = {  # igdb_id -> [(api name, name, description, hidden, rarity)]
@@ -185,13 +189,13 @@ def seed(base: str) -> None:
             db.add(BoardCard(
                 profile_id=ada.id, igdb_id=igdb_id, column_id=column.id, position=positions[status], user_rating=rating,
                 finish_date=date(2026 if igdb_id % 3 == 0 else 2025, 1 + igdb_id % 10, 3 + igdb_id % 20) if status in ("Finished", "Completed") else None,
-                notes="Loved the second act." if igdb_id == 1004 else "",
+                notes="Loved the second act." if igdb_id == 1004 else "", target=TARGETS.get(igdb_id),
             ))
             if steam is not None or ach is not None:
                 app_id = str(igdb_id * 10)
                 db.add(SteamLibraryItem(
                     profile_id=ada.id, app_id=app_id, source_title=title, igdb_id=igdb_id, match_method="steam_app_id",
-                    playtime_forever=steam, last_played_at=now - timedelta(days=igdb_id % 40) if steam else None,
+                    playtime_forever=steam, last_played_at=now - timedelta(days=COLD_DAYS.get(igdb_id, igdb_id % 40)) if steam else None,
                     achievements_earned=ach[0] if ach else None, achievements_total=ach[1] if ach else None,
                     last_achievement_at=now - timedelta(days=3) if ach and ach[0] else None, achievements_playtime=steam,
                 ))
@@ -201,7 +205,7 @@ def seed(base: str) -> None:
                     for offset, minutes in ((160, max(steam - 1800, 0)), (95, max(steam - 1200, 0)), (40, max(steam - 600, 0)),
                                             (12, max(steam - 240, 0)), (1, steam)):
                         db.add(PlaytimeSnapshot(profile_id=ada.id, store="steam", item_key=app_id, igdb_id=igdb_id,
-                                                captured_at=now - timedelta(days=offset), playtime_minutes=minutes))
+                                                captured_at=now - timedelta(days=offset + COLD_DAYS.get(igdb_id, 1) - 1), playtime_minutes=minutes))
             if psn is not None:
                 minutes, trophy, platinum = psn
                 title_id = f"PPSA{igdb_id:05d}_00"
