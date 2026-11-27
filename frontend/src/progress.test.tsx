@@ -23,6 +23,7 @@ const completion: CompletionReport = {
   gone_cold: [{ igdb_id: 21, game_name: 'Elden Ring', cover_url: null, played_hours: 32.5, last_played: '2026-09-01T10:00:00+00:00', days_ago: 85 },
     { igdb_id: 22, game_name: 'Tunic', cover_url: null, played_hours: 2, last_played: '2026-10-25T10:00:00+00:00', days_ago: 1 }],
   pace: { finished_last_12_months: 28, per_month: 2.3, backlog: 84, months_to_clear: 37 },
+  burndown: [{ month: '2025-12', added: 5, finished: 0, backlog: 90 }, { month: '2026-01', added: 1, finished: 4, backlog: 87 }, { month: '2026-11', added: 0, finished: 2, backlog: 84 }],
 };
 const badges: Badges = {
   badges: [
@@ -36,7 +37,7 @@ const goals: Goals = {
   finished: { goal: 12, done: 7, expected_by_now: 11, on_track: false },
   platinums: { goal: null, done: 2, expected_by_now: null, on_track: null },
 };
-const emptyCompletion: CompletionReport = { trophy_case: [], totals: { platinum: 0, mastered: 0, by_year: [] }, almost_there: [], quick_wins: [], maybe_finished: [], targets: [], gone_cold: [], pace: { finished_last_12_months: 0, per_month: 0, backlog: 0, months_to_clear: null } };
+const emptyCompletion: CompletionReport = { trophy_case: [], totals: { platinum: 0, mastered: 0, by_year: [] }, almost_there: [], quick_wins: [], maybe_finished: [], targets: [], gone_cold: [], pace: { finished_last_12_months: 0, per_month: 0, backlog: 0, months_to_clear: null }, burndown: [] };
 const noGoals: Goals = { year: 2026, finished: { goal: null, done: 0, expected_by_now: null, on_track: null }, platinums: { goal: null, done: 0, expected_by_now: null, on_track: null } };
 
 let bodies: { completion: CompletionReport; badges: Badges; goals: Goals };
@@ -112,6 +113,10 @@ describe('Progress page', () => {
     expect(wins.compareDocumentPosition(cold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     expect(screen.getByRole('region', { name: 'Pace' }).textContent).toContain('You finish about 2.3 games a month. At this pace your 84-game backlog clears in about 37 months.');
+
+    const burndown = screen.getByRole('region', { name: 'Backlog burndown' });
+    expect(within(burndown).getByText('Backlog down 6 this year')).toBeTruthy();
+    expect(within(burndown).getByRole('img').getAttribute('aria-label')).toContain('Dec 90');
 
     const trophies = screen.getByRole('region', { name: 'Trophy case' });
     expect(within(trophies).getByText('Platinum')).toBeTruthy();

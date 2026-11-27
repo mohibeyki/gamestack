@@ -43,6 +43,13 @@ export function paceText(pace: { finished_last_12_months: number; per_month: num
   return `You finish about ${pace.per_month === 1 ? '1 game' : `${pace.per_month} games`} a month. At this pace your ${pace.backlog}-game backlog clears in about ${plural(pace.months_to_clear, 'month')}.`;
 }
 
+// Compares the first and last month of the burndown.
+export function burndownVerdict(rows: { backlog: number }[]): string {
+  if (rows.length < 2) return 'Backlog flat this year';
+  const change = rows[rows.length - 1].backlog - rows[0].backlog;
+  return change < 0 ? `Backlog down ${-change} this year` : change > 0 ? `Backlog up ${change} this year` : 'Backlog flat this year';
+}
+
 export function hoursText(hours: number): string {
   return `${Number(hours.toFixed(1))} h`;
 }

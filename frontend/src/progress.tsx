@@ -5,7 +5,7 @@ import { api, Badge, Badges, CompletionReport, Goals, GoalProgress, GoalsUpdate 
 import { dateText, rarityText } from './achievements';
 import { coverUrl, STORE_NAME } from './format';
 import { useAction, useLoad } from './hooks';
-import { badgeProgress, badgeTier, coldText, goalLabel, goalPercent, hoursText, milestoneTierLabel, paceText, TARGET_LABEL, tierLabel } from './completion';
+import { badgeProgress, badgeTier, burndownVerdict, coldText, goalLabel, goalPercent, hoursText, milestoneTierLabel, paceText, TARGET_LABEL, tierLabel } from './completion';
 import './progress.css';
 import { Loading, Notice } from './ui';
 
@@ -159,6 +159,35 @@ function GoneCold({ games }: { games: CompletionReport['gone_cold'] }) {
   </section>;
 }
 
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Backlog as a line over the 12 months, with added and finished as small bars under it. Drawn in SVG, no library.
+function Burndown({ rows }: { rows: CompletionReport['burndown'] }) {
+  if (rows.length === 0) return null;
+  const W = 360, H = 120, TOP = 8, LINE_H = 70, BARS_Y = 118;
+  const top = Math.max(1, ...rows.map(r => r.backlog));
+  const barMax = Math.max(1, ...rows.map(r => Math.max(r.added, r.finished)));
+  const step = W / rows.length;
+  const x = (i: number) => step * i + step / 2;
+  const y = (value: number) => TOP + LINE_H - (value / top) * LINE_H;
+  const points = rows.map((r, i) => `${x(i)},${y(r.backlog)}`).join(' ');
+  const barH = (value: number) => (value / barMax) * 36;
+  const verdict = burndownVerdict(rows);
+  const summary = `${verdict}. Backlog by month: ${rows.map(r => `${MONTH_NAMES[Number(r.month.slice(5)) - 1]} ${r.backlog}`).join(', ')}.`;
+  return <section className="stats-panel" aria-label="Backlog burndown"><h2>Backlog burndown</h2>
+    <p className="progress-pace">{verdict}</p>
+    <svg className="burndown" viewBox={`0 0 ${W} ${H + 4}`} role="img" aria-label={summary}>
+      <polyline className="burndown-line" points={points} fill="none" />
+      {rows.map((r, i) => <g key={r.month}>
+        <circle className="burndown-dot" cx={x(i)} cy={y(r.backlog)} r={2.5}><title>{`${r.month}: backlog ${r.backlog}, added ${r.added}, finished ${r.finished}`}</title></circle>
+        {r.added > 0 && <rect className="burndown-added" x={x(i) - step * 0.4} y={BARS_Y - barH(r.added)} width={step * 0.38} height={barH(r.added)} />}
+        {r.finished > 0 && <rect className="burndown-finished" x={x(i) + step * 0.02} y={BARS_Y - barH(r.finished)} width={step * 0.38} height={barH(r.finished)} />}
+      </g>)}
+    </svg>
+    <p className="stats-note"><span className="burndown-key is-line" />Backlog <span className="burndown-key is-added" />Added <span className="burndown-key is-finished" />Finished · {rows[0].month} to {rows[rows.length - 1].month}</p>
+  </section>;
+}
+
 function TrophyCase({ report }: { report: CompletionReport }) {
   const { trophy_case: cases, totals } = report;
   return <section className="stats-panel" aria-label="Trophy case"><h2>Trophy case</h2>
@@ -222,6 +251,7 @@ export default function ProgressPage() {
     <MaybeFinished games={completion.maybe_finished} onDone={() => setVersion(v => v + 1)} />
     <GoneCold games={completion.gone_cold} />
     <section className="stats-panel" aria-label="Pace"><h2>Pace</h2><p className="progress-pace">{paceText(completion.pace)}</p></section>
+    <Burndown rows={completion.burndown} />
     <TrophyCase report={completion} />
     <BadgesSection badges={badges} />
   </main>;

@@ -111,6 +111,7 @@ export type CompletionReport = {
   targets: TargetRow[];
   gone_cold: ColdGame[];
   pace: { finished_last_12_months: number; per_month: number; backlog: number; months_to_clear: number | null };
+  burndown: { month: string; added: number; finished: number; backlog: number }[];
 };
 export type GoalProgress = { goal: number | null; done: number; expected_by_now: number | null; on_track: boolean | null };
 export type Goals = { year: number; finished: GoalProgress; platinums: GoalProgress };

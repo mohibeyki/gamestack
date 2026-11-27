@@ -39,6 +39,7 @@ Web app
 - Export of a profile's library as JSON or CSV from the Sync page.
 - Phone layout: bottom tab bar, safe areas, selection bar and dialog actions that fit, forced-colors support.
 - Progress page: yearly goals for games finished and platinums, a trophy case, Almost there, Quick wins, Did you finish these? (played past the main story, with a one-click Mark finished), Gone cold, your targets and pace; Quick wins, Almost there, Gone cold and Did you finish these? show five rows with a "Show all" button.
+- Backlog burndown on the Progress page: backlog over the last 12 months with added and finished bars, and a verdict line; `burndown` in `GET /completion`.
 - Badges and milestones (a toast announces new ones), and a per-game target (Beat it or 100% it) in a game's dialog.
 - An error boundary that shows a message and a reload button instead of a blank page, and a request timeout with a clear message.
 
