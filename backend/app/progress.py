@@ -11,7 +11,7 @@ import math
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from .achievements import HIDDEN_NAME, sort_key
@@ -29,9 +29,8 @@ COLD_MAX_DAYS = 365
 
 
 # Endless games (target "endless", e.g. Dota 2) never end, so they are not part of the unfinished backlog.
-# Judged by the card's current target, with no history. Every backlog figure goes through these two.
+# Judged by the card's current target, with no history.
 ENDLESS = "endless"
-NOT_ENDLESS = or_(BoardCard.target.is_(None), BoardCard.target != ENDLESS)
 
 
 def backlog_cards(cards: list[BoardCard]) -> list[BoardCard]:
@@ -256,7 +255,7 @@ def gone_cold(
     `last_played_at`, whichever is newer. Most played first, at most 10.
     """
     now = aware(now or utcnow())
-    cards = backlog_cards(_board_cards(db, profile_id)) if cards is None else cards
+    cards = backlog_cards(_board_cards(db, profile_id) if cards is None else cards)
     played = playtime_minutes(db, profile_id) if played is None else played
     last: dict[int, datetime] = {}
     for row, _gained, igdb_id in gains(db, profile_id, datetime(2000, 1, 1, tzinfo=timezone.utc), now=now):
@@ -299,11 +298,9 @@ def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, A
     """Finished in the last 365 days (finish dates up to today), per month, the backlog and months to clear it."""
     today = today or utcnow().date()
     finish = BoardCard.finish_date
-    mine = BoardCard.profile_id == profile_id
-    in_backlog = and_(mine, NOT_ENDLESS)
-    dates = list(db.scalars(select(finish).where(mine, finish.is_not(None))))
+    dates = list(db.scalars(select(finish).where(BoardCard.profile_id == profile_id, finish.is_not(None))))
     finished = sum(1 for d in dates if today - timedelta(days=365) < d <= today)
-    backlog = db.scalar(select(func.count(BoardCard.id)).where(in_backlog, finish.is_(None))) or 0
+    backlog = sum(1 for card in backlog_cards(_board_cards(db, profile_id)) if card.finish_date is None)
     per_month = round(finished / 12, 1)
     return {
         "finished_last_12_months": finished,
@@ -356,7 +353,7 @@ def completion(db: Session, profile: Profile) -> dict[str, Any]:
         "quick_wins": quick_wins(unfinished),
         "maybe_finished": maybe_finished(unfinished),
         "targets": targets(cards, played, summaries),
-        "gone_cold": gone_cold(db, profile.id, cards=backlog_cards(cards), played=played),
+        "gone_cold": gone_cold(db, profile.id, cards=cards, played=played),
         "pace": pace(db, profile.id),
         "burndown": burndown(db, profile.id),
     }
