@@ -64,7 +64,9 @@
 .badge-card.is-platinum { --tier-a: #cfeeff; --tier-b: #6aa7d6; --tier-ink: #0f2233; }
 .badge-card.is-diamond { --tier-a: #e6dcff; --tier-b: #7c6cf5; --tier-ink: #17103a; }
 .badge-card:not(.is-locked) { border-color: color-mix(in srgb, var(--tier-b) 55%, transparent); }
-.badge-card.is-locked { opacity: .55; filter: grayscale(1); }
+.badge-card.is-locked { border-style: dashed; }
+.badge-card.is-locked .badge-medal { opacity: .5; filter: grayscale(1); }
+.badge-card.is-locked .badge-text small, .badge-card.is-locked .badge-progress small { color: #98a3b8; }
 .badge-medal { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: linear-gradient(145deg, var(--tier-a), var(--tier-b)); color: var(--tier-ink); box-shadow: inset 0 0 0 3px #ffffff40, 0 4px 14px #0006; }
 .badge-text { display: flex; flex-direction: column; gap: 2px; }
 .badge-text strong { color: #f0f1fa; font-size: 14px; font-weight: 650; }
@@ -80,7 +82,7 @@
 .milestones b { color: #f0f1fa; font-weight: 600; }
 .milestones small { color: var(--muted); font-size: 12px; }
 
-.milestone-toast { position: fixed; right: 20px; bottom: 20px; z-index: 40; max-width: min(420px, calc(100vw - 32px)); }
+.milestone-toast { position: fixed; right: 20px; bottom: 96px; z-index: 130; max-width: min(420px, calc(100vw - 32px)); }
 .milestone-toast .notice { margin: 0; background: #142a26; box-shadow: 0 12px 30px #000a; }
 .milestone-toast a { color: #fff; font-weight: 600; white-space: nowrap; }
 
@@ -88,11 +90,15 @@
   .goal-grid { grid-template-columns: 1fr; }
   .progress-row { gap: 10px; }
   .progress-side { min-width: 56px; }
-  .milestone-toast { right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .milestone-toast { top: 64px; right: 16px; bottom: auto; }
+  .progress-row-action { flex-wrap: wrap; }
+  .progress-row-action .progress-row { flex-basis: 100%; }
+  .progress-row-action .button { margin: 0 0 6px 62px; }
 }
 .target-met { display: inline-flex; align-items: center; color: #5fd28b; }
 
-.burndown { display: block; width: 100%; height: auto; margin-top: 10px; }
+.burndown { display: block; width: 100%; max-width: 640px; height: auto; margin-top: 10px; }
+.goals-loading { min-height: 132px; }
 .burndown-line { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .burndown-dot { fill: var(--accent); }
 .burndown-added { fill: var(--muted); opacity: 0.7; }

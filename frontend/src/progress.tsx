@@ -50,7 +50,7 @@ function GoalBar({ kind, goal, onSave }: { kind: GoalKind; goal: GoalProgress; o
       {goal.goal != null && !editing && <span className="goal-count">{goal.done} / {goal.goal}</span>}
       {goal.goal != null && !editing && <span className={`goal-state ${goal.on_track ? 'is-on' : 'is-behind'}`}>{label}</span>}
       {!editing && <button type="button" className="goal-edit" onClick={open} aria-label={`${goal.goal == null ? 'Set' : 'Edit'} ${title.toLowerCase()} goal`}>
-        <Pencil size={13} aria-hidden="true" />{goal.goal == null ? 'Set goal' : 'Edit'}</button>}</div>
+        <Pencil size={13} aria-hidden="true" />{goal.goal == null ? 'Set goal' : 'Edit goal'}</button>}</div>
     {goal.goal != null && <div className="goal-bar" role="progressbar" aria-label={`${title} this year`} aria-valuemin={0} aria-valuemax={goal.goal} aria-valuenow={Math.min(goal.done, goal.goal)}>
       <span className="goal-fill" style={{ width: `${goalPercent(goal.done, goal.goal)}%` }} />
       {goal.expected_by_now != null && <span className="goal-marker" style={{ left: `${Math.min(100, (goal.expected_by_now / goal.goal) * 100)}%` }} title={`Expected by now: ${goal.expected_by_now}`} />}</div>}
@@ -69,7 +69,7 @@ function GoalsSection() {
   const [saved, setSaved] = useState<Goals | null>(null);
   const goals = saved ?? data;
   if (error && !goals) return <section className="stats-panel"><h2>Goals</h2><Notice kind="error">{error}</Notice></section>;
-  if (!goals) return <section className="stats-panel"><h2>Goals</h2><Loading /></section>;
+  if (!goals) return <section className="stats-panel goals-loading"><h2>Goals</h2><Loading /></section>;
   // PUT replaces both goals, so the other one is sent as it is.
   const save = (kind: GoalKind) => async (value: number | null) => {
     const update: GoalsUpdate = { goal_finished_per_year: goals.finished.goal, goal_platinums_per_year: goals.platinums.goal };
