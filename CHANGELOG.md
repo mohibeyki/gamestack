@@ -32,6 +32,7 @@ Web app
 - Year in review page, opened from the Stats page.
 - Upcoming page: library games releasing soon, grouped by month, quarter and year.
 - Time to beat on games, a "Shortest to beat" sort, a "Short" filter, "Short games only" in Pick for me and backlog hours on the Stats page.
+- Endless target for games with no ending, like Dota 2: picked next to None, Beat it and 100% it, shown as an infinity mark on the tile, and kept out of the backlog figures (pace, burndown, quick wins, maybe finished, gone cold, your targets, Stats backlog hours and Pick for me). Achievements and the library still count them.
 - Bulk select mode: select several covers (click, Shift-click ranges), move them to a status in one request, with Undo.
 - Remove from library, one game or several, with Undo.
 - Pick for me, keyboard shortcuts (`/` focuses search), undo toasts, a loading skeleton, a hero header and sticky save in the game dialog.

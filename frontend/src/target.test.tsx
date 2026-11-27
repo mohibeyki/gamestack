@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { CardTarget } from './api';
+import { pickCandidates } from './cards';
 
 const game = { igdb_id: 5, name: 'Hades', slug: 'hades', cover_url: null, release_date: '2020-09-17' };
 let target: CardTarget | null;
@@ -67,5 +68,33 @@ describe('Targets', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Hades' });
     expect(screen.queryByRole('img', { name: /^Target:/ })).toBeNull();
+  });
+
+  it('saves Endless and explains it', async () => {
+    window.history.replaceState({}, '', '/games/5');
+    render(<App />);
+    await screen.findByRole('group', { name: 'Your target for this game' });
+    expect(screen.queryByText('No ending: kept out of backlog figures')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Endless' }));
+    expect(screen.getByRole('button', { name: 'Endless' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText('No ending: kept out of backlog figures')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toMatchObject({ target: 'endless' });
+  });
+
+  it('shows an infinity mark instead of the target icon on an endless tile', async () => {
+    window.history.replaceState({}, '', '/');
+    target = 'endless';
+    render(<App />);
+    const mark = await screen.findByRole('img', { name: 'Target: Endless' });
+    expect(mark.textContent).toBe('∞');
+    expect(mark.querySelector('svg')).toBeNull();
+  });
+
+  it('leaves endless games out of Pick for me', () => {
+    const card = (id: number, target: CardTarget | null) => ({ id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, target, game, stores: [], dlc: [] });
+    const columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'endless'), card(2, 'beat'), card(3, null)] }];
+    expect(pickCandidates(columns).cards.map(c => c.id)).toEqual([2, 3]);
   });
 });

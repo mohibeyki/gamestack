@@ -30,7 +30,7 @@ export function Tile({ entry, showStatus, compact, menuOpen, columns, selecting,
         {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">Platinum</span></span>}
         {perfect && <span className="tile-badge is-platinum" title="Every trophy or achievement earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">100%</span></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
-        {card.target && <span className="tile-badge is-target" role="img" title={`Target: ${TARGET_LABEL[card.target]}`} aria-label={`Target: ${TARGET_LABEL[card.target]}`}><Target size={11} aria-hidden="true" /></span>}
+        {card.target && <span className="tile-badge is-target" role="img" title={`Target: ${TARGET_LABEL[card.target]}`} aria-label={`Target: ${TARGET_LABEL[card.target]}`}>{card.target === 'endless' ? <span aria-hidden="true">∞</span> : <Target size={11} aria-hidden="true" />}</span>}
       </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}
       {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}>

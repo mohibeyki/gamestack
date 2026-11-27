@@ -76,8 +76,9 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
             <Star size={20} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div>
         <div className="target-control" role="group" aria-label="Your target for this game">
           <span className="target-label"><Target size={14} aria-hidden="true" />Target</span>
-          {([[null, 'None'], ['beat', TARGET_LABEL.beat], ['complete', TARGET_LABEL.complete]] as const).map(([value, label]) =>
-            <button key={label} type="button" aria-pressed={target === value} className={`target-option ${target === value ? 'selected' : ''}`} onClick={() => setTarget(value)}>{label}</button>)}</div>
+          {([[null, 'None'], ['beat', TARGET_LABEL.beat], ['complete', TARGET_LABEL.complete], ['endless', TARGET_LABEL.endless]] as const).map(([value, label]) =>
+            <button key={label} type="button" aria-pressed={target === value} className={`target-option ${target === value ? 'selected' : ''}`} onClick={() => setTarget(value)}>{label}</button>)}
+          {target === 'endless' && <p className="target-hint">No ending: kept out of backlog figures</p>}</div>
       </div>
     </div>
     <div className="detail-fields">

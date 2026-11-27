@@ -86,7 +86,7 @@ export function milestoneText(milestones: Milestone[], badges: Badge[]): string 
   return `${milestones.length === 1 ? 'New badge' : 'New badges'}: ${shown}${more}`;
 }
 
-export const TARGET_LABEL: Record<CardTarget, string> = { beat: 'Beat it', complete: '100% it' };
+export const TARGET_LABEL: Record<CardTarget, string> = { beat: 'Beat it', complete: '100% it', endless: 'Endless' };
 
 export function coldText(daysAgo: number, playedHours: number): string {
   return `Last played ${daysAgo === 1 ? '1 day' : `${daysAgo} days`} ago · ${hoursText(playedHours)} played`;

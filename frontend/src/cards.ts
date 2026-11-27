@@ -99,13 +99,13 @@ export function sortEntries(entries: Entry[], sort: SortKey): Entry[] {
   };
   return sort === 'manual' ? entries : [...entries].sort(by[sort]);
 }
-// Games worth suggesting for "what should I play next": the Playlist, else Owned, without the ones already done.
+// Games worth suggesting for "what should I play next": the Playlist, else Owned, without the ones already done and the endless ones.
 export function pickCandidates(columns: Column[]): { cards: Card[]; source: string } {
   const named = (name: string) => columns.find(column => column.name.trim().toLowerCase() === name);
   const playlist = named('playlist')?.cards ?? [];
   const fromPlaylist = playlist.length > 0;
   const pool = fromPlaylist ? playlist : named('owned')?.cards ?? [];
-  return { cards: pool.filter(card => !isCompleted(card)), source: fromPlaylist ? 'Playlist' : 'Owned games' };
+  return { cards: pool.filter(card => !isCompleted(card) && card.target !== 'endless'), source: fromPlaylist ? 'Playlist' : 'Owned games' };
 }
 // Games played most recently first, for the "Continue playing" strip.
 export function recentlyPlayed(entries: Entry[], limit = 8): Entry[] {

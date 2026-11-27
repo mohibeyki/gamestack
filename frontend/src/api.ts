@@ -26,7 +26,7 @@ export type SteamSource = {
   // Steam entries: achievements feed the same trophy_progress; perfect means all earned
   achievements_earned?: number | null; achievements_total?: number | null; perfect?: boolean;
 };
-export type CardTarget = 'beat' | 'complete';
+export type CardTarget = 'beat' | 'complete' | 'endless';
 export type Card = {
   id: number;
   igdb_id: number;
@@ -100,7 +100,7 @@ export type AlmostThere = {
 };
 export type QuickWin = { igdb_id: number; game_name: string; cover_url: string | null; main_hours: number; played_hours: number; remaining_hours: number };
 export type MaybeFinished = { card_id: number; igdb_id: number; game_name: string; cover_url: string | null; main_hours: number; played_hours: number };
-export type TargetRow = { igdb_id: number; game_name: string; cover_url: string | null; target: CardTarget; met: boolean; progress: number | null };
+export type TargetRow = { igdb_id: number; game_name: string; cover_url: string | null; target: Exclude<CardTarget, 'endless'>; met: boolean; progress: number | null };
 export type ColdGame = { igdb_id: number; game_name: string; cover_url: string | null; played_hours: number; last_played: string; days_ago: number };
 export type CompletionReport = {
   trophy_case: TrophyCaseEntry[];
