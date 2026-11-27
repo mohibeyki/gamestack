@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,13 +31,29 @@ class Settings(BaseSettings):
     # Unofficial GOG endpoints (the GOG Galaxy sign-in used by community tools).
     gog_auth_url: str = "https://auth.gog.com"
     gog_embed_url: str = "https://embed.gog.com"
-    igdb_cache_ttl_hours: int = 168
+    igdb_cache_ttl_hours: int = Field(168, ge=0)
     # Requests for a profile start a background sync of each connected store last synced longer ago than
     # this. 0 turns automatic syncing off.
-    auto_sync_hours: int = 24
+    auto_sync_hours: int = Field(24, ge=0)
     cors_origins: str = "http://localhost:5173"
     # Interactive API docs (/docs, /openapi.json) are off unless asked for.
     enable_docs: bool = False
+    log_level: str = "INFO"
+
+    @field_validator("database_url")
+    @classmethod
+    def _sqlite_only(cls, value: str) -> str:
+        if not value.startswith("sqlite:///"):
+            raise ValueError("DATABASE_URL must be a SQLite URL such as sqlite:////app/data/gamestack.db")
+        return value
+
+    @field_validator("log_level")
+    @classmethod
+    def _known_level(cls, value: str) -> str:
+        value = value.upper()
+        if value not in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+            raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR or CRITICAL")
+        return value
 
 
 @lru_cache

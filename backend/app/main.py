@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, defer, joinedload
@@ -77,6 +78,7 @@ from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
 from .util import https_url
 
+logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("gamestack")
 # httpx logs every request URL at INFO, and Steam puts the API key in the query string.
 for _noisy in ("httpx", "httpcore"):
@@ -118,6 +120,8 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
     allow_headers=["Content-Type", PROFILE_HEADER],
 )
+
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
