@@ -3,7 +3,9 @@ import Foundation
 // Pure library logic, mirroring frontend/src/library.tsx so the app and web UI agree.
 
 enum SortKey: String, CaseIterable, Identifiable, Sendable {
-    case manual, title, played, recent, release, rating, beat
+    case recent, manual, title, played, release, rating, beat
+    /// What a window sorts by until the owner picks something else.
+    static let standard = SortKey.recent
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -160,7 +162,18 @@ enum LibraryLogic {
         case .title:
             return entries.sorted { $0.card.game.name.localizedStandardCompare($1.card.game.name) == .orderedAscending }
         case .played: return decorated(entries, key: { $0.card.hoursPlayed ?? -1 }) // unknown last
-        case .recent: return decorated(entries, key: { $0.card.lastPlayed })
+        case .recent:
+            // Played games newest first (ties by title), then the unplayed ones in the order they came in.
+            let never = Date.distantPast
+            return entries.enumerated()
+                .map { (offset: $0.offset, date: $0.element.card.lastPlayed, entry: $0.element) }
+                .sorted { a, b in
+                    if a.date == never || b.date == never { return a.date != never || (b.date == never && a.offset < b.offset) }
+                    if a.date != b.date { return a.date > b.date }
+                    let order = a.entry.card.game.name.localizedStandardCompare(b.entry.card.game.name)
+                    return order != .orderedSame ? order == .orderedAscending : a.offset < b.offset
+                }
+                .map(\.entry)
         case .release: return decorated(entries, key: { $0.card.game.releaseDate ?? "" })
         case .rating: return decorated(entries, key: { $0.card.userRating ?? -1 })
         case .beat:

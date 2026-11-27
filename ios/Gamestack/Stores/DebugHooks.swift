@@ -29,6 +29,8 @@ enum Debug {
     static var destination: Destination? { defaults.string(forKey: "debugDestination").flatMap(Destination.init(stored:)) }
     /// `-debugGame <igdb id>`: shows that game's detail instead of the library.
     static var game: Int? { defaults.integer(forKey: "debugGame") > 0 ? defaults.integer(forKey: "debugGame") : nil }
+    /// `-debugSort manual|recent|...`: the sort a window starts with (the UI tests ask for `manual`).
+    static var sort: SortKey? { defaults.string(forKey: "debugSort").flatMap(SortKey.init(rawValue:)) }
     /// `-debugOffline YES`: every API call fails as if the network were down (covers still load).
     static var offlineSession: URLSession? { defaults.bool(forKey: "debugOffline") ? DebugOffline.session : nil }
 }
@@ -37,6 +39,7 @@ enum Debug {
     static let appearance: ColorScheme? = nil
     static let destination: Destination? = nil
     static let game: Int? = nil
+    static let sort: SortKey? = nil
     static let offlineSession: URLSession? = nil
 }
 #endif

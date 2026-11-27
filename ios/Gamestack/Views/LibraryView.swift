@@ -5,7 +5,7 @@ struct LibraryView: View {
 
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
-    @SceneStorage("librarySort") private var sortRaw = SortKey.manual.rawValue
+    @SceneStorage("librarySort") private var sortRaw = (Debug.sort ?? SortKey.standard).rawValue
     @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 120
     @State private var searchPresented = false
     @State private var showingAdd = false
@@ -14,7 +14,7 @@ struct LibraryView: View {
     /// A bulk move or removal is on its way: the selection bar waits for it.
     @State private var working = false
 
-    private var sort: SortKey { SortKey(rawValue: sortRaw) ?? .manual }
+    private var sort: SortKey { SortKey(rawValue: sortRaw) ?? .standard }
     private var column: Column? { library.column(columnId) }
     private var title: String { columnId == nil ? "All games" : (column?.name ?? "Library") }
 
@@ -64,7 +64,7 @@ struct LibraryView: View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMinimum, maximum: max(200, tileMinimum)), spacing: 14)], spacing: 20) {
                 ForEach(entries) { entry in
-                    GameTile(entry: entry, showStatus: columnId == nil)
+                    GameTile(entry: entry, showStatus: columnId == nil, reorders: sort == .manual)
                 }
             }
             .padding(.horizontal)

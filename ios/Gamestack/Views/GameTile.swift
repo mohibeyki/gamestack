@@ -15,6 +15,8 @@ private struct CoverDrag: ViewModifier {
 struct GameTile: View {
     let entry: Entry
     let showStatus: Bool
+    /// Only "My order" shows where a dropped cover lands; in other sorts a reorder drop would look like nothing happened.
+    var reorders = true
 
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
@@ -31,6 +33,10 @@ struct GameTile: View {
         .modifier(CoverDrag(cardId: card.id, url: card.coverURL, title: card.game.name))
         .dropDestination(for: String.self) { items, _ in
             guard let id = items.compactMap(DragPayload.cardId).first, id != card.id else { return false }
+            if !reorders, library.columns.first(where: { $0.id == entry.columnId })?.cards.contains(where: { $0.id == id }) == true {
+                library.showToast("Switch to My order to rearrange")
+                return false
+            }
             Task { await library.move(cardId: id, toColumn: entry.columnId, before: card.id) }
             return true
         } isTargeted: { dropTargeted = $0 }

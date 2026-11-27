@@ -155,6 +155,25 @@ struct LibraryLogicTests {
         #expect(sorted.map(\.id) == [3, 2, 1, 4])
     }
 
+    @Test func recentSortOrdersPlayedByDateThenTitleAndUnplayedByBoardOrder() {
+        func entry(_ id: Int, _ name: String, _ last: String?) -> Entry {
+            let store = StoreSource(platform: "Steam", appId: "1", lastPlayedAt: last)
+            let card = Card(id: id, igdbId: id, position: id, notes: "", userRating: nil, finishDate: nil,
+                            game: GameSummary(igdbId: id, name: name), stores: [store], dlc: [])
+            return Entry(card: card, columnId: 1, columnName: "A")
+        }
+        let board = [entry(1, "Zed", nil), entry(2, "Beta", "2026-01-01T00:00:00Z"), entry(3, "Alpha", "2026-01-01T00:00:00+00:00"),
+                     entry(4, "Aaa", nil), entry(5, "New", "2026-02-01T00:00:00Z")]
+        #expect(LibraryLogic.sort(board, by: .recent).map(\.id) == [5, 3, 2, 1, 4])
+        #expect(LibraryLogic.sort(board, by: .manual).map(\.id) == [1, 2, 3, 4, 5])
+    }
+
+    @Test func recentIsTheDefaultSortAndListedFirst() {
+        #expect(SortKey.standard == .recent)
+        #expect(SortKey.allCases.first == .recent)
+        #expect(SortKey.allCases.contains(.manual))
+    }
+
     @Test func syncingMessage() {
         #expect(Format.syncingMessage(nil) == nil)
         #expect(Format.syncingMessage([]) == nil)

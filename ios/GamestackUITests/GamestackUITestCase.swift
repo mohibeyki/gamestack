@@ -21,11 +21,11 @@ class GamestackUITestCase: XCTestCase {
 
     /// Launches the app signed in as the seeded profile, opened on All games.
     @discardableResult
-    func launch(destination: String = "library", game: Int = 0, offline: Bool = false, dark: Bool = false, textSize: String? = nil,
+    func launch(destination: String = "library", game: Int = 0, offline: Bool = false, sort: String = "manual", dark: Bool = false, textSize: String? = nil,
                 profile: Int = Backend.profileId, server: String = Backend.baseURL.absoluteString) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-serverURL", server, "-profileId", String(profile), "-debugDestination", destination, "-debugGame", String(game),
-                                "-debugOffline", offline ? "YES" : "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+                                "-debugOffline", offline ? "YES" : "NO", "-debugSort", sort, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchArguments += ["-debugAppearance", dark ? "dark" : "light"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
