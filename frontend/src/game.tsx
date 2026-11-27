@@ -74,10 +74,10 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
         <div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">
           {[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}>
             <Star size={20} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div>
-        <div className="target-control" role="radiogroup" aria-label="Your target for this game">
+        <div className="target-control" role="group" aria-label="Your target for this game">
           <span className="target-label"><Target size={14} aria-hidden="true" />Target</span>
           {([[null, 'None'], ['beat', TARGET_LABEL.beat], ['complete', TARGET_LABEL.complete]] as const).map(([value, label]) =>
-            <button key={label} type="button" role="radio" aria-checked={target === value} className={`target-option ${target === value ? 'selected' : ''}`} onClick={() => setTarget(value)}>{label}</button>)}</div>
+            <button key={label} type="button" aria-pressed={target === value} className={`target-option ${target === value ? 'selected' : ''}`} onClick={() => setTarget(value)}>{label}</button>)}</div>
       </div>
     </div>
     <div className="detail-fields">

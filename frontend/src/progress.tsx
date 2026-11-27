@@ -1,7 +1,7 @@
 import { FormEvent, ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Crown, Flag, Flame, Gamepad2, Gem, Layers, Library, Pencil, Sparkles, Target, Trophy } from 'lucide-react';
-import { api, Badge, Badges, CompletionReport, Goals, GoalProgress, GoalsUpdate } from './api';
+import { api, localDate, Badge, Badges, CompletionReport, Goals, GoalProgress, GoalsUpdate } from './api';
 import { dateText, rarityText } from './achievements';
 import { coverUrl, STORE_NAME } from './format';
 import { useAction, useLoad } from './hooks';
@@ -114,7 +114,7 @@ function QuickWins({ games }: { games: CompletionReport['quick_wins'] }) {
 function MaybeFinished({ games, onDone }: { games: CompletionReport['maybe_finished']; onDone: () => void }) {
   const { busy, error, run } = useAction();
   const finish = (cardId: number) => run(async () => {
-    await api.updateCard(cardId, { finish_date: new Date().toISOString().slice(0, 10) });
+    await api.updateCard(cardId, { finish_date: localDate() });
     onDone();
   }, 'Could not mark it finished');
   if (games.length === 0) return null;
@@ -238,13 +238,13 @@ function BadgesSection({ badges }: { badges: Badges }) {
 export default function ProgressPage() {
   const [version, setVersion] = useState(0);
   const { data, error } = useLoad(() => Promise.all([api.completion(), api.badges()]), [version], 'Could not load your progress');
-  if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
-  if (!data) return <Loading />;
+  // A failed reload keeps the page that is already showing; the error is for the first load only.
+  if (!data) return error ? <main className="page"><Notice kind="error">{error}</Notice></main> : <Loading />;
   const [completion, badges] = data;
   return <main className="page stats-page progress-page">
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Progress</h1>
       <p className="subheading">Finish what you have started: goals, games close to done, and the badges you have earned.</p></div></div>
-    <GoalsSection />
+    <GoalsSection key={version} />
     <Targets rows={completion.targets} />
     <AlmostThere games={completion.almost_there} />
     <QuickWins games={completion.quick_wins} />

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
-import { Badges, CompletionReport, Goals } from './api';
+import { Badges, CompletionReport, Goals, localDate } from './api';
 import { dateText } from './achievements';
 import { paceText, tierName } from './completion';
 
@@ -43,6 +43,8 @@ const noGoals: Goals = { year: 2026, finished: { goal: null, done: 0, expected_b
 let bodies: { completion: CompletionReport; badges: Badges; goals: Goals };
 let puts: unknown[];
 let patches: { url: string; body: unknown }[];
+let goalsLoads: number;
+let failCompletion: boolean;
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/progress');
@@ -50,6 +52,8 @@ beforeEach(() => {
   bodies = { completion, badges, goals };
   puts = [];
   patches = [];
+  goalsLoads = 0;
+  failCompletion = false;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/v1/goals' && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body));
@@ -62,6 +66,8 @@ beforeEach(() => {
       bodies.completion = { ...bodies.completion, maybe_finished: [] };
       return json({ id: 99 });
     }
+    if (url === '/api/v1/goals') goalsLoads += 1;
+    if (url === '/api/v1/completion' && failCompletion) return new Response('{}', { status: 500 });
     const responses: Record<string, unknown> = {
       '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/completion': bodies.completion, '/api/v1/badges': bodies.badges, '/api/v1/goals': bodies.goals,
@@ -71,7 +77,7 @@ beforeEach(() => {
     return json(responses[url]);
   }));
 });
-afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
@@ -137,8 +143,44 @@ describe('Progress page', () => {
     expect(within(section).getByText(/Main story 8.5 h · 11 h played/)).toBeTruthy();
     expect(within(section).getByRole('link', { name: /Portal 2/ }).getAttribute('href')).toBe('/games/31');
     fireEvent.click(within(section).getByRole('button', { name: 'Mark Portal 2 finished' }));
-    await waitFor(() => expect(patches).toEqual([{ url: '/api/v1/cards/99', body: { finish_date: new Date().toISOString().slice(0, 10) } }]));
+    await waitFor(() => expect(patches).toEqual([{ url: '/api/v1/cards/99', body: { finish_date: localDate() } }]));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Did you finish these?' })).toBeNull());
+  });
+
+  it('marks finished with the local date, not the UTC date', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 26, 23, 30));
+    render(<App />);
+    const section = await screen.findByRole('region', { name: 'Did you finish these?' });
+    fireEvent.click(within(section).getByRole('button', { name: 'Mark Portal 2 finished' }));
+    await waitFor(() => expect(patches).toEqual([{ url: '/api/v1/cards/99', body: { finish_date: '2026-11-26' } }]));
+  });
+
+  it('reloads the goals panel after marking a game finished', async () => {
+    render(<App />);
+    const section = await screen.findByRole('region', { name: 'Did you finish these?' });
+    await screen.findByRole('region', { name: 'Goals' });
+    expect(goalsLoads).toBe(1);
+    fireEvent.click(within(section).getByRole('button', { name: 'Mark Portal 2 finished' }));
+    await waitFor(() => expect(goalsLoads).toBe(2));
+  });
+
+  it('keeps the page when the reload after marking finished fails', async () => {
+    render(<App />);
+    const section = await screen.findByRole('region', { name: 'Did you finish these?' });
+    failCompletion = true;
+    fireEvent.click(within(section).getByRole('button', { name: 'Mark Portal 2 finished' }));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    await waitFor(() => expect(goalsLoads).toBe(2));
+    expect(screen.getByRole('region', { name: 'Quick wins' })).toBeTruthy();
+    expect(screen.queryByText('500')).toBeNull();
+  });
+
+  it('shows the error when the first load fails', async () => {
+    failCompletion = true;
+    render(<App />);
+    await screen.findByText('500');
+    expect(screen.queryByRole('region', { name: 'Quick wins' })).toBeNull();
   });
 
   it('hides the finish section when there is nothing to ask', async () => {

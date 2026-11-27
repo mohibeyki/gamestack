@@ -37,10 +37,10 @@ describe('Targets', () => {
   it('saves the chosen target through the card update', async () => {
     window.history.replaceState({}, '', '/games/5');
     render(<App />);
-    const picker = await screen.findByRole('radiogroup', { name: 'Your target for this game' });
-    expect(picker.querySelector('[aria-checked="true"]')?.textContent).toBe('None');
-    fireEvent.click(screen.getByRole('radio', { name: '100% it' }));
-    expect(screen.getByRole('radio', { name: '100% it' }).getAttribute('aria-checked')).toBe('true');
+    const picker = await screen.findByRole('group', { name: 'Your target for this game' });
+    expect(picker.querySelector('[aria-pressed="true"]')?.textContent).toBe('None');
+    fireEvent.click(screen.getByRole('button', { name: '100% it' }));
+    expect(screen.getByRole('button', { name: '100% it' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toMatchObject({ target: 'complete' });
@@ -50,8 +50,8 @@ describe('Targets', () => {
     target = 'beat';
     window.history.replaceState({}, '', '/games/5');
     render(<App />);
-    expect((await screen.findByRole('radio', { name: 'Beat it' })).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(screen.getByRole('radio', { name: 'None' }));
+    expect((await screen.findByRole('button', { name: 'Beat it' })).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'None' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(patches).toHaveLength(1));
     expect(patches[0]).toMatchObject({ target: null });
