@@ -34,7 +34,7 @@ class CardUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=20000)
     user_rating: int | None = Field(default=None, ge=1, le=5)
     finish_date: date | None = None
-    target: Literal["beat", "complete"] | None = None
+    target: Literal["beat", "complete", "endless"] | None = None
 
 
 class AddIGDBGame(BaseModel):

@@ -1,11 +1,11 @@
 """Per-game targets (beat / complete) and the "gone cold" list of GET /completion."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 
 from app import progress
-from app.models import BoardCard, IGDBGame, SteamLibraryItem
+from app.models import BoardCard, BoardColumn, IGDBGame, SteamLibraryItem
 from tests.helpers import new_profile, record
 from tests.test_completion import on_board, steam_list, utc
 
@@ -169,3 +169,61 @@ def test_gone_cold_is_sorted_by_hours_limited_to_ten_and_shaped(client, factory)
     }  # fmt: skip
     # served by the API as well (real clock: these are far in the past)
     assert "gone_cold" in client.get("/api/v1/completion", headers=headers).json()
+
+
+def test_endless_is_accepted_and_clears_like_the_others(client, factory):
+    pid, headers = new_profile(client)
+    on_board(factory, pid, 1)
+    cid = card_id(factory, 1)
+    assert set_target(client, headers, cid, "endless").json()["target"] == "endless"
+    assert client.get("/api/v1/games/1", headers=headers).json()["card"]["target"] == "endless"
+    assert set_target(client, headers, cid, "Endless").status_code == 422
+    assert set_target(client, headers, cid, None).json()["target"] is None
+
+
+def test_endless_games_are_out_of_every_backlog_figure_but_keep_achievements(client, factory):
+    pid, headers = new_profile(client)
+    on_board(factory, pid, 1, "Plain", created_at=utc(2026, 1, 5))
+    on_board(factory, pid, 2, "Dota", created_at=utc(2026, 1, 5), target="endless")
+    on_board(factory, pid, 3, "Sandbox", created_at=utc(2026, 1, 5), target="endless")
+    with factory() as db:
+        for i in (1, 2):
+            db.get(IGDBGame, i).ttb_normally = 10 * 3600
+        db.commit()
+    # game 3 is half done on Steam: still almost there; game 2 is played past its main time
+    steam_list(factory, pid, 3, "13", [("a", utc(2026, 1, 1), 1.0, False), ("b", None, 1.0, False)])
+    _played(factory, pid, 2, 900, 40)
+    _played(factory, pid, 1, 300, 40)  # a non-endless game does show up
+    body = client.get("/api/v1/completion", headers=headers).json()
+    assert [r["igdb_id"] for r in body["quick_wins"]] == [1]
+    assert body["maybe_finished"] == []
+    assert body["targets"] == []
+    assert body["pace"]["backlog"] == 1
+    assert [r["igdb_id"] for r in body["almost_there"]] == [3]
+    with factory() as db:
+        assert [r["igdb_id"] for r in progress.gone_cold(db, pid, NOW)] == [1]
+        assert progress.burndown(db, pid, today=date(2026, 3, 1))[-1]["backlog"] == 1
+    with factory() as db:  # the first status is the Wishlist, which Stats leaves out anyway
+        owned = db.scalar(select(BoardColumn.id).where(BoardColumn.profile_id == pid, BoardColumn.name == "Owned"))
+        for card in db.scalars(select(BoardCard).where(BoardCard.profile_id == pid)):
+            card.column_id = owned
+        db.commit()
+    assert client.get("/api/v1/stats", headers=headers).json()["backlog"] == {"hours": 10.0, "games": 1, "unknown": 0}
+    # judged by the current target, with no history: back to "beat" and it returns everywhere
+    set_target(client, headers, card_id(factory, 2), "beat")
+    body = client.get("/api/v1/completion", headers=headers).json()
+    assert body["pace"]["backlog"] == 2
+    assert [r["igdb_id"] for r in body["maybe_finished"]] == [2]
+    assert [r["igdb_id"] for r in body["targets"]] == [2]
+    with factory() as db:
+        assert progress.burndown(db, pid, today=date(2026, 3, 1))[-1]["backlog"] == 2
+
+
+def test_endless_games_keep_their_trophies_goals_and_counts(client, factory):
+    pid, headers = new_profile(client)
+    on_board(factory, pid, 1, "Dota", target="endless")
+    steam_list(factory, pid, 1, "11", [("a", utc(2026, 1, 1), 1.0, False)])  # mastered
+    body = client.get("/api/v1/completion", headers=headers).json()
+    assert [r["igdb_id"] for r in body["trophy_case"]] == [1]
+    assert body["totals"]["mastered"] == 1
+    assert body["targets"] == []

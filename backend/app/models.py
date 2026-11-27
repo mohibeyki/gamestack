@@ -113,7 +113,7 @@ class BoardCard(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     user_rating: Mapped[int | None] = mapped_column(Integer)
     finish_date: Mapped[date | None] = mapped_column(Date)
-    target: Mapped[str | None] = mapped_column(String(10))  # what the player wants from the game: "beat" or "complete"
+    target: Mapped[str | None] = mapped_column(String(10))  # "beat", "complete" or "endless"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

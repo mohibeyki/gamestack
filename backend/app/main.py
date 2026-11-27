@@ -1089,7 +1089,8 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             top.append((total, card.game.name, card, image))
         if card.finish_date or column_names.get(card.column_id) in FINISHED_STATUSES:
             finished += 1
-        if not card.finish_date and column_names.get(card.column_id) not in CLOSED_STATUSES:
+        open_game = not card.finish_date and column_names.get(card.column_id) not in CLOSED_STATUSES
+        if open_game and card.target != progress_data.ENDLESS:  # no ending, so no backlog hours
             estimate = beat_seconds(card.game)
             if estimate:
                 backlog_seconds += estimate
