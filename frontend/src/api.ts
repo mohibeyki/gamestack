@@ -104,6 +104,10 @@ const PROFILE_KEY = 'gamestack.profile';
 const LAST_KEY = 'gamestack.lastProfile';
 export const PROFILE_REQUIRED_EVENT = 'gamestack:profile-required';
 export const PROFILE_REQUIRED = 'Choose a profile to continue.';
+export const TIMED_OUT = 'Gamestack took too long to respond. Try again.';
+// Generous: IGDB and store checks run server-side and can be slow. An export of a big library gets longer.
+const TIMEOUT_MS = 60_000;
+const EXPORT_TIMEOUT_MS = 300_000;
 export const UNREACHABLE = 'Could not reach Gamestack. Check your connection and try again.';
 
 function store(): Storage | null {
@@ -155,13 +159,13 @@ export class ApiError extends Error {
 
 // Every request carries the chosen profile. A 401 means that profile is missing or was deleted (maybe from another
 // device): go back to the picker.
-async function send(url: string, init: RequestInit = {}): Promise<Response> {
+async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
   const profile = getProfileId();
   let response: Response;
   try {
-    response = await fetch(url, { ...init, headers: { ...(profile ? { 'X-Gamestack-Profile': String(profile) } : {}), ...(init.headers ?? {}) } });
-  } catch {
-    throw new Error(UNREACHABLE);
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...init, headers: { ...(profile ? { 'X-Gamestack-Profile': String(profile) } : {}), ...(init.headers ?? {}) } });
+  } catch (error) {
+    throw new Error(error instanceof DOMException && error.name === 'TimeoutError' ? TIMED_OUT : UNREACHABLE);
   }
   if (response.status === 401) {
     clearProfile();
@@ -188,7 +192,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
 // The profile is chosen by a header, not a cookie or URL, so a plain link cannot be used: fetch the file
 // as a blob and click a temporary anchor to save it under the name the server suggests.
 export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
-  const response = await send(`/api/v1/export.${format}`);
+  const response = await send(`/api/v1/export.${format}`, {}, EXPORT_TIMEOUT_MS);
   if (!response.ok) throw new Error(`Export failed (${response.status} ${response.statusText})`);
   const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? `gamestack-export.${format}`;
   const url = URL.createObjectURL(await response.blob());

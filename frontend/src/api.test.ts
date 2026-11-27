@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { detailMessage, localDate, PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, UNREACHABLE, downloadExport, getProfileId, request, setProfileId } from './api';
+import { detailMessage, localDate, PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, TIMED_OUT, UNREACHABLE, downloadExport, getProfileId, request, setProfileId } from './api';
 
 beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
@@ -67,5 +67,12 @@ describe('validation errors', () => {
 
   it('formats the local calendar date', () => {
     expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+  });
+});
+
+describe('timeout', () => {
+  it('reports a timed out request readably', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('timed out', 'TimeoutError')));
+    await expect(request('/api/v1/board')).rejects.toThrow(TIMED_OUT);
   });
 });
