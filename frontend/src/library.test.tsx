@@ -217,7 +217,7 @@ describe('Cover marks', () => {
     expect(tile('Owned Game').querySelector('.sr-only')?.textContent).toContain('Owned');
   });
 
-  it('draws the progress bar whenever achievement_percent is set, in both modes', async () => {
+  it('draws the progress ring whenever achievement_percent is set, in both modes', async () => {
     columns = [{ id: 1, name: 'Owned', position: 1, cards: [
       card(1, 'Half', { achievement_percent: 50 }),
       card(2, 'Zero', { achievement_percent: 0 }),
@@ -225,13 +225,16 @@ describe('Cover marks', () => {
     ] }];
     render(<App />);
     await screen.findByRole('button', { name: 'Half' });
-    const bar = (name: string) => screen.getByRole('button', { name }).closest('article')?.querySelector('.tile-ach');
+    const bar = (name: string) => screen.getByRole('button', { name }).closest('article')?.querySelector('.tile-ring');
     expect(bar('Half')?.getAttribute('aria-valuenow')).toBe('50');
     expect(bar('Zero')?.getAttribute('aria-valuenow')).toBe('0');
     expect(bar('None')).toBeNull();
+    expect(bar('Half')?.querySelector('.ring-fill')?.getAttribute('stroke-dasharray')).toBe('50 100');
+    expect(bar('Half')?.querySelector('.ring-fill')?.getAttribute('pathLength')).toBe('100');
+    expect(bar('Half')?.querySelector('.ring-track')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Half' }).closest('article')?.querySelector('.tile-meta')?.textContent).toContain('50%');
     fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
-    expect(document.querySelectorAll('.tile-ach')).toHaveLength(2);
+    expect(document.querySelectorAll('.tile-ring')).toHaveLength(2);
   });
 });
 

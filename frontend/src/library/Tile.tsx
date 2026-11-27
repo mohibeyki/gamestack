@@ -6,6 +6,9 @@ import { coverOf, Entry, formatHours, hoursPlayed, hueOf, psnStores, storeLabel 
 import { TARGET_LABEL } from '../completion';
 import { timeToBeatText } from '../timetobeat';
 
+// Rounded 3:4 outline (radius 8 matches the cover's 8% / 6% corners), from bottom-centre, clockwise.
+const RING = 'M50 132.083H8A6.75 6.75 0 0 1 1.25 125.333V8A6.75 6.75 0 0 1 8 1.25H92A6.75 6.75 0 0 1 98.75 8V125.333A6.75 6.75 0 0 1 92 132.083H50';
+
 export function Tile({ entry, compact, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove }: {
   entry: Entry; compact: boolean; menuOpen: boolean; columns: Column[]; selecting: boolean; selected: boolean;
   onOpen: (event: MouseEvent) => void; onToggleMenu: () => void; onMove: (column: Column) => void;
@@ -26,6 +29,11 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-describedby={`tile-info-${card.id}`} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
+      {percent != null && <svg className="tile-ring" viewBox="0 0 100 133.333" preserveAspectRatio="none" role="progressbar" aria-label="Achievements earned" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        {platinum && <defs><linearGradient id="ring-platinum" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f4f7ff" /><stop offset=".5" stopColor="#b9c4dc" /><stop offset="1" stopColor="#eef3ff" /></linearGradient></defs>}
+        <path className="ring-track" d={RING} pathLength={100} />
+        <path className="ring-fill" d={RING} pathLength={100} strokeDasharray={`${percent} 100`} />
+      </svg>}
       {(platinum || psPlus || card.target) && <span className="tile-badges">
         {platinum && <span className="tile-badge is-platinum" role="img" title="Platinum or 100% complete" aria-label="Platinum or 100% complete"><Trophy size={11} aria-hidden="true" /></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
@@ -34,8 +42,6 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
       {wishlist && <span className="tile-wishlist" role="img" title="Wishlist" aria-label="Wishlist"><Bookmark size={12} fill="currentColor" aria-hidden="true" /></span>}
       {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}>
         <Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
-      {percent != null && <span className="tile-ach" role="progressbar" aria-label="Achievements earned" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-        <span style={{ width: `${percent}%` }} /></span>}
       {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
       {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" /><span className="tile-move-text">Move</span></button>}
       {menuOpen && !selecting && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>
