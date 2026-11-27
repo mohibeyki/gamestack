@@ -172,6 +172,17 @@ def test_pace_counts_the_last_year_and_rounds_months_up(client, factory):
     assert pace == {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 3, "months_to_clear": 6}
 
 
+def test_months_to_clear_is_not_thrown_off_by_float_division(client, factory):
+    pid, headers = new_profile(client)
+    today = utcnow().date()
+    for i in range(8):  # 8 finishes in the year: 0.7 a month
+        on_board(factory, pid, i + 1, finish_date=today - timedelta(days=10 * i))
+    for i in range(21):
+        on_board(factory, pid, i + 100)
+    pace = client.get("/api/v1/completion", headers=headers).json()["pace"]
+    assert (pace["per_month"], pace["backlog"], pace["months_to_clear"]) == (0.7, 21, 30)  # 21 / 0.7 is 30.000000000000004
+
+
 def test_pace_without_finishes_has_no_months_to_clear(client, factory):
     pid, headers = new_profile(client)
     on_board(factory, pid, 1)

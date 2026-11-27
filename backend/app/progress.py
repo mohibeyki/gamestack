@@ -35,7 +35,7 @@ def _game_fields(game: IGDBGame | None, igdb_id: int) -> dict[str, Any]:
     }
 
 
-def trophy_case(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> dict[str, Any]:
+def trophy_case(db: Session, summaries: list[dict[str, Any]]) -> dict[str, Any]:
     """Every platinum or mastered list, newest first (undated last). Totals count lists, not games."""
     lists = [s for s in summaries if s["kind"]]
     lists.sort(key=lambda s: (s["earned_at"] is None, -(s["earned_at"].timestamp() if s["earned_at"] else 0)))
@@ -168,14 +168,14 @@ def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, A
         "finished_last_12_months": finished,
         "per_month": per_month,
         "backlog": backlog,
-        "months_to_clear": math.ceil(backlog / per_month) if per_month > 0 else None,
+        "months_to_clear": -(-backlog * 10 // round(per_month * 10)) if per_month > 0 else None,
     }
 
 
 def completion(db: Session, profile: Profile) -> dict[str, Any]:
     summaries = list_summaries(db, profile.id)
     return {
-        **trophy_case(db, profile.id, summaries),
+        **trophy_case(db, summaries),
         "almost_there": almost_there(db, profile.id, summaries),
         "quick_wins": quick_wins(db, profile.id),
         "pace": pace(db, profile.id),
