@@ -1,8 +1,9 @@
 import { CSSProperties, MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { Check, Clock3, Gamepad2, Layers, MoveRight, Star, Trophy } from 'lucide-react';
+import { Check, Clock3, Gamepad2, Layers, MoveRight, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
 import { coverOf, Entry, formatHours, hoursPlayed, hueOf, isCompleted, psnStores, storeLabel, trophyProgress } from '../cards';
+import { TARGET_LABEL } from '../completion';
 import { timeToBeatText } from '../timetobeat';
 
 export function Tile({ entry, showStatus, compact, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove }: {
@@ -25,10 +26,11 @@ export function Tile({ entry, showStatus, compact, menuOpen, columns, selecting,
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
-      {(platinum || perfect || psPlus) && <span className="tile-badges">
+      {(platinum || perfect || psPlus || card.target) && <span className="tile-badges">
         {platinum && <span className="tile-badge is-platinum" title="Platinum trophy earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">Platinum</span></span>}
         {perfect && <span className="tile-badge is-platinum" title="Every trophy or achievement earned"><Trophy size={11} aria-hidden="true" /><span className="tile-badge-text">100%</span></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
+        {card.target && <span className="tile-badge is-target" role="img" title={`Target: ${TARGET_LABEL[card.target]}`} aria-label={`Target: ${TARGET_LABEL[card.target]}`}><Target size={11} aria-hidden="true" /></span>}
       </span>}
       {showStatus && <span className="tile-status">{column.name}</span>}
       {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}>

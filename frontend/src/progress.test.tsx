@@ -14,6 +14,13 @@ const completion: CompletionReport = {
   almost_there: [{ igdb_id: 7346, game_name: 'Celeste', cover_url: null, store: 'steam', game_key: '504230', earned: 30, total: 32, percent: 93, remaining: 2,
     next: [{ id: 'a', name: 'Summit Hunter', rarity: 3.1, hidden: false }, { id: 'b', name: 'Hidden achievement', rarity: 8, hidden: true }] }],
   quick_wins: [{ igdb_id: 1942, game_name: 'Short Game', cover_url: null, main_hours: 6, played_hours: 4.5, remaining_hours: 1.5 }],
+  targets: [
+    { igdb_id: 11, game_name: 'Outer Wilds', cover_url: null, target: 'beat', met: false, progress: 40 },
+    { igdb_id: 12, game_name: 'Hollow Knight', cover_url: null, target: 'complete', met: true, progress: 100 },
+    { igdb_id: 13, game_name: 'Disco Elysium', cover_url: null, target: 'beat', met: false, progress: null },
+  ],
+  gone_cold: [{ igdb_id: 21, game_name: 'Elden Ring', cover_url: null, played_hours: 32.5, last_played: '2026-09-01T10:00:00+00:00', days_ago: 85 },
+    { igdb_id: 22, game_name: 'Tunic', cover_url: null, played_hours: 2, last_played: '2026-10-25T10:00:00+00:00', days_ago: 1 }],
   pace: { finished_last_12_months: 28, per_month: 2.3, backlog: 84, months_to_clear: 37 },
 };
 const badges: Badges = {
@@ -28,7 +35,7 @@ const goals: Goals = {
   finished: { goal: 12, done: 7, expected_by_now: 11, on_track: false },
   platinums: { goal: null, done: 2, expected_by_now: null, on_track: null },
 };
-const emptyCompletion: CompletionReport = { trophy_case: [], totals: { platinum: 0, mastered: 0, by_year: [] }, almost_there: [], quick_wins: [], pace: { finished_last_12_months: 0, per_month: 0, backlog: 0, months_to_clear: null } };
+const emptyCompletion: CompletionReport = { trophy_case: [], totals: { platinum: 0, mastered: 0, by_year: [] }, almost_there: [], quick_wins: [], targets: [], gone_cold: [], pace: { finished_last_12_months: 0, per_month: 0, backlog: 0, months_to_clear: null } };
 const noGoals: Goals = { year: 2026, finished: { goal: null, done: 0, expected_by_now: null, on_track: null }, platinums: { goal: null, done: 0, expected_by_now: null, on_track: null } };
 
 let bodies: { completion: CompletionReport; badges: Badges; goals: Goals };
@@ -80,6 +87,22 @@ describe('Progress page', () => {
     expect(within(wins).getByText(/Main story 6 h/)).toBeTruthy();
     expect(within(wins).getByRole('link', { name: /Short Game/ }).getAttribute('href')).toBe('/games/1942');
 
+    const targets = screen.getByRole('region', { name: 'Your targets' });
+    expect(within(targets).getByRole('link', { name: /Outer Wilds/ }).getAttribute('href')).toBe('/games/11');
+    expect(within(within(targets).getByRole('link', { name: /Hollow Knight/ })).getByText('100% it')).toBeTruthy();
+    expect(within(targets).getByRole('progressbar', { name: 'Outer Wilds target progress' }).getAttribute('aria-valuenow')).toBe('40');
+    expect(within(targets).getByText('40%')).toBeTruthy();
+    expect(within(targets).getByText('Target met')).toBeTruthy();
+    expect(within(within(targets).getByRole('link', { name: /Hollow Knight/ })).queryByText('100%')).toBeNull();
+    expect(within(targets).getByRole('link', { name: /Disco Elysium/ }).textContent).toContain('—');
+    expect(goalsPanel.compareDocumentPosition(targets) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const cold = screen.getByRole('region', { name: 'Gone cold' });
+    expect(within(cold).getByRole('link', { name: /Elden Ring/ }).getAttribute('href')).toBe('/games/21');
+    expect(within(cold).getByText('Last played 85 days ago · 32.5 h played')).toBeTruthy();
+    expect(within(cold).getByText('Last played 1 day ago · 2 h played')).toBeTruthy();
+    expect(wins.compareDocumentPosition(cold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     expect(screen.getByRole('region', { name: 'Pace' }).textContent).toContain('You finish about 2.3 games a month. At this pace your 84-game backlog clears in about 37 months.');
 
     const trophies = screen.getByRole('region', { name: 'Trophy case' });
@@ -122,6 +145,8 @@ describe('Progress page', () => {
     render(<App />);
     expect(await screen.findByText(/Sync Steam or PlayStation to see achievements/)).toBeTruthy();
     expect(screen.getByText(/Games with a known time to beat/)).toBeTruthy();
+    expect(screen.getByText(/Open a game and choose Beat it or 100% it/)).toBeTruthy();
+    expect(screen.getByText(/Games you started and have not touched for a month/)).toBeTruthy();
     expect(screen.getByText(/Earn a platinum, or every achievement/)).toBeTruthy();
     expect(screen.getByText(/Finish a game or unlock an achievement to earn your first badge/)).toBeTruthy();
     expect(screen.getByText('Your backlog is clear. Nothing left to catch up on.')).toBeTruthy();

@@ -151,3 +151,4 @@
 @media (max-width: 560px) { .select-bar { flex-direction: column; align-items: stretch; gap: 8px; width: calc(100vw - 32px); } .select-actions { flex-wrap: wrap; justify-content: flex-start; } .select-actions .button { flex: 1 1 auto; justify-content: center; padding-inline: 10px; } }
 
 @media (max-width: 820px) { .float-stack { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+.tile-badge.is-target { color: #b4abff; }

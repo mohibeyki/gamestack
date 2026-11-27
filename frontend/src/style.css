@@ -280,3 +280,8 @@ input::placeholder, textarea::placeholder { color: #778298; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+.target-control { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
+.target-label { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; color: var(--muted); font-size: 12px; }
+.target-option { padding: 5px 11px; border: 1px solid #ffffff0b; border-radius: 8px; background: #ffffff02; color: var(--muted); font-size: 12px; }
+.target-option:hover { border-color: #8f82ff44; }
+.target-option.selected { border-color: #8f82ff88; background: #8f82ff18; color: #fff; }

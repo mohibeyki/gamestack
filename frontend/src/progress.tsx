@@ -1,11 +1,11 @@
 import { FormEvent, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Crown, Flag, Flame, Gamepad2, Gem, Layers, Library, Pencil, Sparkles, Target, Trophy } from 'lucide-react';
+import { Check, Crown, Flag, Flame, Gamepad2, Gem, Layers, Library, Pencil, Sparkles, Target, Trophy } from 'lucide-react';
 import { api, Badge, Badges, CompletionReport, Goals, GoalProgress, GoalsUpdate } from './api';
 import { dateText, rarityText } from './achievements';
 import { coverUrl, STORE_NAME } from './format';
 import { useAction, useLoad } from './hooks';
-import { badgeProgress, badgeTier, goalLabel, goalPercent, hoursText, milestoneTierLabel, paceText, tierLabel } from './completion';
+import { badgeProgress, badgeTier, coldText, goalLabel, goalPercent, hoursText, milestoneTierLabel, paceText, TARGET_LABEL, tierLabel } from './completion';
 import './progress.css';
 import { Loading, Notice } from './ui';
 
@@ -99,6 +99,34 @@ function QuickWins({ games }: { games: CompletionReport['quick_wins'] }) {
   </section>;
 }
 
+function Targets({ rows }: { rows: CompletionReport['targets'] }) {
+  return <section className="stats-panel" aria-label="Your targets"><h2>Your targets</h2>
+    {rows.length === 0 ? <p className="progress-empty">You have not set a target yet. Open a game and choose Beat it or 100% it, and it will be tracked here.</p>
+      : <ul className="progress-rows">{rows.map(row => <li key={row.igdb_id}>
+        <Link className="progress-row" to={`/games/${row.igdb_id}`}>
+          <Cover url={row.cover_url} />
+          <div className="progress-main">
+            <div className="progress-line"><strong>{row.game_name}</strong><small>{TARGET_LABEL[row.target]}</small></div>
+            <div className="goal-bar is-slim" role="progressbar" aria-label={`${row.game_name} target progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={row.met ? 100 : row.progress ?? 0}>
+              <span className="goal-fill" style={{ width: `${row.met ? 100 : row.progress ?? 0}%` }} /></div>
+          </div>
+          <span className="progress-side">{row.met ? <b className="target-met"><Check size={15} aria-hidden="true" /><span className="sr-only">Target met</span></b>
+            : <b>{row.progress != null ? `${row.progress}%` : '—'}</b>}</span>
+        </Link></li>)}</ul>}
+  </section>;
+}
+
+function GoneCold({ games }: { games: CompletionReport['gone_cold'] }) {
+  return <section className="stats-panel" aria-label="Gone cold"><h2>Gone cold</h2>
+    {games.length === 0 ? <p className="progress-empty">Games you started and have not touched for a month or more will show up here, so you can pick them back up.</p>
+      : <ul className="progress-rows">{games.map(game => <li key={game.igdb_id}>
+        <Link className="progress-row" to={`/games/${game.igdb_id}`}>
+          <Cover url={game.cover_url} />
+          <div className="progress-main"><div className="progress-line"><strong>{game.game_name}</strong><small>{coldText(game.days_ago, game.played_hours)}</small></div></div>
+        </Link></li>)}</ul>}
+  </section>;
+}
+
 function TrophyCase({ report }: { report: CompletionReport }) {
   const { trophy_case: cases, totals } = report;
   return <section className="stats-panel" aria-label="Trophy case"><h2>Trophy case</h2>
@@ -155,8 +183,10 @@ export default function ProgressPage() {
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Progress</h1>
       <p className="subheading">Finish what you have started: goals, games close to done, and the badges you have earned.</p></div></div>
     <GoalsSection />
+    <Targets rows={completion.targets} />
     <AlmostThere games={completion.almost_there} />
     <QuickWins games={completion.quick_wins} />
+    <GoneCold games={completion.gone_cold} />
     <section className="stats-panel" aria-label="Pace"><h2>Pace</h2><p className="progress-pace">{paceText(completion.pace)}</p></section>
     <TrophyCase report={completion} />
     <BadgesSection badges={badges} />

@@ -26,6 +26,7 @@ export type SteamSource = {
   // Steam entries: achievements feed the same trophy_progress; perfect means all earned
   achievements_earned?: number | null; achievements_total?: number | null; perfect?: boolean;
 };
+export type CardTarget = 'beat' | 'complete';
 export type Card = {
   id: number;
   igdb_id: number;
@@ -33,6 +34,7 @@ export type Card = {
   notes: string;
   user_rating?: number | null;
   finish_date?: string | null;
+  target?: CardTarget | null;
   game: GameSummary;
   stores: SteamSource[];
   dlc: DLC[];
@@ -97,11 +99,15 @@ export type AlmostThere = {
   earned: number; total: number; percent: number; remaining: number; next: { id: string; name: string; rarity: number | null; hidden: boolean }[];
 };
 export type QuickWin = { igdb_id: number; game_name: string; cover_url: string | null; main_hours: number; played_hours: number; remaining_hours: number };
+export type TargetRow = { igdb_id: number; game_name: string; cover_url: string | null; target: CardTarget; met: boolean; progress: number | null };
+export type ColdGame = { igdb_id: number; game_name: string; cover_url: string | null; played_hours: number; last_played: string; days_ago: number };
 export type CompletionReport = {
   trophy_case: TrophyCaseEntry[];
   totals: { platinum: number; mastered: number; by_year: { year: number; count: number }[] };
   almost_there: AlmostThere[];
   quick_wins: QuickWin[];
+  targets: TargetRow[];
+  gone_cold: ColdGame[];
   pace: { finished_last_12_months: number; per_month: number; backlog: number; months_to_clear: number | null };
 };
 export type GoalProgress = { goal: number | null; done: number; expected_by_now: number | null; on_track: boolean | null };
@@ -120,7 +126,7 @@ export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem 
 // What the game page gets: the game, and the library card (with its status) when it is in the library.
 export type GameDetailResponse = {
   game: GameSummary;
-  card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null } | null;
+  card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null } | null;
   stores: SteamSource[];
   dlc: DLC[];
 };
@@ -253,7 +259,7 @@ export const api = {
   moveCard: (id: number, target_column_id: number, before_card_id: number | null) => request(`/api/v1/cards/${id}/move`, { method: 'PATCH', body: JSON.stringify({ target_column_id, before_card_id }) }),
   deleteCard: (id: number) => request<void>(`/api/v1/cards/${id}`, { method: 'DELETE' }),
   deleteCards: (card_ids: number[]) => request<void>('/api/v1/cards/delete', { method: 'POST', body: JSON.stringify({ card_ids }) }),
-  updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
+  updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),
   addGame: (igdb_id: number, column_id?: number) => request<{ game: GameSummary; card_id: number | null; is_dlc: boolean }>('/api/v1/games', { method: 'POST', body: JSON.stringify({ igdb_id, column_id }) }),
   gameDetail: (id: number) => request<GameDetailResponse>(`/api/v1/games/${id}`),

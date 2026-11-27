@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Gamepad2, Plus, Search, Star, Trash2, Trophy, X } from 'lucide-react';
+import { Gamepad2, Plus, Search, Star, Target, Trash2, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
-import { api, Card, Column, GameSummary, SteamSource } from './api';
+import { api, Card, CardTarget, Column, GameSummary, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
 import { coverUrl } from './format';
 import { useAction } from './hooks';
 import { hoursPlayed } from './cards';
+import { TARGET_LABEL } from './completion';
 import { Modal } from './modal';
 import { Notice } from './ui';
 
@@ -42,13 +43,14 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
   const [notes, setNotes] = useState(card.notes ?? '');
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
+  const [target, setTarget] = useState<CardTarget | null>(card.target ?? null);
   const { busy: saving, error, run } = useAction();
-  const fields = () => ({ notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null });
+  const fields = () => ({ notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target });
   const save = () => run(async () => { await api.updateCard(card.id, fields()); await onSaved(); onClose(); }, 'Save failed');
   // Unsaved edits are saved just before a removal (once it is confirmed), so the server keeps them with the
   // removed game's rating, notes and finish date.
   async function saveEdits() {
-    const dirty = notes !== (card.notes ?? '') || rating !== (card.user_rating == null ? '' : String(card.user_rating)) || finishDate !== (card.finish_date ?? '');
+    const dirty = notes !== (card.notes ?? '') || rating !== (card.user_rating == null ? '' : String(card.user_rating)) || finishDate !== (card.finish_date ?? '') || target !== (card.target ?? null);
     if (dirty) await api.updateCard(card.id, fields());
   }
   const hours = hoursPlayed(card);
@@ -72,6 +74,10 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
         <div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">
           {[1, 2, 3, 4, 5].map(value => <button key={value} type="button" className={`rating-star ${Number(rating) >= value ? 'selected' : ''}`} aria-label={`${value} out of 5 stars`} aria-pressed={Number(rating) === value} onClick={() => setRating(String(value))}>
             <Star size={20} fill={Number(rating) >= value ? 'currentColor' : 'none'} /></button>)}{rating && <button type="button" className="rating-clear" onClick={() => setRating('')}>Clear</button>}</div>
+        <div className="target-control" role="radiogroup" aria-label="Your target for this game">
+          <span className="target-label"><Target size={14} aria-hidden="true" />Target</span>
+          {([[null, 'None'], ['beat', TARGET_LABEL.beat], ['complete', TARGET_LABEL.complete]] as const).map(([value, label]) =>
+            <button key={label} type="button" role="radio" aria-checked={target === value} className={`target-option ${target === value ? 'selected' : ''}`} onClick={() => setTarget(value)}>{label}</button>)}</div>
       </div>
     </div>
     <div className="detail-fields">

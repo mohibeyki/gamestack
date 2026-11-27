@@ -86,3 +86,4 @@
   .progress-side { min-width: 56px; }
   .milestone-toast { right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); }
 }
+.target-met { display: inline-flex; align-items: center; color: #5fd28b; }

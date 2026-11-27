@@ -1,4 +1,4 @@
-import { Badge, GoalProgress, Milestone } from './api';
+import { Badge, CardTarget, GoalProgress, Milestone } from './api';
 
 // Tier names climb bronze to diamond; the number of tiers a badge has decides how far up it goes (a single tier is gold).
 export type TierName = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond';
@@ -77,4 +77,10 @@ export function milestoneText(milestones: Milestone[], badges: Badge[]): string 
   const shown = milestones.slice(0, 3).map(name).join(', ');
   const more = milestones.length > 3 ? ` and ${milestones.length - 3} more` : '';
   return `${milestones.length === 1 ? 'New badge' : 'New badges'}: ${shown}${more}`;
+}
+
+export const TARGET_LABEL: Record<CardTarget, string> = { beat: 'Beat it', complete: '100% it' };
+
+export function coldText(daysAgo: number, playedHours: number): string {
+  return `Last played ${daysAgo === 1 ? '1 day' : `${daysAgo} days`} ago · ${hoursText(playedHours)} played`;
 }
