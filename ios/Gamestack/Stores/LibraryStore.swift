@@ -384,13 +384,16 @@ final class LibraryStore {
     private var editChain: Task<Void, Never>?
 
     func setRating(cardId: Int, _ rating: Int?) { edit(cardId, rating: .some(rating)) }
-    func setFinishDate(cardId: Int, _ day: String?) { edit(cardId, finishDate: .some(day)) }
+    /// The returned task ends when the request has been sent (or failed), for callers that reload afterwards.
+    @discardableResult
+    func setFinishDate(cardId: Int, _ day: String?) -> Task<Void, Never>? { edit(cardId, finishDate: .some(day)) }
     func setTarget(cardId: Int, _ target: String?) { edit(cardId, target: .some(target)) }
 
     /// Changes the card on the board right away and sends the change after any earlier one. A failure puts this
     /// call's own previous values back, unless a newer edit has changed them since, and reports the error.
-    private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) {
-        guard let api = app.api, let current = card(id: id) else { return }
+    @discardableResult
+    private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) -> Task<Void, Never>? {
+        guard let api = app.api, let current = card(id: id) else { return nil }
         let before = (rating: current.userRating, finishDate: current.finishDate, target: current.target)
         modify(id) {
             if let rating { $0.userRating = rating }
@@ -398,7 +401,7 @@ final class LibraryStore {
             if let target { $0.target = target }
         }
         let previous = editChain
-        editChain = Task { [weak self] in
+        let task = Task { [weak self] in
             await previous?.value
             do {
                 _ = try await api.updateCard(id: id, userRating: rating, finishDate: finishDate, target: target)
@@ -414,6 +417,8 @@ final class LibraryStore {
                 actionError = error.userMessage
             }
         }
+        editChain = task
+        return task
     }
 
     private func modify(_ id: Int, _ change: (inout Card) -> Void) {

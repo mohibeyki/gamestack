@@ -56,6 +56,25 @@ struct Completion: Codable, Sendable {
         var id: Int { igdbId }
     }
 
+    struct MaybeFinished: Codable, Hashable, Identifiable, Sendable {
+        let cardId: Int
+        let igdbId: Int
+        let gameName: String
+        var coverUrl: String?
+        let mainHours: Double
+        let playedHours: Double
+        var id: Int { cardId }
+    }
+
+    struct BurndownMonth: Codable, Hashable, Identifiable, Sendable {
+        /// "2026-01".
+        let month: String
+        let added: Int
+        let finished: Int
+        let backlog: Int
+        var id: String { month }
+    }
+
     struct Target: Codable, Hashable, Identifiable, Sendable {
         let igdbId: Int
         let gameName: String
@@ -90,9 +109,11 @@ struct Completion: Codable, Sendable {
     let totals: Totals
     let almostThere: [AlmostThere]
     let quickWins: [QuickWin]
+    let maybeFinished: [MaybeFinished]
     let targets: [Target]
     let goneCold: [GoneCold]
     let pace: Pace
+    let burndown: [BurndownMonth]
 }
 
 /// `GET /goals` and `PUT /goals`.

@@ -22,6 +22,20 @@ enum ProgressText {
         return "You finished \(finished) in the last 12 months (\(rate) a month). At that pace your backlog of \(backlog) takes about \(months) month\(months == 1 ? "" : "s") to clear."
     }
 
+    /// Compares the first and last month of the burndown (web: `burndownVerdict`).
+    static func burndownVerdict(_ rows: [Completion.BurndownMonth]) -> String {
+        guard let first = rows.first, let last = rows.last, rows.count >= 2 else { return "Backlog flat this year" }
+        let change = last.backlog - first.backlog
+        return change < 0 ? "Backlog down \(-change) this year" : change > 0 ? "Backlog up \(change) this year" : "Backlog flat this year"
+    }
+
+    /// What VoiceOver says for the burndown chart.
+    static func burndownSummary(_ rows: [Completion.BurndownMonth]) -> String {
+        guard let first = rows.first, let last = rows.last else { return "No burndown data" }
+        let added = rows.reduce(0) { $0 + $1.added }, finished = rows.reduce(0) { $0 + $1.finished }
+        return "Backlog by month, \(first.month) to \(last.month): \(first.backlog) to \(last.backlog) games. \(added) added, \(finished) finished. \(burndownVerdict(rows))."
+    }
+
     /// "Beat it" or "100% it" for a card's target; nil without one.
     static func targetLabel(_ target: String?) -> String? {
         switch target {

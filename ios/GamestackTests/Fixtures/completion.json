@@ -18,6 +18,9 @@
     {"igdb_id": 1942, "game_name": "Short Game", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co3.jpg",
      "main_hours": 6.0, "played_hours": 4.5, "remaining_hours": 1.5}
   ],
+  "maybe_finished": [
+    {"card_id": 12, "igdb_id": 620, "game_name": "Portal 2", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co5.jpg", "main_hours": 8.5, "played_hours": 11.0}
+  ],
   "targets": [
     {"igdb_id": 1942, "game_name": "Short Game", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co3.jpg", "target": "beat", "met": false, "progress": 75},
     {"igdb_id": 113112, "game_name": "Hades", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co1.jpg", "target": "complete", "met": true, "progress": 100}
@@ -26,5 +29,9 @@
     {"igdb_id": 1030, "game_name": "Limbo", "cover_url": "//images.igdb.com/igdb/image/upload/t_thumb/co4.jpg", "played_hours": 3.5,
      "last_played": "2026-09-01T10:00:00+00:00", "days_ago": 85}
   ],
-  "pace": {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 40, "months_to_clear": 80}
+  "pace": {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 40, "months_to_clear": 80},
+  "burndown": [
+    {"month": "2025-12", "added": 3, "finished": 1, "backlog": 41},
+    {"month": "2026-01", "added": 0, "finished": 2, "backlog": 39}
+  ]
 }

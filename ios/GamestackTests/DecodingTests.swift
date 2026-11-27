@@ -118,6 +118,8 @@ struct DecodingTests {
         #expect(completion.quickWins[0].remainingHours == 1.5)
         #expect(completion.targets.map(\.met) == [false, true] && completion.targets[0].progress == 75)
         #expect(completion.goneCold[0].daysAgo == 85)
+        #expect(completion.maybeFinished[0].cardId == 12 && completion.maybeFinished[0].playedHours == 11.0)
+        #expect(completion.burndown.map(\.backlog) == [41, 39])
         #expect(try decode(Board.self, "board").columns.flatMap(\.cards).first { $0.id == 4 }?.target == "beat")
         #expect(completion.pace.monthsToClear == 80)
         #expect(try decode(Completion.self, "completion_idle").pace.monthsToClear == nil)

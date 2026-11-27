@@ -89,4 +89,33 @@ final class ProgressTests: GamestackUITestCase {
         app.buttons["100% it"].tap()
         waitUntil { target(1005) == "complete" }
     }
+
+    /// Seeded: Control (Owned) is the last of several played-out games here; it is played for 25 h against a 15 h main story, so it asks "Did you finish these?".
+    func testMaybeFinishedAndBurndown() {
+        let card = Backend.card(1022)
+        XCTAssertNotNil(card, "The seed has Control")
+        XCTAssertNil(card?.finishDate)
+        addTeardownBlock { Backend.call("PATCH", "/cards/\(card?.id ?? 0)", body: ["finish_date": NSNull()]) }
+        launch(destination: "progress")
+        let pace = expect(element("progress-pace"))
+        reveal(pace)
+        let verdict = expect(element("progress-burndown-verdict"))
+        XCTAssertTrue(verdict.label.hasPrefix("Backlog "), verdict.label)
+        expect(element("progress-burndown"))
+        shot("progress-burndown")
+        let maybe = element("progress-maybe")
+        reveal(maybe)
+        expect(maybe)
+        // The seed has several played-out games, so Control (the least over) is behind "Show all".
+        let showAll = element("progress-maybe-show-all")
+        reveal(showAll)
+        showAll.tap()
+        expect(element("progress-maybe-1022"), "Control is played past its main story")
+        shot("progress-maybe")
+        let button = element("progress-maybe-finish-1022")
+        reveal(button)
+        button.tap()
+        waitUntil { Backend.card(1022)?.finishDate != nil }
+        waitUntil { !self.element("progress-maybe-1022").exists }
+    }
 }

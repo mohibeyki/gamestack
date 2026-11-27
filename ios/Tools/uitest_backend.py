@@ -5,7 +5,7 @@
 
 Creates a brand new SQLite database in DIR (default: a fresh temp directory, never the repo's data/), with a fresh
 encryption key, applies the migrations, seeds one profile ("Ada") with ~30 games across the statuses (covers, store
-rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, card targets, a gone-cold game, release dates that are upcoming or just
+rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, card targets, a gone-cold game, a played-out unfinished game (Control: 25 h played of a 15 h main story), release dates that are upcoming or just
 passed, finish dates in two years, a Steam connection with a wishlist result) plus a second profile, then serves the API and the
 cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
 
@@ -52,7 +52,7 @@ GAMES = [
     (1019, "God of War Ragnarok", "Owned", None, None, (0, None, False), None, (24, 33, 60)),
     (1020, "Return of the Obra Dinn", "Completed", 1020, (14, 14), None, 5, (7, 10, 15)),
     (1021, "Slay the Spire", "Owned", 7800, (20, 40), None, 4, None),
-    (1022, "Control: Ultimate Edition", "Owned", 0, None, None, None, (11, 15, 24)),
+    (1022, "Control: Ultimate Edition", "Owned", 1500, None, None, None, (11, 15, 24)),
     (1023, "Nier: Automata", "Playlist", 2400, (12, 38), None, 4, (22, 26, 57)),
     (1024, "Dead Cells", "Owned", 3000, (24, 48), None, 4, (15, 22, 60)),
     (1025, "Spelunky 2", "Not gonna bother", None, None, None, None, None),

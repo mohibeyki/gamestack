@@ -1,8 +1,10 @@
 import SwiftUI
+import Charts
 
 /// Goals, almost-finished games, quick wins, pace, the trophy case and badges. (Not called `ProgressView`: SwiftUI has one.)
 struct ProgressScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(LibraryStore.self) private var library
     @State private var completion: Completion?
     @State private var goals: Goals?
     @State private var badges: BadgeList?
@@ -32,9 +34,11 @@ struct ProgressScreen: View {
                 targetsPanel(completion.targets)
                 almostTherePanel(completion.almostThere)
                 quickWinsPanel(completion.quickWins)
+                maybeFinishedPanel(completion.maybeFinished)
                 goneColdPanel(completion.goneCold)
                 panel("Pace", id: "progress-pace") {
                     Text(ProgressText.pace(completion.pace)).font(.subheadline)
+                    if completion.burndown.count >= 2 { BurndownChart(rows: completion.burndown) }
                 }
                 trophyCasePanel(completion)
                 badgesPanel(badges)
@@ -139,6 +143,39 @@ struct ProgressScreen: View {
             }
             showAll(games.count, "wins")
         }
+    }
+
+    @ViewBuilder private func maybeFinishedPanel(_ games: [Completion.MaybeFinished]) -> some View {
+        if !games.isEmpty {
+            panel("Did you finish these?", id: "progress-maybe") {
+                ForEach(shown(games, "maybe")) { game in
+                    HStack(spacing: 8) {
+                        GameLink(igdbId: game.igdbId, id: "progress-maybe-\(game.igdbId)") {
+                            HStack(spacing: 12) {
+                                CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.gameName, cornerRadius: 6).frame(width: 40)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(game.gameName).font(.body.weight(.medium)).multilineTextAlignment(.leading)
+                                    Text("Played \(Format.hours(game.playedHours)) · main story \(Format.hours(game.mainHours))")
+                                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        Button("Mark finished") { Task { await markFinished(game) } }
+                            .buttonStyle(.bordered)
+                            .font(.subheadline)
+                            .accessibilityIdentifier("progress-maybe-finish-\(game.igdbId)")
+                    }
+                }
+                showAll(games.count, "maybe")
+            }
+        }
+    }
+
+    /// Sets today as the finish date through the library (so the board follows), then reloads.
+    private func markFinished(_ game: Completion.MaybeFinished) async {
+        await library.setFinishDate(cardId: game.cardId, DateParsing.dayString(.now))?.value
+        await load()
     }
 
     private func goneColdPanel(_ games: [Completion.GoneCold]) -> some View {
@@ -258,6 +295,46 @@ struct ProgressScreen: View {
         } catch {
             app.handle(error)
             if completion == nil { loadError = error }
+        }
+    }
+}
+
+/// Backlog as a line over the months, with added and finished as small bars.
+private struct BurndownChart: View {
+    let rows: [Completion.BurndownMonth]
+
+    private func label(_ month: String) -> String {
+        let parts = month.split(separator: "-")
+        guard parts.count == 2, let m = Int(parts[1]), (1...12).contains(m) else { return month }
+        return Calendar.current.shortMonthSymbols[m - 1]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ProgressText.burndownVerdict(rows)).font(.subheadline.weight(.semibold)).accessibilityIdentifier("progress-burndown-verdict")
+            Chart {
+                ForEach(rows) { row in
+                    BarMark(x: .value("Month", row.month), y: .value("Games", row.added), width: .fixed(5))
+                        .foregroundStyle(by: .value("Series", "Added")).position(by: .value("Series", "Added"))
+                    BarMark(x: .value("Month", row.month), y: .value("Games", row.finished), width: .fixed(5))
+                        .foregroundStyle(by: .value("Series", "Finished")).position(by: .value("Series", "Finished"))
+                    LineMark(x: .value("Month", row.month), y: .value("Games", row.backlog))
+                        .foregroundStyle(Color.primary).interpolationMethod(.monotone)
+                }
+            }
+            .chartForegroundStyleScale(["Added": Color.orange, "Finished": Color.green])
+            .chartXAxis {
+                AxisMarks(values: rows.map(\.month)) { value in
+                    if let month = value.as(String.self), rows.firstIndex(where: { $0.month == month }).map({ $0 % 2 == 0 }) == true {
+                        AxisValueLabel { Text(label(month)) }
+                    }
+                }
+            }
+            .frame(height: 180)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(ProgressText.burndownSummary(rows))
+            .accessibilityIdentifier("progress-burndown")
+            Text("Line: backlog. Bars: added and finished per month.").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

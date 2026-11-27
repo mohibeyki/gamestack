@@ -331,6 +331,17 @@ struct ProgressTextTests {
         #expect(ProgressText.goneCold(cold) == "Last played 85 days ago · 3.5 h played")
     }
 
+    @Test func burndownVerdictText() throws {
+        func rows(_ backlogs: [Int]) -> [Completion.BurndownMonth] {
+            backlogs.enumerated().map { .init(month: "2026-\(String(format: "%02d", $0.offset + 1))", added: 0, finished: 0, backlog: $0.element) }
+        }
+        #expect(ProgressText.burndownVerdict(try decode(Completion.self, "completion").burndown) == "Backlog down 2 this year")
+        #expect(ProgressText.burndownVerdict(rows([10, 12, 15])) == "Backlog up 5 this year")
+        #expect(ProgressText.burndownVerdict(rows([10, 3, 10])) == "Backlog flat this year")
+        #expect(ProgressText.burndownVerdict(rows([10])) == "Backlog flat this year")
+        #expect(ProgressText.burndownVerdict([]) == "Backlog flat this year")
+    }
+
     @Test func tierAndCompletionLabels() {
         #expect(ProgressText.tierName(0) == nil)
         #expect(ProgressText.tierName(3) == "Gold")
