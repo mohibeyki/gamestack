@@ -1,5 +1,5 @@
-"""Backlog progress for `GET /completion` and `GET/PUT /goals`: trophy case, almost there, quick wins, targets,
-gone cold, pace, goals.
+"""Backlog progress for `GET /completion` and `GET/PUT /goals`: trophy case, almost there, quick wins, maybe finished,
+targets, gone cold, pace, goals.
 
 Fixed rules, read from the local database on every request. Dates are UTC.
 """
@@ -21,6 +21,7 @@ from .models import Achievement, BoardCard, IGDBGame, Profile, aware, iso_utc, u
 from .stores import STORES
 
 LIMIT = 20
+MAYBE_FINISHED_LIMIT = 10
 NEXT_LOCKED = 3
 COLD_MIN_MINUTES = 60
 COLD_MIN_DAYS = 30
@@ -133,8 +134,8 @@ def playtime_minutes(db: Session, profile_id: int) -> dict[int, int]:
     return out
 
 
-def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
-    """Unfinished board games with a known main-story time, the least time left first."""
+def _unfinished_with_time(db: Session, profile_id: int) -> list[tuple[BoardCard, float, float]]:
+    """Unfinished board cards with a known main-story time: (card, main_hours, played_hours)."""
     cards = db.scalars(
         select(BoardCard)
         .join(IGDBGame, IGDBGame.igdb_id == BoardCard.igdb_id)
@@ -142,10 +143,17 @@ def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
         .options(joinedload(BoardCard.game))
     ).all()
     played = playtime_minutes(db, profile_id)
+    return [(card, card.game.ttb_normally / 3600, played.get(card.igdb_id, 0) / 60) for card in cards]
+
+
+def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
+    """Unfinished board games with a known main-story time, the least time left first. Games already played
+    past their main time are left out (see `maybe_finished`)."""
     rows = []
-    for card in cards:
-        main_hours = card.game.ttb_normally / 3600
-        played_hours = played.get(card.igdb_id, 0) / 60
+    for card, main_hours, played_hours in _unfinished_with_time(db, profile_id):
+        remaining = round(max(main_hours - played_hours, 0), 1)
+        if remaining == 0:
+            continue
         rows.append(
             {
                 "igdb_id": card.igdb_id,
@@ -153,11 +161,27 @@ def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
                 "cover_url": card.game.cover_url,
                 "main_hours": round(main_hours, 1),
                 "played_hours": round(played_hours, 1),
-                "remaining_hours": round(max(main_hours - played_hours, 0), 1),
+                "remaining_hours": remaining,
             }
         )
     rows.sort(key=lambda r: (r["remaining_hours"], r["game_name"].casefold(), r["igdb_id"]))
     return rows[:LIMIT]
+
+
+def maybe_finished(db: Session, profile_id: int) -> list[dict[str, Any]]:
+    """Unfinished board games played at least as long as their main-story time, most played first."""
+    found = [t for t in _unfinished_with_time(db, profile_id) if t[2] >= t[1]]
+    found.sort(key=lambda t: (-t[2], t[0].game.name.casefold(), t[0].igdb_id))
+    return [
+        {
+            "igdb_id": card.igdb_id,
+            "game_name": card.game.name,
+            "cover_url": card.game.cover_url,
+            "main_hours": round(main_hours, 1),
+            "played_hours": round(played_hours, 1),
+        }
+        for card, main_hours, played_hours in found[:MAYBE_FINISHED_LIMIT]
+    ]
 
 
 def targets(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -278,6 +302,7 @@ def completion(db: Session, profile: Profile) -> dict[str, Any]:
         **trophy_case(db, summaries),
         "almost_there": almost_there(db, profile.id, summaries),
         "quick_wins": quick_wins(db, profile.id),
+        "maybe_finished": maybe_finished(db, profile.id),
         "targets": targets(db, profile.id, summaries),
         "gone_cold": gone_cold(db, profile.id),
         "pace": pace(db, profile.id),

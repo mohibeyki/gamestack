@@ -155,9 +155,38 @@ def test_quick_wins_use_main_time_minus_playtime_and_skip_finished_games(client,
         db.commit()
     rows = client.get("/api/v1/completion", headers=headers).json()["quick_wins"]
     assert rows == [
-        {"igdb_id": 1, "game_name": "Short", "cover_url": "//c/1.jpg", "main_hours": 10.0, "played_hours": 10.0, "remaining_hours": 0.0},
         {"igdb_id": 2, "game_name": "Long", "cover_url": "//c/2.jpg", "main_hours": 20.0, "played_hours": 1.0, "remaining_hours": 19.0},
     ]  # fmt: skip
+
+
+def test_maybe_finished_starts_at_played_equals_main_and_leaves_quick_wins(client, factory):
+    pid, headers = new_profile(client)
+    for igdb_id, name in ((1, "Exact"), (2, "Over"), (3, "Under"), (4, "Done")):
+        on_board(factory, pid, igdb_id, name, **({"finish_date": date(2026, 1, 1)} if igdb_id == 4 else {}))
+    with factory() as db:
+        for igdb_id, minutes in ((1, 600), (2, 1200), (3, 500), (4, 1200)):
+            db.get(IGDBGame, igdb_id).ttb_normally = 10 * 3600
+            db.add(SteamLibraryItem(profile_id=pid, app_id=str(igdb_id), source_title="S", igdb_id=igdb_id, playtime_forever=minutes))
+        db.commit()
+    report = client.get("/api/v1/completion", headers=headers).json()
+    assert report["maybe_finished"] == [
+        {"igdb_id": 2, "game_name": "Over", "cover_url": "//c/2.jpg", "main_hours": 10.0, "played_hours": 20.0},
+        {"igdb_id": 1, "game_name": "Exact", "cover_url": "//c/1.jpg", "main_hours": 10.0, "played_hours": 10.0},
+    ]  # fmt: skip
+    assert [r["igdb_id"] for r in report["quick_wins"]] == [3]
+
+
+def test_maybe_finished_is_limited_to_ten(client, factory):
+    pid, headers = new_profile(client)
+    for igdb_id in range(1, 13):
+        on_board(factory, pid, igdb_id)
+    with factory() as db:
+        for igdb_id in range(1, 13):
+            db.get(IGDBGame, igdb_id).ttb_normally = 3600
+            db.add(SteamLibraryItem(profile_id=pid, app_id=str(igdb_id), source_title="S", igdb_id=igdb_id, playtime_forever=60 + igdb_id))
+        db.commit()
+    rows = client.get("/api/v1/completion", headers=headers).json()["maybe_finished"]
+    assert [r["igdb_id"] for r in rows] == list(range(12, 2, -1))
 
 
 def test_pace_counts_the_last_year_and_rounds_months_up(client, factory):
