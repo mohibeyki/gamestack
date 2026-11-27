@@ -67,8 +67,13 @@ export function takeNewMilestones(profileId: number, milestones: Milestone[]): M
   return milestones.filter(m => !seen.includes(milestoneKey(m)));
 }
 
+// How many tiers a milestone's badge has (a badge missing from the list is assumed to have the full ladder).
+export function milestoneTierLabel(m: Milestone, badges: Badge[]): string {
+  return tierLabel(m.tier, badges.find(b => b.id === m.badge_id)?.tiers.length ?? 5);
+}
+
 export function milestoneText(milestones: Milestone[], badges: Badge[]): string {
-  const name = (m: Milestone) => `${m.name} — ${tierLabel(m.tier, badges.find(b => b.id === m.badge_id)?.tiers.length ?? 5)}`;
+  const name = (m: Milestone) => `${m.name} — ${milestoneTierLabel(m, badges)}`;
   const shown = milestones.slice(0, 3).map(name).join(', ');
   const more = milestones.length > 3 ? ` and ${milestones.length - 3} more` : '';
   return `${milestones.length === 1 ? 'New badge' : 'New badges'}: ${shown}${more}`;

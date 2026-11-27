@@ -21,8 +21,9 @@ export function rarityText(rarity: number | null): string {
   return `${rarity < 10 ? rarity.toFixed(1) : Math.round(rarity)}%`;
 }
 
-export function dateText(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+// Date-only events (a finish date, a streak month) arrive as midnight UTC: pass timeZone 'UTC' so they do not show a day early.
+export function dateText(value: string | null, timeZone?: string): string {
+  return value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone }) : '';
 }
 
 export function AchievementIcon({ item }: { item: Pick<Achievement, 'icon_url' | 'icon_locked_url' | 'earned'> }) {

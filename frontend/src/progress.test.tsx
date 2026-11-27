@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import { Badges, CompletionReport, Goals } from './api';
+import { dateText } from './achievements';
 import { paceText, tierName } from './completion';
 
 const completion: CompletionReport = {
@@ -129,6 +130,12 @@ describe('Progress page', () => {
 
   it('handles a pace without finished games', () => {
     expect(paceText({ finished_last_12_months: 0, per_month: 0, backlog: 12, months_to_clear: null })).toMatch(/no pace to go on yet.*12 games backlog/);
+  });
+
+  it('shows a date-only event on its own day in UTC, not a day early west of UTC', () => {
+    const midnight = '2026-03-20T00:00:00+00:00';
+    expect(dateText(midnight, 'UTC')).toContain('20');
+    expect(dateText(midnight, 'America/Los_Angeles')).toContain('19');
   });
 
   it('names tiers by how many a badge has', () => {

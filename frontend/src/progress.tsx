@@ -5,7 +5,7 @@ import { api, Badge, Badges, CompletionReport, Goals, GoalProgress, GoalsUpdate 
 import { dateText, rarityText } from './achievements';
 import { coverUrl, STORE_NAME } from './format';
 import { useAction, useLoad } from './hooks';
-import { badgeProgress, badgeTier, goalLabel, goalPercent, hoursText, paceText, tierLabel } from './completion';
+import { badgeProgress, badgeTier, goalLabel, goalPercent, hoursText, milestoneTierLabel, paceText, tierLabel } from './completion';
 import './progress.css';
 import { Loading, Notice } from './ui';
 
@@ -141,8 +141,8 @@ function BadgesSection({ badges }: { badges: Badges }) {
     <h2 className="stats-subhead">Recent milestones</h2>
     {badges.milestones.length === 0 ? <p className="progress-empty">Finish a game or unlock an achievement to earn your first badge.</p>
       : <ol className="milestones" aria-label="Recent milestones">{badges.milestones.map(m => <li key={`${m.badge_id}:${m.tier}`}>
-        <span><b>{m.name}</b> — {tierLabel(m.tier, badges.badges.find(b => b.id === m.badge_id)?.tiers.length ?? 5)} <small>({m.threshold})</small></span>
-        <small>{dateText(m.earned_at)}</small></li>)}</ol>}
+        <span><b>{m.name}</b> — {milestoneTierLabel(m, badges.badges)} <small>({m.threshold})</small></span>
+        <small>{dateText(m.earned_at, 'UTC')}</small></li>)}</ol>}
   </section>;
 }
 
