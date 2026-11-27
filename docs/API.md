@@ -23,7 +23,7 @@ All paths are under `/api/v1`. "Profile" means the request needs the `X-Gamestac
 | `POST /games` | `{"igdb_id", "column_id"?}` fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "is_dlc"}`. DLC gets no card of its own (`card_id` is `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
 | `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "target", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
 | `GET /games/{igdb_id}/achievements`, `GET /achievements/recent` | Achievements and trophies (see "Achievements"). |
-| `GET /completion` | Trophy case, almost there, quick wins and pace (see "Completion"). |
+| `GET /completion` | Trophy case, almost there, quick wins, pace and burndown (see "Completion"). |
 | `GET /goals`, `PUT /goals` | Yearly goals and progress (see "Goals"). |
 | `GET /badges` | Badges and milestones (see "Badges"). |
 | `GET /activity`, `GET /games/{igdb_id}/activity` | Playtime history (see "Playtime history"). |
@@ -292,7 +292,11 @@ A game counts as platinumed when any of its lists is `platinum`, `complete` or `
     {"igdb_id": 1030, "game_name": "Limbo", "cover_url": "//...", "played_hours": 3.5,
      "last_played": "2026-09-01T10:00:00+00:00", "days_ago": 85}
   ],
-  "pace": {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 40, "months_to_clear": 80}
+  "pace": {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 40, "months_to_clear": 80},
+  "burndown": [
+    {"month": "2025-12", "added": 3, "finished": 1, "backlog": 41},
+    {"month": "2026-01", "added": 0, "finished": 2, "backlog": 39}
+  ]
 }
 ```
 
@@ -303,6 +307,7 @@ A game counts as platinumed when any of its lists is `platinum`, `complete` or `
 - `targets` lists every board game with a `target` (see "Targets"), unmet first, then by `progress` highest first (`null` last), then by name. `target` is `"beat"` or `"complete"`; `met` is a boolean; `progress` is an integer 0 to 100 or `null`. For `"beat"`, `met` is true when the card has a `finish_date`, and `progress` is the playtime (summed across stores) as a percent of the main-story time to beat (`time_to_beat.normally`), rounded down: at most `99` until met and at most `100` once met, `null` without a known time. For `"complete"`, `met` is true when the game is platinumed or mastered (see above) and `progress` is the best achievement list's percent (as `achievement_percent` on a card), `null` without any list. A met `"complete"` target can therefore show less than 100 (a PlayStation platinum with trophies left); clients treat `met` as full.
 - `gone_cold` lists board games with no `finish_date` and at least 60 minutes played (summed across stores) whose last activity was 30 to 365 days ago, most played first, at most 10. Last activity is the newest sync that saw the game's playtime go up (the same data as `GET /activity`), or a store item's `last_played_at`, whichever is newer; a game with neither is not listed. `played_hours` has one decimal, `last_played` is a timestamp and `days_ago` is the whole number of days since it (30 to 365). Nothing is stored for it: it is worked out on each request.
 - `pace`: `finished_last_12_months` counts finish dates in the last 365 days up to today (UTC); `per_month` is that count divided by 12, to one decimal; `backlog` is the board cards without a `finish_date`; `months_to_clear` is `backlog / per_month` rounded up, or `null` when `per_month` is `0`.
+- `burndown` is always 12 entries, the last 12 calendar months (UTC) oldest first, the current month last, with zeros for quiet months. `month` is `"YYYY-MM"`. `added` counts board cards by their `created_at` month and `finished` counts them by their `finish_date` month. `backlog` is the number of board cards that existed at the end of that month and had no finish date by then (created in or before the month, and `finish_date` null or in a later month). Comparing the first and last `backlog` says whether the backlog shrank. A card's `created_at` is when it was added to the board, so the first import (or sync) puts every game in one big `added` month; the `backlog` line still starts from the right place because older cards count in every month.
 
 ## Targets
 

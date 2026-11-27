@@ -232,6 +232,26 @@ def test_pace_without_finishes_has_no_months_to_clear(client, factory):
     assert client.get("/api/v1/completion", headers=headers).json()["pace"]["months_to_clear"] is None
 
 
+def test_burndown_buckets_months_across_the_year_boundary(client, factory):
+    pid, headers = new_profile(client)
+    on_board(factory, pid, 1, created_at=utc(2025, 11, 20), finish_date=date(2026, 1, 5))  # finished two months later
+    on_board(factory, pid, 2, created_at=utc(2025, 12, 31, 23), finish_date=date(2025, 12, 31))  # added and finished
+    on_board(factory, pid, 3, created_at=utc(2026, 2, 1))
+    on_board(factory, pid, 4, created_at=utc(2024, 5, 1))  # before the window, never finished
+    on_board(factory, pid, 5, created_at=utc(2024, 5, 1), finish_date=date(2025, 12, 10))  # old card, finished
+    rows = progress.burndown(factory(), pid, today=date(2026, 2, 14))
+    assert len(rows) == 12 and rows[0]["month"] == "2025-03" and rows[-1]["month"] == "2026-02"
+    by = {r["month"]: r for r in rows}
+    assert by["2025-10"] == {"month": "2025-10", "added": 0, "finished": 0, "backlog": 2}  # cards 4 and 5
+    assert by["2025-11"] == {"month": "2025-11", "added": 1, "finished": 0, "backlog": 3}
+    assert by["2025-12"] == {"month": "2025-12", "added": 1, "finished": 2, "backlog": 2}  # 1 and 4 remain
+    assert by["2026-01"] == {"month": "2026-01", "added": 0, "finished": 1, "backlog": 1}
+    assert by["2026-02"] == {"month": "2026-02", "added": 1, "finished": 0, "backlog": 2}
+    assert client.get("/api/v1/completion", headers=headers).json()["burndown"][-1]["month"] == utcnow().strftime(
+        "%Y-%m"
+    )
+
+
 def test_goals_null_set_and_validation(client, factory):
     pid, headers = new_profile(client)
     year = utcnow().year

@@ -1,5 +1,5 @@
 """Backlog progress for `GET /completion` and `GET/PUT /goals`: trophy case, almost there, quick wins, maybe finished,
-targets, gone cold, pace, goals.
+targets, gone cold, pace, burndown, goals.
 
 Fixed rules, read from the local database on every request. Dates are UTC.
 """
@@ -297,6 +297,32 @@ def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, A
     }
 
 
+def burndown(db: Session, profile_id: int, today: date | None = None) -> list[dict[str, Any]]:
+    """The last 12 calendar months, oldest first: cards added, cards finished, and the backlog at month end
+    (created by then and not finished by then). Months are UTC; 'YYYY-MM' strings compare in order."""
+    today = today or utcnow().date()
+    months = []
+    year, month = today.year, today.month
+    for _ in range(12):
+        months.append(f"{year:04d}-{month:02d}")
+        year, month = (year, month - 1) if month > 1 else (year - 1, 12)
+    months.reverse()
+    rows = db.execute(select(BoardCard.created_at, BoardCard.finish_date).where(BoardCard.profile_id == profile_id))
+    cards = [
+        (aware(created).strftime("%Y-%m"), finished.strftime("%Y-%m") if finished else None)
+        for created, finished in rows
+    ]
+    return [
+        {
+            "month": m,
+            "added": sum(1 for created, _ in cards if created == m),
+            "finished": sum(1 for _, finished in cards if finished == m),
+            "backlog": sum(1 for created, finished in cards if created <= m and (finished is None or finished > m)),
+        }
+        for m in months
+    ]
+
+
 def completion(db: Session, profile: Profile) -> dict[str, Any]:
     summaries = list_summaries(db, profile.id)
     return {
@@ -307,6 +333,7 @@ def completion(db: Session, profile: Profile) -> dict[str, Any]:
         "targets": targets(db, profile.id, summaries),
         "gone_cold": gone_cold(db, profile.id),
         "pace": pace(db, profile.id),
+        "burndown": burndown(db, profile.id),
     }
 
 
