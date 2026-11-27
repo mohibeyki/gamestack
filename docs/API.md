@@ -10,18 +10,18 @@ All paths are under `/api/v1`. "Profile" means the request needs the `X-Gamestac
 | --- | --- |
 | `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No header needed. |
 | `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`; a name is 1 to 40 characters, unique ignoring case, at most 30 profiles; `409` otherwise; delete answers `204`). No header needed. |
-| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
+| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"` or `null`, see "Targets"), `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
 | `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
 | `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the profile exactly once (`400` otherwise): `{"ok": true}`. |
 | `DELETE /columns/{id}` | `204`; `409` when it is the last status or still has cards. |
-| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null)}`; only the fields sent change. Returns `{"id", "notes", "user_rating", "finish_date"}`. |
+| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"` or null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target"}`. |
 | `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?}` returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
 | `POST /cards/move` | Move several cards to one status at once (see "Moving several cards"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
 | `GET /igdb/search?q=` | `q` is 1 to 200 characters. `{"results": [{"igdb_id", "name", "slug", "cover_url", "aggregated_rating"}]}`; `502` when IGDB fails or is not configured. |
 | `POST /games` | `{"igdb_id", "column_id"?}` fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "is_dlc"}`. DLC gets no card of its own (`card_id` is `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
-| `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
+| `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "target", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
 | `GET /games/{igdb_id}/achievements`, `GET /achievements/recent` | Achievements and trophies (see "Achievements"). |
 | `GET /completion` | Trophy case, almost there, quick wins and pace (see "Completion"). |
 | `GET /goals`, `PUT /goals` | Yearly goals and progress (see "Goals"). |
@@ -98,7 +98,7 @@ Playtime is summed across stores per game (GOG has none). `store_counts` counts 
 
 ## Export
 
-`GET /export.json` and `GET /export.csv` need the profile header and answer with `Content-Disposition: attachment; filename="gamestack-<profile>-<date>.<ext>"` and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "profile": {"name"}, "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. It also has `"goals": {"finished_per_year", "platinums_per_year"}` (integers or `null`). The CSV has one row per game with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
+`GET /export.json` and `GET /export.csv` need the profile header and answer with `Content-Disposition: attachment; filename="gamestack-<profile>-<date>.<ext>"` and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "profile": {"name"}, "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `target` (`"beat"`, `"complete"` or `null`), `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. It also has `"goals": {"finished_per_year", "platinums_per_year"}` (integers or `null`). The CSV has one row per game (it does not carry `target`) with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
 
 ## Time to beat
 
@@ -281,6 +281,14 @@ A game counts as platinumed when any of its lists is `platinum`, `complete` or `
   "quick_wins": [
     {"igdb_id": 1942, "game_name": "Short Game", "cover_url": "//...", "main_hours": 6.0, "played_hours": 4.5, "remaining_hours": 1.5}
   ],
+  "targets": [
+    {"igdb_id": 1942, "game_name": "Short Game", "cover_url": "//...", "target": "beat", "met": false, "progress": 75},
+    {"igdb_id": 113112, "game_name": "Hades", "cover_url": "//...", "target": "complete", "met": true, "progress": 100}
+  ],
+  "gone_cold": [
+    {"igdb_id": 1030, "game_name": "Limbo", "cover_url": "//...", "played_hours": 3.5,
+     "last_played": "2026-09-01T10:00:00+00:00", "days_ago": 85}
+  ],
   "pace": {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 40, "months_to_clear": 80}
 }
 ```
@@ -288,7 +296,13 @@ A game counts as platinumed when any of its lists is `platinum`, `complete` or `
 - `trophy_case` has one entry per platinum or mastered list (a game with two lists can appear twice), newest `earned_at` first, undated last. `kind` is `"platinum"` (platinum or complete) or `"mastered"`. `total` is the list's size and `rarest_rarity` its lowest rarity in percent (`null` when unknown); for PlayStation platinums it is the platinum trophy's own rarity. `totals` counts those entries by `kind` and by the year of `earned_at` (undated entries are not in `by_year`, ascending).
 - `almost_there` lists board games that are not platinumed or mastered and have a list at 50% or more: one entry per game, for its best list, fewest `remaining` first, then highest `percent` (`earned * 100 / total`, rounded down). At most 20. `next` is up to 3 locked achievements, most common (highest `rarity`) first; a hidden one has `"name": "Hidden achievement"` as in `GET /games/{igdb_id}/achievements` without `reveal`.
 - `quick_wins` lists board games with no `finish_date` and a known main-story time to beat (`time_to_beat.normally`). `played_hours` is the playtime summed across stores, as on the cards; `remaining_hours` is `max(main_hours - played_hours, 0)`. Smallest `remaining_hours` first, at most 20. Hours have one decimal.
+- `targets` lists every board game with a `target` (see "Targets"), unmet first, then by `progress` highest first (`null` last), then by name. `target` is `"beat"` or `"complete"`; `met` is a boolean; `progress` is an integer 0 to 100 or `null`. For `"beat"`, `met` is true when the card has a `finish_date`, and `progress` is the playtime (summed across stores) as a percent of the main-story time to beat (`time_to_beat.normally`), rounded down: at most `99` until met and at most `100` once met, `null` without a known time. For `"complete"`, `met` is true when the game is platinumed or mastered (see above) and `progress` is the best achievement list's percent (as `achievement_percent` on a card), `null` without any list. A met `"complete"` target can therefore show less than 100 (a PlayStation platinum with trophies left); clients treat `met` as full.
+- `gone_cold` lists board games with no `finish_date` and at least 60 minutes played (summed across stores) whose last activity was 30 to 365 days ago, most played first, at most 10. Last activity is the newest sync that saw the game's playtime go up (the same data as `GET /activity`), or a store item's `last_played_at`, whichever is newer; a game with neither is not listed. `played_hours` has one decimal, `last_played` is a timestamp and `days_ago` is the whole number of days since it (30 to 365). Nothing is stored for it: it is worked out on each request.
 - `pace`: `finished_last_12_months` counts finish dates in the last 365 days up to today (UTC); `per_month` is that count divided by 12, to one decimal; `backlog` is the board cards without a `finish_date`; `months_to_clear` is `backlog / per_month` rounded up, or `null` when `per_month` is `0`.
+
+## Targets
+
+A card can say what the player wants from the game: `"beat"` (finish its story) or `"complete"` (platinum or 100% it); `null` means no target. It is set with `PATCH /cards/{id}` (`{"target": "beat"}`; `null` clears it), is returned as `target` on cards (`GET /board`, `GET /games/{igdb_id}` `card`, `PATCH /cards/{id}`, `PATCH /cards/{id}/move`) and in the export, and is tracked in `targets` of `GET /completion`. Removing a game keeps its target with its rating and notes, and adding the game again restores it.
 
 ## Goals
 
