@@ -26,7 +26,8 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-describedby={`tile-info-${card.id}`} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
-      {(psPlus || card.target) && <span className="tile-badges">
+      {(platinum || psPlus || card.target) && <span className="tile-badges">
+        {platinum && <span className="tile-badge is-platinum" role="img" title="Platinum or 100% complete" aria-label="Platinum or 100% complete"><Trophy size={11} aria-hidden="true" /></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
         {card.target && <span className="tile-badge is-target" role="img" title={`Target: ${TARGET_LABEL[card.target]}`} aria-label={`Target: ${TARGET_LABEL[card.target]}`}>{card.target === 'endless' ? <span aria-hidden="true">∞</span> : <Target size={11} aria-hidden="true" />}</span>}
       </span>}
@@ -36,7 +37,7 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
       {percent != null && <span className="tile-ach" role="progressbar" aria-label="Achievements earned" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <span style={{ width: `${percent}%` }} /></span>}
       {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
-      {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" />Move</button>}
+      {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" /><span className="tile-move-text">Move</span></button>}
       {menuOpen && !selecting && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>
         {columns.map(target => <button key={target.id} role="menuitemradio" aria-checked={target.id === column.id} disabled={target.id === column.id} onClick={() => onMove(target)}>
           {target.name}{target.id === column.id && <Check size={14} aria-hidden="true" />}</button>)}
