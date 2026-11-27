@@ -147,13 +147,13 @@ def _unfinished_with_time(db: Session, profile_id: int) -> list[tuple[BoardCard,
 
 
 def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
-    """Unfinished board games with a known main-story time, the least time left first. Games already played
-    past their main time are left out (see `maybe_finished`)."""
+    """Unfinished board games with a known main-story time, the least time left first. Games played at
+    least as long as their main time (unrounded) are left out (see `maybe_finished`)."""
     rows = []
     for card, main_hours, played_hours in _unfinished_with_time(db, profile_id):
-        remaining = round(max(main_hours - played_hours, 0), 1)
-        if remaining == 0:
+        if played_hours >= main_hours:
             continue
+        remaining = round(main_hours - played_hours, 1)
         rows.append(
             {
                 "igdb_id": card.igdb_id,
@@ -174,6 +174,7 @@ def maybe_finished(db: Session, profile_id: int) -> list[dict[str, Any]]:
     found.sort(key=lambda t: (-t[2], t[0].game.name.casefold(), t[0].igdb_id))
     return [
         {
+            "card_id": card.id,
             "igdb_id": card.igdb_id,
             "game_name": card.game.name,
             "cover_url": card.game.cover_url,

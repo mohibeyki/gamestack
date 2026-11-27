@@ -169,11 +169,25 @@ def test_maybe_finished_starts_at_played_equals_main_and_leaves_quick_wins(clien
             db.add(SteamLibraryItem(profile_id=pid, app_id=str(igdb_id), source_title="S", igdb_id=igdb_id, playtime_forever=minutes))
         db.commit()
     report = client.get("/api/v1/completion", headers=headers).json()
+    with factory() as db:
+        card_ids = {c.igdb_id: c.id for c in db.scalars(select(BoardCard))}
     assert report["maybe_finished"] == [
-        {"igdb_id": 2, "game_name": "Over", "cover_url": "//c/2.jpg", "main_hours": 10.0, "played_hours": 20.0},
-        {"igdb_id": 1, "game_name": "Exact", "cover_url": "//c/1.jpg", "main_hours": 10.0, "played_hours": 10.0},
+        {"card_id": card_ids[2], "igdb_id": 2, "game_name": "Over", "cover_url": "//c/2.jpg", "main_hours": 10.0, "played_hours": 20.0},
+        {"card_id": card_ids[1], "igdb_id": 1, "game_name": "Exact", "cover_url": "//c/1.jpg", "main_hours": 10.0, "played_hours": 10.0},
     ]  # fmt: skip
     assert [r["igdb_id"] for r in report["quick_wins"]] == [3]
+
+
+def test_one_minute_left_is_a_quick_win_not_maybe_finished(client, factory):
+    pid, headers = new_profile(client)
+    on_board(factory, pid, 1, "Almost")
+    with factory() as db:
+        db.get(IGDBGame, 1).ttb_normally = 10 * 3600
+        db.add(SteamLibraryItem(profile_id=pid, app_id="1", source_title="S", igdb_id=1, playtime_forever=599))
+        db.commit()
+    report = client.get("/api/v1/completion", headers=headers).json()
+    assert [(r["igdb_id"], r["remaining_hours"]) for r in report["quick_wins"]] == [(1, 0.0)]
+    assert report["maybe_finished"] == []
 
 
 def test_maybe_finished_is_limited_to_ten(client, factory):

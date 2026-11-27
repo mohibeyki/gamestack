@@ -14,7 +14,7 @@ const completion: CompletionReport = {
   almost_there: [{ igdb_id: 7346, game_name: 'Celeste', cover_url: null, store: 'steam', game_key: '504230', earned: 30, total: 32, percent: 93, remaining: 2,
     next: [{ id: 'a', name: 'Summit Hunter', rarity: 3.1, hidden: false }, { id: 'b', name: 'Hidden achievement', rarity: 8, hidden: true }] }],
   quick_wins: [{ igdb_id: 1942, game_name: 'Short Game', cover_url: null, main_hours: 6, played_hours: 4.5, remaining_hours: 1.5 }],
-  maybe_finished: [{ igdb_id: 31, game_name: 'Portal 2', cover_url: null, main_hours: 8.5, played_hours: 11 }],
+  maybe_finished: [{ card_id: 99, igdb_id: 31, game_name: 'Portal 2', cover_url: null, main_hours: 8.5, played_hours: 11 }],
   targets: [
     { igdb_id: 11, game_name: 'Outer Wilds', cover_url: null, target: 'beat', met: false, progress: 40 },
     { igdb_id: 12, game_name: 'Hollow Knight', cover_url: null, target: 'complete', met: true, progress: 100 },
@@ -56,7 +56,6 @@ beforeEach(() => {
       const finished = body.goal_finished_per_year;
       return json({ ...bodies.goals, finished: { goal: finished, done: 7, expected_by_now: finished && 11, on_track: finished && false } });
     }
-    if (url === '/api/v1/games/31') return json({ game: {}, card: { id: 99, column_id: 1, notes: '' }, stores: [] });
     if (url === '/api/v1/cards/99' && init?.method === 'PATCH') {
       patches.push({ url, body: JSON.parse(String(init.body)) });
       bodies.completion = { ...bodies.completion, maybe_finished: [] };

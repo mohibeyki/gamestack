@@ -113,11 +113,8 @@ function QuickWins({ games }: { games: CompletionReport['quick_wins'] }) {
 
 function MaybeFinished({ games, onDone }: { games: CompletionReport['maybe_finished']; onDone: () => void }) {
   const { busy, error, run } = useAction();
-  // The card id is not in the report, so it comes from the game's details.
-  const finish = (igdbId: number) => run(async () => {
-    const { card } = await api.gameDetail(igdbId);
-    if (!card) throw new Error('This game is no longer on your board.');
-    await api.updateCard(card.id, { finish_date: new Date().toISOString().slice(0, 10) });
+  const finish = (cardId: number) => run(async () => {
+    await api.updateCard(cardId, { finish_date: new Date().toISOString().slice(0, 10) });
     onDone();
   }, 'Could not mark it finished');
   if (games.length === 0) return null;
@@ -128,7 +125,7 @@ function MaybeFinished({ games, onDone }: { games: CompletionReport['maybe_finis
         <div className="progress-main"><div className="progress-line"><strong>{game.game_name}</strong>
           <small>Main story {hoursText(game.main_hours)} · {hoursText(game.played_hours)} played</small></div></div>
       </Link>
-      <button type="button" className="button button-secondary" disabled={busy} aria-label={`Mark ${game.game_name} finished`} onClick={() => void finish(game.igdb_id)}>Mark finished</button>
+      <button type="button" className="button button-secondary" disabled={busy} aria-label={`Mark ${game.game_name} finished`} onClick={() => void finish(game.card_id)}>Mark finished</button>
     </div>}</Rows>
     {error && <Notice kind="error">{error}</Notice>}
   </section>;
