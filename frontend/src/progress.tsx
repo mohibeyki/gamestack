@@ -161,30 +161,43 @@ function GoneCold({ games }: { games: CompletionReport['gone_cold'] }) {
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// Backlog as a line over the 12 months, with added and finished as small bars under it. Drawn in SVG, no library.
+// Backlog as a line over the months, with added and finished as small bars along the same x axis. Drawn in SVG, no library.
 function Burndown({ rows }: { rows: CompletionReport['burndown'] }) {
   if (rows.length === 0) return null;
-  const W = 360, H = 120, TOP = 8, LINE_H = 70, BARS_Y = 118;
-  const top = Math.max(1, ...rows.map(r => r.backlog));
+  const W = 400, H = 180, LEFT = 30, RIGHT = 8, TOP = 12, BASE = 152, BAR_MAX = 30;
+  const top = Math.max(0, ...rows.map(r => r.backlog));
   const barMax = Math.max(1, ...rows.map(r => Math.max(r.added, r.finished)));
-  const step = W / rows.length;
-  const x = (i: number) => step * i + step / 2;
-  const y = (value: number) => TOP + LINE_H - (value / top) * LINE_H;
+  const step = (W - LEFT - RIGHT) / rows.length;
+  const x = (i: number) => LEFT + step * i + step / 2;
+  const y = (value: number) => top === 0 ? BASE : BASE - (value / top) * (BASE - TOP);
   const points = rows.map((r, i) => `${x(i)},${y(r.backlog)}`).join(' ');
-  const barH = (value: number) => (value / barMax) * 36;
+  const barH = (value: number) => Math.max(1.5, (value / barMax) * BAR_MAX);
+  const barW = Math.min(10, step * 0.38);
+  const last = rows.length - 1;
+  const labelAt = [...new Set([0, Math.floor(last / 2), last])];
+  const monthLabel = (m: string) => MONTH_NAMES[Number(m.slice(5)) - 1] ?? m;
   const verdict = burndownVerdict(rows);
   const summary = `${verdict}. Backlog by month: ${rows.map(r => `${MONTH_NAMES[Number(r.month.slice(5)) - 1]} ${r.backlog}`).join(', ')}.`;
   return <section className="stats-panel" aria-label="Backlog burndown"><h2>Backlog burndown</h2>
     <p className="progress-pace">{verdict}</p>
-    <svg className="burndown" viewBox={`0 0 ${W} ${H + 4}`} role="img" aria-label={summary}>
-      <polyline className="burndown-line" points={points} fill="none" />
+    <svg className="burndown" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary}>
+      {top > 0 && <>
+        <line className="burndown-grid" x1={LEFT} x2={W - RIGHT} y1={y(top)} y2={y(top)} />
+        {top > 1 && <line className="burndown-grid" x1={LEFT} x2={W - RIGHT} y1={y(top / 2)} y2={y(top / 2)} />}
+        <text className="burndown-label" x={LEFT - 6} y={y(top) + 4} textAnchor="end">{top}</text>
+      </>}
+      <line className="burndown-axis" x1={LEFT} x2={W - RIGHT} y1={BASE} y2={BASE} />
+      <text className="burndown-label" x={LEFT - 6} y={BASE + 4} textAnchor="end">0</text>
       {rows.map((r, i) => <g key={r.month}>
-        <circle className="burndown-dot" cx={x(i)} cy={y(r.backlog)} r={2.5}><title>{`${r.month}: backlog ${r.backlog}, added ${r.added}, finished ${r.finished}`}</title></circle>
-        {r.added > 0 && <rect className="burndown-added" x={x(i) - step * 0.4} y={BARS_Y - barH(r.added)} width={step * 0.38} height={barH(r.added)} />}
-        {r.finished > 0 && <rect className="burndown-finished" x={x(i) + step * 0.02} y={BARS_Y - barH(r.finished)} width={step * 0.38} height={barH(r.finished)} />}
+        {r.added > 0 && <rect className="burndown-added" x={x(i) - barW - 1} y={BASE - barH(r.added)} width={barW} height={barH(r.added)} />}
+        {r.finished > 0 && <rect className="burndown-finished" x={x(i) + 1} y={BASE - barH(r.finished)} width={barW} height={barH(r.finished)} />}
+        <title>{`${r.month}: backlog ${r.backlog}, added ${r.added}, finished ${r.finished}`}</title>
       </g>)}
+      {rows.length > 1 && <polyline className="burndown-line" points={points} fill="none" />}
+      <circle className="burndown-dot" cx={x(last)} cy={y(rows[last].backlog)} r={3.5} />
+      {labelAt.map(i => <text key={i} className="burndown-label" x={i === 0 && last > 0 ? x(i) - barW : i === last && last > 0 ? x(i) + barW : x(i)} y={BASE + 18} textAnchor={last === 0 ? 'middle' : i === 0 ? 'start' : i === last ? 'end' : 'middle'}>{monthLabel(rows[i].month)}</text>)}
     </svg>
-    <p className="stats-note"><span className="burndown-key is-line" />Backlog <span className="burndown-key is-added" />Added <span className="burndown-key is-finished" />Finished · {rows[0].month} to {rows[rows.length - 1].month}</p>
+    <p className="stats-note"><span className="burndown-key is-line" />Backlog <span className="burndown-key is-added" />Added <span className="burndown-key is-finished" />Finished · {rows[0].month} to {rows[last].month}</p>
   </section>;
 }
 

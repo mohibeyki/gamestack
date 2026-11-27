@@ -97,14 +97,17 @@
 }
 .target-met { display: inline-flex; align-items: center; color: #5fd28b; }
 
-.burndown { display: block; width: 100%; max-width: 640px; height: auto; margin-top: 10px; }
+.burndown { display: block; width: 100%; max-width: 520px; height: auto; margin-top: 10px; }
 .goals-loading { min-height: 132px; }
-.burndown-line { stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
-.burndown-dot { fill: var(--accent); }
+.burndown-line { stroke: var(--purple); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.burndown-dot { fill: var(--purple); }
+.burndown-grid { stroke: var(--line); stroke-width: 1; }
+.burndown-axis { stroke: var(--line-strong); stroke-width: 1; }
+.burndown-label { fill: var(--muted); font-size: 11px; }
 .burndown-added { fill: var(--muted); opacity: 0.7; }
 .burndown-finished { fill: #5fcf8c; }
 .burndown-key { display: inline-block; width: 10px; height: 10px; margin: 0 4px 0 10px; border-radius: 2px; vertical-align: -1px; }
 .burndown-key:first-child { margin-left: 0; }
-.burndown-key.is-line { background: var(--accent); }
+.burndown-key.is-line { background: var(--purple); }
 .burndown-key.is-added { background: var(--muted); }
 .burndown-key.is-finished { background: #5fcf8c; }
