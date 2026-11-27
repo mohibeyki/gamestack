@@ -48,6 +48,9 @@ class Profile(Base):
     # Case-folded name, unique so "Sam" and "sam" cannot both exist.
     name_key: Mapped[str] = mapped_column(String(40), unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # Yearly targets set on the Goals page; NULL means no goal.
+    goal_finished_per_year: Mapped[int | None] = mapped_column(Integer)
+    goal_platinums_per_year: Mapped[int | None] = mapped_column(Integer)
 
 
 class IGDBGame(Base):

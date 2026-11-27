@@ -1,0 +1,208 @@
+"""Backlog progress for `GET /completion` and `GET/PUT /goals`: trophy case, almost there, quick wins, pace, goals.
+
+Fixed rules, read from the local database on every request. Dates are UTC.
+"""
+
+from __future__ import annotations
+
+import calendar
+import math
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from .achievements import HIDDEN_NAME, sort_key
+from .completion import list_summaries, percent_of, platinum_dates
+from .models import Achievement, BoardCard, IGDBGame, Profile, iso_utc, utcnow
+from .stores import STORES
+
+LIMIT = 20
+NEXT_LOCKED = 3
+
+
+def _games(db: Session, igdb_ids: set[int]) -> dict[int, IGDBGame]:
+    rows = db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(igdb_ids)))
+    return {g.igdb_id: g for g in rows}
+
+
+def _game_fields(game: IGDBGame | None, igdb_id: int) -> dict[str, Any]:
+    return {
+        "igdb_id": igdb_id,
+        "game_name": game.name if game else str(igdb_id),
+        "cover_url": game.cover_url if game else None,
+    }
+
+
+def trophy_case(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Every platinum or mastered list, newest first (undated last). Totals count lists, not games."""
+    lists = [s for s in summaries if s["kind"]]
+    lists.sort(key=lambda s: (s["earned_at"] is None, -(s["earned_at"].timestamp() if s["earned_at"] else 0)))
+    games = _games(db, {s["igdb_id"] for s in lists})
+    by_year: dict[int, int] = {}
+    for s in lists:
+        if s["earned_at"]:
+            by_year[s["earned_at"].year] = by_year.get(s["earned_at"].year, 0) + 1
+    return {
+        "trophy_case": [
+            {
+                **_game_fields(games.get(s["igdb_id"]), s["igdb_id"]),
+                "store": s["store"],
+                "game_key": s["game_key"],
+                "kind": s["kind"],
+                "earned_at": iso_utc(s["earned_at"]),
+                "total": s["total"],
+                "rarest_rarity": s["rarest_rarity"],
+            }
+            for s in lists
+        ],
+        "totals": {
+            "platinum": sum(1 for s in lists if s["kind"] == "platinum"),
+            "mastered": sum(1 for s in lists if s["kind"] == "mastered"),
+            "by_year": [{"year": y, "count": n} for y, n in sorted(by_year.items())],
+        },
+    }
+
+
+def _next_locked(db: Session, profile_id: int, summary: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(Achievement).where(
+            Achievement.profile_id == profile_id,
+            Achievement.store == summary["store"],
+            Achievement.game_key == summary["game_key"],
+            Achievement.earned.is_(False),
+        )
+    ).all()
+    rows.sort(key=sort_key)
+    return [
+        {
+            "id": r.achievement_id,
+            "name": HIDDEN_NAME if r.hidden else r.name,  # locked, so a hidden one stays masked
+            "rarity": r.rarity,
+            "hidden": bool(r.hidden),
+        }
+        for r in rows[:NEXT_LOCKED]
+    ]
+
+
+def almost_there(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Board games not platinumed or mastered with a list at 50% or more: their best list, closest first."""
+    done = {s["igdb_id"] for s in summaries if s["kind"]}
+    best: dict[int, dict[str, Any]] = {}
+    for s in summaries:
+        if s["igdb_id"] in done or s["total"] == 0 or s["earned"] * 2 < s["total"]:
+            continue
+        rank = (s["total"] - s["earned"], -percent_of(s))
+        if s["igdb_id"] not in best or rank < best[s["igdb_id"]]["rank"]:
+            best[s["igdb_id"]] = {**s, "rank": rank}
+    chosen = sorted(best.values(), key=lambda s: (s["rank"], s["igdb_id"]))[:LIMIT]
+    games = _games(db, {s["igdb_id"] for s in chosen})
+    return [
+        {
+            **_game_fields(games.get(s["igdb_id"]), s["igdb_id"]),
+            "store": s["store"],
+            "game_key": s["game_key"],
+            "earned": s["earned"],
+            "total": s["total"],
+            "percent": percent_of(s),
+            "remaining": s["total"] - s["earned"],
+            "next": _next_locked(db, profile_id, s),
+        }
+        for s in chosen
+    ]
+
+
+def playtime_minutes(db: Session, profile_id: int) -> dict[int, int]:
+    """Playtime summed across stores per game, like the board's covers (GOG has none)."""
+    out: dict[int, int] = {}
+    for store in STORES:
+        column = getattr(store.model, "playtime_forever", None)
+        if column is None:
+            continue
+        query = select(store.model.igdb_id, column).where(
+            store.model.profile_id == profile_id, store.model.igdb_id.is_not(None)
+        )
+        for igdb_id, minutes in db.execute(query):
+            out[igdb_id] = out.get(igdb_id, 0) + (minutes or 0)
+    return out
+
+
+def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
+    """Unfinished board games with a known main-story time, the least time left first."""
+    cards = db.scalars(
+        select(BoardCard)
+        .join(IGDBGame, IGDBGame.igdb_id == BoardCard.igdb_id)
+        .where(BoardCard.profile_id == profile_id, BoardCard.finish_date.is_(None), IGDBGame.ttb_normally > 0)
+        .options(joinedload(BoardCard.game))
+    ).all()
+    played = playtime_minutes(db, profile_id)
+    rows = []
+    for card in cards:
+        main_hours = card.game.ttb_normally / 3600
+        played_hours = played.get(card.igdb_id, 0) / 60
+        rows.append(
+            {
+                "igdb_id": card.igdb_id,
+                "game_name": card.game.name,
+                "cover_url": card.game.cover_url,
+                "main_hours": round(main_hours, 1),
+                "played_hours": round(played_hours, 1),
+                "remaining_hours": round(max(main_hours - played_hours, 0), 1),
+            }
+        )
+    rows.sort(key=lambda r: (r["remaining_hours"], r["game_name"].casefold(), r["igdb_id"]))
+    return rows[:LIMIT]
+
+
+def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, Any]:
+    """Finished in the last 365 days (finish dates up to today), per month, the backlog and months to clear it."""
+    today = today or utcnow().date()
+    finish = BoardCard.finish_date
+    mine = BoardCard.profile_id == profile_id
+    dates = list(db.scalars(select(finish).where(mine, finish.is_not(None))))
+    finished = sum(1 for d in dates if today - timedelta(days=365) < d <= today)
+    backlog = db.scalar(select(func.count(BoardCard.id)).where(mine, finish.is_(None))) or 0
+    per_month = round(finished / 12, 1)
+    return {
+        "finished_last_12_months": finished,
+        "per_month": per_month,
+        "backlog": backlog,
+        "months_to_clear": math.ceil(backlog / per_month) if per_month > 0 else None,
+    }
+
+
+def completion(db: Session, profile: Profile) -> dict[str, Any]:
+    summaries = list_summaries(db, profile.id)
+    return {
+        **trophy_case(db, profile.id, summaries),
+        "almost_there": almost_there(db, profile.id, summaries),
+        "quick_wins": quick_wins(db, profile.id),
+        "pace": pace(db, profile.id),
+    }
+
+
+# ---------------------------------------------------------------------------------------------------
+# goals
+
+
+def _goal(goal: int | None, done: int, today: date) -> dict[str, Any]:
+    if goal is None:
+        return {"goal": None, "done": done, "expected_by_now": None, "on_track": None}
+    days = 366 if calendar.isleap(today.year) else 365
+    expected = round(goal * today.timetuple().tm_yday / days, 1)
+    return {"goal": goal, "done": done, "expected_by_now": expected, "on_track": done >= math.floor(expected)}
+
+
+def goals(db: Session, profile: Profile, today: date | None = None) -> dict[str, Any]:
+    today = today or utcnow().date()
+    finish = BoardCard.finish_date
+    dates = db.scalars(select(finish).where(BoardCard.profile_id == profile.id, finish.is_not(None)))
+    finished = sum(1 for d in dates if d.year == today.year)
+    first = platinum_dates(list_summaries(db, profile.id))
+    platinums = sum(1 for d in first.values() if d and d.year == today.year)
+    return {
+        "year": today.year,
+        "finished": _goal(profile.goal_finished_per_year, finished, today),
+        "platinums": _goal(profile.goal_platinums_per_year, platinums, today),
+    }

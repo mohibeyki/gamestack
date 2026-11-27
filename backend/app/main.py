@@ -19,7 +19,10 @@ from sqlalchemy.orm import Session, defer, joinedload
 
 from . import achievements as achievement_data
 from . import activity as activity_data
+from . import badges as badge_data
+from . import completion as completion_data
 from . import gog, psn
+from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
 from .board import ensure_card, is_dlc, link_item
@@ -59,6 +62,7 @@ from .schemas import (
     ColumnCreate,
     ColumnReorder,
     ColumnUpdate,
+    GoalsUpdate,
     GOGCredentials,
     IGDBCredentials,
     ItemClassification,
@@ -232,6 +236,9 @@ def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dic
         if dlc_ids
         else {}
     )
+    lists: dict[int, list[dict[str, Any]]] = {}
+    for summary in completion_data.list_summaries(db, profile_id, card_game_ids):
+        lists.setdefault(summary["igdb_id"], []).append(summary)
     out: list[dict[str, Any] | None] = []
     for card in cards:
         game = card.game
@@ -246,6 +253,10 @@ def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dic
                 **_card_fields(card),
                 "game": _game_summary(game),
                 "stores": stores_by_game.get(game.igdb_id, []),
+                "platinum": any(s["kind"] for s in lists.get(game.igdb_id, [])),
+                "achievement_percent": max(
+                    (completion_data.percent_of(s) for s in lists.get(game.igdb_id, []) if s["total"]), default=None
+                ),
                 "dlc": [_game_summary(dlc_games[i]) for i in dlc_by_parent.get(game.igdb_id, []) if i in dlc_games],
             }
         )
@@ -723,6 +734,30 @@ def get_upcoming(
     db: Session = Depends(get_db),
 ):
     return upcoming_data.upcoming(db, profile.id, today)
+
+
+@app.get("/api/v1/completion")
+def get_completion(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Trophy case, almost there, quick wins and pace (see docs/API.md)."""
+    return progress_data.completion(db, profile)
+
+
+@app.get("/api/v1/goals")
+def get_goals(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    return progress_data.goals(db, profile)
+
+
+@app.put("/api/v1/goals")
+def set_goals(payload: GoalsUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    profile.goal_finished_per_year = payload.goal_finished_per_year
+    profile.goal_platinums_per_year = payload.goal_platinums_per_year
+    db.commit()
+    return progress_data.goals(db, profile)
+
+
+@app.get("/api/v1/badges")
+def get_badges(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    return badge_data.badges(db, profile.id)
 
 
 @app.get("/api/v1/achievements/recent")

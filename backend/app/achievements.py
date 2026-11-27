@@ -122,6 +122,8 @@ def summary_of(rows: list[Achievement]) -> dict[str, Any]:
 
 def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: bool = False) -> dict[str, Any]:
     """Achievements of one game, per store list (a PS4/PS5 pair gives two lists)."""
+    from .completion import status_of  # completion.py builds on this module
+
     items: dict[tuple[str, str], str] = {}
     for item in db.scalars(
         select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.igdb_id == igdb_id)
@@ -142,13 +144,16 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
     stores = []
     for (store, item_key, game_key), rows in sorted(grouped.items()):
         rows.sort(key=sort_key)
+        summary = summary_of(rows)
+        platinum = any(row.trophy_type == "platinum" and row.earned for row in rows)
         stores.append(
             {
                 "store": store,
                 "item_key": item_key,
                 "game_key": game_key,
                 "title": items[(store, item_key)],
-                "summary": summary_of(rows),
+                "summary": summary,
+                "completion": status_of(store, summary["total"], summary["earned"], platinum),
                 "achievements": [achievement_out(row, reveal=reveal) for row in rows],
             }
         )

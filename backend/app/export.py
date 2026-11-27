@@ -172,6 +172,10 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
         "version": EXPORT_VERSION,
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "profile": {"name": profile.name},
+        "goals": {
+            "finished_per_year": profile.goal_finished_per_year,
+            "platinums_per_year": profile.goal_platinums_per_year,
+        },
         "statuses": [{"name": c.name, "position": i + 1} for i, c in enumerate(columns)],
         "games": games,
     }

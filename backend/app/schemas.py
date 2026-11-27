@@ -86,3 +86,10 @@ class PSNCredentials(BaseModel):
 
 class GOGCredentials(BaseModel):
     code: str = Field(max_length=4000)
+
+
+class GoalsUpdate(BaseModel):
+    """Both goals are replaced; one that is missing or null clears that goal."""
+
+    goal_finished_per_year: int | None = Field(default=None, ge=1, le=1000, strict=True)
+    goal_platinums_per_year: int | None = Field(default=None, ge=1, le=1000, strict=True)
