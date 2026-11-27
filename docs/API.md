@@ -10,7 +10,7 @@ All paths are under `/api/v1`. "Profile" means the request needs the `X-Gamestac
 | --- | --- |
 | `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No header needed. |
 | `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`; a name is 1 to 40 characters, unique ignoring case, at most 30 profiles; `409` otherwise; delete answers `204`). No header needed. |
-| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress) and `dlc`. May queue a time-to-beat lookup (see below). |
+| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
 | `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
 | `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the profile exactly once (`400` otherwise): `{"ok": true}`. |
@@ -23,6 +23,9 @@ All paths are under `/api/v1`. "Profile" means the request needs the `X-Gamestac
 | `POST /games` | `{"igdb_id", "column_id"?}` fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "is_dlc"}`. DLC gets no card of its own (`card_id` is `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
 | `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
 | `GET /games/{igdb_id}/achievements`, `GET /achievements/recent` | Achievements and trophies (see "Achievements"). |
+| `GET /completion` | Trophy case, almost there, quick wins and pace (see "Completion"). |
+| `GET /goals`, `PUT /goals` | Yearly goals and progress (see "Goals"). |
+| `GET /badges` | Badges and milestones (see "Badges"). |
 | `GET /activity`, `GET /games/{igdb_id}/activity` | Playtime history (see "Playtime history"). |
 | `GET /review/{year}` | Year in review (see "Year in review"). |
 | `GET /upcoming` | Library games releasing soon (see "Upcoming releases"). |
@@ -95,7 +98,7 @@ Playtime is summed across stores per game (GOG has none). `store_counts` counts 
 
 ## Export
 
-`GET /export.json` and `GET /export.csv` need the profile header and answer with `Content-Disposition: attachment; filename="gamestack-<profile>-<date>.<ext>"` and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "profile": {"name"}, "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. The CSV has one row per game with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
+`GET /export.json` and `GET /export.csv` need the profile header and answer with `Content-Disposition: attachment; filename="gamestack-<profile>-<date>.<ext>"` and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "profile": {"name"}, "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. It also has `"goals": {"finished_per_year", "platinums_per_year"}` (integers or `null`). The CSV has one row per game with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
 
 ## Time to beat
 
@@ -192,6 +195,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
       "game_key": "1145360",
       "title": "Hades",
       "summary": {"total": 49, "earned": 20, "locked": 29, "percent": 40},
+      "completion": null,
       "achievements": [
         {
           "id": "ACH_FIRST_ESCAPE",
@@ -213,6 +217,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 ```
 
 - One entry per list of achievements: a Steam app, or a PlayStation trophy list (`game_key` is the `NPWR…` id, so a game with PS4 and PS5 versions has two entries). `item_key` is the Steam app id or PlayStation title key of the library item.
+- `completion` is `"complete"`, `"platinum"`, `"mastered"` or `null` (see "Completion"); `complete` wins over `platinum`.
 - `achievements` are sorted earned first (newest unlock first), then locked by `rarity` descending (most common first, unknown last).
 - PlayStation entries have `trophy_type` (`bronze`, `silver`, `gold`, `platinum`), `group` (`default` or a DLC group id) and `summary.by_type`: `{"platinum": {"earned", "total"}, "gold": ..., "silver": ..., "bronze": ...}`. Steam entries have `icon_locked_url` (a grey icon); PlayStation uses `icon_url` for both states.
 
@@ -247,6 +252,95 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 - **Steam**: for a game whose playtime changed since the last check (the same gating as the progress figures, at most 750 games per sync), `GetPlayerAchievements` supplies the unlock state and time. Names, descriptions, icons, hidden flags and global percentages (`GetSchemaForGame/v2`, `GetGlobalAchievementPercentagesForApp/v2`) are cached per app, shared by all profiles and refetched after 30 days; at most 300 apps per sync are fetched (two requests each). Stale definitions are refetched when one of the profile's games is next checked (a playtime change), not on their own. An app whose definitions cannot be fetched (or come back empty) is stored as an empty list and asked again after a day, so it cannot hold up other games. A failed player request skips that game until its playtime changes; a "private" answer, or three failures in a row, ends the pass and those games are retried by the next sync.
 - **PlayStation**: a trophy list is read (two requests: its definitions and the account's earned state) only when Sony reports different progress than at the last read, at most 150 lists per sync, most recently updated first. A list that fails is skipped for a day; three failures in a row end the pass.
 - A failure never fails a sync: it is listed in `summary.skipped_sources` and retried by a later sync (after a day for definitions and trophy lists).
+
+## Completion
+
+Completion is worked out from the stored achievements, per list: one Steam app or one PlayStation trophy list (`game_key`). A list has a status:
+
+- `platinum`: PlayStation, the platinum trophy is earned. Its date is that trophy's `earned_at`.
+- `complete`: PlayStation, every trophy is earned, DLC groups included, on top of the platinum. `complete` wins over `platinum`.
+- `mastered`: every achievement of the list is earned and the list has at least one. This is a Steam app at 100% (Steam has no platinums) or a PlayStation list without a platinum trophy at 100%. Its date is the latest `earned_at`; `null` when no unlock has a date.
+
+A game counts as platinumed when any of its lists is `platinum`, `complete` or `mastered`. Only games on the profile's board count (removed games do not). `completion` on an entry of `GET /games/{igdb_id}/achievements` is `"complete"`, `"platinum"`, `"mastered"` or `null`. In the cards of `GET /board`, `platinum` is that per-game boolean and `achievement_percent` the best list's percent.
+
+### `GET /completion`
+
+```json
+{
+  "trophy_case": [
+    {"igdb_id": 113112, "game_name": "Hades", "cover_url": "//images.igdb.com/.../t_thumb/x.jpg",
+     "store": "steam", "game_key": "1145360", "kind": "mastered",
+     "earned_at": "2026-02-01T12:00:00+00:00", "total": 49, "rarest_rarity": 0.5}
+  ],
+  "totals": {"platinum": 3, "mastered": 1, "by_year": [{"year": 2025, "count": 1}, {"year": 2026, "count": 3}]},
+  "almost_there": [
+    {"igdb_id": 7346, "game_name": "Celeste", "cover_url": "//...", "store": "steam", "game_key": "504230",
+     "earned": 30, "total": 32, "percent": 93, "remaining": 2,
+     "next": [{"id": "ACH_X", "name": "Hidden achievement", "rarity": 3.1, "hidden": true}]}
+  ],
+  "quick_wins": [
+    {"igdb_id": 1942, "game_name": "Short Game", "cover_url": "//...", "main_hours": 6.0, "played_hours": 4.5, "remaining_hours": 1.5}
+  ],
+  "pace": {"finished_last_12_months": 6, "per_month": 0.5, "backlog": 40, "months_to_clear": 80}
+}
+```
+
+- `trophy_case` has one entry per platinum or mastered list (a game with two lists can appear twice), newest `earned_at` first, undated last. `kind` is `"platinum"` (platinum or complete) or `"mastered"`. `total` is the list's size and `rarest_rarity` its lowest rarity in percent (`null` when unknown); for PlayStation platinums it is the platinum trophy's own rarity. `totals` counts those entries by `kind` and by the year of `earned_at` (undated entries are not in `by_year`, ascending).
+- `almost_there` lists board games that are not platinumed or mastered and have a list at 50% or more: one entry per game, for its best list, fewest `remaining` first, then highest `percent` (`earned * 100 / total`, rounded down). At most 20. `next` is up to 3 locked achievements, most common (highest `rarity`) first; a hidden one has `"name": "Hidden achievement"` as in `GET /games/{igdb_id}/achievements` without `reveal`.
+- `quick_wins` lists board games with no `finish_date` and a known main-story time to beat (`time_to_beat.normally`). `played_hours` is the playtime summed across stores, as on the cards; `remaining_hours` is `max(main_hours - played_hours, 0)`. Smallest `remaining_hours` first, at most 20. Hours have one decimal.
+- `pace`: `finished_last_12_months` counts finish dates in the last 365 days up to today (UTC); `per_month` is that count divided by 12, to one decimal; `backlog` is the board cards without a `finish_date`; `months_to_clear` is `backlog / per_month` rounded up, or `null` when `per_month` is `0`.
+
+## Goals
+
+### `GET /goals`, `PUT /goals`
+
+`PUT` takes `{"goal_finished_per_year": 12, "goal_platinums_per_year": null}`: each is `null` or an integer from 1 to 1000 (anything else is `422`). Both goals are replaced, so a missing field clears that goal. Both methods return:
+
+```json
+{
+  "year": 2026,
+  "finished": {"goal": 12, "done": 7, "expected_by_now": 11.0, "on_track": false},
+  "platinums": {"goal": null, "done": 2, "expected_by_now": null, "on_track": null}
+}
+```
+
+- `year` is the current UTC year. `done` is the count in that year: `finished` counts cards by `finish_date`; `platinums` counts platinumed games (see "Completion") whose first platinum or mastered date is in this year, once per game.
+- `expected_by_now = round(goal * day_of_year / days_in_year, 1)` and `on_track` is `done >= floor(expected_by_now)`. Without a goal both are `null`.
+
+## Badges
+
+### `GET /badges`
+
+Badges are computed on every request from the data; nothing is stored.
+
+```json
+{
+  "badges": [
+    {"id": "finisher", "name": "Finisher", "description": "Games finished", "tiers": [1, 10, 25, 50, 100],
+     "value": 12, "tier": 2, "next": 25,
+     "earned": [{"tier": 1, "threshold": 1, "earned_at": "2026-01-03T00:00:00+00:00"},
+                {"tier": 2, "threshold": 10, "earned_at": "2026-03-20T00:00:00+00:00"}]}
+  ],
+  "milestones": [
+    {"badge_id": "finisher", "name": "Finisher", "tier": 2, "threshold": 10, "earned_at": "2026-03-20T00:00:00+00:00"}
+  ]
+}
+```
+
+`tier` is the number of tiers reached (0 = none), `next` the next threshold or `null`, `earned` one entry per reached tier. `earned_at` is when the threshold was crossed: the date of the N-th event in date order, or `null` when that event has no date. Dates that are only days (finish dates) are given as midnight UTC. Badges, in this order:
+
+| `id` | Counts | `tiers` |
+| --- | --- | --- |
+| `finisher` | games with a finish date | 1, 10, 25, 50, 100 |
+| `platinum` | platinumed or mastered games (event date: the game's first such date) | 1, 5, 10, 25, 50 |
+| `hunter` | achievements unlocked | 100, 500, 1000, 2500, 5000 |
+| `rare` | unlocks with `rarity` under 5 | 1, 10, 25, 50, 100 |
+| `ultra_rare` | unlocks with `rarity` under 1 | 1, 5, 10, 25 |
+| `streak` | longest run of consecutive calendar months with a finished game; the tier date is the first day of the month the run reached the threshold | 3, 6, 12 |
+| `two_stores` | stores (Steam, PlayStation) with a platinum or mastered game, so `value` is 0 to 2; the date is when the second store got its first | 2 |
+| `collector` | games on the board (event date: the card's `created_at`) | 50, 100, 250, 500, 1000 |
+
+`milestones` lists every earned tier across all badges, newest first, at most 30, undated ones last; each entry is `{badge_id, name, tier, threshold, earned_at}`.
 
 ## Steam wishlist
 

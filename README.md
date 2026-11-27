@@ -84,6 +84,10 @@ The **Stats** page summarises the current profile's library: games, total playti
 
 **Year in review.** **Year in review** on the Stats page opens a poster-style page for one year (this year by default, a selector lists the years with data): games finished (by finish date) as a cover mosaic, platinums and 100% completions, achievements unlocked and your rarest one, hours played, most played games, top genres of what you finished, games added and a month-by-month strip. Playtime comes from the playtime history, so it is missing for years before it began and partial for the year it started.
 
+### Finishing your backlog
+
+The Completion view shows your trophy case (every Steam game at 100% and every PlayStation platinum), games that are almost there (50% or more of the achievements, with the easiest ones left), quick wins (the unfinished games with the least time left to beat) and your pace (finished per month and the months to clear the backlog). Set yearly goals for games finished and platinums earned, and collect badges for finishing, platinums, achievements, rare unlocks and monthly streaks. Details are in [docs/API.md](docs/API.md#completion).
+
 ### Upcoming
 
 The **Upcoming** page lists the games in your library, in any status (typically Wishlist), that release today or later or came out in the last 30 days, grouped by month with cover, date, platforms and status; a release that is out says "Out now". IGDB sometimes only knows a month, a quarter or a year, and those show as "Apr 2027", "Q2 2027" or "2027" in their own groups after the exact months they span. The date is the earliest one IGDB lists for any platform; games without a date (or with a "to be determined" one) are left out. The page reads the local database only.
