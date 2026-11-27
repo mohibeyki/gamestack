@@ -15,10 +15,11 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 
 | Variable | Purpose |
 |---|---|
-| `APP_ENCRYPTION_KEY` | **Required.** Encrypts saved connections in the database. Back it up with the database. A missing or wrong key is reported as a clear `503`. |
+| `APP_ENCRYPTION_KEY` | **Required.** Encrypts saved connections in the database. Back it up with the database. The Docker image will not start without a valid key; outside Docker a missing or wrong key logs a warning and saving credentials fails with a clear `503`. |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `STEAM_API_KEY` | Optional, set once for the whole instance so profiles only need their own SteamID64. A profile may override them in the Sync tab. |
-| `DATABASE_URL` | A SQLite URL (`sqlite:////path/to/gamestack.db`); SQLite is the only supported database. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
+| `DATABASE_URL` | A SQLite URL (`sqlite:////path/to/gamestack.db`); anything else is rejected at start. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
 | `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). |
+| `LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `CRITICAL`. Logs carry timestamps and never contain tokens or credentials. |
 | `ENABLE_DOCS` | `true` serves `/docs` and `/openapi.json` (off by default). |
 | `AUTO_SYNC_HOURS` | Any request for a profile starts a background sync of each connected store (Steam, PlayStation, GOG) whose last sync started longer ago than this, for profiles with IGDB credentials; default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once per interval, not on every request. |
 | `IGDB_CACHE_TTL_HOURS` | How long IGDB search results are cached; default `168`. |
@@ -39,14 +40,46 @@ The other integrations have probes too: `just steam-probe --profile NAME`, `just
 ## Docker / Compose
 
 ```sh
+git clone <this repository's URL> gamestack && cd gamestack
 cp .env.example .env            # fill in APP_ENCRYPTION_KEY at least
+docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-data` volume
 ```
 
-* `GAMESTACK_BIND` / `GAMESTACK_PORT` change the published address (default `127.0.0.1:8080`). Publishing on a LAN address means everyone on that network can open every profile.
-* The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. Migrations run automatically at start.
-* Back up the volume: `docker run --rm -v gamestack_gamestack-data:/d -v "$PWD":/b alpine tar czf /b/gamestack-data.tgz -C /d .` (the volume name is prefixed by your Compose project name).
-* **Export library** (Sync page) downloads one profile's library as JSON or CSV. It complements the volume backup and does not replace it: it holds games, statuses, ratings, notes, store progress and achievement data, but not IGDB metadata, sync history, saved connections or `.env`. It never includes credentials, so it is safe to keep alongside other files, though it does contain your notes.
+* `GAMESTACK_BIND` / `GAMESTACK_PORT` (set in `.env`) change the published address (default `127.0.0.1:8080`). **The iPhone/iPad app cannot reach the default**: set `GAMESTACK_BIND` to the server's LAN address (or `0.0.0.0`) and connect the app to `http://<that address>:8080` (plain http, which the app allows). **There is no authentication**: everyone who can reach that address can open every profile and use your saved store connections. Do this only on a trusted LAN, or put a VPN/tailnet or an authenticating reverse proxy in front.
+* The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. `docker compose ps` shows `healthy` once `/api/v1/ready` answers.
+* **Update:** `git pull && docker compose up --build -d`. Migrations run on start. If the database is behind the new version, a consistent copy is first written next to it as `gamestack.db.bak` (only the newest is kept), so a failed upgrade can be undone with the restore steps below.
+
+### Backup and restore
+
+Do not copy or tar the live volume: the database is in WAL mode, so the files can be inconsistent while the app writes. Use the SQLite online backup instead, which is safe while the app runs:
+
+```sh
+just backup-docker        # Compose install: copies a snapshot to ./backups/gamestack-<time>.db
+just backup               # source checkout (`just dev`): writes data/backups/gamestack-<time>.db
+```
+
+Without `just`, the Compose equivalent is:
+
+```sh
+docker compose exec gamestack python -m app.backup               # prints the file it wrote inside the volume
+docker compose cp gamestack:/app/data/backups/gamestack-<time>.db ./backups/
+```
+
+Keep `.env` (it holds `APP_ENCRYPTION_KEY`) with the backup; saved connections cannot be decrypted without it. Snapshots accumulate in the volume's `backups/` folder; delete old ones when you like.
+
+**Restore** (Compose), replacing the current database with a snapshot:
+
+```sh
+docker compose stop gamestack
+docker compose run --rm --no-deps -v "$PWD/backups:/b:ro" --entrypoint sh gamestack \
+  -c 'rm -f /app/data/gamestack.db-wal /app/data/gamestack.db-shm && cp /b/gamestack-<time>.db /app/data/gamestack.db'
+docker compose up -d
+```
+
+To undo a failed upgrade, restore `/app/data/gamestack.db.bak` the same way (`cp /app/data/gamestack.db.bak /app/data/gamestack.db`, in the same `sh -c`). For a source checkout: stop the app, delete `data/gamestack.db-wal` and `-shm`, copy the snapshot over `data/gamestack.db`, start again.
+
+* **Export library** (Sync page) downloads one profile's library as JSON or CSV. It complements the database backup and does not replace it: it holds games, statuses, ratings, notes, store progress and achievement data, but not IGDB metadata, sync history, saved connections or `.env`. It never includes credentials, so it is safe to keep alongside other files, though it does contain your notes.
 
 ## Kubernetes
 

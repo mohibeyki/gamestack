@@ -7,11 +7,20 @@ Several people can share one install. There is no login: the first screen asks "
 ## Run with Docker Compose
 
 ```sh
-cp .env.example .env     # set APP_ENCRYPTION_KEY (the command is in the file); optionally IGDB/Steam credentials
+git clone <this repository's URL> gamestack && cd gamestack
+cp .env.example .env     # then set APP_ENCRYPTION_KEY (below); optionally IGDB/Steam credentials
+docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# paste the printed key into .env as APP_ENCRYPTION_KEY=...
 docker compose up --build -d
 ```
 
-Open <http://127.0.0.1:8080>. The port is published on localhost only, and data lives in the `gamestack-data` volume. Back up the volume **and** `.env` together: `.env` holds the key that decrypts saved credentials.
+The key command needs only Docker (the first run builds the image). The container refuses to start, with a clear message, if the key is missing or invalid.
+
+Open <http://127.0.0.1:8080>. The port is published on localhost only, and data lives in the `gamestack-data` volume. Back up the database **and** `.env` together: `.env` holds the key that decrypts saved credentials (`just backup-docker`, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#backup-and-restore)).
+
+**iPhone/iPad app or other devices:** set `GAMESTACK_BIND` in `.env` to the server's LAN address (for example `GAMESTACK_BIND=192.168.1.20`) and run `docker compose up -d`; the app then connects to `http://192.168.1.20:8080`. There is no login, so anyone who can reach that address can open every profile: use it only on a trusted home network or a VPN.
+
+**Update:** `git pull && docker compose up --build -d`. Database migrations run on start, after an automatic copy of the database next to it as `gamestack.db.bak` (only the newest is kept).
 
 IGDB needs a Twitch Client ID and Client Secret, either in `.env` for the whole install or per profile on the Sync page. Configuration, Kubernetes manifests and backups are covered in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
