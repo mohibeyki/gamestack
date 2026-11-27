@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .achievements import library_achievements
-from .completion import list_summaries, platinum_dates
+from .completion import earliest, list_summaries, platinum_dates
 from .models import BoardCard, aware, iso_utc
 
 MILESTONE_LIMIT = 30
@@ -56,10 +56,9 @@ def _two_stores(summaries: list[dict[str, Any]]) -> tuple[int, datetime | None]:
     for s in summaries:
         if not s["kind"] or s["store"] not in ("steam", "psn"):
             continue
-        dates = [d for d in (first.get(s["store"]), s["earned_at"]) if d]
-        first[s["store"]] = min(dates) if dates else None
-    both = len(first) == 2 and all(first.values())
-    return len(first), max(first.values()) if both else None  # type: ignore[type-var]
+        first[s["store"]] = earliest(first.get(s["store"]), s["earned_at"])
+    dates = [d for d in first.values() if d]
+    return len(first), max(dates) if len(first) == 2 and len(dates) == 2 else None
 
 
 def _badge(spec: tuple, value: int, dates_by_tier: dict[int, datetime | None]) -> dict[str, Any]:
@@ -120,8 +119,7 @@ def _milestones(badges_out: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for b in badges_out
         for e in b["earned"]
     ]
-    dated = sorted(
-        (r for r in rows if r["earned_at"]), key=lambda r: datetime.fromisoformat(r["earned_at"]), reverse=True
-    )
+    # all UTC with an offset from iso_utc, so the strings sort in time order
+    dated = sorted((r for r in rows if r["earned_at"]), key=lambda r: r["earned_at"], reverse=True)
     undated = [r for r in rows if not r["earned_at"]]
     return (dated + undated)[:MILESTONE_LIMIT]

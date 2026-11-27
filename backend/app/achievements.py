@@ -120,10 +120,17 @@ def summary_of(rows: list[Achievement]) -> dict[str, Any]:
     return out
 
 
+def status_of(store: str, total: int, earned: int, platinum_earned: bool) -> str | None:
+    """ "complete", "platinum", "mastered" or None for one list; `complete` wins over `platinum`."""
+    if store == "psn" and platinum_earned:
+        return "complete" if earned == total else "platinum"
+    if total > 0 and earned == total:
+        return "mastered"
+    return None
+
+
 def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: bool = False) -> dict[str, Any]:
     """Achievements of one game, per store list (a PS4/PS5 pair gives two lists)."""
-    from .completion import status_of  # completion.py builds on this module
-
     items: dict[tuple[str, str], str] = {}
     for item in db.scalars(
         select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.igdb_id == igdb_id)

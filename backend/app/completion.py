@@ -16,17 +16,8 @@ from typing import Any
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from .achievements import library_achievements
+from .achievements import library_achievements, status_of
 from .models import BoardCard, aware
-
-
-def status_of(store: str, total: int, earned: int, platinum_earned: bool) -> str | None:
-    """ "complete", "platinum", "mastered" or None for one list; `complete` wins over `platinum`."""
-    if store == "psn" and platinum_earned:
-        return "complete" if earned == total else "platinum"
-    if total > 0 and earned == total:
-        return "mastered"
-    return None
 
 
 def kind_of(status: str | None) -> str | None:
@@ -87,12 +78,16 @@ def list_summaries(db: Session, profile_id: int, igdb_ids: set[int] | None = Non
     return out
 
 
+def earliest(a: datetime | None, b: datetime | None) -> datetime | None:
+    """The earlier of two dates, ignoring a missing one."""
+    return min((d for d in (a, b) if d), default=None)
+
+
 def platinum_dates(summaries: list[dict[str, Any]]) -> dict[int, datetime | None]:
     """igdb_id -> when the game was first platinumed (None when no list has a date), for platinumed games."""
     out: dict[int, datetime | None] = {}
     for row in summaries:
         if not row["kind"]:
             continue
-        dates = [d for d in (out.get(row["igdb_id"]), row["earned_at"]) if d]
-        out[row["igdb_id"]] = min(dates) if dates else None
+        out[row["igdb_id"]] = earliest(out.get(row["igdb_id"]), row["earned_at"])
     return out
