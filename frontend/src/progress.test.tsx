@@ -14,6 +14,7 @@ const completion: CompletionReport = {
   almost_there: [{ igdb_id: 7346, game_name: 'Celeste', cover_url: null, store: 'steam', game_key: '504230', earned: 30, total: 32, percent: 93, remaining: 2,
     next: [{ id: 'a', name: 'Summit Hunter', rarity: 3.1, hidden: false }, { id: 'b', name: 'Hidden achievement', rarity: 8, hidden: true }] }],
   quick_wins: [{ igdb_id: 1942, game_name: 'Short Game', cover_url: null, main_hours: 6, played_hours: 4.5, remaining_hours: 1.5 }],
+  maybe_finished: [{ igdb_id: 31, game_name: 'Portal 2', cover_url: null, main_hours: 8.5, played_hours: 11 }],
   targets: [
     { igdb_id: 11, game_name: 'Outer Wilds', cover_url: null, target: 'beat', met: false, progress: 40 },
     { igdb_id: 12, game_name: 'Hollow Knight', cover_url: null, target: 'complete', met: true, progress: 100 },
@@ -35,23 +36,31 @@ const goals: Goals = {
   finished: { goal: 12, done: 7, expected_by_now: 11, on_track: false },
   platinums: { goal: null, done: 2, expected_by_now: null, on_track: null },
 };
-const emptyCompletion: CompletionReport = { trophy_case: [], totals: { platinum: 0, mastered: 0, by_year: [] }, almost_there: [], quick_wins: [], targets: [], gone_cold: [], pace: { finished_last_12_months: 0, per_month: 0, backlog: 0, months_to_clear: null } };
+const emptyCompletion: CompletionReport = { trophy_case: [], totals: { platinum: 0, mastered: 0, by_year: [] }, almost_there: [], quick_wins: [], maybe_finished: [], targets: [], gone_cold: [], pace: { finished_last_12_months: 0, per_month: 0, backlog: 0, months_to_clear: null } };
 const noGoals: Goals = { year: 2026, finished: { goal: null, done: 0, expected_by_now: null, on_track: null }, platinums: { goal: null, done: 0, expected_by_now: null, on_track: null } };
 
 let bodies: { completion: CompletionReport; badges: Badges; goals: Goals };
 let puts: unknown[];
+let patches: { url: string; body: unknown }[];
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/progress');
   window.localStorage.setItem('gamestack.profile', '1');
   bodies = { completion, badges, goals };
   puts = [];
+  patches = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/v1/goals' && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body));
       puts.push(body);
       const finished = body.goal_finished_per_year;
       return json({ ...bodies.goals, finished: { goal: finished, done: 7, expected_by_now: finished && 11, on_track: finished && false } });
+    }
+    if (url === '/api/v1/games/31') return json({ game: {}, card: { id: 99, column_id: 1, notes: '' }, stores: [] });
+    if (url === '/api/v1/cards/99' && init?.method === 'PATCH') {
+      patches.push({ url, body: JSON.parse(String(init.body)) });
+      bodies.completion = { ...bodies.completion, maybe_finished: [] };
+      return json({ id: 99 });
     }
     const responses: Record<string, unknown> = {
       '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
@@ -116,6 +125,36 @@ describe('Progress page', () => {
     expect(within(badgeGrid).getByText('Gold')).toBeTruthy();
     expect(within(badgeGrid).getByText('Locked')).toBeTruthy();
     expect(within(badgeGrid).getByRole('list', { name: 'Recent milestones' }).textContent).toContain('Finisher — Gold');
+  });
+
+  it('marks a maybe-finished game finished today and refreshes', async () => {
+    render(<App />);
+    const section = await screen.findByRole('region', { name: 'Did you finish these?' });
+    expect(within(section).getByText(/Main story 8.5 h · 11 h played/)).toBeTruthy();
+    expect(within(section).getByRole('link', { name: /Portal 2/ }).getAttribute('href')).toBe('/games/31');
+    fireEvent.click(within(section).getByRole('button', { name: 'Mark Portal 2 finished' }));
+    await waitFor(() => expect(patches).toEqual([{ url: '/api/v1/cards/99', body: { finish_date: new Date().toISOString().slice(0, 10) } }]));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Did you finish these?' })).toBeNull());
+  });
+
+  it('hides the finish section when there is nothing to ask', async () => {
+    bodies.completion = { ...completion, maybe_finished: [] };
+    render(<App />);
+    await screen.findByRole('region', { name: 'Quick wins' });
+    expect(screen.queryByRole('region', { name: 'Did you finish these?' })).toBeNull();
+  });
+
+  it('shows five rows and expands the rest in place with Show all', async () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ igdb_id: 100 + i, game_name: `Quick ${i + 1}`, cover_url: null, main_hours: 6, played_hours: 1, remaining_hours: 5 }));
+    bodies.completion = { ...completion, quick_wins: many(7) };
+    render(<App />);
+    const wins = await screen.findByRole('region', { name: 'Quick wins' });
+    expect(within(wins).getAllByRole('link')).toHaveLength(5);
+    fireEvent.click(within(wins).getByRole('button', { name: 'Show all (7)' }));
+    expect(within(wins).getAllByRole('link')).toHaveLength(7);
+    expect(within(wins).queryByRole('button', { name: /Show all/ })).toBeNull();
+    // Lists of five or fewer have no button.
+    expect(within(screen.getByRole('region', { name: 'Gone cold' })).queryByRole('button', { name: /Show all/ })).toBeNull();
   });
 
   it('saves a goal with both values and clears it', async () => {

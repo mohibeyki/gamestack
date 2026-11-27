@@ -25,6 +25,10 @@
 
 .progress-rows { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .progress-row { display: flex; align-items: center; gap: 14px; padding: 8px; border-radius: 10px; color: inherit; text-decoration: none; }
+.progress-row-action { display: flex; align-items: center; gap: 8px; }
+.progress-row-action .progress-row { flex: 1; min-width: 0; }
+.progress-row-action .button { flex: none; }
+.progress-more { align-self: flex-start; margin-top: 8px; }
 .progress-row:hover { background: #ffffff08; }
 .progress-row > img, .progress-art { flex: none; width: 42px; height: 56px; border-radius: 6px; object-fit: cover; background: #232a38; }
 .progress-art { display: grid; place-items: center; color: #7d879c; }

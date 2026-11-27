@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Crown, Flag, Flame, Gamepad2, Gem, Layers, Library, Pencil, Sparkles, Target, Trophy } from 'lucide-react';
 import { api, Badge, Badges, CompletionReport, Goals, GoalProgress, GoalsUpdate } from './api';
@@ -11,6 +11,18 @@ import { Loading, Notice } from './ui';
 
 function Cover({ url }: { url: string | null }) {
   return url ? <img src={coverUrl(url)} alt="" loading="lazy" /> : <span className="progress-art" aria-hidden="true"><Gamepad2 size={20} /></span>;
+}
+
+const ROWS_SHOWN = 5;
+
+// A list of rows that shows the first few and expands in place with "Show all (N)".
+function Rows<T>({ items, rowKey, children }: { items: T[]; rowKey: (item: T) => string; children: (item: T) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, ROWS_SHOWN);
+  return <>
+    <ul className="progress-rows">{shown.map(item => <li key={rowKey(item)}>{children(item)}</li>)}</ul>
+    {items.length > ROWS_SHOWN && !all && <button type="button" className="button button-secondary progress-more" onClick={() => setAll(true)}>Show all ({items.length})</button>}
+  </>;
 }
 
 const GOAL_FIELDS = {
@@ -72,7 +84,7 @@ function GoalsSection() {
 function AlmostThere({ games }: { games: CompletionReport['almost_there'] }) {
   return <section className="stats-panel" aria-label="Almost there"><h2>Almost there</h2>
     {games.length === 0 ? <p className="progress-empty">Sync Steam or PlayStation to see achievements. Games you have 50% or more of will show up here, so you can finish them off.</p>
-      : <ul className="progress-rows">{games.map(game => <li key={`${game.igdb_id}:${game.store}:${game.game_key}`}>
+      : <Rows items={games} rowKey={game => `${game.igdb_id}:${game.store}:${game.game_key}`}>{game =>
         <Link className="progress-row" to={`/games/${game.igdb_id}`}>
           <Cover url={game.cover_url} />
           <div className="progress-main">
@@ -82,20 +94,43 @@ function AlmostThere({ games }: { games: CompletionReport['almost_there'] }) {
             {game.next.length > 0 && <ul className="chips" aria-label="Next achievements">{game.next.map(a => <li key={a.id}>{a.name}{a.rarity != null && <small>{rarityText(a.rarity)}</small>}</li>)}</ul>}
           </div>
           <span className="progress-side"><b>{game.percent}%</b><small>{game.remaining} to go</small></span>
-        </Link></li>)}</ul>}
+        </Link>}</Rows>}
   </section>;
 }
 
 function QuickWins({ games }: { games: CompletionReport['quick_wins'] }) {
   return <section className="stats-panel" aria-label="Quick wins"><h2>Quick wins</h2>
     {games.length === 0 ? <p className="progress-empty">Games with a known time to beat that you have not finished will show up here, shortest first. Time to beat comes from IGDB.</p>
-      : <ul className="progress-rows">{games.map(game => <li key={game.igdb_id}>
+      : <Rows items={games} rowKey={game => String(game.igdb_id)}>{game =>
         <Link className="progress-row" to={`/games/${game.igdb_id}`}>
           <Cover url={game.cover_url} />
           <div className="progress-main"><div className="progress-line"><strong>{game.game_name}</strong>
             <small>Main story {hoursText(game.main_hours)}{game.played_hours > 0 ? ` · ${hoursText(game.played_hours)} played` : ''}</small></div></div>
           <span className="progress-side"><b>{game.remaining_hours > 0 ? `about ${hoursText(game.remaining_hours)}` : 'Nearly done'}</b>{game.remaining_hours > 0 && <small>left</small>}</span>
-        </Link></li>)}</ul>}
+        </Link>}</Rows>}
+  </section>;
+}
+
+function MaybeFinished({ games, onDone }: { games: CompletionReport['maybe_finished']; onDone: () => void }) {
+  const { busy, error, run } = useAction();
+  // The card id is not in the report, so it comes from the game's details.
+  const finish = (igdbId: number) => run(async () => {
+    const { card } = await api.gameDetail(igdbId);
+    if (!card) throw new Error('This game is no longer on your board.');
+    await api.updateCard(card.id, { finish_date: new Date().toISOString().slice(0, 10) });
+    onDone();
+  }, 'Could not mark it finished');
+  if (games.length === 0) return null;
+  return <section className="stats-panel" aria-label="Did you finish these?"><h2>Did you finish these?</h2>
+    <Rows items={games} rowKey={game => String(game.igdb_id)}>{game => <div className="progress-row-action">
+      <Link className="progress-row" to={`/games/${game.igdb_id}`}>
+        <Cover url={game.cover_url} />
+        <div className="progress-main"><div className="progress-line"><strong>{game.game_name}</strong>
+          <small>Main story {hoursText(game.main_hours)} · {hoursText(game.played_hours)} played</small></div></div>
+      </Link>
+      <button type="button" className="button button-secondary" disabled={busy} aria-label={`Mark ${game.game_name} finished`} onClick={() => void finish(game.igdb_id)}>Mark finished</button>
+    </div>}</Rows>
+    {error && <Notice kind="error">{error}</Notice>}
   </section>;
 }
 
@@ -119,11 +154,11 @@ function Targets({ rows }: { rows: CompletionReport['targets'] }) {
 function GoneCold({ games }: { games: CompletionReport['gone_cold'] }) {
   return <section className="stats-panel" aria-label="Gone cold"><h2>Gone cold</h2>
     {games.length === 0 ? <p className="progress-empty">Games you started and have not touched for a month or more will show up here, so you can pick them back up.</p>
-      : <ul className="progress-rows">{games.map(game => <li key={game.igdb_id}>
+      : <Rows items={games} rowKey={game => String(game.igdb_id)}>{game =>
         <Link className="progress-row" to={`/games/${game.igdb_id}`}>
           <Cover url={game.cover_url} />
           <div className="progress-main"><div className="progress-line"><strong>{game.game_name}</strong><small>{coldText(game.days_ago, game.played_hours)}</small></div></div>
-        </Link></li>)}</ul>}
+        </Link>}</Rows>}
   </section>;
 }
 
@@ -175,7 +210,8 @@ function BadgesSection({ badges }: { badges: Badges }) {
 }
 
 export default function ProgressPage() {
-  const { data, error } = useLoad(() => Promise.all([api.completion(), api.badges()]), [], 'Could not load your progress');
+  const [version, setVersion] = useState(0);
+  const { data, error } = useLoad(() => Promise.all([api.completion(), api.badges()]), [version], 'Could not load your progress');
   if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
   if (!data) return <Loading />;
   const [completion, badges] = data;
@@ -186,6 +222,7 @@ export default function ProgressPage() {
     <Targets rows={completion.targets} />
     <AlmostThere games={completion.almost_there} />
     <QuickWins games={completion.quick_wins} />
+    <MaybeFinished games={completion.maybe_finished} onDone={() => setVersion(v => v + 1)} />
     <GoneCold games={completion.gone_cold} />
     <section className="stats-panel" aria-label="Pace"><h2>Pace</h2><p className="progress-pace">{paceText(completion.pace)}</p></section>
     <TrophyCase report={completion} />

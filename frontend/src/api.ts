@@ -99,6 +99,7 @@ export type AlmostThere = {
   earned: number; total: number; percent: number; remaining: number; next: { id: string; name: string; rarity: number | null; hidden: boolean }[];
 };
 export type QuickWin = { igdb_id: number; game_name: string; cover_url: string | null; main_hours: number; played_hours: number; remaining_hours: number };
+export type MaybeFinished = { igdb_id: number; game_name: string; cover_url: string | null; main_hours: number; played_hours: number };
 export type TargetRow = { igdb_id: number; game_name: string; cover_url: string | null; target: CardTarget; met: boolean; progress: number | null };
 export type ColdGame = { igdb_id: number; game_name: string; cover_url: string | null; played_hours: number; last_played: string; days_ago: number };
 export type CompletionReport = {
@@ -106,6 +107,7 @@ export type CompletionReport = {
   totals: { platinum: number; mastered: number; by_year: { year: number; count: number }[] };
   almost_there: AlmostThere[];
   quick_wins: QuickWin[];
+  maybe_finished: MaybeFinished[];
   targets: TargetRow[];
   gone_cold: ColdGame[];
   pace: { finished_last_12_months: number; per_month: number; backlog: number; months_to_clear: number | null };
