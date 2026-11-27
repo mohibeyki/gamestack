@@ -2,7 +2,8 @@
 
 * Empty database  -> create the current schema and stamp it as up to date.
 * Existing database -> run the Alembic migrations (this is what upgrades single-user data). If it is behind
-  the newest revision, a consistent copy is first written next to it as `<file>.bak` (only the newest is kept).
+  the newest revision, a consistent copy is first written next to it as `<file>.bak-<current revision>`. It is
+  never overwritten, so a failed half-migration cannot replace the good copy.
 """
 
 from __future__ import annotations
@@ -24,7 +25,11 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 def backup_before_upgrade(cfg: Config, db_engine=engine) -> Path | None:
-    """Copy the database file to `<file>.bak` if it exists and is behind head. Returns the copy, or None."""
+    """Copy the database file to `<file>.bak-<revision>` if it exists and is behind head. Returns the copy, or None.
+
+    An existing copy is left alone: it was taken from the same revision, and a rerun after a failed upgrade
+    would otherwise copy the half-migrated file over it.
+    """
     name = db_engine.url.database
     if not name or name == ":memory:" or not Path(name).is_file():
         return None
@@ -32,8 +37,9 @@ def backup_before_upgrade(cfg: Config, db_engine=engine) -> Path | None:
         current = MigrationContext.configure(conn).get_current_revision()
     if current == ScriptDirectory.from_config(cfg).get_current_head():
         return None
-    backup = Path(name + ".bak")
-    backup.unlink(missing_ok=True)  # VACUUM INTO refuses to overwrite
+    backup = Path(f"{name}.bak-{current or 'none'}")
+    if backup.exists():
+        return backup
     copy = sqlite3.connect(name)
     try:
         copy.execute("VACUUM INTO ?", (str(backup),))

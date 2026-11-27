@@ -20,7 +20,7 @@ Open <http://127.0.0.1:8080>. The port is published on localhost only, and data 
 
 **iPhone/iPad app or other devices:** set `GAMESTACK_BIND` in `.env` to the server's LAN address (for example `GAMESTACK_BIND=192.168.1.20`) and run `docker compose up -d`; the app then connects to `http://192.168.1.20:8080`. There is no login, so anyone who can reach that address can open every profile: use it only on a trusted home network or a VPN.
 
-**Update:** `git pull && docker compose up --build -d`. Database migrations run on start, after an automatic copy of the database next to it as `gamestack.db.bak` (only the newest is kept).
+**Update:** `git pull && docker compose up --build -d`. Database migrations run on start, after an automatic copy of the database next to it as `gamestack.db.bak-<revision>` (named after the revision it was taken at, and never overwritten).
 
 IGDB needs a Twitch Client ID and Client Secret, either in `.env` for the whole install or per profile on the Sync page. Configuration, Kubernetes manifests and backups are covered in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 

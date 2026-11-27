@@ -169,9 +169,13 @@ def test_a_database_behind_head_is_copied_to_bak_before_upgrading_and_a_current_
 
     backup = backup_before_upgrade(cfg, engine)
 
-    assert backup == tmp_path / "old.db.bak"
+    assert backup == tmp_path / "old.db.bak-0017_drop_steam_schema_failures"
     assert sqlite3.connect(backup).execute("select version_num from alembic_version").fetchone() == ("0017_drop_steam_schema_failures",)
-    assert backup_before_upgrade(cfg, engine) == backup  # a second run replaces the single copy
+    backup.write_bytes(b"good copy")
+    assert backup_before_upgrade(cfg, engine) == backup  # a rerun keeps the existing copy
+    assert backup.read_bytes() == b"good copy"
+    backup.unlink()
+    assert backup_before_upgrade(cfg, engine) == backup
 
     alembic(db_file, "upgrade", "head")
     backup.unlink()

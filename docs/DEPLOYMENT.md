@@ -48,7 +48,7 @@ docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-
 
 * `GAMESTACK_BIND` / `GAMESTACK_PORT` (set in `.env`) change the published address (default `127.0.0.1:8080`). **The iPhone/iPad app cannot reach the default**: set `GAMESTACK_BIND` to the server's LAN address (or `0.0.0.0`) and connect the app to `http://<that address>:8080` (plain http, which the app allows). **There is no authentication**: everyone who can reach that address can open every profile and use your saved store connections. Do this only on a trusted LAN, or put a VPN/tailnet or an authenticating reverse proxy in front.
 * The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. `docker compose ps` shows `healthy` once `/api/v1/ready` answers.
-* **Update:** `git pull && docker compose up --build -d`. Migrations run on start. If the database is behind the new version, a consistent copy is first written next to it as `gamestack.db.bak` (only the newest is kept), so a failed upgrade can be undone with the restore steps below.
+* **Update:** `git pull && docker compose up --build -d`. Migrations run on start. If the database is behind the new version, a consistent copy is first written next to it as `gamestack.db.bak-<revision>` (named after the revision it was taken at, and never overwritten), so a failed upgrade can be undone with the restore steps below.
 
 ### Backup and restore
 
@@ -77,7 +77,7 @@ docker compose run --rm --no-deps -v "$PWD/backups:/b:ro" --entrypoint sh gamest
 docker compose up -d
 ```
 
-To undo a failed upgrade, restore `/app/data/gamestack.db.bak` the same way (`cp /app/data/gamestack.db.bak /app/data/gamestack.db`, in the same `sh -c`). For a source checkout: stop the app, delete `data/gamestack.db-wal` and `-shm`, copy the snapshot over `data/gamestack.db`, start again.
+To undo a failed upgrade, restore `/app/data/gamestack.db.bak-<revision>` (see `ls /app/data`) the same way (`cp /app/data/gamestack.db.bak-<revision> /app/data/gamestack.db`, in the same `sh -c`). For a source checkout: stop the app, delete `data/gamestack.db-wal` and `-shm`, copy the snapshot over `data/gamestack.db`, start again.
 
 * **Export library** (Sync page) downloads one profile's library as JSON or CSV. It complements the database backup and does not replace it: it holds games, statuses, ratings, notes, store progress and achievement data, but not IGDB metadata, sync history, saved connections or `.env`. It never includes credentials, so it is safe to keep alongside other files, though it does contain your notes.
 
