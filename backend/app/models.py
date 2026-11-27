@@ -113,6 +113,7 @@ class BoardCard(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     user_rating: Mapped[int | None] = mapped_column(Integer)
     finish_date: Mapped[date | None] = mapped_column(Date)
+    target: Mapped[str | None] = mapped_column(String(10))  # what the player wants from the game: "beat" or "complete"
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -134,6 +135,7 @@ class DismissedGame(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
     user_rating: Mapped[int | None] = mapped_column(Integer)
     finish_date: Mapped[date | None] = mapped_column(Date)
+    target: Mapped[str | None] = mapped_column(String(10))
     dismissed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # When the card was first added, so that adding the game again does not reset its "added" date.
     added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

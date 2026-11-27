@@ -85,7 +85,7 @@ def ensure_card(
 
     A game the profile removed from its library (a DismissedGame row) is not re-added by a sync: this returns
     None. Callers acting on the user's own request pass explicit=True, which creates the card, restores its
-    rating, notes and finish date, and clears the dismissal.
+    rating, notes, finish date and target, and clears the dismissal.
     """
     column = db.get(BoardColumn, column_id) if column_id is not None else None  # the caller checked it is theirs
     if is_dlc(game):
@@ -114,6 +114,7 @@ def ensure_card(
     )
     if dismissed is not None:
         card.notes, card.user_rating, card.finish_date = dismissed.notes, dismissed.user_rating, dismissed.finish_date
+        card.target = dismissed.target
         if dismissed.added_at is not None:
             card.created_at = dismissed.added_at
     try:

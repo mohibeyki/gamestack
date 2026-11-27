@@ -160,6 +160,7 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
             "position": card.position,
             "rating": card.user_rating,
             "finish_date": _iso(card.finish_date),
+            "target": card.target,
             "notes": card.notes,
             "added": _iso(card.created_at),
             **{_EXPORTED[name][0]: exported[name].get(card.igdb_id, []) for name in exported},

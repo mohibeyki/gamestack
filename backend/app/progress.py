@@ -1,4 +1,5 @@
-"""Backlog progress for `GET /completion` and `GET/PUT /goals`: trophy case, almost there, quick wins, pace, goals.
+"""Backlog progress for `GET /completion` and `GET/PUT /goals`: trophy case, almost there, quick wins, targets,
+gone cold, pace, goals.
 
 Fixed rules, read from the local database on every request. Dates are UTC.
 """
@@ -7,19 +8,23 @@ from __future__ import annotations
 
 import calendar
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from .achievements import HIDDEN_NAME, sort_key
+from .activity import gains
 from .completion import list_summaries, percent_of, platinum_dates
-from .models import Achievement, BoardCard, IGDBGame, Profile, iso_utc, utcnow
+from .models import Achievement, BoardCard, IGDBGame, Profile, aware, iso_utc, utcnow
 from .stores import STORES
 
 LIMIT = 20
 NEXT_LOCKED = 3
+COLD_MIN_MINUTES = 60
+COLD_MIN_DAYS = 30
+COLD_MAX_DAYS = 365
 
 
 def _games(db: Session, igdb_ids: set[int]) -> dict[int, IGDBGame]:
@@ -155,6 +160,101 @@ def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
     return rows[:LIMIT]
 
 
+def targets(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Board games with a target: unmet first, then by progress, highest first (unknown last).
+
+    beat: met with a finish date; progress is playtime over the main-story time to beat, 99 at most until met.
+    complete: met when the game is platinumed or mastered; progress is its best achievement list percent.
+    """
+    cards = db.scalars(
+        select(BoardCard)
+        .where(BoardCard.profile_id == profile_id, BoardCard.target.is_not(None))
+        .options(joinedload(BoardCard.game))
+    ).all()
+    played = playtime_minutes(db, profile_id)
+    done = {s["igdb_id"] for s in summaries if s["kind"]}
+    rows = []
+    for card in cards:
+        progress: int | None
+        if card.target == "beat":
+            met = card.finish_date is not None
+            main_seconds = card.game.ttb_normally or 0
+            progress = played.get(card.igdb_id, 0) * 60 * 100 // main_seconds if main_seconds > 0 else None
+            if progress is not None:
+                progress = min(progress, 100 if met else 99)
+        else:
+            met = card.igdb_id in done
+            lists = (percent_of(s) for s in summaries if s["igdb_id"] == card.igdb_id and s["total"])
+            progress = max(lists, default=None)
+        rows.append(
+            {
+                "igdb_id": card.igdb_id,
+                "game_name": card.game.name,
+                "cover_url": card.game.cover_url,
+                "target": card.target,
+                "met": met,
+                "progress": progress,
+            }
+        )
+    rows.sort(
+        key=lambda r: (
+            r["met"],
+            -(-1 if r["progress"] is None else r["progress"]),
+            r["game_name"].casefold(),
+            r["igdb_id"],
+        )
+    )
+    return rows
+
+
+def gone_cold(db: Session, profile_id: int, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Unfinished board games with at least an hour played whose last activity was 30 to 365 days ago.
+
+    Last activity is the newest playtime increase seen by a sync (see activity.py) or a store's own
+    `last_played_at`, whichever is newer. Most played first, at most 10.
+    """
+    now = aware(now or utcnow())
+    cards = db.scalars(
+        select(BoardCard)
+        .where(BoardCard.profile_id == profile_id, BoardCard.finish_date.is_(None))
+        .options(joinedload(BoardCard.game))
+    ).all()
+    played = playtime_minutes(db, profile_id)
+    last: dict[int, datetime] = {}
+    for row, _gained, igdb_id in gains(db, profile_id, datetime(2000, 1, 1, tzinfo=timezone.utc), now=now):
+        if igdb_id is not None:
+            last[igdb_id] = max(aware(row.captured_at), last.get(igdb_id, aware(row.captured_at)))
+    for store in STORES:
+        column = getattr(store.model, "last_played_at", None)
+        if column is None:
+            continue
+        query = select(store.model.igdb_id, column).where(
+            store.model.profile_id == profile_id, store.model.igdb_id.is_not(None), column.is_not(None)
+        )
+        for igdb_id, when in db.execute(query):
+            last[igdb_id] = max(aware(when), last.get(igdb_id, aware(when)))
+    rows = []
+    for card in cards:
+        minutes, when = played.get(card.igdb_id, 0), last.get(card.igdb_id)
+        if minutes < COLD_MIN_MINUTES or when is None:
+            continue
+        days = (now - when).days
+        if COLD_MIN_DAYS <= days <= COLD_MAX_DAYS:
+            rows.append(
+                {
+                    "igdb_id": card.igdb_id,
+                    "game_name": card.game.name,
+                    "cover_url": card.game.cover_url,
+                    "played_hours": round(minutes / 60, 1),
+                    "last_played": iso_utc(when),
+                    "days_ago": days,
+                    "_minutes": minutes,
+                }
+            )
+    rows.sort(key=lambda r: (-r["_minutes"], r["game_name"].casefold(), r["igdb_id"]))
+    return [{k: v for k, v in r.items() if k != "_minutes"} for r in rows[:10]]
+
+
 def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, Any]:
     """Finished in the last 365 days (finish dates up to today), per month, the backlog and months to clear it."""
     today = today or utcnow().date()
@@ -178,6 +278,8 @@ def completion(db: Session, profile: Profile) -> dict[str, Any]:
         **trophy_case(db, summaries),
         "almost_there": almost_there(db, profile.id, summaries),
         "quick_wins": quick_wins(db, profile.id),
+        "targets": targets(db, profile.id, summaries),
+        "gone_cold": gone_cold(db, profile.id),
         "pace": pace(db, profile.id),
     }
 

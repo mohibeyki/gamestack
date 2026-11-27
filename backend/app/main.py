@@ -216,6 +216,7 @@ def _card_fields(card: BoardCard) -> dict[str, Any]:
         "notes": card.notes,
         "user_rating": card.user_rating,
         "finish_date": card.finish_date.isoformat() if card.finish_date else None,
+        "target": card.target,
     }
 
 
@@ -573,6 +574,7 @@ def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
             dismissed = DismissedGame(profile_id=profile_id, igdb_id=card.igdb_id)
             db.add(dismissed)
         dismissed.notes, dismissed.user_rating, dismissed.finish_date = card.notes, card.user_rating, card.finish_date
+        dismissed.target = card.target
         dismissed.dismissed_at = datetime.now(timezone.utc)
         dismissed.added_at = card.created_at
         db.delete(card)

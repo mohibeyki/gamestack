@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -33,6 +34,7 @@ class CardUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=20000)
     user_rating: int | None = Field(default=None, ge=1, le=5)
     finish_date: date | None = None
+    target: Literal["beat", "complete"] | None = None
 
 
 class AddIGDBGame(BaseModel):
