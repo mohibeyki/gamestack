@@ -96,7 +96,7 @@ The **Stats** page summarises the current profile's library: games, total playti
 
 ### Finishing your backlog
 
-The Completion view shows your trophy case (every Steam game at 100% and every PlayStation platinum), games that are almost there (50% or more of the achievements, with the easiest ones left), quick wins (the unfinished games with the least time left to beat) and your pace (finished per month and the months to clear the backlog). Set yearly goals for games finished and platinums earned, and collect badges for finishing, platinums, achievements, rare unlocks and monthly streaks. Details are in [docs/API.md](docs/API.md#completion).
+The Completion view shows your trophy case (every Steam game at 100% and every PlayStation platinum), games that are almost there (50% or more of the achievements, with the easiest ones left), quick wins (the unfinished games with the least time left to beat), games you probably finished (played past their main time, with a Mark finished button), your targets (Beat it or 100% it) and the games that have gone cold, and your pace (finished per month and the months to clear the backlog). Set yearly goals for games finished and platinums earned, and collect badges for finishing, platinums, achievements, rare unlocks and monthly streaks. Details are in [docs/API.md](docs/API.md#completion).
 
 ### Upcoming
 
