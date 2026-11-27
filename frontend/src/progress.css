@@ -38,9 +38,9 @@
 .progress-line small, .progress-side small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .progress-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 70px; text-align: right; }
 .progress-side b { color: #f0f1fa; font-size: 14px; font-variant-numeric: tabular-nums; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.chips li { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 9px; border-radius: 99px; background: #ffffff0a; color: #c6cede; font-size: 11.5px; }
-.chips small { color: var(--yellow); font-size: 11px; font-variant-numeric: tabular-nums; }
+.next-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.next-chips li { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 9px; border-radius: 99px; background: #ffffff0a; color: #c6cede; font-size: 11.5px; }
+.next-chips small { color: var(--yellow); font-size: 11px; font-variant-numeric: tabular-nums; }
 
 .trophy-totals { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 16px; color: #aab3c6; font-size: 13px; }
 .trophy-totals b { color: #f0f1fa; }

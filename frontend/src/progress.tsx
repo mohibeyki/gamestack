@@ -91,7 +91,7 @@ function AlmostThere({ games }: { games: CompletionReport['almost_there'] }) {
             <div className="progress-line"><strong>{game.game_name}</strong><small>{STORE_NAME[game.store]} · {game.earned} / {game.total}</small></div>
             <div className="goal-bar is-slim" role="progressbar" aria-label={`${game.game_name} achievements`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={game.percent}>
               <span className="goal-fill" style={{ width: `${game.percent}%` }} /></div>
-            {game.next.length > 0 && <ul className="chips" aria-label="Next achievements">{game.next.map(a => <li key={a.id}>{a.name}{a.rarity != null && <small>{rarityText(a.rarity)}</small>}</li>)}</ul>}
+            {game.next.length > 0 && <ul className="next-chips" aria-label="Next achievements">{game.next.map(a => <li key={a.id}>{a.name}{a.rarity != null && <small>{rarityText(a.rarity)}</small>}</li>)}</ul>}
           </div>
           <span className="progress-side"><b>{game.percent}%</b><small>{game.remaining} to go</small></span>
         </Link>}</Rows>}
