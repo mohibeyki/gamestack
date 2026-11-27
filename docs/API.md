@@ -23,7 +23,7 @@ All paths are under `/api/v1`. "Profile" means the request needs the `X-Gamestac
 | `POST /games` | `{"igdb_id", "column_id"?}` fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "is_dlc"}`. DLC gets no card of its own (`card_id` is `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
 | `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "target", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
 | `GET /games/{igdb_id}/achievements`, `GET /achievements/recent` | Achievements and trophies (see "Achievements"). |
-| `GET /completion` | Trophy case, almost there, quick wins, pace and burndown (see "Completion"). |
+| `GET /completion` | Trophy case, almost there, quick wins, maybe finished, targets, gone cold, pace and burndown (see "Completion"). |
 | `GET /goals`, `PUT /goals` | Yearly goals and progress (see "Goals"). |
 | `GET /badges` | Badges and milestones (see "Badges"). |
 | `GET /activity`, `GET /games/{igdb_id}/activity` | Playtime history (see "Playtime history"). |
