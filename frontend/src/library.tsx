@@ -3,7 +3,7 @@ import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, Tou
 import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, getProfileId, Board, BulkPrevious, Card, Column } from './api';
-import { Entry, FILTERS, FilterKey, gogReconnectNotice, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
+import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { errorText, STORE_NAME } from './format';
 import { useLoad } from './hooks';
 import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
@@ -33,7 +33,7 @@ export default function LibraryPage() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState<string>(() => remembered('tab') ?? ALL);
   const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<SortKey>(() => (SORTS.some(item => item.key === remembered('sort')) ? remembered('sort') as SortKey : 'manual'));
+  const [sort, setSort] = useState<SortKey>(() => (SORTS.some(item => item.key === remembered('sort')) ? remembered('sort') as SortKey : DEFAULT_SORT));
   const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
   const [compact, setCompact] = useState(() => remembered('density') === 'compact');
   const wishlistKey = `wishlist.${getProfileId() ?? 0}`;

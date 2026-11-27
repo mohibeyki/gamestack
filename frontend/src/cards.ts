@@ -4,11 +4,12 @@ import { beatHours, isShort, SHORT_HOURS } from './timetobeat';
 
 export type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating' | 'beat';
 export type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'platinum' | 'rated' | 'dlc';
+export const DEFAULT_SORT: SortKey = 'recent';
 export const SORTS: { key: SortKey; label: string }[] = [
+  { key: 'recent', label: 'Recently played' },
   { key: 'manual', label: 'My order' },
   { key: 'title', label: 'Title A–Z' },
   { key: 'played', label: 'Most played' },
-  { key: 'recent', label: 'Recently played' },
   { key: 'release', label: 'Newest release' },
   { key: 'rating', label: 'My rating' },
   { key: 'beat', label: 'Shortest to beat' },
@@ -87,7 +88,11 @@ export function sortEntries(entries: Entry[], sort: SortKey): Entry[] {
     manual: () => 0,
     title: (a, b) => a.card.game.name.localeCompare(b.card.game.name),
     played: (a, b) => (hoursPlayed(b.card) ?? -1) - (hoursPlayed(a.card) ?? -1), // unknown playtime last
-    recent: (a, b) => lastPlayed(b.card) - lastPlayed(a.card),
+    // Played games newest first (ties by title), then the unplayed ones in the board order the sort is stable on.
+    recent: (a, b) => {
+      const [x, y] = [lastPlayed(a.card), lastPlayed(b.card)];
+      return x === 0 && y === 0 ? 0 : y - x || a.card.game.name.localeCompare(b.card.game.name);
+    },
     release: (a, b) => (b.card.game.release_date ?? '').localeCompare(a.card.game.release_date ?? ''),
     rating: (a, b) => (b.card.user_rating ?? -1) - (a.card.user_rating ?? -1),
     beat: (a, b) => (beatHours(a.card.game) ?? Infinity) - (beatHours(b.card.game) ?? Infinity) || a.card.game.name.localeCompare(b.card.game.name), // unknown last

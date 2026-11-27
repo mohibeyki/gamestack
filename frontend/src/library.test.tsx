@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from './App';
 import type { Card, Column } from './api';
 import { beatHours, isShort, timeToBeatText } from './timetobeat';
-import { hoursPlayed, pickCandidates, recentlyPlayed } from './cards';
+import { hoursPlayed, pickCandidates, recentlyPlayed, sortEntries, SORTS } from './cards';
 import { PickModal } from './library/PickModal';
 
 function card(id: number, name: string, extra: Partial<Card> = {}): Card {
@@ -35,6 +35,25 @@ beforeEach(() => {
 afterEach(() => { cleanup(); window.localStorage.clear(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
 describe('Library', () => {
+  it('sorts by recently played unless another sort was remembered, and lists it first in the menu', async () => {
+    expect(SORTS[0].key).toBe('recent');
+    expect(SORTS.some(item => item.key === 'manual')).toBe(true);
+    render(<App />);
+    await screen.findByRole('button', { name: 'Hades' });
+    expect((screen.getByRole('combobox', { name: 'Sort by' }) as HTMLSelectElement).value).toBe('recent');
+    cleanup();
+    window.localStorage.setItem('gamestack.sort', 'manual');
+    render(<App />);
+    await screen.findByRole('button', { name: 'Hades' });
+    expect((screen.getByRole('combobox', { name: 'Sort by' }) as HTMLSelectElement).value).toBe('manual');
+  });
+
+  it('puts unplayed games after played ones: played by date then title, unplayed in board order', () => {
+    const played = (id: number, name: string, at: string | null) => ({ card: card(id, name, { stores: [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 1, last_played_at: at }] }), column: columns[0] });
+    const entries = [played(1, 'Zed', null), played(2, 'Beta', '2026-01-01T00:00:00Z'), played(3, 'Alpha', '2026-01-01T00:00:00Z'), played(4, 'Aaa', null), played(5, 'New', '2026-02-01T00:00:00Z')];
+    expect(sortEntries(entries, 'recent').map(entry => entry.card.id)).toEqual([5, 3, 2, 1, 4]);
+  });
+
   it('shows one status at a time and pages long lists', async () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Hades' });
