@@ -16,6 +16,19 @@ dev:
 migrate:
     cd backend && ../.venv/bin/python -m app.migrate
 
+# Copy the local database (data/gamestack.db) to data/backups/ while it is in use; prints the path.
+backup:
+    cd backend && ../.venv/bin/python -m app.backup
+
+# Same for the Docker Compose install: writes inside the volume, then copies the file to ./backups/.
+backup-docker:
+    #!/usr/bin/env sh
+    set -eu
+    f=$(docker compose exec -T gamestack python -m app.backup | tail -n 1)
+    mkdir -p backups
+    docker compose cp "gamestack:$f" backups/
+    echo "Saved backups/$(basename "$f")"
+
 # Run just the API in this terminal, after applying migrations.
 backend: migrate
     cd backend && ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
