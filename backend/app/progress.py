@@ -134,23 +134,25 @@ def playtime_minutes(db: Session, profile_id: int) -> dict[int, int]:
     return out
 
 
-def _unfinished_with_time(db: Session, profile_id: int) -> list[tuple[BoardCard, float, float]]:
-    """Unfinished board cards with a known main-story time: (card, main_hours, played_hours)."""
-    cards = db.scalars(
-        select(BoardCard)
-        .join(IGDBGame, IGDBGame.igdb_id == BoardCard.igdb_id)
-        .where(BoardCard.profile_id == profile_id, BoardCard.finish_date.is_(None), IGDBGame.ttb_normally > 0)
-        .options(joinedload(BoardCard.game))
-    ).all()
-    played = playtime_minutes(db, profile_id)
-    return [(card, card.game.ttb_normally / 3600, played.get(card.igdb_id, 0) / 60) for card in cards]
+def _board_cards(db: Session, profile_id: int) -> list[BoardCard]:
+    query = select(BoardCard).where(BoardCard.profile_id == profile_id).options(joinedload(BoardCard.game))
+    return list(db.scalars(query))
 
 
-def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
+def _unfinished_with_time(cards: list[BoardCard], played: dict[int, int]) -> list[tuple[BoardCard, float, float]]:
+    """Unfinished cards with a known main-story time: (card, main_hours, played_hours)."""
+    return [
+        (card, card.game.ttb_normally / 3600, played.get(card.igdb_id, 0) / 60)
+        for card in cards
+        if card.finish_date is None and (card.game.ttb_normally or 0) > 0
+    ]
+
+
+def quick_wins(unfinished: list[tuple[BoardCard, float, float]]) -> list[dict[str, Any]]:
     """Unfinished board games with a known main-story time, the least time left first. Games played at
     least as long as their main time (unrounded) are left out (see `maybe_finished`)."""
     rows = []
-    for card, main_hours, played_hours in _unfinished_with_time(db, profile_id):
+    for card, main_hours, played_hours in unfinished:
         if played_hours >= main_hours:
             continue
         remaining = round(main_hours - played_hours, 1)
@@ -168,9 +170,9 @@ def quick_wins(db: Session, profile_id: int) -> list[dict[str, Any]]:
     return rows[:LIMIT]
 
 
-def maybe_finished(db: Session, profile_id: int) -> list[dict[str, Any]]:
+def maybe_finished(unfinished: list[tuple[BoardCard, float, float]]) -> list[dict[str, Any]]:
     """Unfinished board games played at least as long as their main-story time, most played first."""
-    found = [t for t in _unfinished_with_time(db, profile_id) if t[2] >= t[1]]
+    found = [t for t in unfinished if t[2] >= t[1]]
     found.sort(key=lambda t: (-t[2], t[0].game.name.casefold(), t[0].igdb_id))
     return [
         {
@@ -185,21 +187,21 @@ def maybe_finished(db: Session, profile_id: int) -> list[dict[str, Any]]:
     ]
 
 
-def targets(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def targets(cards: list[BoardCard], played: dict[int, int], summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Board games with a target: unmet first, then by progress, highest first (unknown last).
 
     beat: met with a finish date; progress is playtime over the main-story time to beat, 99 at most until met.
     complete: met when the game is platinumed or mastered; progress is its best achievement list percent.
     """
-    cards = db.scalars(
-        select(BoardCard)
-        .where(BoardCard.profile_id == profile_id, BoardCard.target.is_not(None))
-        .options(joinedload(BoardCard.game))
-    ).all()
-    played = playtime_minutes(db, profile_id)
     done = {s["igdb_id"] for s in summaries if s["kind"]}
+    best: dict[int, int] = {}
+    for s in summaries:
+        if s["total"]:
+            best[s["igdb_id"]] = max(best.get(s["igdb_id"], 0), percent_of(s))
     rows = []
     for card in cards:
+        if card.target is None:
+            continue
         progress: int | None
         if card.target == "beat":
             met = card.finish_date is not None
@@ -209,8 +211,7 @@ def targets(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> li
                 progress = min(progress, 100 if met else 99)
         else:
             met = card.igdb_id in done
-            lists = (percent_of(s) for s in summaries if s["igdb_id"] == card.igdb_id and s["total"])
-            progress = max(lists, default=None)
+            progress = best.get(card.igdb_id)
         rows.append(
             {
                 "igdb_id": card.igdb_id,
@@ -232,19 +233,21 @@ def targets(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> li
     return rows
 
 
-def gone_cold(db: Session, profile_id: int, now: datetime | None = None) -> list[dict[str, Any]]:
+def gone_cold(
+    db: Session,
+    profile_id: int,
+    now: datetime | None = None,
+    cards: list[BoardCard] | None = None,
+    played: dict[int, int] | None = None,
+) -> list[dict[str, Any]]:
     """Unfinished board games with at least an hour played whose last activity was 30 to 365 days ago.
 
     Last activity is the newest playtime increase seen by a sync (see activity.py) or a store's own
     `last_played_at`, whichever is newer. Most played first, at most 10.
     """
     now = aware(now or utcnow())
-    cards = db.scalars(
-        select(BoardCard)
-        .where(BoardCard.profile_id == profile_id, BoardCard.finish_date.is_(None))
-        .options(joinedload(BoardCard.game))
-    ).all()
-    played = playtime_minutes(db, profile_id)
+    cards = _board_cards(db, profile_id) if cards is None else cards
+    played = playtime_minutes(db, profile_id) if played is None else played
     last: dict[int, datetime] = {}
     for row, _gained, igdb_id in gains(db, profile_id, datetime(2000, 1, 1, tzinfo=timezone.utc), now=now):
         if igdb_id is not None:
@@ -260,6 +263,8 @@ def gone_cold(db: Session, profile_id: int, now: datetime | None = None) -> list
             last[igdb_id] = max(aware(when), last.get(igdb_id, aware(when)))
     rows = []
     for card in cards:
+        if card.finish_date is not None:
+            continue
         minutes, when = played.get(card.igdb_id, 0), last.get(card.igdb_id)
         if minutes < COLD_MIN_MINUTES or when is None:
             continue
@@ -325,13 +330,16 @@ def burndown(db: Session, profile_id: int, today: date | None = None) -> list[di
 
 def completion(db: Session, profile: Profile) -> dict[str, Any]:
     summaries = list_summaries(db, profile.id)
+    cards = _board_cards(db, profile.id)
+    played = playtime_minutes(db, profile.id)
+    unfinished = _unfinished_with_time(cards, played)
     return {
         **trophy_case(db, summaries),
         "almost_there": almost_there(db, profile.id, summaries),
-        "quick_wins": quick_wins(db, profile.id),
-        "maybe_finished": maybe_finished(db, profile.id),
-        "targets": targets(db, profile.id, summaries),
-        "gone_cold": gone_cold(db, profile.id),
+        "quick_wins": quick_wins(unfinished),
+        "maybe_finished": maybe_finished(unfinished),
+        "targets": targets(cards, played, summaries),
+        "gone_cold": gone_cold(db, profile.id, cards=cards, played=played),
         "pace": pace(db, profile.id),
         "burndown": burndown(db, profile.id),
     }
