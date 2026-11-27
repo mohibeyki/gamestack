@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build the React app --------------------------------------------------------------------
-FROM node:24-alpine AS frontend-build
+FROM node:24.22-alpine AS frontend-build
 WORKDIR /src/frontend
 RUN corepack enable
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
@@ -10,14 +10,14 @@ COPY frontend/ ./
 RUN pnpm build
 
 # ---- Python dependencies in a venv we can copy, so the final image carries no build tooling ----
-FROM python:3.12-slim AS python-deps
+FROM python:3.12-slim-trixie AS python-deps
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 COPY backend/requirements.txt /tmp/requirements.txt
 RUN /opt/venv/bin/pip install -r /tmp/requirements.txt
 
 # ---- Runtime: API + static frontend in one non-root container ---------------------------------
-FROM python:3.12-slim AS app
+FROM python:3.12-slim-trixie AS app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
