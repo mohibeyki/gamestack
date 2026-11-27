@@ -1,0 +1,35 @@
+# Development
+
+From a source checkout. For the iOS app see [../ios/README.md](../ios/README.md).
+
+## Local development
+
+Requires `just`, Python 3, `uv` and Node with Corepack. From the project root:
+
+```sh
+just setup  # first time, or after dependencies change
+just dev
+```
+
+`just dev` applies migrations and runs the backend and frontend together in the foreground; `Ctrl-C` stops both, and if either fails the other is stopped too. Open <http://localhost:5173>; Vite proxies `/api` to `127.0.0.1:8000`. Both ports must be free. For separate terminals use `just backend` (applies migrations first) and `just frontend`; `just migrate` applies migrations alone, and `just --list` shows every command.
+
+## Tests and checks
+
+```sh
+just check
+```
+
+Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked IGDB, Steam, PlayStation and GOG services. The iOS tests are separate (`just ios-test`, `just ios-uitest`).
+
+## Checking the live APIs
+
+Steam, PlayStation, GOG and IGDB are used through endpoints whose exact shapes were written from documentation and memory, and the unofficial ones change without notice. Each has a probe that calls the real service with your account and prints a PASS / WARN / FAIL checklist, every line naming the module and function that depends on it. Nothing is stored, and tokens, keys and account ids are never printed; `--save DIR` writes the responses with account ids removed (review them before sharing). The exit code is 1 when anything FAILs. [CHANGELOG.md](../CHANGELOG.md) lists the assumptions still to be verified.
+
+| Command | Checks |
+| --- | --- |
+| `just psn-probe --verbose` | Sign-in, played/purchased/trophy lists, and the trophy detail endpoints for a PS5, a PS4 and a cross-gen list (which `npServiceName` works, hidden trophy fields, where `trophyEarnedRate` is, paging). Asks for an NPSSO or reads `$PSN_NPSSO`. |
+| `just steam-probe --profile NAME` | Owned games, achievements for a game with and without stats, the private-profile answer, the schema (hidden descriptions, icon hosts against the CSP), global percentages and the wishlist. Or `--steamid ID --key KEY` (or `$STEAM_ID` / `$STEAM_API_KEY`); `--app APPID` (repeatable) picks games to test. |
+| `just gog-probe --profile NAME` | `userData.json`, the owned-games pages against `totalProducts`, `isGame` values and the cover image suffix, using the saved sign-in. `--code CODE` tests the code exchange with a fresh login code instead. An expired saved token is **not** refreshed unless `--allow-refresh` is given (GOG may rotate the refresh token, so the saved sign-in could stop working and you would reconnect GOG); run a GOG sync first instead. |
+| `just igdb-probe --profile NAME` | That external game source 5 is GOG and its uid is the product id (`--gog-id` to try another), that `game_time_to_beats` is in seconds, and the `date_format` values of upcoming releases. |
+
+Run them after connecting a store for the first time, after upgrading, and whenever a sync starts failing or shows odd data (missing achievements, wrong times, blocked images). The probes live in `backend/probes/` and are not part of the Docker image; run them from a source checkout (see [DEPLOYMENT.md](DEPLOYMENT.md)).

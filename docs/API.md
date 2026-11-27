@@ -1,6 +1,6 @@
 # HTTP API
 
-The web app and other clients use the same JSON API under `/api/v1`. There is no login: a request names its profile with the `X-Gamestack-Profile` header (the numeric profile id from `GET /api/v1/profiles`). A missing, malformed or deleted profile gives `401`; another profile's ids give `404`. Errors are `{"detail": "message"}`. Timestamps (`started_at`, `last_played_at`, `earned_at`, ...) are ISO 8601 in UTC with an explicit offset, for example `2026-11-25T02:51:07.037487+00:00`; the fraction may be absent. Date-only fields (`finish_date`, `release_date`) are plain `YYYY-MM-DD` dates. Keep the server on a private network (see the README's Security section). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
+The web app and other clients use the same JSON API under `/api/v1`. There is no login: a request names its profile with the `X-Gamestack-Profile` header (the numeric profile id from `GET /api/v1/profiles`). A missing, malformed or deleted profile gives `401`; another profile's ids give `404`. Errors are `{"detail": "message"}`. Timestamps (`started_at`, `last_played_at`, `earned_at`, ...) are ISO 8601 in UTC with an explicit offset, for example `2026-11-25T02:51:07.037487+00:00`; the fraction may be absent. Date-only fields (`finish_date`, `release_date`) are plain `YYYY-MM-DD` dates. Keep the server on a private network (see [Security](DEPLOYMENT.md#security)). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
 
 ## Endpoints
 

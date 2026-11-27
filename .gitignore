@@ -37,3 +37,7 @@ ios/DerivedData/
 ios/build/
 xcuserdata/
 *.xcuserstate
+
+# Backups and local databases
+backups/
+*.db*

@@ -6,7 +6,7 @@ Everything on the `next-round` branch since `main`. Run `just migrate` (Docker d
 
 ### Needs live verification
 
-The new third-party integrations were written from documentation and memory and tested against mocks only; the unofficial ones can change without notice. Each assumption below has a probe that calls the real service and prints PASS / WARN / FAIL. Nothing is stored and no secrets are printed. Run them from the repository root after `just setup`; they live in `backend/probes/` and are not in the Docker image. Details of the probes are in the README, "Checking the live APIs".
+The new third-party integrations were written from documentation and memory and tested against mocks only; the unofficial ones can change without notice. Each assumption below has a probe that calls the real service and prints PASS / WARN / FAIL. Nothing is stored and no secrets are printed. Run them from the repository root after `just setup`; they live in `backend/probes/` and are not in the Docker image. Details of the probes are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#checking-the-live-apis).
 
 | Assumption | Probe |
 | --- | --- |

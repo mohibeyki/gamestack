@@ -35,7 +35,7 @@ A SteamID64 and PlayStation and GOG sign-ins are personal and never shared betwe
 
 To diagnose PSN problems, run the probe from a source checkout (`just psn-probe --verbose`, the probes are not in the image; it asks for an NPSSO, or reads `$PSN_NPSSO`). It signs in, calls each endpoint and prints counts and a sample, never tokens. `--save DIR` writes the responses with account ids removed; review them before sharing.
 
-The other integrations have probes too: `just steam-probe --profile NAME`, `just gog-probe --profile NAME` and `just igdb-probe --profile NAME` (they read the profile's saved connection from the database, so point `DATABASE_URL` at a copy of yours). Use them when achievements are missing, GOG matches nothing, time-to-beat values look wrong or store images are blocked (README, "Checking the live APIs"; CHANGELOG, "Needs live verification"). They store nothing and print no secrets.
+The other integrations have probes too: `just steam-probe --profile NAME`, `just gog-probe --profile NAME` and `just igdb-probe --profile NAME` (they read the profile's saved connection from the database, so point `DATABASE_URL` at a copy of yours). Use them when achievements are missing, GOG matches nothing, time-to-beat values look wrong or store images are blocked (see [DEVELOPMENT.md](DEVELOPMENT.md#checking-the-live-apis); CHANGELOG, "Needs live verification"). They store nothing and print no secrets.
 
 ## Docker / Compose
 
@@ -101,3 +101,10 @@ kubectl -n gamestack apply -k deploy/k8s/base
 ## What CI covers
 
 CI runs the backend and frontend tests and builds the Docker image. The tests cover the application, the database migrations on SQLite and profile isolation. The Kubernetes manifests are not exercised by CI.
+
+## Security
+
+- **No authentication, by design.** A profile separates one person's library from another's, but it is **not** a security boundary: anyone who can reach the app can open any profile. Run it on localhost, a home network, a VPN/tailnet or an internal cluster, never on the open internet.
+- Every library, card, status, sync and credential query is scoped to the chosen profile; IDs from another profile return 404.
+- API keys, account identifiers and PlayStation and GOG tokens are encrypted at rest (Fernet) with `APP_ENCRYPTION_KEY`, masked in the UI and never returned to the browser.
+- IGDB credentials are a Twitch Client ID and Client Secret. IGDB, Steam, PlayStation and GOG data and images are subject to the providers' terms; review them before sharing an install with other people.
