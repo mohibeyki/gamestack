@@ -27,7 +27,7 @@ beforeEach(() => {
   ];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    if (url === '/api/v1/profiles') return new Response(JSON.stringify({ profiles: [{ id: 1, name: 'Sam' }] }), { status: 200 });
+    if (url === '/api/v1/profiles') return new Response(JSON.stringify({ profiles: [{ id: 1, name: 'Sam' }, { id: 2, name: 'Kim' }] }), { status: 200 });
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns, syncing: syncingReplies.length > 1 ? syncingReplies.shift() : syncingReplies[0] ?? [] }), { status: 200 });
     return new Response('{}', { status: 200 });
   }));
@@ -356,5 +356,51 @@ describe('Pick for me', () => {
     expect(random).not.toHaveBeenCalled();
     expect(screen.getByText(shown!)).toBeTruthy();
     random.mockRestore();
+  });
+
+  describe('Show wishlist switch', () => {
+    const withWishlist = () => { columns = [{ id: 9, name: 'wishlist', position: 0, cards: [card(900, 'Hollow Knight'), card(901, 'Tunic')] }, ...columns]; };
+    const toggle = () => screen.getByRole('switch', { name: 'Show wishlist' });
+
+    it('hides wishlist games and counts on the All tab but not on the Wishlist tab', async () => {
+      withWishlist();
+      render(<App />);
+      await screen.findByRole('button', { name: 'Hades' });
+      expect(screen.getByRole('button', { name: 'Tunic' })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /^All/ }).textContent).toBe('All75');
+      fireEvent.click(toggle());
+      expect((toggle() as HTMLInputElement).checked).toBe(false);
+      expect(screen.queryByRole('button', { name: 'Tunic' })).toBeNull();
+      expect(screen.getByRole('tab', { name: /^All/ }).textContent).toBe('All73');
+      expect(screen.getByText('Showing 60 of 73')).toBeTruthy();
+      fireEvent.click(screen.getByRole('tab', { name: /^wishlist/ }));
+      expect(screen.getByRole('button', { name: 'Tunic' })).toBeTruthy();
+      expect(screen.queryByRole('switch')).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: /^Playing/ }));
+      expect(screen.getByRole('button', { name: 'Hades' })).toBeTruthy();
+    });
+
+    it('remembers the choice per profile', async () => {
+      withWishlist();
+      render(<App />);
+      await screen.findByRole('button', { name: 'Hades' });
+      fireEvent.click(toggle());
+      cleanup();
+      render(<App />);
+      await screen.findByRole('button', { name: 'Hades' });
+      expect((toggle() as HTMLInputElement).checked).toBe(false);
+      expect(screen.queryByRole('button', { name: 'Tunic' })).toBeNull();
+      cleanup();
+      window.localStorage.setItem('gamestack.profile', '2');
+      render(<App />);
+      await screen.findByRole('button', { name: 'Hades' });
+      expect((toggle() as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('has no switch without a Wishlist status', async () => {
+      render(<App />);
+      await screen.findByRole('button', { name: 'Hades' });
+      expect(screen.queryByRole('switch')).toBeNull();
+    });
   });
 });

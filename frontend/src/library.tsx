@@ -2,7 +2,7 @@ import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
+import { api, ApiError, getProfileId, Board, BulkPrevious, Card, Column } from './api';
 import { Entry, FILTERS, FilterKey, gogReconnectNotice, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { errorText, STORE_NAME } from './format';
 import { useLoad } from './hooks';
@@ -17,6 +17,8 @@ import './library.css';
 
 const ALL = 'all';
 const PAGE_SIZE = 60;
+// The status the backend calls the Wishlist: matched by name, ignoring case.
+const isWishlist = (column: Column) => column.name.toLowerCase() === 'wishlist';
 const SYNC_POLL_MS = 4000;
 
 function StatusTab({ id, label, count, active, onSelect }: { id: string; label: string; count: number; active: boolean; onSelect: () => void }) {
@@ -34,6 +36,8 @@ export default function LibraryPage() {
   const [sort, setSort] = useState<SortKey>(() => (SORTS.some(item => item.key === remembered('sort')) ? remembered('sort') as SortKey : 'manual'));
   const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
   const [compact, setCompact] = useState(() => remembered('density') === 'compact');
+  const wishlistKey = `wishlist.${getProfileId() ?? 0}`;
+  const [showWishlist, setShowWishlist] = useState(() => remembered(wishlistKey) !== 'hidden');
   const [shown, setShown] = useState(PAGE_SIZE);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -125,16 +129,19 @@ export default function LibraryPage() {
     (!needle || entry.card.game.name.toLowerCase().includes(needle)) && [...filters].every(key => FILTERS.find(item => item.key === key)!.test(entry.card)),
   [needle, filters]);
   const filtered = useMemo(() => entries.filter(matches), [entries, matches]);
+  const hasWishlist = columns.some(isWishlist);
+  // The All tab (and its count) leaves the Wishlist status out while the switch is off.
+  const allList = useMemo(() => showWishlist ? filtered : filtered.filter(entry => !isWishlist(entry.column)), [filtered, showWishlist]);
   const counts = useMemo(() => {
-    const result = new Map<string, number>([[ALL, filtered.length]]);
+    const result = new Map<string, number>([[ALL, allList.length]]);
     for (const column of columns) result.set(String(column.id), 0);
     for (const entry of filtered) result.set(String(entry.column.id), (result.get(String(entry.column.id)) ?? 0) + 1);
     return result;
-  }, [filtered, columns]);
+  }, [filtered, allList, columns]);
 
   const activeTab = tab === ALL || columns.some(column => String(column.id) === tab) ? tab : ALL;
   const activeColumn = columns.find(column => String(column.id) === activeTab);
-  const list = useMemo(() => sortEntries(activeTab === ALL ? filtered : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, activeTab, sort]);
+  const list = useMemo(() => sortEntries(activeTab === ALL ? allList : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, allList, activeTab, sort]);
   const visible = list.slice(0, shown);
   const selectedCount = entries.reduce((n, entry) => n + (selected.has(entry.card.id) ? 1 : 0), 0);
   const pick = useMemo(() => pickCandidates(columns), [columns]);
@@ -308,6 +315,8 @@ export default function LibraryPage() {
         <button className={`button button-secondary select-toggle ${selecting ? 'on' : ''}`} aria-pressed={selecting} 
           onClick={() => selecting ? endSelecting() : setSelecting(true)} title="Select several games to move together (or Shift/Cmd-click covers)"><CheckSquare size={15} 
           aria-hidden="true" /> Select</button>
+        {hasWishlist && activeTab === ALL && <label className="switch-row">
+          <input type="checkbox" role="switch" checked={showWishlist} onChange={event => { setShowWishlist(event.target.checked); remember(wishlistKey, event.target.checked ? 'shown' : 'hidden'); setShown(PAGE_SIZE); }} /> Show wishlist</label>}
         <div className="segmented" role="group" aria-label="Cover size">
           <button aria-pressed={!compact} onClick={() => { setCompact(false); remember('density', 'comfortable'); }}>Large</button>
           <button aria-pressed={compact} onClick={() => { setCompact(true); remember('density', 'compact'); }}>Compact</button>
