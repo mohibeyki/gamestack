@@ -64,10 +64,9 @@ describe('Library', () => {
     expect(screen.getByText('Showing 72 of 72')).toBeTruthy();
   });
 
-  it('remembers the chosen status and labels each cover with its status on the All tab', async () => {
+  it('remembers the chosen status', async () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Hades' });
-    expect(screen.getAllByText('Playing').length).toBeGreaterThan(1); // tab + cover badge
     fireEvent.click(screen.getByRole('tab', { name: /^Playing/ }));
     cleanup();
     render(<App />);
@@ -179,22 +178,60 @@ describe('unknown playtime', () => {
 describe('Platinum / 100%', () => {
   const psn = (extra: object) => ({ platform: 'PlayStation', app_id: 'p', title: 'p', playtime_forever: 60, last_played_at: null, platinum: false, perfect: false, ...extra });
 
-  it('uses the server-computed perfect flag for the filter and badge, labelled Platinum only with a platinum', async () => {
+  it('uses the server-computed perfect flag for the filter, and marks platinum cards', async () => {
     columns = [{ id: 1, name: 'Owned', position: 1, cards: [
-      card(1, 'Has Platinum', { stores: [psn({ platinum: true, perfect: true, trophy_progress: 100 })] }),
-      card(2, 'Full No Platinum', { stores: [psn({ perfect: true, trophy_progress: 100 })] }),
-      card(3, 'Nearly', { stores: [psn({ trophy_progress: 97 })] }),
+      card(1, 'Has Platinum', { platinum: true, achievement_percent: 100, stores: [psn({ platinum: true, perfect: true, trophy_progress: 100 })] }),
+      card(2, 'Full No Platinum', { platinum: true, achievement_percent: 100, stores: [psn({ perfect: true, trophy_progress: 100 })] }),
+      card(3, 'Nearly', { achievement_percent: 97, stores: [psn({ trophy_progress: 97 })] }),
     ] }];
     render(<App />);
     await screen.findByRole('button', { name: 'Has Platinum' });
-    const badge = (name: string) => screen.getByRole('button', { name }).closest('article')?.querySelector('.tile-badge-text')?.textContent ?? null;
-    expect(badge('Has Platinum')).toBe('Platinum');
-    expect(badge('Full No Platinum')).toBe('100%');
-    expect(badge('Nearly')).toBeNull();
+    const tile = (name: string) => screen.getByRole('button', { name }).closest('article') as HTMLElement;
+    expect(tile('Has Platinum').classList.contains('is-platinum')).toBe(true);
+    expect(tile('Full No Platinum').classList.contains('is-platinum')).toBe(true);
+    expect(tile('Nearly').classList.contains('is-platinum')).toBe(false);
+    expect(tile('Has Platinum').querySelector('.tile-badge-text')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Has Platinum' }).getAttribute('aria-describedby')).toBeTruthy();
+    expect(tile('Has Platinum').querySelector('.sr-only')?.textContent).toContain('Platinum');
+    expect(tile('Nearly').querySelector('.sr-only')?.textContent).not.toContain('Platinum');
     fireEvent.click(screen.getByRole('button', { name: 'Platinum / 100%' }));
     expect(screen.getByRole('button', { name: 'Full No Platinum' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Has Platinum' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Nearly' })).toBeNull();
+  });
+});
+
+describe('Cover marks', () => {
+  it('shows no status label, only a Wishlist corner on wishlist cards, and keeps the status for screen readers', async () => {
+    columns = [
+      { id: 1, name: 'Owned', position: 1, cards: [card(1, 'Owned Game')] },
+      { id: 2, name: 'wishlist', position: 2, cards: [card(2, 'Wanted Game')] },
+    ];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Owned Game' });
+    const tile = (name: string) => screen.getByRole('button', { name }).closest('article') as HTMLElement;
+    expect(document.querySelector('.tile-status')).toBeNull();
+    expect(tile('Owned Game').querySelector('.tile-wishlist')).toBeNull();
+    expect(tile('Wanted Game').querySelector('.tile-wishlist')?.getAttribute('aria-label')).toBe('Wishlist');
+    expect(document.querySelectorAll('.tile-wishlist')).toHaveLength(1);
+    expect(tile('Owned Game').querySelector('.sr-only')?.textContent).toContain('Owned');
+  });
+
+  it('draws the progress bar whenever achievement_percent is set, in both modes', async () => {
+    columns = [{ id: 1, name: 'Owned', position: 1, cards: [
+      card(1, 'Half', { achievement_percent: 50 }),
+      card(2, 'Zero', { achievement_percent: 0 }),
+      card(3, 'None', { achievement_percent: null }),
+    ] }];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Half' });
+    const bar = (name: string) => screen.getByRole('button', { name }).closest('article')?.querySelector('.tile-ach');
+    expect(bar('Half')?.getAttribute('aria-valuenow')).toBe('50');
+    expect(bar('Zero')?.getAttribute('aria-valuenow')).toBe('0');
+    expect(bar('None')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Half' }).closest('article')?.querySelector('.tile-meta')?.textContent).toContain('50%');
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
+    expect(document.querySelectorAll('.tile-ach')).toHaveLength(2);
   });
 });
 

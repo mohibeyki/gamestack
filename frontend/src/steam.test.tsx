@@ -9,7 +9,7 @@ function card(id: number, name: string, stores: Card['stores']): Card {
 const steam = (extra: object = {}) => ({ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 120, last_played_at: null, ...extra });
 const half = steam({ trophy_progress: 50, achievements_earned: 5, achievements_total: 10, perfect: false, platinum: false });
 const perfect = steam({ trophy_progress: 100, achievements_earned: 8, achievements_total: 8, perfect: true, platinum: false });
-const board = { columns: [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Hades', [half]), card(2, 'Celeste', [perfect]), card(3, 'Zelda', [steam()])] }] };
+const board = { columns: [{ id: 1, name: 'Owned', position: 1, cards: [{ ...card(1, 'Hades', [half]), achievement_percent: 50 }, { ...card(2, 'Celeste', [perfect]), achievement_percent: 100, platinum: true }, card(3, 'Zelda', [steam()])] }] };
 let runList: unknown[];
 let steamSettings: unknown[];
 let wishlistOn: boolean;
@@ -43,7 +43,7 @@ describe('Steam achievements', () => {
     await screen.findByRole('button', { name: 'Hades' });
     expect(screen.getByText('50%', { exact: false }).textContent).toBe('50%');
     expect(screen.getByText('100%', { selector: '.tile-meta *' }).textContent).toBe('100%');
-    expect(screen.getAllByTitle('Every trophy or achievement earned')).toHaveLength(1);
+    expect(document.querySelectorAll('.tile.is-platinum')).toHaveLength(1);
     expect(screen.queryByTitle('Platinum trophy earned')).toBeNull();
   });
 

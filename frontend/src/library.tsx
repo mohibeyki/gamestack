@@ -335,7 +335,7 @@ export default function LibraryPage() {
 
       {showRecent && <RecentStrip entries={recent} onOpen={card => setDetailId(card.id)} />}
       <div className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
-        {visible.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} showStatus={activeTab === ALL} compact={compact}
+        {visible.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} compact={compact}
           menuOpen={menuFor === entry.card.id} selecting={selecting} selected={selected.has(entry.card.id)} onOpen={event => clickTile(entry, event)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}
       </div>
       <DragOverlay dropAnimation={null}>{dragging && <div className="tile-ghost">{dragging.card.game.name}</div>}</DragOverlay>

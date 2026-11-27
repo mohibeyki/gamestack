@@ -5,7 +5,7 @@ import App from './App';
 const card = (id: number, name: string, stores: unknown[]) => ({ id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores, dlc: [] });
 const store = (platform: string) => ({ platform, app_id: 'x', title: 'x', playtime_forever: 60, last_played_at: null });
 const psnStore = (extra: object = {}) => ({ ...store('PlayStation'), platforms: ['PS4', 'PS5'], image_url: 'https://image.api.playstation.com/art.png', ...extra });
-const board = { columns: [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Hades', [store('Steam')]), card(2, 'Bloodborne', [psnStore({ trophy_progress: 63 })]), card(3, 'Celeste', [store('Steam'), store('PlayStation')]), card(4, 'Zelda', []), { ...card(5, 'Returnal', [psnStore({ platinum: true, perfect: true, ps_plus: true, owned: true, trophy_progress: 100 })]), game: { igdb_id: 5, name: 'Returnal', cover_url: null, release_date: '2021-04-30' } }] }] };
+const board = { columns: [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Hades', [store('Steam')]), { ...card(2, 'Bloodborne', [psnStore({ trophy_progress: 63 })]), achievement_percent: 63 }, card(3, 'Celeste', [store('Steam'), store('PlayStation')]), card(4, 'Zelda', []), { ...card(5, 'Returnal', [psnStore({ platinum: true, perfect: true, ps_plus: true, owned: true, trophy_progress: 100 })]), platinum: true, achievement_percent: 100, game: { igdb_id: 5, name: 'Returnal', cover_url: null, release_date: '2021-04-30' } }] }] };
 
 let psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean };
 let candidates: unknown[];
@@ -99,7 +99,7 @@ describe('library store labels', () => {
     const { container } = render(<App />);
     await screen.findByRole('button', { name: 'Returnal' });
     expect(container.querySelector('img[src="https://image.api.playstation.com/art.png"]')).toBeTruthy();
-    expect(screen.getByTitle('Platinum trophy earned')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Returnal' }).closest('article')?.classList.contains('is-platinum')).toBe(true);
     expect(screen.getByTitle('PS Plus monthly game')).toBeTruthy();
   });
 
