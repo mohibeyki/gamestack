@@ -38,6 +38,9 @@ Web app
 - Steam wishlist toggle and wishlist figures on the Sync page; GOG as a third store (connect, unmatched titles, sync history).
 - Export of a profile's library as JSON or CSV from the Sync page.
 - Phone layout: bottom tab bar, safe areas, selection bar and dialog actions that fit, forced-colors support.
+- Progress page: yearly goals for games finished and platinums, a trophy case, Almost there, Quick wins, Did you finish these? (played past the main story, with a one-click Mark finished), Gone cold, your targets and pace; Quick wins, Almost there, Gone cold and Did you finish these? show five rows with a "Show all" button.
+- Badges and milestones (a toast announces new ones), and a per-game target (Beat it or 100% it) in a game's dialog.
+- An error boundary that shows a message and a reload button instead of a blank page, and a request timeout with a clear message.
 
 Backend
 - CSV import (`just import-csv`, with `--status` and `--dry-run`) and CSV/JSON export (`GET /export.json`, `GET /export.csv`).
@@ -50,6 +53,10 @@ Backend
 - Bulk move (`POST /cards/move`, with data for an exact undo) and removal (`DELETE /cards/{id}`, `POST /cards/delete`).
 - Sync that keeps user choices (hidden items, manual matches).
 - Live-API probes: `just psn-probe`, `steam-probe`, `gog-probe`, `igdb-probe`.
+- Completion tracking (`GET /completion`): trophy case, almost there, quick wins, pace, per-game targets, gone cold and maybe finished (played past the main story, so left out of quick wins).
+- Yearly goals (`GET`/`PUT /goals`), badges and milestones (`GET /badges`) and a `target` on cards.
+- `just backup` (`just backup-docker` for Compose) copies the live database, and migrations make a backup of the database first when an upgrade changes the schema.
+- Config validation at startup, logging with a configurable level, and gzip for API responses.
 - [docs/API.md](docs/API.md), a reference for the JSON API.
 
 iOS (`ios/`, see [ios/README.md](ios/README.md))
