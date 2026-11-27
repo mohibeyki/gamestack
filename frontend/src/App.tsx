@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Award, BarChart3, Cable, CalendarClock, Gamepad2, Library, Repeat2 } from 'lucide-react';
+import { Award, BarChart3, Medal, Cable, CalendarClock, Gamepad2, Library, Repeat2 } from 'lucide-react';
 import { api } from './api';
 import { ProfileGate, useProfile } from './profiles';
 import './style.css';
@@ -13,6 +13,8 @@ import StatsPage from './stats';
 import ReviewPage from './review';
 import UpcomingPage from './upcoming';
 import SyncPage from './sync';
+import ProgressPage from './progress';
+import { MilestoneToast } from './milestones';
 
 function Navigation() {
   const location = useLocation().pathname;
@@ -27,6 +29,8 @@ function Navigation() {
         <BarChart3 size={18} /><span className="nav-label">Stats</span></Link>
       <Link className={location.startsWith('/achievements') ? 'active' : ''} aria-current={location.startsWith('/achievements') ? 'page' : undefined} to="/achievements">
         <Award size={18} /><span className="nav-label">Achievements</span></Link>
+      <Link className={location.startsWith('/progress') ? 'active' : ''} aria-current={location.startsWith('/progress') ? 'page' : undefined} to="/progress">
+        <Medal size={18} /><span className="nav-label">Progress</span></Link>
       <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} />
         <span className="nav-label">Sync</span></Link>
     </nav>
@@ -44,9 +48,9 @@ export default function App() {
 }
 
 function Workspace() {
-  return <BrowserRouter><Navigation /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} />
+  return <BrowserRouter><Navigation /><MilestoneToast /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} />
     <Route path="/stats" element={<StatsPage />} /><Route path="/stats/review" element={<ReviewPage />} /><Route path="/stats/review/:year" element={<ReviewPage />} />
-    <Route path="/achievements" element={<AchievementsPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} />
+    <Route path="/achievements" element={<AchievementsPage />} /><Route path="/progress" element={<ProgressPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/games/:id" element={<DetailRoute />} />
     <Route path="*" element={<NotFound />} /></Routes></BrowserRouter>;
 }
 

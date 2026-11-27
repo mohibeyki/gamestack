@@ -14,7 +14,7 @@ export function Tile({ entry, showStatus, compact, menuOpen, columns, selecting,
   const hours = hoursPlayed(card);
   const cover = coverOf(card);
   const platinum = psnStores(card).some(store => store.platinum);
-  const perfect = !platinum && isCompleted(card);
+  const perfect = !platinum && (card.platinum === true || isCompleted(card));
   const psPlus = psnStores(card).some(store => store.ps_plus);
   const trophies = trophyProgress(card);
   const hue = hueOf(card.game.name);
@@ -33,6 +33,8 @@ export function Tile({ entry, showStatus, compact, menuOpen, columns, selecting,
       {showStatus && <span className="tile-status">{column.name}</span>}
       {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}>
         <Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
+      {card.achievement_percent != null && <span className="tile-ach" role="progressbar" aria-label="Achievements earned" aria-valuemin={0} aria-valuemax={100} aria-valuenow={card.achievement_percent}>
+        <span style={{ width: `${card.achievement_percent}%` }} /></span>}
       {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
       {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" />Move</button>}
       {menuOpen && !selecting && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>

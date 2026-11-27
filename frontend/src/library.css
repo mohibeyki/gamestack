@@ -91,6 +91,8 @@
 }
 @media (prefers-reduced-motion: reduce) { .tile-art { transition: none; } .tile:hover .tile-art { transform: none; } }
 
+.tile-ach { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: 3px; overflow: hidden; border-radius: 0 0 12px 12px; background: #0b0d1399; pointer-events: none; }
+.tile-ach span { display: block; height: 100%; background: var(--mint); }
 .tile-badges { position: absolute; left: 8px; top: 36px; z-index: 1; display: flex; gap: 4px; pointer-events: none; }
 .tile-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 7px; background: #0b0d13b8; backdrop-filter: blur(6px); color: #fff; font-size: 10px; font-weight: 650; letter-spacing: .2px; }
 .tile-badge.is-platinum { background: #dfe6f2e6; color: #1b2230; }

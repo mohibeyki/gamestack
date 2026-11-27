@@ -14,6 +14,8 @@ export function TrophyGlyph({ type, size = 13 }: { type: TrophyType | null; size
   return <Trophy size={size} className={`trophy-${type}`} aria-label={`${TROPHY_LABEL[type]} trophy`} role="img" />;
 }
 
+const COMPLETION_LABEL = { platinum: 'Platinum', mastered: '100%', complete: 'Complete' };
+
 export function rarityText(rarity: number | null): string {
   if (rarity == null) return '';
   return `${rarity < 10 ? rarity.toFixed(1) : Math.round(rarity)}%`;
@@ -124,6 +126,7 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
     <div>
       <div className="ach-head">
         <h4>{list.store === 'psn' ? 'PlayStation trophies' : 'Steam achievements'}</h4>
+        {list.completion && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />{COMPLETION_LABEL[list.completion]}</span>}
         <small>{summary.earned} / {summary.total} · {summary.percent}%</small>
         <div className="ach-bar" role="progressbar" aria-label={`${label} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent}>
           <span style={{ width: `${summary.percent}%` }} /></div>

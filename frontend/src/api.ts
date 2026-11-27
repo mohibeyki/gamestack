@@ -36,6 +36,9 @@ export type Card = {
   game: GameSummary;
   stores: SteamSource[];
   dlc: DLC[];
+  // Any achievement list of the game is platinum, complete or mastered; the best list's percent (null without any).
+  platinum?: boolean;
+  achievement_percent?: number | null;
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
 // syncing: the stores (steam, psn, gog) with a sync queued or running right now.
@@ -49,7 +52,8 @@ export type Achievement = {
   hidden: boolean; earned: boolean; earned_at: string | null; rarity: number | null; trophy_type: TrophyType | null; group: string | null;
 };
 export type AchievementSummary = { total: number; earned: number; locked: number; percent: number; by_type?: Record<TrophyType, { earned: number; total: number }> };
-export type AchievementList = { store: 'steam' | 'psn'; item_key: string; game_key: string; title: string; summary: AchievementSummary; achievements: Achievement[] };
+export type Completion = 'complete' | 'platinum' | 'mastered';
+export type AchievementList = { store: 'steam' | 'psn'; item_key: string; game_key: string; title: string; summary: AchievementSummary; completion?: Completion | null; achievements: Achievement[] };
 export type GameAchievements = { igdb_id: number; stores: AchievementList[] };
 export type Unlock = { igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; id: string; name: string; description: string | null; icon_url: string | null; trophy_type: TrophyType | null; earned_at: string | null; rarity: number | null };
 export type AchievementStats = { total: number; unlocked: number; by_month: { month: string; count: number }[]; rarest: Unlock[] };
@@ -84,6 +88,29 @@ export type YearReview = {
   genres: { name: string; count: number }[];
   by_month: { month: string; finished: number; unlocks: number; minutes: number | null }[];
 };
+export type TrophyCaseEntry = {
+  igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; kind: 'platinum' | 'mastered';
+  earned_at: string | null; total: number; rarest_rarity: number | null;
+};
+export type AlmostThere = {
+  igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string;
+  earned: number; total: number; percent: number; remaining: number; next: { id: string; name: string; rarity: number | null; hidden: boolean }[];
+};
+export type QuickWin = { igdb_id: number; game_name: string; cover_url: string | null; main_hours: number; played_hours: number; remaining_hours: number };
+export type CompletionReport = {
+  trophy_case: TrophyCaseEntry[];
+  totals: { platinum: number; mastered: number; by_year: { year: number; count: number }[] };
+  almost_there: AlmostThere[];
+  quick_wins: QuickWin[];
+  pace: { finished_last_12_months: number; per_month: number; backlog: number; months_to_clear: number | null };
+};
+export type GoalProgress = { goal: number | null; done: number; expected_by_now: number | null; on_track: boolean | null };
+export type Goals = { year: number; finished: GoalProgress; platinums: GoalProgress };
+export type GoalsUpdate = { goal_finished_per_year: number | null; goal_platinums_per_year: number | null };
+export type BadgeTier = { tier: number; threshold: number; earned_at: string | null };
+export type Badge = { id: string; name: string; description: string; tiers: number[]; value: number; tier: number; next: number | null; earned: BadgeTier[] };
+export type Milestone = { badge_id: string; name: string; tier: number; threshold: number; earned_at: string | null };
+export type Badges = { badges: Badge[]; milestones: Milestone[] };
 export type Profile = { id: number; name: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
@@ -232,6 +259,10 @@ export const api = {
   gameDetail: (id: number) => request<GameDetailResponse>(`/api/v1/games/${id}`),
   gameAchievements: (id: number, reveal = false) => request<GameAchievements>(`/api/v1/games/${id}/achievements${reveal ? '?reveal=1' : ''}`),
   recentAchievements: (limit = 50) => request<{ unlocks: Unlock[] }>(`/api/v1/achievements/recent?limit=${limit}`),
+  completion: () => request<CompletionReport>('/api/v1/completion'),
+  goals: () => request<Goals>('/api/v1/goals'),
+  setGoals: (goals: GoalsUpdate) => request<Goals>('/api/v1/goals', { method: 'PUT', body: JSON.stringify(goals) }),
+  badges: () => request<Badges>('/api/v1/badges'),
   integrations: () => request<IntegrationStatuses>('/api/v1/integrations'),
   saveIGDB: (client_id?: string, client_secret?: string) => request('/api/v1/integrations/igdb', { method: 'PUT', body: JSON.stringify({ client_id, client_secret }) }),
   testIGDB: () => request<{ connected: boolean; sample_result_count: number }>('/api/v1/integrations/igdb/test', { method: 'POST' }),
