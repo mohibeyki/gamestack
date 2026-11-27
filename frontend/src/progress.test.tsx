@@ -173,13 +173,13 @@ describe('Progress page', () => {
     await waitFor(() => expect(patches).toHaveLength(1));
     await waitFor(() => expect(goalsLoads).toBe(2));
     expect(screen.getByRole('region', { name: 'Quick wins' })).toBeTruthy();
-    expect(screen.queryByText('500')).toBeNull();
+    expect(screen.queryByText('Server error (500)')).toBeNull();
   });
 
   it('shows the error when the first load fails', async () => {
     failCompletion = true;
     render(<App />);
-    await screen.findByText('500');
+    await screen.findByText('Server error (500)');
     expect(screen.queryByRole('region', { name: 'Quick wins' })).toBeNull();
   });
 

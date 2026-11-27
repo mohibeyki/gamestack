@@ -214,7 +214,8 @@ async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS)
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await send(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
   if (!response.ok) {
-    let message = `${response.status} ${response.statusText}`;
+    // An empty body (or no status text, as over HTTP/2) must not leave a bare number on screen.
+    let message = `${response.status >= 500 ? 'Server error' : 'Request failed'} (${response.status})`;
     try {
       const body = await response.json();
       if (body.detail) message = detailMessage(body.detail);
