@@ -192,8 +192,8 @@ describe('Platinum / 100%', () => {
     expect(tile('Nearly').classList.contains('is-platinum')).toBe(false);
     expect(tile('Has Platinum').querySelector('.tile-badge-text')).toBeNull();
     expect(screen.getByRole('button', { name: 'Has Platinum' }).getAttribute('aria-describedby')).toBeTruthy();
-    expect(tile('Has Platinum').querySelector('.sr-only')?.textContent).toContain('Platinum');
-    expect(tile('Nearly').querySelector('.sr-only')?.textContent).not.toContain('Platinum');
+    expect(tile('Has Platinum').querySelector('.tile-badge.is-platinum')?.getAttribute('aria-label')).toContain('Platinum');
+    expect(tile('Nearly').querySelector('.tile-badge.is-platinum')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Platinum / 100%' }));
     expect(screen.getByRole('button', { name: 'Full No Platinum' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Has Platinum' })).toBeTruthy();

@@ -2,11 +2,11 @@ import { CSSProperties, MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { Bookmark, Check, Clock3, Gamepad2, Layers, MoveRight, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
-import { coverOf, Entry, formatHours, hoursPlayed, hueOf, psnStores, storeLabel } from '../cards';
+import { coverOf, Entry, formatHours, hoursPlayed, hueOf, isWishlist, psnStores, storeLabel } from '../cards';
 import { TARGET_LABEL } from '../completion';
 import { timeToBeatText } from '../timetobeat';
 
-// Rounded 3:4 outline (radius 8 matches the cover's 8% / 6% corners), from bottom-centre, clockwise.
+// Rounded 3:4 outline (radius 8 assumes the cover's --cover-radius of 8% / 6%), from bottom-centre, clockwise.
 const RING = 'M50 132.083H8A6.75 6.75 0 0 1 1.25 125.333V8A6.75 6.75 0 0 1 8 1.25H92A6.75 6.75 0 0 1 98.75 8V125.333A6.75 6.75 0 0 1 92 132.083H50';
 
 export function Tile({ entry, compact, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove }: {
@@ -18,7 +18,7 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
   const hours = hoursPlayed(card);
   const cover = coverOf(card);
   const platinum = card.platinum === true;
-  const wishlist = column.name.toLowerCase() === 'wishlist';
+  const wishlist = isWishlist(column.name);
   const percent = card.achievement_percent;
   const psPlus = psnStores(card).some(store => store.ps_plus);
   const hue = hueOf(card.game.name);
@@ -30,7 +30,6 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
       {percent != null && <svg className="tile-ring" viewBox="0 0 100 133.333" preserveAspectRatio="none" role="progressbar" aria-label="Achievements earned" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-        {platinum && <defs><linearGradient id="ring-platinum" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f4f7ff" /><stop offset=".5" stopColor="#b9c4dc" /><stop offset="1" stopColor="#eef3ff" /></linearGradient></defs>}
         <path className="ring-track" d={RING} pathLength={100} />
         <path className="ring-fill" d={RING} pathLength={100} strokeDasharray={`${percent} 100`} />
       </svg>}
@@ -39,7 +38,7 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
         {card.target && <span className="tile-badge is-target" role="img" title={`Target: ${TARGET_LABEL[card.target]}`} aria-label={`Target: ${TARGET_LABEL[card.target]}`}>{card.target === 'endless' ? <span aria-hidden="true">∞</span> : <Target size={11} aria-hidden="true" />}</span>}
       </span>}
-      {wishlist && <span className="tile-wishlist" role="img" title="Wishlist" aria-label="Wishlist"><Bookmark size={12} fill="currentColor" aria-hidden="true" /></span>}
+      {wishlist && <span className="tile-wishlist" role="img" title="Wishlist" aria-label="Wishlist"><span className="tile-fold"><Bookmark size={12} fill="currentColor" aria-hidden="true" /></span></span>}
       {card.user_rating != null && <span className="tile-rating" aria-label={`Your rating: ${card.user_rating} out of 5`}>
         <Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
       {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
@@ -50,7 +49,7 @@ export function Tile({ entry, compact, menuOpen, columns, selecting, selected, o
       </div>}
     </div>
     <div className="tile-body">
-      <span id={`tile-info-${card.id}`} className="sr-only">{[column.name, platinum && 'Platinum or 100% complete'].filter(Boolean).join('. ')}</span>
+      <span id={`tile-info-${card.id}`} className="sr-only">{column.name}</span>
       <div className="tile-name" title={card.game.name}>{card.game.name}</div>
       {!compact && <div className="tile-meta">
         <span>{percent != null ? <><Trophy size={11} aria-label="Achievement progress" />{percent}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>

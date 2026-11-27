@@ -3,7 +3,7 @@ import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, Tou
 import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, getProfileId, Board, BulkPrevious, Card, Column } from './api';
-import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
+import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { errorText, STORE_NAME } from './format';
 import { useLoad } from './hooks';
 import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
@@ -17,8 +17,6 @@ import './library.css';
 
 const ALL = 'all';
 const PAGE_SIZE = 60;
-// The status the backend calls the Wishlist: matched by name, ignoring case.
-const isWishlist = (column: Column) => column.name.toLowerCase() === 'wishlist';
 const SYNC_POLL_MS = 4000;
 
 function StatusTab({ id, label, count, active, onSelect }: { id: string; label: string; count: number; active: boolean; onSelect: () => void }) {
@@ -129,9 +127,9 @@ export default function LibraryPage() {
     (!needle || entry.card.game.name.toLowerCase().includes(needle)) && [...filters].every(key => FILTERS.find(item => item.key === key)!.test(entry.card)),
   [needle, filters]);
   const filtered = useMemo(() => entries.filter(matches), [entries, matches]);
-  const hasWishlist = columns.some(isWishlist);
+  const hasWishlist = columns.some(column => isWishlist(column.name));
   // The All tab (and its count) leaves the Wishlist status out while the switch is off.
-  const allList = useMemo(() => showWishlist ? filtered : filtered.filter(entry => !isWishlist(entry.column)), [filtered, showWishlist]);
+  const allList = useMemo(() => showWishlist ? filtered : filtered.filter(entry => !isWishlist(entry.column.name)), [filtered, showWishlist]);
   const counts = useMemo(() => {
     const result = new Map<string, number>([[ALL, allList.length]]);
     for (const column of columns) result.set(String(column.id), 0);

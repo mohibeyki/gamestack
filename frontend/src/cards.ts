@@ -25,16 +25,14 @@ export const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boo
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
 ];
 
+// The status the backend calls the Wishlist: matched by name, ignoring case.
+export const isWishlist = (columnName: string) => columnName.toLowerCase() === 'wishlist';
 export type Entry = { card: Card; column: Column };
 const REAUTH_DAYS = 7;
 
 export function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
 // Every trophy or achievement earned, as the server computes it for each store (a PlayStation platinum or 100%, every Steam achievement).
 export function isCompleted(card: Card): boolean { return card.stores.some(store => store.perfect); }
-export function trophyProgress(card: Card): number | null {
-  const values = card.stores.map(store => store.trophy_progress).filter((value): value is number => value != null);
-  return values.length ? Math.max(...values) : null;
-}
 // The IGDB cover when there is one, else a store's artwork (PlayStation or GOG; used as is: it is not an IGDB thumbnail URL).
 export function coverOf(card: Card): string | undefined {
   return coverUrl(card.game.cover_url) ?? card.stores.find(store => store.image_url)?.image_url ?? undefined;

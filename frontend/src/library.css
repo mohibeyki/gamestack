@@ -37,11 +37,11 @@
 .tile { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; user-select: none; -webkit-user-select: none; }
 .tile.is-dragging { opacity: .35; }
 .tile.menu-open { z-index: 5; }
-.tile-art { position: relative; aspect-ratio: 3 / 4; border-radius: 8% / 6%; background: linear-gradient(150deg, hsl(var(--hue) 45% 30%), hsl(calc(var(--hue) + 50) 40% 16%)); box-shadow: 0 0 0 1px #ffffff12, 0 6px 18px #0006; transition: transform 160ms ease, box-shadow 160ms ease; }
+.tile-art { position: relative; aspect-ratio: 3 / 4; border-radius: var(--cover-radius); background: linear-gradient(150deg, hsl(var(--hue) 45% 30%), hsl(calc(var(--hue) + 50) 40% 16%)); box-shadow: 0 0 0 1px #ffffff12, 0 6px 18px #0006; transition: transform 160ms ease, box-shadow 160ms ease; }
 .tile:hover .tile-art, .tile:focus-within .tile-art { transform: translateY(-3px); box-shadow: 0 0 0 1px #8f82ff77, 0 14px 28px #0008; }
 .tile-open { position: absolute; inset: 0; width: 100%; padding: 0; overflow: hidden; border: 0; border-radius: inherit; background: none; }
 .tile-open img { width: 100%; height: 100%; object-fit: cover; display: block; -webkit-user-drag: none; }
-.tile-fallback { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 8px; height: 100%; padding: 14px 52px 14px 14px; color: #ffffffcc; text-align: left; font-size: 15px; font-weight: 700; line-height: 1.2; letter-spacing: -.2px; text-wrap: balance; }
+.tile-fallback { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 8px; height: 100%; padding: 14px 14px 54px; color: #ffffffcc; text-align: left; font-size: 15px; font-weight: 700; line-height: 1.2; letter-spacing: -.2px; text-wrap: balance; }
 .tile-fallback svg { opacity: .7; }
 .tile-rating { position: absolute; z-index: 1; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 7px; background: #0b0d13b8; backdrop-filter: blur(6px); color: #fff; font-size: 11px; font-weight: 600; pointer-events: none; }
 .tile-rating { right: 8px; bottom: 8px; color: var(--yellow); }
@@ -64,7 +64,6 @@
 .tile-dlc ul { margin: 6px 0 0; padding-left: 16px; line-height: 1.6; }
 .is-compact .tile { gap: 7px; }
 .is-compact .tile-name { font-size: 12.5px; }
-.is-compact .tile-badge-text { display: none; }
 .tile-ghost { padding: 10px 14px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 12px 30px #000a; cursor: grabbing; }
 
 .load-more { display: flex; justify-content: center; margin-top: 32px; }
@@ -86,16 +85,14 @@
   .toolbar .search-box { max-width: none; flex-basis: 100%; }
   .result-count { width: 100%; margin-left: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .tile-art { transition: none; } .tile:hover .tile-art { transform: none; } }
 
 .tile-ring { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; fill: none; pointer-events: none; }
 .tile-ring path { stroke-width: 2.5; }
 .tile-ring .ring-track { stroke: #ffffff2e; }
 .tile-ring .ring-fill { stroke: var(--purple); }
-.tile.is-platinum .tile-ring .ring-fill { stroke: url(#ring-platinum); }
+.tile.is-platinum .tile-ring .ring-fill { stroke: var(--platinum); }
 .tile-badges { position: absolute; left: 8px; top: 8px; z-index: 1; display: flex; gap: 4px; pointer-events: none; }
 .tile-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 7px; background: #0b0d13b8; backdrop-filter: blur(6px); color: #fff; font-size: 10px; font-weight: 650; letter-spacing: .2px; }
-.tile-badge.is-platinum { background: #dfe6f2e6; color: #1b2230; }
 .tile-meta svg { flex: none; }
 
 /* Continue playing strip */
@@ -157,15 +154,16 @@
 .tile.is-selecting .tile-badges { top: 36px; }
 .tile.is-selecting .tile-check { right: auto; left: 8px; }
 /* Wishlist: a folded corner at the top right with a bookmark in it. */
-.tile-wishlist { position: absolute; top: 0; right: 0; width: 40px; height: 40px; z-index: 2; border-top-right-radius: 8% / 6%; background: linear-gradient(45deg, #c9a24a, var(--yellow) 60%); clip-path: polygon(0 0, 100% 0, 100% 100%); color: #3a2a06; pointer-events: none; }
-.tile-wishlist svg { position: absolute; top: 5px; right: 5px; }
-.is-compact .tile-wishlist { width: 32px; height: 32px; }
-.is-compact .tile-wishlist svg { top: 4px; right: 4px; width: 10px; height: 10px; }
+.tile-wishlist { position: absolute; inset: 0; z-index: 2; overflow: hidden; border-radius: var(--cover-radius); pointer-events: none; }
+.tile-fold { position: absolute; top: 0; right: 0; width: 40px; height: 40px; background: linear-gradient(45deg, #c9a24a, var(--yellow) 60%); clip-path: polygon(0 0, 100% 0, 100% 100%); color: #3a2a06; }
+.tile-fold svg { position: absolute; top: 5px; right: 5px; }
+.is-compact .tile-fold { width: 32px; height: 32px; }
+.is-compact .tile-fold svg { top: 4px; right: 4px; width: 10px; height: 10px; }
 /* Platinum or 100%: a cool silver tint on the cover, a faint sheen and a trophy emblem; the ring itself only changes colour. */
 .tile.is-platinum .tile-open img { filter: saturate(.7) brightness(1.04); }
-.tile.is-platinum .tile-open::after { content: ''; position: absolute; inset: 0; background: linear-gradient(160deg, #e4ecff, #9fb0d0); mix-blend-mode: soft-light; opacity: .55; pointer-events: none; }
+.tile.is-platinum .tile-open::after { content: ''; position: absolute; inset: 0; background: var(--platinum); mix-blend-mode: soft-light; opacity: .55; pointer-events: none; }
 .tile.is-platinum .tile-art::after { content: ''; position: absolute; inset: 0; z-index: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(115deg, transparent 30%, #ffffff10 40%, #ffffff30 47%, #ffffff10 54%, transparent 64%) 30% 0 / 250% 100%; }
 .tile.is-platinum:hover .tile-art::after { animation: platinum-sheen 1.4s ease-out 1; }
 @keyframes platinum-sheen { from { background-position: 100% 0; } to { background-position: 30% 0; } }
-.tile-badge.is-platinum { background: linear-gradient(135deg, #f7faff, #aab6cf 55%, #eef3ff); color: #1b2230; box-shadow: 0 0 8px #cfdcff88; }
-@media (prefers-reduced-motion: reduce) { .tile.is-platinum:hover .tile-art::after { animation: none; } }
+.tile-badge.is-platinum { background: var(--platinum); color: #1b2230; box-shadow: 0 0 8px color-mix(in srgb, var(--platinum) 55%, transparent); }
+@media (prefers-reduced-motion: reduce) { .tile-art { transition: none; } .tile:hover .tile-art { transform: none; } .tile.is-platinum:hover .tile-art::after { animation: none; } }
