@@ -69,6 +69,6 @@ def limit(group: str, per_minute: int) -> Callable[[Request], None]:
     return dependency
 
 
-AUTH = limit("auth", 10)  # /api/auth/login and /callback
+AUTH = limit("auth", 10)  # the sign-in start and callback routes
 STORE_ACTION = limit("store", 10)  # sync start, credential tests, connect/PUT credentials
 IGDB = limit("igdb", 60)  # IGDB search and add-game

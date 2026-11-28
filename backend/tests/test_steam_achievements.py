@@ -91,7 +91,7 @@ def test_private_and_failing_responses_raise(api):
 def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
     """Run a Steam sync for a fresh profile; returns (profile id, run summary)."""
     with factory() as db:
-        user = Profile(name="Me", name_key="me")
+        user = Profile()
         db.add(user)
         db.flush()
         uid = user.id
@@ -231,7 +231,7 @@ def test_three_failures_in_a_row_stop_the_checks(session_factory, api, monkeypat
 
 def test_resync_keeps_a_classification_the_user_changed(session_factory, monkeypatch):
     with session_factory() as db:
-        user = Profile(name="Me", name_key="me")
+        user = Profile()
         db.add(user)
         db.commit()
         apps = [{"appid": "1", "name": "Some Tool"}, {"appid": "2", "name": "Game Soundtrack"}]

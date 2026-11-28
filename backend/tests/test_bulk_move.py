@@ -78,7 +78,7 @@ def test_another_profiles_cards_and_columns_are_not_found_and_nothing_moves(clie
     wishlist, owned, _ = seed_board(session_factory, client)
     alpha, *_ = card_ids(session_factory, 101)
     with session_factory() as db:
-        other = Profile(name="Other", name_key="other")
+        other = Profile()
         db.add(other)
         db.flush()
         column = BoardColumn(profile_id=other.id, name="Theirs", position=1024)

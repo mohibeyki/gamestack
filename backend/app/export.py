@@ -1,6 +1,6 @@
-"""Export one profile's library as a versioned JSON document or a flat CSV.
+"""Export one library as a versioned JSON document or a flat CSV.
 
-Everything here is scoped to the given profile. Only library data is exported: never API keys, tokens,
+Everything here is scoped to the given profile (library). Only library data is exported: never API keys, tokens,
 encrypted credentials or account identifiers (a Steam app id, PlayStation title id or GOG product id
 identifies a game, not an account). The CSV uses the columns `app.import_csv` reads (igdb_id, title, status).
 """
@@ -57,11 +57,11 @@ CSV_COLUMNS = [
 ]
 
 
-def filename_for(profile: Profile, extension: str, now: datetime | None = None) -> str:
-    """gamestack-<profile>-<date>.<ext>, with the profile name reduced to safe ASCII."""
-    safe = re.sub(r"[^a-z0-9]+", "-", profile.name.casefold().encode("ascii", "ignore").decode()).strip("-")
+def filename_for(display_name: str | None, extension: str, now: datetime | None = None) -> str:
+    """gamestack-<account name>-<date>.<ext>, with the name reduced to safe ASCII (left out without one)."""
+    safe = re.sub(r"[^a-z0-9]+", "-", (display_name or "").casefold().encode("ascii", "ignore").decode()).strip("-")
     stamp = (now or datetime.now(timezone.utc)).date().isoformat()
-    return f"gamestack-{safe[:40].strip('-') or 'profile'}-{stamp}.{extension}"
+    return "-".join(part for part in ("gamestack", safe[:40].strip("-"), stamp) if part) + f".{extension}"
 
 
 def _iso(value: Any) -> str | None:
@@ -172,7 +172,6 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
         "format": EXPORT_FORMAT,
         "version": EXPORT_VERSION,
         "exported_at": datetime.now(timezone.utc).isoformat(),
-        "profile": {"name": profile.name},
         "goals": {
             "finished_per_year": profile.goal_finished_per_year,
             "platinums_per_year": profile.goal_platinums_per_year,

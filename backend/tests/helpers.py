@@ -5,7 +5,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from sqlalchemy import func, select
+
 from app import activity
+from app.board import create_profile
+from app.database import get_db
 from app.models import (
     Achievement,
     BoardCard,
@@ -16,18 +20,31 @@ from app.models import (
 )
 
 BACKEND = Path(__file__).resolve().parents[1]
-HEADER = "X-Gamestack-Profile"
 ALICE, BOB, EVE = "111111111111111111", "222222222222222222", "333333333333333333"  # Discord user ids
 
 
-def new_profile(client, name="Alice"):
-    response = client.post("/api/v1/profiles", json={"name": name})
-    assert response.status_code == 201, response.text
-    return response.json()["id"], {HEADER: str(response.json()["id"])}
+def new_profile(client):
+    """The library of a `none`-mode client (the first request creates it unless a test already did), as
+    (profile id, headers); there are no headers any more, the empty dict keeps call sites uniform."""
+    assert client.get("/api/v1/board").status_code == 200
+    gen = client.app.dependency_overrides[get_db]()
+    db = next(gen)
+    try:
+        return db.scalar(select(func.min(Profile.id))), {}
+    finally:
+        gen.close()
 
 
-def make_profile(db, name, statuses=("Backlog", "Finished")):
-    profile = Profile(name=name, name_key=name.lower())
+def other_profile(factory):
+    """Another library row, to check that the client's own (the lowest id) never shows it."""
+    with factory() as db:
+        profile = create_profile(db, None)
+        db.commit()
+        return profile.id
+
+
+def make_profile(db, statuses=("Backlog", "Finished")):
+    profile = Profile()
     db.add(profile)
     db.flush()
     columns = [BoardColumn(profile_id=profile.id, name=n, position=(i + 1) * 1024) for i, n in enumerate(statuses)]
@@ -45,10 +62,9 @@ def add_card(db, profile, column, igdb_id, name, **fields):
 
 def seed_board(factory, client):
     with factory() as db:
-        user = Profile(name="Me", name_key="me")
+        user = Profile()
         db.add(user)
         db.flush()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
         wishlist = BoardColumn(profile_id=user.id, name="Wishlist", position=1024)
         owned = BoardColumn(profile_id=user.id, name="Owned", position=2048)
         completed = BoardColumn(profile_id=user.id, name="Completed", position=3072)
@@ -187,12 +203,13 @@ def alembic(db_file, *args):
 
 # --- accounts mode ---
 
+
 def sign_in(client, discord, discord_id=ALICE, state=None):
     discord.signing_in = discord_id
-    login = client.get("/api/auth/login")
+    login = client.get("/api/auth/discord/login")
     assert login.status_code == 302
     sent = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
-    return client.get("/api/auth/callback", params={"code": "the-code", "state": state or sent})
+    return client.get("/api/auth/discord/callback", params={"code": "the-code", "state": state or sent})
 
 
 def error_of(response):
@@ -200,6 +217,8 @@ def error_of(response):
     return parse_qs(urlsplit(response.headers["location"]).query).get("auth_error", [None])[0]
 
 
-def profile_header(client):
-    profiles = client.get("/api/v1/profiles").json()["profiles"]
-    return {HEADER: str(profiles[0]["id"])}
+def profile_of(factory, client):
+    """The profile id of the signed-in account behind an accounts-mode client."""
+    user_id = client.get("/api/auth/me").json()["user"]["id"]
+    with factory() as db:
+        return db.scalar(select(Profile.id).where(Profile.user_id == user_id))

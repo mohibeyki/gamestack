@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app import activity
 from app.models import PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync
-from tests.helpers import NOW, at, game, new_profile, record, steam_item
+from tests.helpers import NOW, at, game, new_profile, other_profile, record, steam_item
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -200,17 +200,14 @@ def test_days_is_validated_and_defaults_to_90(client, factory, frozen):
 
 
 def test_activity_is_isolated_between_profiles(client, factory, frozen):
-    a, ha = new_profile(client, "Alice")
-    b, hb = new_profile(client, "Bob")
+    a, ha = new_profile(client)
+    b = other_profile(factory)
     game(factory, 1)
     steam_item(factory, a, "10", 1)
     steam_item(factory, b, "10", 1)
     record(factory, a, [("10", 1, 0)], at(3))
     record(factory, a, [("10", 1, 90)], at(1))
     assert get_activity(client, ha).json()["total_minutes"] == 90
-    other = get_activity(client, hb).json()
-    assert other["total_minutes"] == 0 and other["games"] == []
-    assert client.get("/api/v1/games/1/activity", headers=hb).json()["playtime_history"] == []
     assert len(client.get("/api/v1/games/1/activity", headers=ha).json()["playtime_history"]) == 2
 
 

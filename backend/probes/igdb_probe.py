@@ -1,6 +1,6 @@
 """Check the IGDB assumptions the app makes, against the real API. Nothing is stored (the query cache is bypassed).
 
-    just igdb-probe --profile NAME [--gog-id 1495134320] [--save DIR] [--verbose]
+    just igdb-probe --profile ID [--gog-id 1495134320] [--save DIR] [--verbose]
 
 Uses the profile's IGDB credentials (or the instance ones from the environment) to get a Twitch token held in
 memory only. Credentials and tokens are never printed. Exit code 1 on any FAIL.
@@ -213,7 +213,7 @@ def run(client: Client, gog_id: str, save: Path | None, redactor: Redactor) -> i
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--profile", required=True, help="profile whose IGDB credentials to use")
+    parser.add_argument("--profile", type=int, required=True, help="profile whose IGDB credentials to use")
     parser.add_argument(
         "--gog-id", default=WITCHER_GOG_ID, help=f"GOG product id to look up (default {WITCHER_GOG_ID})"
     )

@@ -25,7 +25,6 @@ os.environ.update(
         "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
         "GAMESTACK_SIGNUP": "open",
         "GAMESTACK_ADMINS": "",
-        "GAMESTACK_DISCORD_ALLOWED_IDS": "",
         "GAMESTACK_PUBLIC_ORIGIN": "",
         "DISCORD_REDIRECT_URI": "",
         "DISCORD_CLIENT_ID": "",
@@ -172,6 +171,7 @@ def steam_fake(monkeypatch):
 
 # --- accounts mode: a mocked Discord and signed-in browsers (used by test_auth.py and test_accounts.py) ---------
 
+
 class FakeDiscord:
     """Stands in for discord.com: the token endpoint and /users/@me, over httpx's MockTransport."""
 
@@ -200,9 +200,8 @@ class FakeDiscord:
 def discord(settings_env, monkeypatch):
     from app import auth
 
-
     settings_env(
-        gamestack_auth="discord",
+        gamestack_auth="accounts",
         discord_client_id="client-id",
         discord_client_secret="client-secret",
         gamestack_public_origin="http://localhost:8000",
@@ -219,7 +218,6 @@ def discord(settings_env, monkeypatch):
 def make_client(factory):
     from app import main
     from app.database import get_db
-
 
     clients = []
 
@@ -253,5 +251,3 @@ def bob(discord, make_client, alice):
     client = make_client()
     assert sign_in(client, discord, BOB).status_code == 302
     return client
-
-

@@ -77,7 +77,7 @@ def test_dlc_is_returned_nested_under_parent_card(client, session_factory):
 
 def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(session_factory, monkeypatch):
     with session_factory() as db:
-        user = Profile(name="Me", name_key="me")
+        user = Profile()
         db.add(user)
         db.flush()
         uid = user.id
@@ -141,7 +141,7 @@ def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(sessio
 
 def test_failed_sync_does_not_remove_existing_rows(session_factory, monkeypatch):
     with session_factory() as db:
-        user = Profile(name="Me", name_key="me")
+        user = Profile()
         db.add(user)
         db.flush()
         uid = user.id
@@ -163,7 +163,7 @@ def test_failed_sync_does_not_remove_existing_rows(session_factory, monkeypatch)
 
 def test_igdb_failing_the_app_id_lookup_is_counted_and_does_not_fail_the_sync(session_factory, monkeypatch):
     with session_factory() as db:
-        user = Profile(name="Me", name_key="me")
+        user = Profile()
         db.add(user)
         db.flush()
         uid = user.id

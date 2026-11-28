@@ -284,27 +284,15 @@ def test_igdb_failure_keeps_the_row_for_a_retry(client, factory, fake, monkeypat
     assert status == "completed" and summary["igdb_lookup_errors"] == 2 and summary["unmatched"] == 1
 
 
-def test_profiles_are_isolated_and_secrets_never_leak(client, factory, fake, monkeypatch):
-    a, ha = new_profile(client, "Alice")
-    b, hb = new_profile(client, "Bob")
+def test_secrets_never_leak_into_the_export(client, factory, fake, monkeypatch):
+    a, ha = new_profile(client)
     gog_connect(client, ha)
     fake.products = [product(1, "Alpha")]
     gog_fake_igdb(monkeypatch, {"Alpha": 1})
     assert gog_run_sync(client, factory, ha)[0] == "completed"
-    assert client.get("/api/v1/integrations", headers=hb).json()["gog"]["configured"] is False
-    assert client.post("/api/v1/sync/gog", headers=hb).status_code == 409
-    assert client.get("/api/v1/sync/gog/items", headers=hb).json() == {"items": []}
-    assert client.post("/api/v1/sync/gog/items/1/match", json={"igdb_id": 1}, headers=hb).status_code == 404
-    assert (
-        client.patch("/api/v1/sync/gog/items/1/classification", json={"app_type": "other"}, headers=hb).status_code
-        == 404
-    )
-    assert client.get("/api/v1/export.json", headers=hb).json()["games"] == []
     exported = client.get("/api/v1/export.json", headers=ha).text + client.get("/api/v1/export.csv", headers=ha).text
     for secret in ("access-1", "refresh-1", LOGIN_TOKEN, CODE, gog.CLIENT_SECRET, "me@example.com", "galaxy_fan"):
         assert secret not in exported
-    with factory() as db:
-        assert db.get(GOGLibraryItem, (b, "1")) is None
 
 
 def test_detail_stats_and_export_include_gog(client, factory, fake, monkeypatch):

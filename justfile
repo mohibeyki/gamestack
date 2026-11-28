@@ -24,9 +24,9 @@ migrate:
 rotate-key:
     cd backend && ../.venv/bin/python -m app.rotate_key
 
-# Give every profile that has no owner (made before accounts existed) to an account: just claim-profiles discord:<id> | steam:<id> (a bare number means Discord)
-claim-profiles account:
-    cd backend && ../.venv/bin/python -m app.claim_profiles {{account}}
+# Give an unowned profile (made before accounts existed) to an account: just claim discord:<id> | steam:<id> [--profile ID] (a bare number means Discord)
+claim *args:
+    cd backend && ../.venv/bin/python -m app.claim {{args}}
 
 # Copy the local database (data/gamestack.db) to data/backups/ while it is in use; prints the path.
 backup:
@@ -54,19 +54,19 @@ frontend:
 psn-probe *args:
     cd backend && ../.venv/bin/python -m probes.psn_probe {{args}}
 
-# Check the Steam Web API shapes against a real account: just steam-probe --profile NAME [--app APPID ...] [--save DIR] [--verbose]
+# Check the Steam Web API shapes against a real account: just steam-probe --profile ID [--app APPID ...] [--save DIR] [--verbose]
 steam-probe *args:
     cd backend && ../.venv/bin/python -m probes.steam_probe {{args}}
 
-# Check the GOG endpoints against a real account: just gog-probe --profile NAME | --code CODE [--save DIR]
+# Check the GOG endpoints against a real account: just gog-probe --profile ID | --code CODE [--save DIR]
 gog-probe *args:
     cd backend && ../.venv/bin/python -m probes.gog_probe {{args}}
 
-# Check the IGDB assumptions (GOG ids, time to beat, release date formats): just igdb-probe --profile NAME [--save DIR]
+# Check the IGDB assumptions (GOG ids, time to beat, release date formats): just igdb-probe --profile ID [--save DIR]
 igdb-probe *args:
     cd backend && ../.venv/bin/python -m probes.igdb_probe {{args}}
 
-# Import a CSV of games with an igdb_id column into a profile: just import-csv games.csv --profile NAME [--status Owned] [--dry-run]
+# Import a CSV of games with an igdb_id column into a profile (an account's library): just import-csv games.csv --profile ID [--status Owned] [--dry-run]
 import-csv *args:
     cd backend && ../.venv/bin/python -m app.import_csv {{args}}
 

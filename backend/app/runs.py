@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 TTB_BACKFILL_LIMIT = 500  # games per sync; IGDB answers 200 per request
 
+
 def claim_run(db: Session, run_id: int) -> SyncRun | None:
     """Atomically move a queued run to running; None when it is gone or no longer queued.
 
@@ -25,9 +26,7 @@ def claim_run(db: Session, run_id: int) -> SyncRun | None:
     """
     now = utcnow()
     claimed = db.execute(
-        update(SyncRun)
-        .where(SyncRun.id == run_id, SyncRun.status == "queued")
-        .values(status="running", started_at=now)
+        update(SyncRun).where(SyncRun.id == run_id, SyncRun.status == "queued").values(status="running", started_at=now)
     )
     db.commit()
     if claimed.rowcount != 1:

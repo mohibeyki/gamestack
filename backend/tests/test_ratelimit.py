@@ -3,12 +3,14 @@ from app import ratelimit
 
 def test_login_is_limited_with_retry_after(client):
     for _ in range(10):
-        assert client.get("/api/auth/login", follow_redirects=False).status_code == 404  # sign-in is off in tests
-    blocked = client.get("/api/auth/login", follow_redirects=False)
+        assert (
+            client.get("/api/auth/discord/login", follow_redirects=False).status_code == 404
+        )  # sign-in is off in tests
+    blocked = client.get("/api/auth/discord/login", follow_redirects=False)
     assert blocked.status_code == 429
     assert 1 <= int(blocked.headers["Retry-After"]) <= 60
     # the callback shares the group
-    assert client.get("/api/auth/callback", follow_redirects=False).status_code == 429
+    assert client.get("/api/auth/discord/callback", follow_redirects=False).status_code == 429
 
 
 def test_store_actions_and_igdb_have_their_own_groups(client):

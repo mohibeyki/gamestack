@@ -23,7 +23,11 @@ def profile(monkeypatch):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(database, "SessionLocal", factory)
     with factory() as db:
-        db.add(Profile(id=1, name="Alice", name_key="alice"))
+        db.add(
+            Profile(
+                id=1,
+            )
+        )
         db.commit()
         yield db, factory
 
@@ -56,7 +60,7 @@ def router(monkeypatch):
 
 def test_saved_tokens_are_used_without_refresh_and_nothing_leaks(profile, router, capsys, tmp_path):
     store(profile[0], timedelta(hours=1))
-    assert gog_probe.main(["--profile", "Alice", "--save", str(tmp_path)]) == 0
+    assert gog_probe.main(["--profile", "1", "--save", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert not any("auth.gog.com" in url for _, url, _ in router.calls)
     for secret in (ACCESS, REFRESH, USER, "someone"):
@@ -70,7 +74,7 @@ def test_expired_token_is_refreshed_in_memory_only(profile, router, capsys):
     db, _ = profile
     store(db, timedelta(seconds=-5))
     before = dict(_stored(db, 1, "gog"))
-    assert gog_probe.main(["--profile", "Alice", "--allow-refresh"]) == 0
+    assert gog_probe.main(["--profile", "1", "--allow-refresh"]) == 0
     out = capsys.readouterr().out
     assert "NEW refresh token" in out
     assert "new-acc-9999" not in out and "new-ref-8888" not in out
@@ -81,7 +85,7 @@ def test_expired_token_is_refreshed_in_memory_only(profile, router, capsys):
 def test_expired_token_is_not_refreshed_without_the_flag(profile, router, capsys):
     db, _ = profile
     store(db, timedelta(seconds=-5))
-    assert gog_probe.main(["--profile", "Alice"]) == 0
+    assert gog_probe.main(["--profile", "1"]) == 0
     out = capsys.readouterr().out
     assert "not refreshing" in out and "GOG sync" in out and "--code" in out
     assert not any("auth.gog.com" in url for _, url, _ in router.calls)
@@ -94,7 +98,7 @@ def test_a_failed_refresh_is_never_sent_twice(profile, router, capsys, status):
     router.routes = [r for r in router.routes if "auth.gog.com" not in r[1]]
     router.on("GET", "auth.gog.com/token", {"error": "invalid_grant"}, status=status)
     router.on("POST", "auth.gog.com/token", {"access_token": "x" * 12, "expires_in": 60, "refresh_token": "y" * 12})
-    assert gog_probe.main(["--profile", "Alice", "--allow-refresh"]) == 1
+    assert gog_probe.main(["--profile", "1", "--allow-refresh"]) == 1
     assert [m for m, url, _ in router.calls if "auth.gog.com" in url] == ["GET"]
 
 
@@ -127,4 +131,4 @@ def test_partial_library_fails(profile, router, capsys):
         "getFilteredProducts",
         {"products": [{"id": 1, "title": "G", "isGame": True}], "totalPages": 1, "totalProducts": 5},
     )
-    assert gog_probe.main(["--profile", "Alice"]) == 1
+    assert gog_probe.main(["--profile", "1"]) == 1

@@ -1,6 +1,6 @@
-"""One-off import of a CSV of games (with an igdb_id column) into a profile's library.
+"""One-off import of a CSV of games (with an igdb_id column) into a profile (an account's library).
 
-    cd backend && ../.venv/bin/python -m app.import_csv PATH --profile NAME [--status STATUS] [--dry-run]
+    cd backend && ../.venv/bin/python -m app.import_csv PATH --profile ID [--status STATUS] [--dry-run]
 
 Each row is added by IGDB ID the same way the app does it (metadata is fetched and cached from IGDB, so
 the profile needs IGDB credentials). Games already in the profile's library are left where they are, and
@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from .board import ensure_card, is_dlc
 from .database import SessionLocal
 from .igdb import IGDBError, add_game_by_id
-from .models import BoardCard, BoardColumn, Profile
+from .models import BoardCard, BoardColumn, Profile, User
 
 
 class CSVImportError(Exception):
@@ -52,11 +52,16 @@ def read_rows(path: Path) -> list[dict[str, str]]:
         raise CSVImportError(f"Cannot read {path}: {exc.strerror or exc}") from exc
 
 
-def find_profile(db: Session, name: str) -> Profile:
-    profile = db.scalar(select(Profile).where(Profile.name_key == " ".join(name.split()).casefold()))
+def find_profile(db: Session, profile_id: int) -> Profile:
+    profile = db.get(Profile, profile_id)
     if not profile:
-        names = ", ".join(db.scalars(select(Profile.name).order_by(Profile.name))) or "(none)"
-        raise CSVImportError(f"No profile named {name!r}. Profiles: {names}")
+        rows = db.execute(
+            select(Profile.id, User.display_name)
+            .join(User, User.id == Profile.user_id, isouter=True)
+            .order_by(Profile.id)
+        )
+        known = ", ".join(f"{pid} ({name or 'unclaimed'})" for pid, name in rows) or "(none)"
+        raise CSVImportError(f"No profile with id {profile_id}. Profiles: {known}")
     return profile
 
 
@@ -68,7 +73,7 @@ def find_status(db: Session, profile: Profile, name: str) -> BoardColumn:
         if column.name.casefold() == name.strip().casefold():
             return column
     raise CSVImportError(
-        f"Profile {profile.name!r} has no status named {name!r}. Statuses: {', '.join(c.name for c in columns)}"
+        f"Profile {profile.id} has no status named {name!r}. Statuses: {', '.join(c.name for c in columns)}"
     )
 
 
@@ -100,7 +105,7 @@ def row_columns(db: Session, profile: Profile, rows: list[dict[str, str]]) -> li
         resolved.append(column)
     if bad:
         raise CSVImportError(
-            f"Profile {profile.name!r} has no status named {', '.join(dict.fromkeys(bad))}. "
+            f"Profile {profile.id} has no status named {', '.join(dict.fromkeys(bad))}. "
             f"Statuses: {', '.join(c.name for c in columns.values())}. Pass --status to use one for every row"
         )
     return resolved
@@ -177,7 +182,7 @@ def _report(summary: Summary, column: BoardColumn | None, dry_run: bool) -> None
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Import games from a CSV with an igdb_id column into a profile.")
     parser.add_argument("path", type=Path, help="CSV file; needs an igdb_id column (title is used in messages)")
-    parser.add_argument("--profile", required=True, help="profile name")
+    parser.add_argument("--profile", type=int, required=True, help="profile id (the account's library)")
     parser.add_argument(
         "--status", help="status (board column) to add every game to; default: each row's own `status` column"
     )

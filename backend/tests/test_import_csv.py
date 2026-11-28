@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app import igdb, import_csv
-from app.board import seed_profile_board
+from app.board import create_profile
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile
 
 CSV = (
@@ -18,10 +18,7 @@ CSV = (
 @pytest.fixture
 def setup(session_factory, monkeypatch, tmp_path):
     with session_factory() as db:
-        profile = Profile(name="Me", name_key="me")
-        db.add(profile)
-        db.flush()
-        seed_profile_board(db, profile.id)
+        create_profile(db, None)
         db.add(IGDBGame(igdb_id=3, name="Gamma", slug="gamma", raw_data={}))
         db.commit()
     calls = []
@@ -38,7 +35,7 @@ def setup(session_factory, monkeypatch, tmp_path):
 
 def run(factory, path, **kwargs):
     with factory() as db:
-        profile = import_csv.find_profile(db, "me")
+        profile = import_csv.find_profile(db, 1)
         column = import_csv.find_status(db, profile, kwargs.pop("status", "backlog-ish"))
         return import_csv.import_rows(db, profile, column, import_csv.read_rows(path), **kwargs)
 
@@ -80,8 +77,8 @@ def test_existing_card_is_not_moved_and_dry_run_writes_nothing(setup):
 def test_unknown_profile_and_status_list_options(setup, capsys):
     factory, path, _ = setup
     with factory() as db:
-        with pytest.raises(import_csv.CSVImportError, match="Profiles: Me"):
-            import_csv.find_profile(db, "nobody")
+        with pytest.raises(import_csv.CSVImportError, match=r"Profiles: 1 \(unclaimed\)"):
+            import_csv.find_profile(db, 99)
         with pytest.raises(import_csv.CSVImportError, match="Statuses: Wishlist, Owned"):
             import_csv.find_status(db, db.get(Profile, 1), "Nope")
 
@@ -98,7 +95,7 @@ def test_per_row_status_column_when_no_status_given(setup, tmp_path):
     path = tmp_path / "export.csv"
     path.write_text("igdb_id,title,status\n1,Alpha,owned\n2,Beta,Playlist\n,No Id,Nowhere\n")
     with factory() as db:
-        profile = import_csv.find_profile(db, "me")
+        profile = import_csv.find_profile(db, 1)
         summary = import_csv.import_rows(db, profile, None, import_csv.read_rows(path))
     assert len(summary.added) == 2 and summary.skipped == ["No Id: no IGDB id"]
     with factory() as db:
@@ -111,7 +108,7 @@ def test_unknown_or_missing_status_is_an_error_before_anything_is_added(setup, t
     bad = tmp_path / "bad.csv"
     bad.write_text("igdb_id,title,status\n1,Alpha,Owned\n2,Beta,Nope\n3,Gamma,\n")
     with factory() as db:
-        profile = import_csv.find_profile(db, "me")
+        profile = import_csv.find_profile(db, 1)
         with pytest.raises(import_csv.CSVImportError, match="'Nope', \\(empty\\)"):
             import_csv.import_rows(db, profile, None, import_csv.read_rows(bad))
         assert db.scalar(select(func.count()).select_from(BoardCard)) == 0
@@ -132,7 +129,7 @@ def test_formula_guarded_status_names_still_match(setup, tmp_path):
     path = tmp_path / "export.csv"
     path.write_text("igdb_id,title,status\n1,Alpha,'=Odd\n2,Beta,'Quoted\n")
     with factory() as db:
-        profile = import_csv.find_profile(db, "me")
+        profile = import_csv.find_profile(db, 1)
         summary = import_csv.import_rows(db, profile, None, import_csv.read_rows(path))
         assert summary.failed == [] and len(summary.added) == 2
         placed = {c.igdb_id: c.column.name for c in db.scalars(select(BoardCard))}
@@ -153,7 +150,7 @@ def test_a_failed_row_does_not_hide_a_later_duplicate(setup, tmp_path, monkeypat
     path = tmp_path / "dup.csv"
     path.write_text("igdb_id,title,status\n1,Alpha,Owned\n1,Alpha again,Owned\n")
     with factory() as db:
-        profile = import_csv.find_profile(db, "me")
+        profile = import_csv.find_profile(db, 1)
         summary = import_csv.import_rows(db, profile, None, import_csv.read_rows(path))
     assert attempts == [1, 1] and len(summary.failed) == 1 and len(summary.added) == 1 and summary.existing == []
 
@@ -167,6 +164,6 @@ def test_unmigrated_database_says_to_run_migrations(tmp_path, monkeypatch, capsy
     path = tmp_path / "games.csv"
     path.write_text("igdb_id,title,status\n1,Alpha,Owned\n")
     monkeypatch.setattr(import_csv, "find_profile", broken)
-    assert import_csv.main([str(path), "--profile", "me"]) == 2
+    assert import_csv.main([str(path), "--profile", "1"]) == 2
     err = capsys.readouterr().err
     assert "Run migrations first" in err and "Traceback" not in err

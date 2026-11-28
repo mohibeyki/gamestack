@@ -28,7 +28,15 @@ from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
 from .admin import router as admin_router
-from .auth import ConfigError, host_patterns, origin_guard, require_login, validate_auth_config
+from .auth import (
+    ConfigError,
+    current_profile,
+    host_patterns,
+    origin_guard,
+    require_login,
+    require_user,
+    validate_auth_config,
+)
 from .auth import router as auth_router
 from .board import ensure_card, is_dlc, link_item
 from .config import get_settings
@@ -52,12 +60,11 @@ from .models import (
     IGDBGame,
     Profile,
     SyncRun,
+    User,
     aware,
     iso_utc,
     utcnow,
 )
-from .profiles import PROFILE_HEADER, current_profile
-from .profiles import router as profiles_router
 from .schemas import (
     AddIGDBGame,
     CardMove,
@@ -124,14 +131,13 @@ app = FastAPI(
 )
 app.include_router(auth_router)
 app.include_router(admin_router)
-app.include_router(profiles_router)
 origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Content-Type", PROFILE_HEADER],
+    allow_headers=["Content-Type"],
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -1187,18 +1193,32 @@ def _download(content: str, media_type: str, filename: str) -> Response:
 
 
 @app.get("/api/v1/export.json")
-def export_json(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
-    """The profile's library as a versioned JSON document. Library data only; never credentials."""
+def export_json(
+    profile: Profile = Depends(current_profile),
+    user: User | None = Depends(require_user),
+    db: Session = Depends(get_db),
+):
+    """The library as a versioned JSON document. Library data only; never credentials."""
     document = build_export(db, profile)
     return _download(
-        json.dumps(document, indent=2, ensure_ascii=False) + "\n", "application/json", filename_for(profile, "json")
+        json.dumps(document, indent=2, ensure_ascii=False) + "\n",
+        "application/json",
+        filename_for(user and user.display_name, "json"),
     )
 
 
 @app.get("/api/v1/export.csv")
-def export_library_csv(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+def export_library_csv(
+    profile: Profile = Depends(current_profile),
+    user: User | None = Depends(require_user),
+    db: Session = Depends(get_db),
+):
     """One row per game; `just import-csv` reads it back (igdb_id and status columns)."""
-    return _download(export_csv(build_export(db, profile)), "text/csv; charset=utf-8", filename_for(profile, "csv"))
+    return _download(
+        export_csv(build_export(db, profile)),
+        "text/csv; charset=utf-8",
+        filename_for(user and user.display_name, "csv"),
+    )
 
 
 # ---------------------------------------------------------------------------------------------------

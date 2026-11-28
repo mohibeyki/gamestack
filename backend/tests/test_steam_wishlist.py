@@ -235,34 +235,24 @@ def test_profiles_wishlists_are_separate(session_factory, monkeypatch):
 # --- the per-profile setting --------------------------------------------------------------------------------
 
 
-def new_profile(client, name):
-    created = client.post("/api/v1/profiles", json={"name": name}).json()
-    return {"X-Gamestack-Profile": str(created["id"])}
-
-
-def test_import_wishlist_setting_defaults_on_and_is_per_profile(client):
-    alice, bob = new_profile(client, "Alice"), new_profile(client, "Bob")
-    assert client.get("/api/v1/integrations", headers=alice).json()["steam"]["import_wishlist"] is True
-    response = client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False}, headers=alice)
+def test_import_wishlist_setting_defaults_on_and_can_be_switched_off(client):
+    assert client.get("/api/v1/integrations").json()["steam"]["import_wishlist"] is True
+    response = client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False})
     assert response.status_code == 200 and response.json() == {"import_wishlist": False}
-    assert client.get("/api/v1/integrations", headers=alice).json()["steam"]["import_wishlist"] is False
-    assert client.get("/api/v1/integrations", headers=bob).json()["steam"]["import_wishlist"] is True
+    assert client.get("/api/v1/integrations").json()["steam"]["import_wishlist"] is False
     # An empty body changes nothing.
-    assert client.put("/api/v1/integrations/steam/settings", json={}, headers=bob).json() == {"import_wishlist": True}
+    assert client.put("/api/v1/integrations/steam/settings", json={}).json() == {"import_wishlist": False}
 
 
 def test_saving_steam_credentials_keeps_the_wishlist_setting(client):
-    alice = new_profile(client, "Alice")
-    client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False}, headers=alice)
-    saved = client.put(
-        "/api/v1/integrations/steam", json={"api_key": "k", "steam_id": "76561198000000000"}, headers=alice
-    )
+    client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False})
+    saved = client.put("/api/v1/integrations/steam", json={"api_key": "k", "steam_id": "76561198000000000"})
     assert saved.status_code == 200
-    status = client.get("/api/v1/integrations", headers=alice).json()["steam"]
+    status = client.get("/api/v1/integrations").json()["steam"]
     assert status["import_wishlist"] is False and status["configured"] is True
     # ...and the settings call keeps the credentials.
-    client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": True}, headers=alice)
-    status = client.get("/api/v1/integrations", headers=alice).json()["steam"]
+    client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": True})
+    status = client.get("/api/v1/integrations").json()["steam"]
     assert status["import_wishlist"] is True and status["configured"] is True
 
 

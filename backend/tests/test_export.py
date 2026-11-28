@@ -3,11 +3,13 @@
 import csv
 import io
 import json
-from datetime import date
+import re
+from datetime import date, datetime, timezone
 
 from sqlalchemy import select
 
 from app import igdb, import_csv
+from app.export import build_export, filename_for
 from app.models import (
     BoardCard,
     BoardColumn,
@@ -19,14 +21,14 @@ from app.models import (
     SteamLibraryItem,
 )
 from app.security import encrypt_secret
-from tests.helpers import HEADER, add_card, make_profile
+from tests.helpers import add_card, make_profile
 
 SECRETS = ["STEAMID7656119800000000", "sekret-api-key", "npsso-token-value", "acct-12345", "psn-refresh-token"]
 
 
 def seed(db):
-    me, (backlog, done) = make_profile(db, "Zoë / Me!", ("Backlog", "Done"))
-    other, (o_backlog, _) = make_profile(db, "Other")
+    me, (backlog, done) = make_profile(db, ("Backlog", "Done"))
+    other, (o_backlog, _) = make_profile(db)
     add_card(db, me, backlog, 1, "Alpha", user_rating=4, notes="=cmd|' /C calc'!A0")
     add_card(db, me, done, 2, "Beta", finish_date=date(2021, 5, 1))
     add_card(db, me, backlog, 3, "Gamma")
@@ -78,13 +80,13 @@ def seed(db):
 def test_json_export_content_and_download_headers(client, session_factory):
     with session_factory() as db:
         me_id, _ = seed(db)
-    response = client.get("/api/v1/export.json", headers={HEADER: str(me_id)})
+    response = client.get("/api/v1/export.json")
     assert response.status_code == 200
     disposition = response.headers["content-disposition"]
-    assert disposition.startswith('attachment; filename="gamestack-zo-me-') and disposition.endswith('.json"')
+    assert re.fullmatch(r'attachment; filename="gamestack-\d{4}-\d{2}-\d{2}\.json"', disposition)  # no sign-in: no name
     doc = response.json()
     assert doc["format"] == "gamestack-export" and doc["version"] == 1 and doc["exported_at"]
-    assert doc["profile"] == {"name": "Zoë / Me!"}
+    assert "profile" not in doc
     assert [s["name"] for s in doc["statuses"]] == ["Backlog", "Done"]
     assert [g["title"] for g in doc["games"]] == ["Alpha", "Gamma", "Beta"]  # status order, then position
     alpha = doc["games"][0]
@@ -117,16 +119,24 @@ def test_json_export_content_and_download_headers(client, session_factory):
     assert doc["games"][2]["finish_date"] == "2021-05-01"
 
 
-def test_export_is_scoped_to_the_profile(client, session_factory):
+def test_export_is_scoped_to_the_library(client, session_factory):
     with session_factory() as db:
         me_id, other_id = seed(db)
     for path in ("export.json", "export.csv"):
-        body = client.get(f"/api/v1/{path}", headers={HEADER: str(me_id)}).text
+        body = client.get(f"/api/v1/{path}").text
         assert "Secret Other Game" not in body and "private" not in body
-    other = client.get("/api/v1/export.json", headers={HEADER: str(other_id)}).json()
+    with session_factory() as db:
+        other = build_export(db, db.get(Profile, other_id))
     assert [g["title"] for g in other["games"]] == ["Secret Other Game"]
     assert other["games"][0]["steam"][0]["app_id"] == "1" and other["games"][0]["playstation"] == []
     assert "Alpha" not in json.dumps(other)
+
+
+def test_the_filename_uses_the_account_name_reduced_to_ascii():
+    day = datetime(2026, 11, 28, tzinfo=timezone.utc)
+    assert filename_for("Zoë / Me!", "json", day) == "gamestack-zo-me-2026-11-28.json"
+    assert filename_for(None, "csv", day) == "gamestack-2026-11-28.csv"
+    assert filename_for("日本語", "csv", day) == "gamestack-2026-11-28.csv"
 
 
 def test_exports_never_contain_secrets(client, session_factory):
@@ -134,7 +144,7 @@ def test_exports_never_contain_secrets(client, session_factory):
         me_id, _ = seed(db)
         stored = [c.encrypted_payload for c in db.scalars(select(IntegrationCredential))]
     for path in ("export.json", "export.csv"):
-        body = client.get(f"/api/v1/{path}", headers={HEADER: str(me_id)}).text
+        body = client.get(f"/api/v1/{path}").text
         for secret in SECRETS + stored:
             assert secret not in body
         for word in ("encrypted", "npsso", "api_key", "token", "password", "account"):
@@ -144,7 +154,7 @@ def test_exports_never_contain_secrets(client, session_factory):
 def test_csv_export_rows_and_formula_neutralising(client, session_factory):
     with session_factory() as db:
         me_id, _ = seed(db)
-    response = client.get("/api/v1/export.csv", headers={HEADER: str(me_id)})
+    response = client.get("/api/v1/export.csv")
     assert response.headers["content-type"].startswith("text/csv")
     assert response.headers["content-disposition"].endswith('.csv"')
     rows = list(csv.DictReader(io.StringIO(response.text)))
@@ -166,11 +176,11 @@ def test_csv_round_trips_into_import_csv_with_formula_like_statuses_guarded(
         mine = db.scalars(select(BoardColumn).where(BoardColumn.profile_id == me_id).order_by(BoardColumn.position))
         for column, name in zip(mine, ("=Backlog", "-Done")):  # statuses a spreadsheet would run as formulas
             column.name = name
-        empty, _ = make_profile(db, "Empty", ("=Backlog", "-Done"))
+        empty, _ = make_profile(db, ("=Backlog", "-Done"))
         db.commit()
         empty_id = empty.id
     path = tmp_path / "export.csv"
-    text = client.get("/api/v1/export.csv", headers={HEADER: str(me_id)}).text
+    text = client.get("/api/v1/export.csv").text
     assert {r["status"] for r in csv.DictReader(io.StringIO(text))} == {"'=Backlog", "'-Done"}
     path.write_text(text, encoding="utf-8")
     monkeypatch.setattr(

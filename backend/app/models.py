@@ -104,16 +104,13 @@ class AuthSession(Base):
 
 
 class Profile(Base):
-    """A named workspace (board, Steam library, credentials), owned by one user (NULL until claimed)."""
+    """An account's library (board, store items, credentials). One per user; user_id is NULL until it is claimed
+    (see app.claim). The table keeps its name, and every library table keeps its profile_id."""
 
     __tablename__ = "profiles"
-    __table_args__ = (UniqueConstraint("user_id", "name_key", name="uq_profile_user_name_key"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
-    name: Mapped[str] = mapped_column(String(40))
-    # Case-folded name, unique per user so "Sam" and "sam" cannot both exist (NULL owners are checked in code).
-    name_key: Mapped[str] = mapped_column(String(40))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Yearly targets set on the Goals page; NULL means no goal.
     goal_finished_per_year: Mapped[int | None] = mapped_column(Integer)

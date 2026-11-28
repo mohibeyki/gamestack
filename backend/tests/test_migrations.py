@@ -54,7 +54,7 @@ def test_downgrading_to_the_profiles_migration_and_upgrading_again_restores_the_
     alembic(db_file, "upgrade", "head")
     engine = create_engine(f"sqlite:///{db_file}")
     with Session(engine) as db:
-        me = Profile(name="Me", name_key="me")
+        me = Profile()
         db.add(me)
         db.flush()
         column = BoardColumn(profile_id=me.id, name="Owned", position=1024)
@@ -105,10 +105,10 @@ def _legacy_db(tmp_path, with_data):
     return db_file
 
 
-def test_upgrade_gives_existing_data_to_one_profile_named_me(tmp_path):
+def test_upgrade_gives_existing_data_to_one_profile(tmp_path):
     db_file = _legacy_db(tmp_path, with_data=True)
     with sqlite3.connect(db_file) as con:
-        (me,) = con.execute("SELECT id FROM profiles WHERE name = 'Me'").fetchone()
+        (me,) = con.execute("SELECT id FROM profiles").fetchone()
         assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (1,)
         assert con.execute("SELECT profile_id, notes, user_rating FROM board_cards").fetchall() == [(me, "keep me", 4)]
         assert con.execute("SELECT profile_id FROM board_columns WHERE id=9").fetchone() == (me,)
@@ -187,115 +187,101 @@ def test_a_database_behind_head_is_copied_to_bak_before_upgrading_and_a_current_
     assert backup_before_upgrade(cfg, create_engine("sqlite://")) is None
 
 
-def test_migration_0020_keeps_profiles_unowned_and_every_reference_intact(tmp_path):
+def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    from app.migrate import BACKEND
+
+    cfg = Config()
+    cfg.set_main_option("script_location", str(BACKEND / "alembic"))
+    script = ScriptDirectory.from_config(cfg)
+    accounts = script.get_revision("0022_admins_from_env")  # a database already at the old head needs no re-run
+    assert accounts.down_revision == "0019_card_target"
+    ids = [rev.revision for rev in script.walk_revisions()]
+    assert not [i for i in ids if i.startswith(("0020", "0021"))]
+    assert script.get_current_head() == "0023_one_profile_per_account"
+
+
+def test_accounts_migration_from_0019_keeps_profiles_and_their_data(tmp_path):
     db_file = tmp_path / "accounts.db"
     alembic(db_file, "upgrade", "0019_card_target")
     with sqlite3.connect(db_file) as con:
         con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Me', 'me', '2026-01-01')")
+        con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Sam', 'sam', '2026-01-01')")
         con.execute(
             "INSERT INTO board_columns (profile_id, name, position, created_at) VALUES (1, 'Owned', 1, '2026-01-01')"
         )
+    alembic(db_file, "upgrade", "0022_admins_from_env")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT name, user_id FROM profiles ORDER BY id").fetchall() == [("Me", None), ("Sam", None)]
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('a', '2026-01-01')")
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('b', '2026-01-01')")
+        # Here a name still belongs to one user at a time, as before 0023.
+        con.execute("INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'X', 'x', '2026-01-01')")
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute("INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'x', 'x', '2026-01-01')")
+        con.rollback()
+        con.execute("DELETE FROM profiles WHERE user_id = 1")
+        con.commit()
     alembic(db_file, "upgrade", "head")
     with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT name, user_id FROM profiles").fetchall() == [("Me", None)]
+        assert con.execute("SELECT id, user_id FROM profiles ORDER BY id").fetchall() == [(1, None), (2, None)]
         assert con.execute("SELECT profile_id FROM board_columns").fetchall() == [(1,)]
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert {row[2] for row in con.execute("PRAGMA foreign_key_list(board_columns)")} == {"profiles"}
-        # The same name may now belong to two users, but not twice to one.
-        con.execute("INSERT INTO users (display_name, created_at) VALUES ('a', '2026-01-01')")
-        con.execute("INSERT INTO users (display_name, created_at) VALUES ('b', '2026-01-01')")
-        for uid in (1, 2):
-            con.execute(
-                f"INSERT INTO profiles (user_id, name, name_key, created_at) VALUES ({uid}, 'Me', 'me', '2026-01-01')"
-            )
-        with pytest.raises(sqlite3.IntegrityError):
-            con.execute(
-                "INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'ME', 'me', '2026-01-01')"
-            )
-
-
-def _db_at_0020(tmp_path):
-    db_file = tmp_path / "linked.db"
-    alembic(db_file, "upgrade", "0020_accounts")
-    with sqlite3.connect(db_file) as con:
-        con.execute(
-            "INSERT INTO users (discord_id, username, avatar, created_at, last_login_at) "
-            "VALUES ('111', 'alice', 'abc', '2026-01-01', '2026-02-01'), ('222', 'bob', NULL, '2026-01-02', NULL)"
-        )
-        con.execute("INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (2, 'Bob', 'bob', '2026-01-02')")
-        con.execute(
-            "INSERT INTO sessions (user_id, token_hash, created_at, expires_at, last_seen_at) "
-            "VALUES (2, 'h', '2026-01-02', '2099-01-01', '2026-01-02')"
-        )
-    return db_file
-
-
-def test_migration_0021_moves_discord_ids_to_linked_accounts_and_keeps_everything_else(tmp_path):
-    db_file = _db_at_0020(tmp_path)
-    alembic(db_file, "upgrade", "head")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute(
-            "SELECT id, display_name, avatar_url, created_at, last_login_at FROM users ORDER BY id"
-        ).fetchall() == [
-            (1, "alice", "https://cdn.discordapp.com/avatars/111/abc.png?size=64", "2026-01-01", "2026-02-01"),
-            (2, "bob", None, "2026-01-02", None),
-        ]
-        assert con.execute(
-            "SELECT user_id, discord_id, username, avatar, linked_at FROM discord_accounts ORDER BY user_id"
-        ).fetchall() == [(1, "111", "alice", "abc", "2026-01-01"), (2, "222", "bob", None, "2026-01-02")]
-        assert con.execute("SELECT COUNT(*) FROM steam_accounts").fetchone() == (0,)
-        assert con.execute("SELECT name, user_id FROM profiles").fetchall() == [("Bob", 2)]
-        assert con.execute("SELECT user_id, token_hash FROM sessions").fetchall() == [(2, "h")]
-        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert "discord_id" not in {row[1] for row in con.execute("PRAGMA table_info(users)")}
-        # At most one account per provider per user, and an identity belongs to one user.
-        with pytest.raises(sqlite3.IntegrityError):
-            con.execute("INSERT INTO discord_accounts VALUES (3, 1, '333', 'x', NULL, '2026-01-01')")
-        with pytest.raises(sqlite3.IntegrityError):
-            con.execute("INSERT INTO discord_accounts VALUES (3, 3, '111', 'x', NULL, '2026-01-01')")
-        con.execute("INSERT INTO steam_accounts VALUES (1, 1, '76561198000000001', 'p', NULL, '2026-01-01')")
-        with pytest.raises(sqlite3.IntegrityError):
-            con.execute("INSERT INTO steam_accounts VALUES (2, 2, '76561198000000001', 'p', NULL, '2026-01-01')")
-        con.commit()
-        con.execute("PRAGMA foreign_keys=ON")
-        con.execute("DELETE FROM users WHERE id = 1")  # the linked accounts go with the user
-        assert con.execute("SELECT COUNT(*) FROM steam_accounts").fetchone() == (0,)
+        assert {row[1] for row in con.execute("PRAGMA table_info(profiles)")} == {
+            "id",
+            "user_id",
+            "created_at",
+            "goal_finished_per_year",
+            "goal_platinums_per_year",
+        }
     assert schema(create_engine(f"sqlite:///{db_file}")) == model_schema()
 
 
-def test_migration_0022_drops_is_admin_and_downgrade_restores_it_empty(tmp_path):
-    db_file = _db_at_0020(tmp_path)
-    alembic(db_file, "upgrade", "0021_linked_accounts")
+def test_a_database_at_the_old_head_keeps_its_users_and_loses_only_the_names(tmp_path):
+    db_file = tmp_path / "old-head.db"
+    alembic(db_file, "upgrade", "0022_admins_from_env")
     with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT is_admin FROM users ORDER BY id").fetchall() == [(1,), (0,)]
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('alice', '2026-01-01')")
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('bob', '2026-01-01')")
+        con.execute("INSERT INTO discord_accounts VALUES (1, 1, '111', 'alice', NULL, '2026-01-01')")
+        con.execute(
+            "INSERT INTO sessions (user_id, token_hash, created_at, expires_at, last_seen_at) "
+            "VALUES (1, 'h', '2026-01-02', '2099-01-01', '2026-01-02')"
+        )
+        con.execute("INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'Alice', 'alice', '2026')")
+        con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Old', 'old', '2026')")  # unowned
+        con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Older', 'older', '2026')")
+        con.execute("INSERT INTO board_columns (profile_id, name, position, created_at) VALUES (1, 'A', 1, '2026')")
     alembic(db_file, "upgrade", "head")
     with sqlite3.connect(db_file) as con:
-        assert "is_admin" not in {row[1] for row in con.execute("PRAGMA table_info(users)")}
-    alembic(db_file, "downgrade", "0021_linked_accounts")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT is_admin FROM users ORDER BY id").fetchall() == [(0,), (0,)]
-
-
-def test_migration_0021_downgrades_when_nothing_would_be_lost_and_otherwise_refuses(tmp_path):
-    db_file = _db_at_0020(tmp_path)
-    alembic(db_file, "upgrade", "head")
-    alembic(db_file, "downgrade", "0020_accounts")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT id, discord_id, username, avatar FROM users ORDER BY id").fetchall() == [
-            (1, "111", "alice", "abc"),
-            (2, "222", "bob", None),
-        ]
+        assert con.execute("SELECT id, user_id FROM profiles ORDER BY id").fetchall() == [(1, 1), (2, None), (3, None)]
+        assert con.execute("SELECT display_name FROM users ORDER BY id").fetchall() == [("alice",), ("bob",)]
+        assert con.execute("SELECT user_id, token_hash FROM sessions").fetchall() == [(1, "h")]
+        assert con.execute("SELECT profile_id FROM board_columns").fetchall() == [(1,)]
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
-    alembic(db_file, "upgrade", "head")
-    with sqlite3.connect(db_file) as con:  # a Steam-only account cannot be expressed before 0021
-        con.execute("INSERT INTO users (display_name, created_at) VALUES ('steamer', '2026-03-01')")
-        con.execute("INSERT INTO steam_accounts VALUES (1, 3, '76561198000000001', 'p', NULL, '2026-03-01')")
-    with pytest.raises(RuntimeError, match="Cannot downgrade past 0021"):
-        alembic(db_file, "downgrade", "0020_accounts")
+        with pytest.raises(sqlite3.IntegrityError):  # one profile per user from now on
+            con.execute("INSERT INTO profiles (user_id, created_at) VALUES (1, '2026')")
+
+
+def test_one_profile_per_account_refuses_to_upgrade_when_a_user_has_several(tmp_path):
+    db_file = tmp_path / "many.db"
+    alembic(db_file, "upgrade", "0022_admins_from_env")
     with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT COUNT(*) FROM users").fetchone() == (3,)  # refused before changing anything
-        con.execute("DELETE FROM steam_accounts")  # a linked Steam account alone is lossy too
-        con.execute("INSERT INTO steam_accounts VALUES (2, 1, '76561198000000002', 'p', NULL, '2026-03-01')")
-        con.execute("DELETE FROM users WHERE id = 3")
-    with pytest.raises(RuntimeError, match="1 linked Steam"):
-        alembic(db_file, "downgrade", "0020_accounts")
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('alice', '2026-01-01')")
+        for name in ("One", "Two", "Three"):
+            con.execute(
+                "INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, ?, ?, '2026')",
+                (name, name.lower()),
+            )
+    with pytest.raises(RuntimeError, match=r"user 1 owns profiles 1, 2, 3"):
+        alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT version_num FROM alembic_version").fetchone() == ("0022_admins_from_env",)
+        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (3,)  # nothing was deleted or changed
+        con.execute("UPDATE profiles SET user_id = NULL WHERE id > 1")
+    alembic(db_file, "upgrade", "head")  # after the owner reassigns two of them it goes through
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT id, user_id FROM profiles ORDER BY id").fetchall() == [(1, 1), (2, None), (3, None)]

@@ -13,7 +13,7 @@ def fake(fake_gog):
 
 def make_run(factory, platform="gog", status="queued", **fields):
     with factory() as db:
-        profile = db.query(Profile).first() or Profile(name="Me", name_key="me")
+        profile = db.query(Profile).first() or Profile()
         db.add(profile)
         db.flush()
         run = SyncRun(profile_id=profile.id, platform=platform, status=status, summary={}, **fields)

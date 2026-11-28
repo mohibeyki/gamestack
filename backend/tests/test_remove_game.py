@@ -37,23 +37,6 @@ def test_delete_card_returns_204_reindexes_and_remembers(client, session_factory
     assert client.get("/api/v1/games/101").json()["card"] is None
 
 
-def test_other_profiles_cards_are_untouchable(client, session_factory):
-    seed_board(session_factory, client)
-    mine = [card_id(session_factory, 101), card_id(session_factory, 102)]
-    with session_factory() as db:
-        other = Profile(name="Other", name_key="other")
-        db.add(other)
-        db.commit()
-        other_id = other.id
-    headers = {"X-Gamestack-Profile": str(other_id)}
-    assert client.delete("/api/v1/cards/9999").status_code == 404
-    assert client.delete(f"/api/v1/cards/{mine[0]}", headers=headers).status_code == 404
-    assert client.post("/api/v1/cards/delete", json={"card_ids": mine}, headers=headers).status_code == 404
-    assert card_id(session_factory, 101) == mine[0]
-    with session_factory() as db:
-        assert db.scalars(select(DismissedGame)).all() == []
-
-
 def test_bulk_delete_is_all_or_nothing(client, session_factory):
     wishlist, owned, _ = seed_board(session_factory, client)
     a, b, c = (card_id(session_factory, i) for i in (101, 102, 103))

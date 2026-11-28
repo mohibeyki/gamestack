@@ -18,7 +18,7 @@ from app.models import (
     utcnow,
 )
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync, trophy
-from tests.helpers import ach, new_profile, put, seed_library, t
+from tests.helpers import ach, new_profile, other_profile, put, seed_library, t
 
 pytestmark = pytest.mark.usefixtures("no_background")
 
@@ -109,8 +109,8 @@ def test_steam_sync_stores_definitions_rarity_hidden_and_unlock_times(client, fa
 
 
 def test_schema_is_cached_across_profiles_and_playtime_changes(client, factory, steam_fake, monkeypatch):
-    one, _ = new_profile(client, "One")
-    two, _ = new_profile(client, "Two")
+    one, _ = new_profile(client)
+    two = other_profile(factory)
     define(steam_fake)
     steam_sync(factory, one, owned(minutes=60), monkeypatch, igdb={"10": 500})
     steam_sync(factory, two, owned(minutes=90), monkeypatch, igdb={"10": 500})
@@ -355,8 +355,8 @@ def test_a_game_without_achievements_is_empty_and_an_unknown_game_is_404(client,
 
 
 def test_recent_unlocks_are_newest_first_limited_and_profile_scoped(client, factory):
-    me, h = new_profile(client, "Me")
-    other, oh = new_profile(client, "Other")
+    me, h = new_profile(client)
+    other = other_profile(factory)
     seed_library(factory, me)
     seed_library(factory, other, 501, steam_app="77")
     put(
@@ -384,12 +384,13 @@ def test_recent_unlocks_are_newest_first_limited_and_profile_scoped(client, fact
     assert [u["name"] for u in client.get("/api/v1/achievements/recent?limit=1", headers=h).json()["unlocks"]] == [
         "Late"
     ]
-    assert [u["name"] for u in client.get("/api/v1/achievements/recent", headers=oh).json()["unlocks"]] == ["Not yours"]
     assert client.get("/api/v1/achievements/recent?limit=0", headers=h).status_code == 422
 
 
 def test_stats_include_totals_months_and_rarest_unlocks(client, factory):
     pid, h = new_profile(client)
+    empty = client.get("/api/v1/stats").json()["achievements"]
+    assert empty["unlocked"] == 0 and empty["rarest"] == [] and len(empty["by_month"]) == 12
     seed_library(factory, pid)
     now = utcnow()
     put(
@@ -409,13 +410,10 @@ def test_stats_include_totals_months_and_rarest_unlocks(client, factory):
     assert sum(m["count"] for m in stats["by_month"]) == 3  # the old unlock is outside the 12 months
     assert [r["name"] for r in stats["rarest"]] == ["Old", "Now too", "Now"]
     assert client.get("/api/v1/stats", headers=h).json()["achievements"]["rarest"][0]["game_key"] == "10"
-    empty = client.get("/api/v1/stats", headers=new_profile(client, "Empty")[1]).json()["achievements"]
-    assert empty["unlocked"] == 0 and empty["rarest"] == [] and len(empty["by_month"]) == 12
 
 
 def test_export_includes_achievements(client, factory):
     pid, h = new_profile(client)
-    other, oh = new_profile(client, "Other")
     seed_library(factory, pid)
     with factory() as db:
         column = BoardColumn(profile_id=pid, name="Owned", position=1)
@@ -429,7 +427,6 @@ def test_export_includes_achievements(client, factory):
     [entry] = doc["games"][0]["steam"]
     assert [a["name"] for a in entry["achievements"]] == ["Mine"] and entry["achievements"][0]["earned"] is True
     assert set(entry["achievements"][0]) >= {"id", "name", "description", "icon_url", "earned_at", "rarity", "hidden"}
-    assert client.get("/api/v1/export.json", headers=oh).json()["games"] == []
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -504,8 +501,8 @@ def test_a_concurrent_insert_of_the_same_schema_does_not_fail_the_sync(client, f
 def test_a_stale_schema_is_refreshed_when_its_game_is_checked_again_and_updates_other_profiles_later(
     client, factory, steam_fake, monkeypatch
 ):
-    one, _ = new_profile(client, "One")
-    two, _ = new_profile(client, "Two")
+    one, _ = new_profile(client)
+    two = other_profile(factory)
     define(steam_fake)
     steam_sync(factory, one, owned(minutes=60), monkeypatch)
     steam_sync(factory, two, owned(minutes=60), monkeypatch)

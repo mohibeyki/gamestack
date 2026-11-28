@@ -369,7 +369,7 @@ def wish(appid, priority=0, added=1700000000):
 
 
 def wishlist_profile(db, name="Me", columns=("Wishlist", "Owned")):
-    user = Profile(name=name, name_key=name.casefold())
+    user = Profile()
     db.add(user)
     db.flush()
     cols = {}

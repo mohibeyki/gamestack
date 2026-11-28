@@ -306,9 +306,8 @@ def test_unexpected_errors_do_not_leak_details(client, factory, fake, monkeypatc
     assert status == "failed" and error == "Sync failed unexpectedly; check server logs."
 
 
-def test_classify_match_and_profile_isolation(client, factory, fake, monkeypatch):
+def test_classify_and_match(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    _, other = new_profile(client, "Bob")
     with factory() as db:
         db.add(PSNLibraryItem(profile_id=pid, title_id="concept:42", source_title="Mystery", raw_data={}))
         db.commit()
@@ -318,13 +317,6 @@ def test_classify_match_and_profile_isolation(client, factory, fake, monkeypatch
     def encoded(path):
         return f"/api/v1/sync/psn/items/{path}"
 
-    # The frontend percent-encodes the colon.
-    for suffix, call in (
-        ("classification", lambda u, hh: client.patch(u, json={"app_type": "other"}, headers=hh)),
-        ("match", lambda u, hh: client.post(u, json={"igdb_id": 4242}, headers=hh)),
-    ):
-        assert call(encoded(f"concept%3A42/{suffix}"), other).status_code == 404
-        assert call(encoded(f"concept:42/{suffix}"), other).status_code == 404
     assert client.patch(encoded("concept:nope/classification"), json={"app_type": "game"}, headers=h).status_code == 404
     assert client.patch(encoded("concept:42/classification"), json={"app_type": "bogus"}, headers=h).status_code == 422
 
@@ -333,7 +325,6 @@ def test_classify_match_and_profile_isolation(client, factory, fake, monkeypatch
     assert client.get("/api/v1/sync/psn/unmatched", headers=h).json()["items"] == []
     client.patch(encoded("concept:42/classification"), json={"app_type": "game"}, headers=h)
     assert len(client.get("/api/v1/sync/psn/unmatched", headers=h).json()["items"]) == 1
-    assert client.get("/api/v1/sync/psn/items", headers=other).json()["items"] == []
 
     matched = client.post(encoded("concept%3A42/match"), json={"igdb_id": 4242}, headers=h)
     assert matched.status_code == 200 and matched.json()["matched"] is True

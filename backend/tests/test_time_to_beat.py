@@ -46,8 +46,7 @@ def fake(monkeypatch):
 def profile_with_games(factory, specs, igdb_creds=True):
     """specs: (igdb_id, status name, ttb dict or None). Returns (profile id, request headers)."""
     with factory() as db:
-        count = len(db.scalars(select(Profile)).all())
-        profile = Profile(name=f"Me{count}", name_key=f"me{count}")
+        profile = Profile()
         db.add(profile)
         db.flush()
         columns: dict[str, BoardColumn] = {}
@@ -69,7 +68,7 @@ def profile_with_games(factory, specs, igdb_creds=True):
         if igdb_creds:
             save_credentials(db, profile.id, "igdb", {"client_id": "id", "client_secret": "secret"})
         db.commit()
-        return profile.id, {"X-Gamestack-Profile": str(profile.id)}
+        return profile.id, {}
 
 
 def game(factory, igdb_id):

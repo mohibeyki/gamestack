@@ -1,6 +1,6 @@
 """Check the GOG Galaxy endpoints the app relies on, against a real account. Nothing is stored.
 
-    just gog-probe --profile NAME [--save DIR]     (uses the profile's saved sign-in)
+    just gog-probe --profile ID [--save DIR]     (uses the profile's saved sign-in)
     just gog-probe --code CODE_OR_URL                          (tests the code exchange with a fresh login code)
 
 The saved tokens are only read. A still-valid access token is used as it is. When it has expired the probe does
@@ -280,7 +280,7 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--profile", help="use the sign-in saved for this profile (read only)")
+    parser.add_argument("--profile", type=int, help="use the sign-in saved for this profile (read only)")
     parser.add_argument("--code", help="a fresh GOG login code or redirect URL, to test the code exchange")
     parser.add_argument(
         "--allow-refresh",
@@ -291,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--save", type=Path, help="write responses with account ids removed to this folder")
     args = parser.parse_args(argv)
     if bool(args.profile) == bool(args.code):
-        print("Error: give exactly one of --profile NAME or --code CODE", file=sys.stderr)
+        print("Error: give exactly one of --profile ID or --code CODE", file=sys.stderr)
         return 2
     creds: dict[str, Any] = {}
     code = None

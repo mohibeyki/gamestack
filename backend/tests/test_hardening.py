@@ -23,10 +23,7 @@ def client(factory):
 
     main.app.dependency_overrides[get_db] = override
     with TestClient(main.app, base_url="http://localhost") as c:
-        pid = c.post("/api/v1/profiles", json={"name": "Alice"}).json()["id"]
-        H["X-Gamestack-Profile"] = str(pid)
         yield c
-    H.clear()
     main.app.dependency_overrides.clear()
 
 
@@ -119,7 +116,7 @@ def test_caching_an_answer_leaves_the_callers_session_alone_and_prunes_old_ones(
     with factory() as db:
         db.add(IGDBQueryCache(cache_key="old", query_text="q", raw_data=[], fetched_at=utcnow() - ttl - timedelta(1)))
         db.commit()
-        pending = Profile(name="Pending", name_key="pending")
+        pending = Profile()
         db.add(pending)
         assert igdb._request(db, 1, "fields id; limit 2;") == [{"id": 2}]
         assert pending in db.new  # neither committed nor rolled back by the cache write

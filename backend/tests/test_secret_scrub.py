@@ -20,7 +20,7 @@ def _run_steam_sync(factory, monkeypatch, failure):
 
     monkeypatch.setattr(steam.httpx, "get", failing_get)
     with factory() as db:
-        profile = Profile(name="Me", name_key="me")
+        profile = Profile()
         db.add(profile)
         db.flush()
         run = SyncRun(profile_id=profile.id, platform="steam", status="queued", summary={})

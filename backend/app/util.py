@@ -56,9 +56,7 @@ def split_list(value: str | None) -> list[str]:
 
 
 def image_host_allowed(host: str) -> bool:
-    return any(
-        host.endswith(allowed[1:]) if allowed.startswith("*.") else host == allowed for allowed in IMAGE_HOSTS
-    )
+    return any(host.endswith(allowed[1:]) if allowed.startswith("*.") else host == allowed for allowed in IMAGE_HOSTS)
 
 
 def https_url(url: Any) -> str | None:

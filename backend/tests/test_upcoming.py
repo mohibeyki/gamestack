@@ -37,7 +37,7 @@ def add_card(db, uid, column, igdb_id, position=1024):
 
 
 def profile(db, client, name="Me"):
-    user = Profile(name=name, name_key=name.casefold())
+    user = Profile()
     db.add(user)
     db.flush()
     wishlist = BoardColumn(profile_id=user.id, name="Wishlist", position=1024)
@@ -55,7 +55,6 @@ def test_empty_library_has_an_empty_response(client, session_factory):
     with session_factory() as db:
         user, *_ = profile(db, client)
         db.commit()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
     body = client.get("/api/v1/upcoming").json()
     assert body == {"today": "2026-11-24", "from": "2026-10-25", "count": 0, "groups": []}
 
@@ -75,7 +74,6 @@ def test_window_is_thirty_days_back_and_everything_ahead_across_statuses(client,
             add_card(db, user.id, column, igdb_id)
         add_game(db, 7, "Not in library", date(2027, 1, 1))
         db.commit()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
     body = client.get("/api/v1/upcoming").json()
     titles = [g["title"] for group in body["groups"] for g in group["games"]]
     assert titles == ["Edge of window", "Today", "Next year"]
@@ -103,7 +101,6 @@ def test_card_and_cover_and_platform_fields(client, session_factory):
         )
         card = add_card(db, user.id, wishlist, 1)
         db.commit()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
         card_id, column_id = card.id, wishlist.id
     game = client.get("/api/v1/upcoming").json()["groups"][0]["games"][0]
     assert game == {
@@ -135,7 +132,6 @@ def test_year_quarter_and_month_precision(client, session_factory):
             add_game(db, igdb_id, name, date(*when), entries=[entry(when, fmt)])
             add_card(db, user.id, wishlist, igdb_id, igdb_id * 1024)
         db.commit()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
     groups = client.get("/api/v1/upcoming").json()["groups"]
     assert [(g["key"], g["label"]) for g in groups] == [
         ("2027-04", "April 2027"),
@@ -168,7 +164,6 @@ def test_the_earliest_entry_sets_the_precision_and_tbd_is_ignored(client, sessio
         for igdb_id in (1, 2, 3, 4):
             add_card(db, user.id, wishlist, igdb_id, igdb_id * 1024)
         db.commit()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
     games = {g["title"]: g for group in client.get("/api/v1/upcoming").json()["groups"] for g in group["games"]}
     assert set(games) == {"Staggered", "Legacy category", "Format object"}
     assert games["Staggered"]["release_date"] == "2027-03-01" and games["Staggered"]["date_precision"] == "day"
@@ -176,22 +171,17 @@ def test_the_earliest_entry_sets_the_precision_and_tbd_is_ignored(client, sessio
     assert games["Format object"]["date_label"] == "Q3 2027"
 
 
-def test_each_profile_only_sees_its_own_library(client, session_factory):
+def test_only_the_clients_own_library_is_listed(client, session_factory):
     with session_factory() as db:
-        alice, wishlist_a, _ = profile(db, client, "Alice")
-        bob, wishlist_b, _ = profile(db, client, "Bob")
+        alice, wishlist_a, _ = profile(db, client)
+        bob, wishlist_b, _ = profile(db, client)  # a second library; the client uses the first
         add_game(db, 1, "Alice's game", date(2027, 1, 1))
         add_game(db, 2, "Bob's game", date(2027, 1, 2))
         add_card(db, alice.id, wishlist_a, 1)
         add_card(db, bob.id, wishlist_b, 2)
         db.commit()
-        alice_id, bob_id = alice.id, bob.id
-
-    def titles(pid):
-        body = client.get("/api/v1/upcoming", headers={"X-Gamestack-Profile": str(pid)}).json()
-        return [g["title"] for group in body["groups"] for g in group["games"]]
-
-    assert titles(alice_id) == ["Alice's game"] and titles(bob_id) == ["Bob's game"]
+    body = client.get("/api/v1/upcoming").json()
+    assert [g["title"] for group in body["groups"] for g in group["games"]] == ["Alice's game"]
 
 
 def test_today_param_sets_the_window_and_released_within_a_day_of_utc(client, session_factory):
@@ -200,7 +190,6 @@ def test_today_param_sets_the_window_and_released_within_a_day_of_utc(client, se
         add_game(db, 1, "Tomorrow UTC", date(2026, 11, 25))
         add_card(db, user.id, wishlist, 1)
         db.commit()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
     plain = client.get("/api/v1/upcoming").json()
     assert plain["today"] == "2026-11-24" and plain["groups"][0]["games"][0]["released"] is False
     ahead = client.get("/api/v1/upcoming", params={"today": "2026-11-25"}).json()  # e.g. Auckland
@@ -214,7 +203,6 @@ def test_today_param_is_validated_and_clamped_to_a_day_of_utc(client, session_fa
     with session_factory() as db:
         user, _, _ = profile(db, client)
         db.commit()
-        client.headers["X-Gamestack-Profile"] = str(user.id)
     assert client.get("/api/v1/upcoming", params={"today": "2030-01-01"}).json()["today"] == "2026-11-25"
     assert client.get("/api/v1/upcoming", params={"today": "2020-01-01"}).json()["today"] == "2026-11-23"
     assert client.get("/api/v1/upcoming", params={"today": "tomorrow"}).status_code == 422

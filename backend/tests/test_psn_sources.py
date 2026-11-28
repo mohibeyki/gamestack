@@ -157,7 +157,6 @@ def test_platform_search_uses_alternative_names_and_edition_suffixes(client, fac
 
 def test_ambiguous_titles_stay_unmatched_and_suggestions_rank_exact_first(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
-    _, other = new_profile(client, "Bob")
     psn_connect(client, h)
     psn_fake_igdb(monkeypatch, {"Doom": 1, "Doom ": 2})  # two games normalise to the same name
     fake.titles = [title("CUSA1", "Doom", "ps4_game", "PT1H", concept=1)]
@@ -172,7 +171,6 @@ def test_ambiguous_titles_stay_unmatched_and_suggestions_rank_exact_first(client
         ],
     )
     url = "/api/v1/sync/psn/items/concept%3A1/candidates"
-    assert client.get(url, headers=other).status_code == 404
     candidates = client.get(url, headers=h).json()["candidates"]
     assert [c["igdb_id"] for c in candidates] == [1, 5]
     assert candidates[0]["release_date"] == "2016-05-13"

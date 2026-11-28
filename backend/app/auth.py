@@ -1,12 +1,13 @@
 """Accounts: sign-in with Discord (OAuth2 authorization code with state and PKCE) or Steam (OpenID 2.0), sessions
 and the checks around them.
 
-* `GAMESTACK_AUTH=accounts` (default; `discord` is the old name): every /api route except the health probes and
-  /api/auth/* needs a valid session cookie. A user is an account with one Discord and/or one Steam identity linked.
+* `GAMESTACK_AUTH=accounts` (default): every /api route except the health probes and /api/auth/* needs a valid
+  session cookie. A user is an account with one Discord and/or one Steam identity linked, and one library (a Profile
+  row, created with the account).
   With GAMESTACK_SIGNUP=open (default) any identity that is not linked yet creates an account; with `invite` only a
   valid unused invite does. An identity that is already linked to an account can always sign in. Accounts are never
   merged. Admins are the accounts with a linked identity listed in GAMESTACK_ADMINS (checked on every request).
-* `GAMESTACK_AUTH=none`: no sign-in, every profile is open (local development on loopback only).
+* `GAMESTACK_AUTH=none`: no sign-in; the lowest-id profile is the library (local development on loopback only).
 
 The session cookie holds a random token; the database keeps only its SHA-256, so a copy of the database cannot be
 replayed. Nothing here logs tokens, codes or the client secret, and the providers' error text is never shown to users.
@@ -30,13 +31,35 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import invites, ratelimit, steam_login
+from .board import create_profile
 from .config import Settings, get_settings
 from .database import get_db
-from .models import AuthSession, DiscordAccount, SteamAccount, User, aware, iso_utc, utcnow
+from .integrations import connect_linked_steam
+from .models import (
+    Achievement,
+    AuthSession,
+    BoardCard,
+    BoardColumn,
+    DiscordAccount,
+    DismissedGame,
+    IntegrationCredential,
+    PlaytimeSnapshot,
+    Profile,
+    SteamAccount,
+    SteamWishlistItem,
+    SyncRun,
+    User,
+    aware,
+    iso_utc,
+    utcnow,
+)
+from .stores import STORES
 
 logger = logging.getLogger("gamestack.auth")
 
@@ -46,7 +69,7 @@ INVITE_COOKIE = "gamestack_invite"
 SESSION_DAYS = 30
 SESSION_TOUCH = timedelta(hours=1)  # last_seen_at (and the sliding expiry) are written at most this often
 OAUTH_TTL = 600  # seconds a started sign-in may take
-AUTH_HEADER = "X-Gamestack-Auth"  # on 401 answers that mean "sign in", so the UI can tell them from "pick a profile"
+AUTH_HEADER = "X-Gamestack-Auth"  # on 401 answers that mean "sign in", so the UI can tell them from other 401s
 OPEN_PATHS = {"/api/v1/health", "/api/v1/ready"}
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
 # Everything provider-specific that is table-shaped lives here: provider name -> (linked-account model, its external
@@ -58,6 +81,7 @@ ACCOUNT_PROVIDERS = {
 }
 PROVIDERS = tuple(ACCOUNT_PROVIDERS)
 _AVATAR = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -94,7 +118,7 @@ def format_account_ref(provider: str, external_id: str) -> str:
 
 
 def parse_account_ref(text: str, bare_is_discord: bool = False) -> tuple[str, str]:
-    """"<provider>:<id>" (see ACCOUNT_PROVIDERS) as (provider, id); bare_is_discord reads a bare number as Discord."""
+    """ "<provider>:<id>" (see ACCOUNT_PROVIDERS) as (provider, id); bare_is_discord reads a bare number as Discord."""
     text = text.strip()
     if bare_is_discord and text.isdigit():
         text = format_account_ref("discord", text)
@@ -132,7 +156,7 @@ def redirect_uri(settings: Settings) -> str:
     if settings.discord_redirect_uri:
         return settings.discord_redirect_uri
     if settings.gamestack_public_origin:
-        return settings.gamestack_public_origin.rstrip("/") + "/api/auth/callback"
+        return settings.gamestack_public_origin.rstrip("/") + "/api/auth/discord/callback"
     return ""
 
 
@@ -172,11 +196,6 @@ def _is_loopback(host: str) -> bool:
 
 def validate_auth_config(settings: Settings) -> None:
     """Refuse to start with a configuration that would leave the API open or sign-in unusable."""
-    if settings.gamestack_discord_allowed_ids.strip():
-        logger.warning(
-            "GAMESTACK_DISCORD_ALLOWED_IDS is ignored; sign-up is now controlled by GAMESTACK_SIGNUP "
-            "(open or invite) and admins by GAMESTACK_ADMINS"
-        )
     if settings.gamestack_auth == "none":
         exposed = [host for host in allowed_hosts(settings) if not _is_loopback(host)]
         if exposed:
@@ -221,6 +240,12 @@ def _set_session_cookie(response: Response, token: str) -> None:
         httponly=True,
         samesite="lax",
         secure=get_settings().gamestack_cookie_secure,
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=get_settings().gamestack_cookie_secure
     )
 
 
@@ -300,6 +325,53 @@ def require_login(request: Request, response: Response, db: Session = Depends(ge
         return
     if authenticate(request, response, db) is None and get_settings().gamestack_auth != "none":
         raise _sign_in_required()
+
+
+# ---------------------------------------------------------------------------------------------------
+# the library of a request, and deleting accounts
+
+
+def current_profile(db: Session = Depends(get_db), user: User | None = Depends(require_user)) -> Profile:
+    """The signed-in user's profile, created on first use. With sign-in off (`none`) it is the lowest-id profile,
+    created if there is none."""
+    stmt = select(Profile).order_by(Profile.id).limit(1)
+    if user is not None:
+        stmt = stmt.where(Profile.user_id == user.id)
+    profile = db.scalar(stmt)
+    if profile is None:
+        try:
+            profile = create_profile(db, user.id if user else None)
+            db.commit()
+        except IntegrityError:  # a parallel request made it first
+            db.rollback()
+            profile = db.scalar(stmt)
+    return profile
+
+
+def delete_account(db: Session, user: User) -> None:
+    """Remove a user with their sessions, linked sign-ins and profile, and everything the profile owns (no commit).
+    Cards go before columns (columns are RESTRICTed)."""
+    for profile in db.scalars(select(Profile).where(Profile.user_id == user.id)).all():
+        delete_profile(db, profile)
+    for model in (AuthSession, *(spec[0] for spec in ACCOUNT_PROVIDERS.values())):
+        db.execute(delete(model).where(model.user_id == user.id))
+    db.delete(user)
+
+
+def delete_profile(db: Session, profile: Profile) -> None:
+    for model in (
+        Achievement,
+        PlaytimeSnapshot,
+        BoardCard,
+        DismissedGame,
+        BoardColumn,
+        SteamWishlistItem,
+        *(store.model for store in STORES),
+        SyncRun,
+        IntegrationCredential,
+    ):
+        db.execute(delete(model).where(model.profile_id == profile.id))
+    db.delete(profile)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -449,8 +521,7 @@ def discord_avatar_url(discord_id: str, avatar: str | None) -> str | None:
 
 
 @router.get("/discord/login", dependencies=[Depends(ratelimit.AUTH)])
-@router.get("/login", dependencies=[Depends(ratelimit.AUTH)], include_in_schema=False)  # the original address
-def discord_login(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+def login_discord(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
     _need_accounts("discord")
     settings = get_settings()
 
@@ -510,8 +581,7 @@ def _discord_user(settings: Settings, code: str, verifier: str) -> dict | None:
 
 
 @router.get("/discord/callback", dependencies=[Depends(ratelimit.AUTH)])
-@router.get("/callback", dependencies=[Depends(ratelimit.AUTH)], include_in_schema=False)  # the registered redirect
-def discord_callback(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
+def callback_discord(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
     _need_accounts("discord")
     pending = _check_state(request, state, "discord")
     if pending is None:
@@ -531,14 +601,14 @@ def discord_callback(request: Request, code: str = "", state: str = "", error: s
 
 
 @router.get("/steam/login", dependencies=[Depends(ratelimit.AUTH)])
-def steam_login_start(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+def login_steam(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
     _need_accounts("steam")
     settings = get_settings()
     return _begin("steam", request, db, link, invite, lambda state, _: steam_login.login_url(settings, state))
 
 
 @router.get("/steam/callback", dependencies=[Depends(ratelimit.AUTH)])
-def steam_callback(request: Request, state: str = "", db: Session = Depends(get_db)):
+def callback_steam(request: Request, state: str = "", db: Session = Depends(get_db)):
     _need_accounts("steam")
     pending = _check_state(request, state, "steam")
     if pending is None:
@@ -592,9 +662,6 @@ def add_account(db: Session, user_id: int, ident: Identity) -> None:
 def _complete(request: Request, db: Session, ident: Identity, pending: Pending) -> RedirectResponse:
     """The provider vouched for this identity. Link it to the signed-in user, or sign in (creating the account if
     sign-up is open or an invite says so)."""
-    from .integrations import connect_linked_steam
-    from .profiles import ensure_default_profile  # both import this module
-
     settings = get_settings()
     account = find_account(db, ident.provider, ident.id)
     if pending.link_user_id is not None:
@@ -639,12 +706,12 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         db.add(user)
         db.flush()
         add_account(db, user.id, ident)
+        create_profile(db, user.id)
         if invite is not None and not invites.consume(db, invite, user.id):
             db.rollback()
             return _failure("invite_invalid")
     user.last_login_at = now
     db.flush()
-    ensure_default_profile(db, user)
     db.commit()
     if ident.provider == "steam":
         connect_linked_steam(db, user.id, ident.id)
@@ -689,23 +756,63 @@ def linked_providers(db: Session, user: User) -> dict:
     return result
 
 
+class DisplayName(BaseModel):
+    display_name: str = Field(min_length=1, max_length=100)
+
+
+class ConfirmDelete(BaseModel):
+    confirm: str
+
+
+def _me_out(db: Session, user: User) -> dict:
+    return {
+        "auth": "accounts",
+        "signup": get_settings().gamestack_signup,
+        "user": {
+            "id": user.id,
+            "display_name": user.display_name,
+            "avatar_url": user.avatar_url,
+            "is_admin": is_admin(db, user),
+            "providers": linked_providers(db, user),
+        },
+    }
+
+
 @router.get("/me")
 def me(user: User | None = Depends(optional_user), db: Session = Depends(get_db)):
     if get_settings().gamestack_auth == "none":
         return {"auth": "none", "user": None}
     if user is None:
         raise _sign_in_required()
-    return {
-        "auth": "accounts",
-        "user": {
-            "id": user.id,
-            "display_name": user.display_name,
-            "avatar_url": user.avatar_url,
-            "is_admin": is_admin(db, user),
-        },
-        "providers": linked_providers(db, user),
-        "signup": get_settings().gamestack_signup,
-    }
+    return _me_out(db, user)
+
+
+@router.patch("/me")
+def rename_me(payload: DisplayName, user: User | None = Depends(optional_user), db: Session = Depends(get_db)):
+    _need_accounts()
+    if user is None:
+        raise _sign_in_required()
+    name = " ".join(_CONTROL.sub("", " ".join(payload.display_name.split())).split())
+    if not name:
+        raise HTTPException(400, "Enter a name")
+    user.display_name = name
+    db.commit()
+    return _me_out(db, user)
+
+
+@router.delete("/me", status_code=204)
+def delete_me(payload: ConfirmDelete, user: User | None = Depends(optional_user), db: Session = Depends(get_db)):
+    """Delete the signed-in account with its library and everything in it. The body must repeat the display name."""
+    _need_accounts()
+    if user is None:
+        raise _sign_in_required()
+    if payload.confirm != user.display_name:
+        raise HTTPException(400, "Type your account name to confirm")
+    delete_account(db, user)
+    db.commit()
+    response = Response(status_code=204)
+    _clear_session_cookie(response)
+    return response
 
 
 @router.delete("/{provider}", status_code=204)
@@ -734,7 +841,5 @@ def logout(request: Request, db: Session = Depends(get_db)):
         db.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(token)))
         db.commit()
     response = Response(status_code=204)
-    response.delete_cookie(
-        SESSION_COOKIE, path="/", httponly=True, samesite="lax", secure=get_settings().gamestack_cookie_secure
-    )
+    _clear_session_cookie(response)
     return response

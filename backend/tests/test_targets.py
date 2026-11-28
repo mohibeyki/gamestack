@@ -89,14 +89,11 @@ def test_complete_target_is_met_by_platinum_or_mastered_and_shows_the_best_list(
     assert [(r["igdb_id"], r["met"], r["progress"]) for r in rows] == [(1, False, 33), (3, False, None), (2, True, 100)]
 
 
-def test_games_without_a_target_and_other_profiles_are_left_out(client, factory):
-    pid, headers = new_profile(client, "Alice")
-    other, bob = new_profile(client, "Bob")
+def test_games_without_a_target_are_left_out(client, factory):
+    pid, headers = new_profile(client)
     on_board(factory, pid, 1, target="beat")
     on_board(factory, pid, 2)
     assert [r["igdb_id"] for r in client.get("/api/v1/completion", headers=headers).json()["targets"]] == [1]
-    body = client.get("/api/v1/completion", headers=bob).json()
-    assert body["targets"] == [] and body["gone_cold"] == []
 
 
 def _played(factory, pid, igdb_id, minutes, days_ago, *, last_played=None):

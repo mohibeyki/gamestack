@@ -33,12 +33,12 @@ def test_hsts_only_over_https_or_when_enabled(factory, settings_env):
 def test_login_link_still_redirects_to_discord(client, settings_env):
     # The sign-in is a plain navigation (a link and a 302), which form-action does not restrict.
     settings_env(
-        gamestack_auth="discord",
+        gamestack_auth="accounts",
         discord_client_id="id",
         discord_client_secret="secret",
         gamestack_public_origin="http://localhost",
     )
-    answer = client.get("/api/auth/login", follow_redirects=False)
+    answer = client.get("/api/auth/discord/login", follow_redirects=False)
     assert answer.status_code == 302 and answer.headers["location"].startswith("https://discord.com/")
 
 

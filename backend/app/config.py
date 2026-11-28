@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # Snapshots kept in <data>/backups by `python -m app.backup`; older ones are deleted after a new one is written.
     backup_keep: int = Field(14, ge=1)
 
-    # Instance-wide provider credentials. Profiles may override them with their own in the Sync tab.
+    # Instance-wide provider credentials. Accounts may override them with their own in the Sync tab.
     igdb_client_id: str = ""
     igdb_client_secret: str = ""
     steam_api_key: str = ""
@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     gog_auth_url: str = "https://auth.gog.com"
     gog_embed_url: str = "https://embed.gog.com"
     igdb_cache_ttl_hours: int = Field(168, ge=0)
-    # Requests for a profile start a background sync of each connected store last synced longer ago than
+    # Requests for a library start a background sync of each connected store last synced longer ago than
     # this. 0 turns automatic syncing off.
     auto_sync_hours: int = Field(24, ge=0)
     cors_origins: str = "http://localhost:5173"
@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     enable_docs: bool = False
     log_level: str = "INFO"
 
-    # Accounts. "accounts" (default; "discord" is the old name for it) needs a sign-in for every /api route; "none"
+    # Accounts. "accounts" (default) needs a sign-in for every /api route; "none"
     # turns that off and is only accepted when every allowed host is loopback (see auth.validate_auth_config).
     gamestack_auth: Literal["accounts", "none"] = "accounts"
     # Who may create an account: "open" (anyone who signs in with Discord or Steam) or "invite" (only with an invite).
@@ -56,13 +56,9 @@ class Settings(BaseSettings):
     gamestack_signup: Literal["open", "invite"] = "open"
     # Comma-separated "discord:<id>" / "steam:<17-digit id>": accounts with a linked identity listed here are admins.
     gamestack_admins: str = ""
-    # Profiles one account may have.
-    gamestack_max_profiles: int = Field(5, ge=1)
-    # Removed: only read to warn that it is ignored.
-    gamestack_discord_allowed_ids: str = ""
     discord_client_id: str = ""
     discord_client_secret: str = ""
-    # Defaults to <GAMESTACK_PUBLIC_ORIGIN>/api/auth/callback; must match the redirect registered with Discord.
+    # Defaults to <GAMESTACK_PUBLIC_ORIGIN>/api/auth/discord/callback; must match the redirect registered with Discord.
     discord_redirect_uri: str = ""
     # The origin users type into the browser (https://games.example.com). Required with sign-in: it is the Steam realm
     # and return URL and the base of Discord's redirect and of invite links. Also trusted for the CSRF Origin check.
@@ -80,11 +76,6 @@ class Settings(BaseSettings):
     discord_api_url: str = "https://discord.com/api"
     # Steam sign-in is OpenID 2.0: no registration or secret. Overridable for tests like the Discord URLs.
     steam_openid_url: str = "https://steamcommunity.com/openid/login"
-
-    @field_validator("gamestack_auth", mode="before")
-    @classmethod
-    def _auth_alias(cls, value: object) -> object:
-        return "accounts" if isinstance(value, str) and value.strip().lower() == "discord" else value
 
     @field_validator("database_url")
     @classmethod

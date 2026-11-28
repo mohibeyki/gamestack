@@ -5,11 +5,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app import main
+from app.board import create_profile
 from app.config import get_settings
 from app.database import get_db
 from app.integrations import save_credentials
 from app.models import SyncRun, utcnow
-from tests.helpers import HEADER
 
 
 @pytest.fixture
@@ -47,10 +47,13 @@ def connect(factory, profile_id, *, steam=True, igdb=True, gog=False):
             save_credentials(db, profile_id, "gog", {"refresh_token": "r", "access_token": "a"})
 
 
-def new_profile(client, factory, name="Alice", **kw):
-    pid = client.post("/api/v1/profiles", json={"name": name}).json()["id"]
+def new_profile(client, factory, **kw):
+    """Another library row; the client (no sign-in) uses the first one made."""
+    with factory() as db:
+        pid = create_profile(db, None).id
+        db.commit()
     connect(factory, pid, **kw)
-    return pid, {HEADER: str(pid)}
+    return pid, {}
 
 
 def add_run(factory, pid, *, hours_ago, status="completed", platform="steam"):
@@ -98,9 +101,9 @@ def test_a_sync_older_than_a_day_is_refreshed(client, factory, started, status):
 
 
 def test_nothing_starts_without_a_connected_store_or_igdb(client, factory, started):
-    _, h = new_profile(client, factory, "NoSteam", steam=False)
+    _, h = new_profile(client, factory, steam=False)
     client.get("/api/v1/board", headers=h)
-    _, h2 = new_profile(client, factory, "NoIGDB", igdb=False)
+    _, h2 = new_profile(client, factory, igdb=False)
     client.get("/api/v1/board", headers=h2)
     assert started == []
 
@@ -134,16 +137,6 @@ def test_zero_hours_turns_it_off(client, factory, started, monkeypatch):
     _, h = new_profile(client, factory)
     client.get("/api/v1/board", headers=h)
     assert started == []
-
-
-def test_profiles_are_checked_separately(client, factory, started):
-    a, ha = new_profile(client, factory, "A")
-    b, hb = new_profile(client, factory, "B")
-    add_run(factory, b, hours_ago=1)
-    client.get("/api/v1/board", headers=ha)
-    client.get("/api/v1/board", headers=hb)
-    assert [r.platform for r in runs(factory, a)] == ["steam"]
-    assert len(runs(factory, b)) == 1
 
 
 def test_manual_sync_is_not_blocked_by_the_automatic_check(client, factory, started):
@@ -180,7 +173,7 @@ def test_board_reports_the_stores_it_queued_and_the_ones_still_running(client, f
 
 def test_board_does_not_report_another_profiles_or_finished_runs(client, factory, started):
     pid, h = new_profile(client, factory)
-    other, _ = new_profile(client, factory, "Bob")
+    other, _ = new_profile(client, factory)
     add_run(factory, pid, hours_ago=0)  # a recent Steam sync, so no automatic one starts
     add_run(factory, other, hours_ago=0, status="running", platform="psn")
     add_run(factory, pid, hours_ago=0, status="completed", platform="gog")

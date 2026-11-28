@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from app import review
 from app.models import BoardCard, BoardColumn, PSNLibraryItem, SteamLibraryItem
-from tests.helpers import NOW, add_game, new_profile, record, steam_item, trophies, utc
+from tests.helpers import NOW, add_game, new_profile, other_profile, record, steam_item, trophies, utc
 
 
 def add_card(factory, pid, igdb_id, finished=None, created=None, rating=None):
@@ -155,8 +155,8 @@ def test_playtime_is_complete_when_history_predates_the_year(client, factory):
 
 
 def test_review_is_isolated_between_profiles(client, factory):
-    a, ha = new_profile(client, "Alice")
-    b, hb = new_profile(client, "Bob")
+    a, ha = new_profile(client)
+    b = other_profile(factory)
     add_game(factory, 1, "Alpha", ["RPG"])
     add_card(factory, a, 1, date(2026, 3, 5), created=utc(2026, 1, 1))
     add_card(factory, b, 1, None)
@@ -169,10 +169,7 @@ def test_review_is_isolated_between_profiles(client, factory):
     mine = get(client, ha)
     assert mine["finished"]["count"] == 1 and mine["added"]["count"] == 1 and mine["perfect"]["count"] == 1
     assert mine["playtime"]["available"]
-    theirs = get(client, hb)
-    assert theirs["finished"]["count"] == 0 and theirs["achievements"]["unlocked"] == 0
-    assert theirs["playtime"]["available"] is False and theirs["genres"] == []
-    assert theirs["added"]["count"] == 1  # only Bob's own card
+    assert mine["added"]["count"] == 1  # not the card of the other library
 
 
 def test_years_come_from_actual_data_in_each_source(client, factory):

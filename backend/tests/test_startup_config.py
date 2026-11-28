@@ -59,7 +59,7 @@ def test_rotate_key_reencrypts_with_the_first_key(settings_env, factory, monkeyp
     old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
     settings_env(app_encryption_key=old)
     with factory() as db:
-        db.add(Profile(name="Me", name_key="me"))
+        db.add(Profile())
         db.flush()
         db.add(IntegrationCredential(profile_id=1, platform="steam", encrypted_payload=security.encrypt_secret("{}")))
         db.commit()

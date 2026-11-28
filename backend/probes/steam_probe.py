@@ -1,6 +1,6 @@
 """Check the Steam Web API shapes the app relies on, against a real account. Nothing is stored.
 
-    just steam-probe --profile NAME [--app APPID ...] [--save DIR] [--verbose]
+    just steam-probe --profile ID [--app APPID ...] [--save DIR] [--verbose]
     just steam-probe --steamid ID --key KEY        (the key defaults to $STEAM_API_KEY)
 
 Each line is PASS, WARN (works but differs from what the code expects, or could not be tested) or FAIL, with
@@ -285,7 +285,7 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--profile", help="read the SteamID and key saved for this profile")
+    parser.add_argument("--profile", type=int, help="read the SteamID and key saved for this profile")
     parser.add_argument("--steamid", help="SteamID64")
     parser.add_argument(
         "--key", help="Steam Web API key (default $STEAM_API_KEY); visible in shell history, prefer the variable"
@@ -304,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
         steam_id, key = args.steamid or saved.get("steam_id") or steam_id, args.key or saved.get("api_key") or key
     if not steam_id or not key:
         print(
-            "Error: need a SteamID and a key (--profile NAME, or --steamid with --key or $STEAM_API_KEY)",
+            "Error: need a SteamID and a key (--profile ID, or --steamid with --key or $STEAM_API_KEY)",
             file=sys.stderr,
         )
         return 2

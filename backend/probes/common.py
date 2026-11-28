@@ -169,7 +169,7 @@ def check_hosts(report: Checklist, urls: list[str], where: str, what: str) -> No
         report.passed(f"{what}: image hosts allowed by the CSP", where, ", ".join(hosts))
 
 
-def profile_credentials(name: str, platform: str) -> dict[str, Any]:
+def profile_credentials(profile_id: int, platform: str) -> dict[str, Any]:
     """A profile's saved credentials, read only (nothing is written back). Raises ValueError with a readable reason."""
     from sqlalchemy.exc import OperationalError
 
@@ -179,7 +179,7 @@ def profile_credentials(name: str, platform: str) -> dict[str, Any]:
 
     try:
         with SessionLocal() as db:
-            profile = find_profile(db, name)
+            profile = find_profile(db, profile_id)
             return dict(credentials_for(db, profile.id, platform))
     except CSVImportError as exc:
         raise ValueError(str(exc)) from exc

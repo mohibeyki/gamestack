@@ -8,20 +8,25 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .models import BoardCard, BoardColumn, DismissedGame, GameRelationship, IGDBGame
+from .models import BoardCard, BoardColumn, DismissedGame, GameRelationship, IGDBGame, Profile
 
 DEFAULT_COLUMNS = ["Wishlist", "Owned", "Playlist", "Finished", "Completed", "Gave up", "Not gonna bother"]
 # IGDB categories 1, 2 and 4 describe DLC / expansion content.
 DLC_CATEGORIES = {1, 2, 4}
 
 
-def seed_profile_board(db: Session, profile_id: int) -> None:
+def create_profile(db: Session, user_id: int | None) -> Profile:
+    """A new library with the default board columns (flushed, not committed)."""
+    profile = Profile(user_id=user_id)
+    db.add(profile)
+    db.flush()
     db.add_all(
         [
-            BoardColumn(profile_id=profile_id, name=name, position=(i + 1) * 1024)
+            BoardColumn(profile_id=profile.id, name=name, position=(i + 1) * 1024)
             for i, name in enumerate(DEFAULT_COLUMNS)
         ]
     )
+    return profile
 
 
 def is_dlc(game: IGDBGame) -> bool:

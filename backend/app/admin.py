@@ -4,15 +4,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import invites
-from .auth import ACCOUNT_PROVIDERS, is_admin, linked_providers, require_admin
+from .auth import delete_account, is_admin, linked_providers, require_admin
 from .config import get_settings
 from .database import get_db
-from .models import AuthSession, Invite, Profile, User, iso_utc, utcnow
-from .profiles import delete_profile_data
+from .models import Invite, User, iso_utc, utcnow
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -84,7 +83,7 @@ def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
 
 @router.delete("/users/{user_id}", status_code=204)
 def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """Delete an account with its sessions, linked sign-in methods and profiles (and everything in them). The only
+    """Delete an account with its sessions, linked sign-in methods and library. The only
     way to cut someone off, since an existing account always signs in. Admins cannot delete
     themselves, so there is always one."""
     user = db.get(User, user_id)
@@ -92,9 +91,5 @@ def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session 
         raise HTTPException(404, "User not found")
     if user.id == admin.id:
         raise HTTPException(409, "You cannot delete your own account")
-    for profile in db.scalars(select(Profile).where(Profile.user_id == user.id)).all():
-        delete_profile_data(db, profile)
-    for model in (AuthSession, *(spec[0] for spec in ACCOUNT_PROVIDERS.values())):
-        db.execute(delete(model).where(model.user_id == user.id))
-    db.delete(user)
+    delete_account(db, user)
     db.commit()
