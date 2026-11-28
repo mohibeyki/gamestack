@@ -1,11 +1,16 @@
 # Deploying Gamestack
 
-Gamestack signs people in with **Discord**. Every API call needs a session, only Discord accounts you list can get one, and each account sees only its own profiles. It is still meant for a handful of people (one process, SQLite); serve it over HTTPS if it is reachable beyond your own machine.
+Gamestack has its own **accounts**. People sign in with **Discord** and/or **Steam** (an account can link both and sign in either way). Every API call needs a session, and each account sees only its own profiles. New people get in through an allowlist you set or an invite link an admin creates. It is still meant for a handful of people (one process, SQLite); serve it over HTTPS if it is reachable beyond your own machine.
 
 ## Sign-in and profiles
 
-* **Discord application.** Create one at <https://discord.com/developers/applications>. Under OAuth2, add the redirect `<GAMESTACK_PUBLIC_ORIGIN>/api/auth/callback` (for example `https://games.example.com/api/auth/callback`; for Compose on one machine `http://localhost:8080/api/auth/callback`). Copy the client id and secret into `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`. Only the `identify` scope is requested; Gamestack stores your Discord id, name and avatar hash, never the Discord token.
-* **Allowlist.** `GAMESTACK_DISCORD_ALLOWED_IDS` is a comma-separated list of Discord user ids (Discord: Settings > Advanced > Developer Mode, then right-click a user > Copy User ID). Anyone else is refused at sign-in, and removing an id ends that account's sessions at once. **An empty list admits nobody.**
+* **Public origin (required).** Set `GAMESTACK_PUBLIC_ORIGIN` to the address people open Gamestack at (`https://games.example.com`, no path; for Compose on one machine `http://localhost:8080`). It is the Steam sign-in realm and return URL, the base of Discord's redirect and of invite links.
+* **Steam (always available, nothing to set up).** Sign-in uses Steam's OpenID 2.0, so there is no registration, key or secret. Steam is sent the realm `<GAMESTACK_PUBLIC_ORIGIN>` and the return URL `<GAMESTACK_PUBLIC_ORIGIN>/api/auth/steam/callback`, so the origin must be the address your browser really uses. Gamestack stores only the SteamID64, plus the persona name and avatar if a Steam Web API key is configured (`STEAM_API_KEY`, the same optional key that is used for syncing; without it the SteamID is shown as the name). The sign-in callback is checked (endpoint, return URL, claimed id) and then verified with Steam itself, and each assertion works once.
+* **Discord (optional).** Create an application at <https://discord.com/developers/applications>. Under OAuth2, add the redirect `<GAMESTACK_PUBLIC_ORIGIN>/api/auth/callback` (for example `https://games.example.com/api/auth/callback`; for Compose on one machine `http://localhost:8080/api/auth/callback`; an existing registration keeps working). Copy the client id and secret into `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`; Discord sign-in is on when both are set (setting only one stops the server starting). Only the `identify` scope is requested; Gamestack stores your Discord id, name and avatar hash, never the Discord token.
+* **Who can create an account.** `GAMESTACK_ALLOWED_ACCOUNTS` is a comma-separated list of `discord:<user id>` and `steam:<17-digit SteamID64>` entries (Discord: Settings > Advanced > Developer Mode, then right-click a user > Copy User ID; Steam: your SteamID64, shown in the Steam client's account details or by any SteamID lookup site). A matching identity can create an account by signing in, and **the first account created this way is the admin**. The old `GAMESTACK_DISCORD_ALLOWED_IDS` still works (its ids count as `discord:` entries) and logs a deprecation warning. A malformed entry stops the server starting. **An empty list admits nobody except people with an invite.**
+* **Invites.** An admin opens Account (click your name in the header), then Invites, and creates a link such as `https://games.example.com/invite/<token>`. Whoever opens it sees the sign-in screen, and signing in with Discord or Steam creates their account and uses up the invite (single use; it expires after 7 days by default, up to 30; the link is shown once and only its SHA-256 is stored). Admins can revoke an invite at any time.
+* **Existing accounts are not affected by the allowlist.** The list and invites only decide who may *create* an account. An account can always sign in with any provider linked to it, and removing someone from the list does not end their access. To cut someone off, an admin deletes the account: `DELETE /api/admin/users/<id>` (list ids with `GET /api/admin/users`; see [API.md](API.md)). That removes their sessions, linked sign-ins and profiles with everything in them.
+* **Linking.** Signed in, open Account to link the other provider (or unlink one; the last sign-in method cannot be removed). An identity that already belongs to another account is refused, and accounts are never merged. Linking or signing in with Steam also puts that SteamID in your first profile's Steam connection when it has none: with a server `STEAM_API_KEY` the connection is complete, otherwise the Sync tab's Steam form opens with the SteamID filled in and you add your own Web API key. An existing Steam connection is never changed.
 * **Profiles** are named workspaces owned by one account: library, ratings and notes, Steam, PlayStation and GOG data, sync history and saved connection credentials. IGDB metadata is shared. A profile cannot be opened, listed, renamed or deleted by another account. A first sign-in creates a profile named after the Discord name; more can be added from the picker ("Manage profiles"). Deleting a profile deletes everything it owns. The browser remembers the profile it picked (localStorage) and "Switch profile" in the header returns to the picker.
 * **Sessions** last 30 days from the last use. The cookie `gamestack_session` is `HttpOnly`, `SameSite=Lax` and `Secure`; the database stores only a SHA-256 of its token. **Sign out** in the header deletes the session.
 * **Plain http.** Browsers drop `Secure` cookies on plain-http addresses other than `localhost` (Safari even there). If you reach Gamestack over `http://` on a LAN, set `GAMESTACK_COOKIE_SECURE=false`; prefer HTTPS.
@@ -15,21 +20,21 @@ Gamestack signs people in with **Discord**. Every API call needs a session, only
 
 Profiles made before accounts existed have no owner, and **while sign-in is on nobody can open them**. After upgrading and setting the Discord variables:
 
-1. Start the new version (migrations run on start; a backup `gamestack.db.bak-<revision>` is written first).
-2. Give the old profiles to your Discord account (your id is in the allowlist):
+1. Set `GAMESTACK_PUBLIC_ORIGIN` and `GAMESTACK_ALLOWED_ACCOUNTS` (and the Discord variables if you use Discord), rename `GAMESTACK_AUTH=discord` to `accounts` if you set it (the old value still works), then start the new version (migrations run on start; a backup `gamestack.db.bak-<revision>` is written first). Migration 0021 turns existing users into provider-neutral accounts with their Discord login linked; the first existing user becomes the admin.
+2. Give the old profiles to your account (a bare number means a Discord id):
 
    ```sh
-   just claim-profiles <your_discord_id>                                   # source checkout
-   docker compose exec gamestack python -m app.claim_profiles <your_discord_id>   # Compose
-   kubectl -n gamestack exec deploy/gamestack -- python -m app.claim_profiles <your_discord_id>
+   just claim-profiles discord:<your_discord_id>                           # or steam:<your_steamid64>; source checkout
+   docker compose exec gamestack python -m app.claim_profiles discord:<your_discord_id>   # Compose
+   kubectl -n gamestack exec deploy/gamestack -- python -m app.claim_profiles discord:<your_discord_id>
    ```
 
-   It creates the account if needed and assigns every unowned profile to it (a name that clashes with a profile the account already has becomes `Name (2)`). Running it again does nothing. Do this before, or soon after, your first sign-in; if you sign in first you simply get an extra profile named after your Discord name.
-3. Sign in. Others on the allowlist get their own empty profile at first sign-in.
+   It creates the account if needed and assigns every unowned profile to it (a name that clashes with a profile the account already has becomes `Name (2)`). Running it again does nothing. Do this before, or soon after, your first sign-in; if you sign in first you simply get an extra profile named after your Discord (or Steam) name. If no admin exists yet, an account it creates becomes the admin.
+3. Sign in. Others on the allowlist, or holding an invite, get their own empty profile at first sign-in.
 
 ### Local development without sign-in
 
-`GAMESTACK_AUTH=none` skips sign-in and opens every profile, as before. The server **refuses to start** unless every allowed host is loopback (`localhost`, `127.0.0.1`, `::1`), and the container requires `discord`. `just dev` and `just backend` default to `none` (they listen on 127.0.0.1) unless `GAMESTACK_AUTH` is already set in your shell; run `GAMESTACK_AUTH=discord just dev` with the Discord variables and `DISCORD_REDIRECT_URI=http://localhost:5173/api/auth/callback` to try the sign-in. The iOS app has no sign-in yet: it only works against a server in `none` mode on loopback (for example `GAMESTACK_AUTH=none just ios-uitest-backend`), so it cannot be used with a Discord-protected install until it is updated.
+`GAMESTACK_AUTH=none` skips sign-in and opens every profile, as before. The server **refuses to start** unless every allowed host is loopback (`localhost`, `127.0.0.1`, `::1`), and the container requires `accounts`. `just dev` and `just backend` default to `none` (they listen on 127.0.0.1) unless `GAMESTACK_AUTH` is already set in your shell; run `GAMESTACK_AUTH=accounts just dev` with `GAMESTACK_PUBLIC_ORIGIN=http://localhost:5173`, `GAMESTACK_ALLOWED_ACCOUNTS` and `GAMESTACK_COOKIE_SECURE=false` (plus the Discord variables and a `http://localhost:5173/api/auth/callback` redirect registered in Discord if you want Discord) to try the sign-in. The iOS app has no sign-in yet: it only works against a server in `none` mode on loopback (for example `GAMESTACK_AUTH=none just ios-uitest-backend`), so it cannot be used with a protected install until it is updated.
 
 ## Configuration
 
@@ -38,14 +43,15 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 | Variable | Purpose |
 |---|---|
 | `APP_ENCRYPTION_KEY` | **Required.** Encrypts saved connections in the database. Back it up with the database. The server (and the Docker image) **will not start** without a valid key. It may be a comma-separated list for rotation: the first key encrypts, every key decrypts (see [Rotating the encryption key](#rotating-the-encryption-key)). A key that differs from the one the data was saved with makes reading credentials fail with a clear `503`. |
-| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `STEAM_API_KEY` | Optional, set once for the whole instance so profiles only need their own SteamID64. A profile may override them in the Sync tab. |
-| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | **Required** (unless `GAMESTACK_AUTH=none`). From your Discord application. The secret is never logged or sent to the browser. |
-| `GAMESTACK_PUBLIC_ORIGIN` | **Required** unless `DISCORD_REDIRECT_URI` is set. The address people open the app at (`https://games.example.com`, no path). Its host is allowed automatically and it is trusted by the cross-origin write check. |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `STEAM_API_KEY` | Optional, set once for the whole instance so profiles only need their own SteamID64. A profile may override them in the Sync tab. `STEAM_API_KEY` also gives Steam sign-in a persona name and avatar and lets linking Steam connect your profile without typing a key. |
+| `GAMESTACK_PUBLIC_ORIGIN` | **Required** with sign-in. The address people open the app at (`https://games.example.com`, no path): the Steam realm and return URL, the base of invite links and of Discord's redirect. Its host is allowed automatically and it is trusted by the cross-origin write check. |
+| `GAMESTACK_ALLOWED_ACCOUNTS` | Comma-separated `discord:<id>` / `steam:<id>` entries that may create an account by signing in; the first such account is the admin. Empty means invites only. |
+| `GAMESTACK_DISCORD_ALLOWED_IDS` | **Deprecated.** Discord user ids, read as `discord:<id>` entries (with a warning in the log). |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Optional: Discord sign-in is offered when both are set. From your Discord application. The secret is never logged or sent to the browser. |
 | `DISCORD_REDIRECT_URI` | Defaults to `<GAMESTACK_PUBLIC_ORIGIN>/api/auth/callback`; must be registered with Discord exactly. |
-| `GAMESTACK_DISCORD_ALLOWED_IDS` | Comma-separated Discord user ids allowed to sign in; empty admits nobody. |
 | `GAMESTACK_ALLOWED_HOSTS` | Host names accepted in the `Host` header; default `localhost,127.0.0.1,::1`. |
 | `GAMESTACK_COOKIE_SECURE` | Default `true`. `false` only for plain-http use. |
-| `GAMESTACK_AUTH` | `discord` (default) or `none` (loopback development only, see above). |
+| `GAMESTACK_AUTH` | `accounts` (default; `discord` is accepted as the old name) or `none` (loopback development only, see above). |
 | `DATABASE_URL` | A SQLite URL (`sqlite:////path/to/gamestack.db`); anything else is rejected at start. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
 | `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). Exact origins only; `*` is refused at start. |
 | `GAMESTACK_HSTS` | Default `false`. `Strict-Transport-Security` is always sent on requests that arrive as https (directly, or through a proxy uvicorn trusts via `--proxy-headers`, which the image enables for loopback proxies; see `FORWARDED_ALLOW_IPS`). Set `true` to send it always, e.g. when TLS ends at a proxy uvicorn does not trust. |
@@ -72,13 +78,13 @@ The other integrations have probes too: `just steam-probe --profile NAME`, `just
 
 ```sh
 git clone <this repository's URL> gamestack && cd gamestack
-cp .env.example .env            # fill in APP_ENCRYPTION_KEY and the Discord settings
-chmod 600 .env                  # it holds the encryption key and the Discord secret
+cp .env.example .env            # fill in APP_ENCRYPTION_KEY, GAMESTACK_PUBLIC_ORIGIN and GAMESTACK_ALLOWED_ACCOUNTS
+chmod 600 .env                  # it holds the encryption key and the Discord secret (if any)
 docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-data` volume
 ```
 
-* `GAMESTACK_BIND` / `GAMESTACK_PORT` (set in `.env`) change the published address (default `127.0.0.1:8080`). Set `GAMESTACK_PUBLIC_ORIGIN` to the address you open (for Compose on one machine `http://localhost:8080`, plus `GAMESTACK_COOKIE_SECURE=false` if your browser will not keep the Secure cookie on plain http). The container **will not start** without the Discord settings. Anyone who can reach the address still has to sign in with an allowed Discord account, and any other host name you use must be in `GAMESTACK_ALLOWED_HOSTS`. **The iPhone/iPad app cannot sign in yet** and so cannot use a Discord-protected install.
+* `GAMESTACK_BIND` / `GAMESTACK_PORT` (set in `.env`) change the published address (default `127.0.0.1:8080`). Set `GAMESTACK_PUBLIC_ORIGIN` to the address you open (for Compose on one machine `http://localhost:8080`, plus `GAMESTACK_COOKIE_SECURE=false` if your browser will not keep the Secure cookie on plain http). The container **will not start** without `GAMESTACK_PUBLIC_ORIGIN`. Anyone who can reach the address still has to sign in with an account (or hold an invite), and any other host name you use must be in `GAMESTACK_ALLOWED_HOSTS`. **The iPhone/iPad app cannot sign in yet** and so cannot use a protected install.
 * The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. `docker compose ps` shows `healthy` once `/api/v1/ready` answers.
 * **Update:** `git pull && docker compose up --build -d`. Migrations run on start. If the database is behind the new version, a consistent copy is first written next to it as `gamestack.db.bak-<revision>` (named after the revision it was taken at, and never overwritten), so a failed upgrade can be undone with the restore steps below.
 
@@ -119,13 +125,13 @@ To undo a failed upgrade, restore `/app/data/gamestack.db.bak-<revision>` (see `
 kubectl create namespace gamestack
 kubectl -n gamestack create secret generic gamestack-secrets --from-literal=APP_ENCRYPTION_KEY=... \
   --from-literal=DISCORD_CLIENT_ID=... --from-literal=DISCORD_CLIENT_SECRET=... \
-  --from-literal=GAMESTACK_PUBLIC_ORIGIN=https://gamestack.example.com --from-literal=GAMESTACK_DISCORD_ALLOWED_IDS=...
+  --from-literal=GAMESTACK_PUBLIC_ORIGIN=https://gamestack.example.com --from-literal=GAMESTACK_ALLOWED_ACCOUNTS=discord:...,steam:...
 # edit deploy/k8s/base/kustomization.yaml (image)
 kubectl -n gamestack apply -k deploy/k8s/base
 ```
 
 * `base`: one replica, `Recreate` strategy, SQLite on a 1Gi PVC, `ClusterIP` service, a `NetworkPolicy` admitting only `ingress-nginx`, and restricted pod security (non-root, read-only rootfs, no capabilities, seccomp).
-* `ingress.example.yaml`: an ingress-nginx example (TLS, optionally also restricted by source IP). Not applied by the base. The Discord variables above are required (the pod exits without them); the probes send `Host: localhost`, which the host check allows. With `kubectl port-forward` use `GAMESTACK_PUBLIC_ORIGIN=http://localhost:8000`, `GAMESTACK_COOKIE_SECURE=false` and that redirect URI in Discord.
+* `ingress.example.yaml`: an ingress-nginx example (TLS, optionally also restricted by source IP). Not applied by the base. `GAMESTACK_PUBLIC_ORIGIN` is required (the pod exits without it); the probes send `Host: localhost`, which the host check allows. With `kubectl port-forward` use `GAMESTACK_PUBLIC_ORIGIN=http://localhost:8000`, `GAMESTACK_COOKIE_SECURE=false` and, for Discord, that origin's redirect URI registered in Discord.
 * **SQLite means exactly one pod.** Do not raise `replicas` on the base. Keep the SQLite volume on local/block storage (not NFS/SMB): WAL mode needs working file locking.
 
 ### Rotating the encryption key
@@ -146,16 +152,16 @@ CI runs the backend and frontend tests, audits the locked Python dependencies (`
 
 ## Security
 
-- **Discord sign-in on every API call.** Without a valid session `/api/v1/*` answers `401`, except `/health` and `/ready`. Session tokens are random, stored only as SHA-256, sent in an `HttpOnly`, `SameSite=Lax` (and `Secure`) cookie, expire after 30 days of non-use and die at sign-out or when the account leaves the allowlist. The allowlist fails closed (empty means nobody).
+- **Sign-in on every API call.** Without a valid session `/api/v1/*` answers `401`, except `/health` and `/ready`. Session tokens are random, stored only as SHA-256, sent in an `HttpOnly`, `SameSite=Lax` (and `Secure`) cookie, expire after 30 days of non-use and die at sign-out or when an admin deletes the account. The allowlist fails closed (empty means invites only), but it only gates *creating* an account: an existing account keeps working if its entry is removed, so delete the account to cut someone off. `/api/admin/*` needs an admin account.
 - **Profiles are owned.** A profile belongs to one account; another account's profile id answers `404` on every route, so stored PlayStation, Steam and GOG connections cannot be used or changed by anyone else, and background syncs only start for the owner's requests. Unclaimed profiles (from before accounts) are inaccessible until `just claim-profiles`.
 - **CSRF and DNS rebinding.** Cross-site writes are stopped by `SameSite=Lax` and by refusing state-changing requests whose `Origin` is another site; requests for a `Host` not in `GAMESTACK_ALLOWED_HOSTS` are refused.
-- **Sign-in flow.** OAuth state and a PKCE verifier are single use and expire after 10 minutes; the state is also bound to the browser by a cookie. Failures redirect to `/?auth_error=<code>` and never repeat what Discord said. Codes, tokens and the client secret are not logged.
+- **Sign-in flow.** The OAuth state and PKCE verifier (Discord) or the OpenID state (Steam) are single use and expire after 10 minutes; the state is also bound to the browser by a cookie. A Steam assertion is accepted only if it names Steam's endpoint, our exact return URL and a SteamID, signs those fields, is fresh and unused (nonces are remembered for ten minutes, in memory), and Steam itself confirms it (`check_authentication`). Linking requires a session and refuses an identity that belongs to someone else; accounts are never merged. An invite token travels in an `HttpOnly` cookie across the round trip. Failures redirect to `/?auth_error=<code>` and never repeat what a provider said. Codes, tokens, invite tokens, Steam assertions and the client secret are not logged (the access log redacts them).
 - `GAMESTACK_AUTH=none` removes all of this and is refused unless every allowed host is loopback. Never use it on a shared machine's open port.
 - Every library, card, status, sync and credential query is scoped to the chosen profile (which must be the caller's); IDs from another profile return 404.
 - API keys, account identifiers and PlayStation and GOG tokens are encrypted at rest (Fernet) with `APP_ENCRYPTION_KEY`, masked in the UI and never returned to the browser.
 - IGDB credentials are a Twitch Client ID and Client Secret. IGDB, Steam, PlayStation and GOG data and images are subject to the providers' terms; review them before sharing an install with other people.
-- **Rate limits.** A small in-process limiter (per client IP) answers `429` with `Retry-After` beyond about 10 requests a minute on sign-in (`/api/auth/login`, `/callback`) and on sync start, connection tests and saving a connection, and about 60 a minute on IGDB search and add-game. The IP is the one uvicorn reports; behind a reverse proxy it is the visitor's address only if uvicorn's `--proxy-headers` trusts the proxy (the image passes it; set `FORWARDED_ALLOW_IPS` to the proxy's address if it is not on loopback), otherwise every visitor shares the proxy's bucket.
+- **Rate limits.** A small in-process limiter (per client IP) answers `429` with `Retry-After` beyond about 10 requests a minute on sign-in (`/api/auth/<provider>/login` and `/callback`) and on sync start, connection tests and saving a connection, and about 60 a minute on IGDB search and add-game. The IP is the one uvicorn reports; behind a reverse proxy it is the visitor's address only if uvicorn's `--proxy-headers` trusts the proxy (the image passes it; set `FORWARDED_ALLOW_IPS` to the proxy's address if it is not on loopback), otherwise every visitor shares the proxy's bucket.
 - **Headers.** Every answer carries a CSP (`default-src 'self'`, images only from the known cover CDNs, `object-src 'none'`, `base-uri` and `form-action` `'self'`, no framing), `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, a restrictive `Permissions-Policy`, and HSTS over https. Stored cover URLs must be https on one of the image hosts in the CSP, otherwise none is stored.
 - **Files.** The process runs with `umask 077`: the database, WAL files and backups are owner-only. Run `chmod 600 .env` on the host, since it holds the encryption key and the Discord secret. The container's user (uid 10001) owns its volume and is unaffected.
 - **Logs.** `key=` query values (the Steam API key) are scrubbed from logged tracebacks and stored sync errors.
-- Not covered: two-factor or per-device session lists, and a Discord account takeover (anyone who controls an allowed Discord account is you).
+- Not covered: two-factor or per-device session lists, and a takeover of a linked Discord or Steam account (anyone who controls one is you).

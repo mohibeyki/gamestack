@@ -11,7 +11,7 @@ just setup  # first time, or after dependencies change
 just dev
 ```
 
-`just dev` applies migrations and runs the backend and frontend together in the foreground; `Ctrl-C` stops both, and if either fails the other is stopped too. Open <http://localhost:5173>; Vite proxies `/api` to `127.0.0.1:8000`. Both dev commands run the API with `GAMESTACK_AUTH=none` (no Discord sign-in, every profile open; the API only listens on loopback) unless `GAMESTACK_AUTH` is already set in your shell, and with `GAMESTACK_COOKIE_SECURE=false`. To try the real sign-in, run `GAMESTACK_AUTH=discord just dev` with `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `GAMESTACK_DISCORD_ALLOWED_IDS` and `DISCORD_REDIRECT_URI=http://localhost:5173/api/auth/callback` (also registered in your Discord application) in the shell or `.env`; the Vite proxy passes the `localhost:5173` host through, which the host check allows. `just claim-profiles <discord_id>` gives profiles that predate accounts to an account. Both ports must be free. For separate terminals use `just backend` (applies migrations first) and `just frontend`; `just migrate` applies migrations alone, and `just --list` shows every command.
+`just dev` applies migrations and runs the backend and frontend together in the foreground; `Ctrl-C` stops both, and if either fails the other is stopped too. Open <http://localhost:5173>; Vite proxies `/api` to `127.0.0.1:8000`. Both dev commands run the API with `GAMESTACK_AUTH=none` (no sign-in, every profile open; the API only listens on loopback) unless `GAMESTACK_AUTH` is already set in your shell, and with `GAMESTACK_COOKIE_SECURE=false`. To try the real sign-in, run `GAMESTACK_AUTH=accounts just dev` with `GAMESTACK_PUBLIC_ORIGIN=http://localhost:5173` and `GAMESTACK_ALLOWED_ACCOUNTS=steam:<your SteamID64>` (and, for Discord, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and the redirect `http://localhost:5173/api/auth/callback` registered in your Discord application) in the shell or `.env`; Steam sign-in needs no registration. The Vite proxy passes the `localhost:5173` host through, which the host check allows. `just claim-profiles discord:<id>` (or `steam:<id>`; a bare number is a Discord id) gives profiles that predate accounts to an account. Both ports must be free. For separate terminals use `just backend` (applies migrations first) and `just frontend`; `just migrate` applies migrations alone, and `just --list` shows every command.
 
 ## Tests and checks
 
@@ -19,7 +19,7 @@ just dev
 just check
 ```
 
-Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked Discord, IGDB, Steam, PlayStation and GOG services; the suite runs in `GAMESTACK_AUTH=none` and `tests/test_auth.py` switches Discord mode on. The iOS tests are separate (`just ios-test`, `just ios-uitest`).
+Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked Discord, Steam (Web API and OpenID), IGDB, PlayStation and GOG services (`httpx.MockTransport`); the suite runs in `GAMESTACK_AUTH=none` and `tests/test_auth.py` and `tests/test_accounts.py` switch accounts mode on. The iOS tests are separate (`just ios-test`, `just ios-uitest`).
 
 ## Python dependencies
 

@@ -4,16 +4,36 @@ The web app and other clients use the same JSON API under `/api/v1`. Every route
 
 ## Authentication
 
-Sign-in is Discord's OAuth2 authorization code flow (state and PKCE, scope `identify`), outside `/api/v1`. Only Discord user ids listed in `GAMESTACK_DISCORD_ALLOWED_IDS` can sign in. The session is the cookie `gamestack_session` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` unless `GAMESTACK_COOKIE_SECURE=false`), valid 30 days from the last use. A browser's `POST`, `PUT`, `PATCH` and `DELETE` requests under `/api` are refused with `403` when their `Origin` header names another site than the one served (the request's own host, `GAMESTACK_PUBLIC_ORIGIN` or the origin of `DISCORD_REDIRECT_URI`); requests without an `Origin` header (curl, apps) are not affected. A request for a `Host` not in `GAMESTACK_ALLOWED_HOSTS` gets `400`.
+Accounts are provider-neutral: a user signs in with a linked **Discord** identity (OAuth2 authorization code flow with state and PKCE, scope `identify`) or **Steam** identity (OpenID 2.0, no secret), outside `/api/v1`. A new identity can create an account only if it is in `GAMESTACK_ALLOWED_ACCOUNTS` (`discord:<id>`, `steam:<id>`; the old `GAMESTACK_DISCORD_ALLOWED_IDS` still counts as `discord:` entries) or the person holds an unused [invite](#admin); an identity already linked to an account always signs in, whatever the list says. The session is the cookie `gamestack_session` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` unless `GAMESTACK_COOKIE_SECURE=false`), valid 30 days from the last use. A browser's `POST`, `PUT`, `PATCH` and `DELETE` requests under `/api` are refused with `403` when their `Origin` header names another site than the one served (the request's own host, `GAMESTACK_PUBLIC_ORIGIN` or the origin of `DISCORD_REDIRECT_URI`); requests without an `Origin` header (curl, apps) are not affected. A request for a `Host` not in `GAMESTACK_ALLOWED_HOSTS` gets `400`.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/auth/login` | `302` to Discord's authorization page (sets a short-lived `gamestack_oauth` cookie that ties the sign-in to this browser). |
-| `GET /api/auth/callback` | Where Discord returns (`code`, `state`). On success it creates the session and answers `302 /`. On any failure it answers `302 /?auth_error=<code>` and nothing from Discord is echoed. Codes: `state_mismatch` (expired, replayed or started in another browser), `denied` (the user cancelled), `discord_error` (Discord did not answer properly), `not_allowed` (the account is not on the allowlist). A user who signs in with no profile gets one named after their Discord name. |
-| `GET /api/auth/me` | `{"auth": "discord", "user": {"id", "username", "avatar_url"}}`, or `401` without a session. With `GAMESTACK_AUTH=none` it is `{"auth": "none", "user": null}` (no sign-in, nothing to sign out of). |
+| `GET /api/auth/providers` | No session needed. `{"auth": "accounts", "providers": ["discord", "steam"]}`: Steam is always listed, Discord only when its client id and secret are set. `{"auth": "none", "providers": []}` with `GAMESTACK_AUTH=none`. |
+| `GET /api/auth/discord/login` | `302` to Discord's authorization page and a short-lived `gamestack_oauth` cookie that ties the sign-in to this browser. `/api/auth/login` is the same route (the original address). |
+| `GET /api/auth/discord/callback` | Where Discord returns (`code`, `state`); also served at `/api/auth/callback`, the redirect URI registered with Discord. |
+| `GET /api/auth/steam/login` | `302` to `https://steamcommunity.com/openid/login` (`checkid_setup`, identifier select, `return_to=<origin>/api/auth/steam/callback?state=...`, `realm=<origin>`), with the same cookie. |
+| `GET /api/auth/steam/callback` | Where Steam returns. Requires `openid.mode=id_res`, Steam's exact `op_endpoint`, the `return_to` we sent (state included) and the matching state cookie, a `claimed_id` of `https://steamcommunity.com/openid/id/<17 digits>`, signed identity, nonce, return URL and endpoint, a fresh `response_nonce` not seen in the last ten minutes, and `is_valid:true` from Steam's `check_authentication`. The name and avatar come from GetPlayerSummaries when `STEAM_API_KEY` is set, else the SteamID is the name. |
+| `GET /api/auth/{discord,steam}/login?link=1` | Needs a session: the callback attaches the identity to the signed-in user instead of signing in. |
+| `GET /api/auth/{discord,steam}/login?invite=<token>` | The sign-in may create an account with this unused, unexpired invite (kept in an `HttpOnly` cookie across the round trip; used up when the account is created). The web app's `/invite/<token>` page links here. |
+| `GET /api/auth/me` | `{"auth": "accounts", "user": {"id", "display_name", "avatar_url", "is_admin"}, "providers": {"discord": {"id", "name", "avatar_url", "linked_at"} \| null, "steam": ... \| null}}`, or `401` without a session. With `GAMESTACK_AUTH=none` it is `{"auth": "none", "user": null}` (no sign-in, nothing to sign out of). |
+| `DELETE /api/auth/{discord,steam}` | Unlink a provider: `204`. `404` if it is not linked, `409` if it is the user's last sign-in method. |
 | `POST /api/auth/logout` | Deletes the session and the cookie: `204`. |
 
-`login`, `callback` and `logout` answer `404` with `GAMESTACK_AUTH=none`.
+Every callback answers `302 /` on success (`302 /?linked=<provider>` when linking), and on any failure `302 /?auth_error=<code>`; nothing from the provider is echoed. Codes: `state_mismatch` (expired, replayed or started in another browser), `denied` (the user cancelled), `discord_error` / `steam_error` (the provider did not answer properly or the assertion did not verify), `not_allowed` (no account, allowlist entry or invite), `invite_invalid` (the invite is unknown, used, expired or revoked), `already_linked` (that identity belongs to another user), `provider_linked` (this user already has an account of that provider linked), `sign_in_required` (linking needs a session). A user who signs in with no profile gets one named after their display name. When a Steam identity is linked or used to sign in, the user's first profile gets that SteamID as its Steam connection if it has none and the server has a `STEAM_API_KEY`; an existing connection is never changed (without a server key the web app offers the SteamID in the connect form, from `providers.steam.id`).
+
+The auth endpoints answer `404` with `GAMESTACK_AUTH=none`, and for a provider that is not configured.
+
+### Admin
+
+Admin-only (`403` for other users, `401` without a session), under `/api/admin`. The first account created from the allowlist (or the first existing user when upgrading) is the admin.
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /api/admin/invites` | Body `{"days": 7}` (1 to 30, default 7). `201` with `{"id", "status", "created_at", "expires_at", "token", "url"}`; the token and the link (`<GAMESTACK_PUBLIC_ORIGIN>/invite/<token>`) appear only in this answer, the database keeps a SHA-256. `409` at 50 unused invites. |
+| `GET /api/admin/invites` | `{"invites": [{"id", "status": "pending" \| "used" \| "expired", "created_by", "created_at", "expires_at", "used_by", "used_at"}]}`, newest first. |
+| `DELETE /api/admin/invites/{id}` | Revoke (delete) an invite: `204`. |
+| `GET /api/admin/users` | `{"users": [{"id", "display_name", "is_admin", "created_at", "last_login_at", "providers"}]}`. |
+| `DELETE /api/admin/users/{id}` | Delete an account with its sessions, linked sign-ins and profiles (and everything in them): `204`. `409` for your own account. |
 
 ## Endpoints
 

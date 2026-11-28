@@ -41,7 +41,7 @@ backup-docker:
     docker compose cp "gamestack:$f" backups/
     echo "Saved backups/$(basename "$f")"
 
-# Run just the API in this terminal, after applying migrations. Local development on loopback skips the Discord
+# Run just the API in this terminal, after applying migrations. Local development on loopback skips the
 # sign-in (GAMESTACK_AUTH=none) unless GAMESTACK_AUTH is already set in your shell.
 backend: migrate
     cd backend && GAMESTACK_AUTH="${GAMESTACK_AUTH:-none}" GAMESTACK_COOKIE_SECURE="${GAMESTACK_COOKIE_SECURE:-false}" ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload

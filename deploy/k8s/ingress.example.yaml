@@ -1,4 +1,4 @@
-# Example only (ingress-nginx). Gamestack signs users in with Discord (GAMESTACK_PUBLIC_ORIGIN must be the https
+# Example only (ingress-nginx). Gamestack signs users in with Discord and/or Steam (GAMESTACK_PUBLIC_ORIGIN must be the https
 # address below). The IP allowlist and basic auth are optional extra layers; basic auth would also hide the sign-in
 # callback, so prefer the allowlist or a VPN / private ingress class if you want one.
 apiVersion: networking.k8s.io/v1

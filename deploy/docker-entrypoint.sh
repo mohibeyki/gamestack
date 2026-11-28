@@ -17,8 +17,8 @@ from app.auth import ConfigError, validate_auth_config
 from app.config import get_settings
 s = get_settings()
 try:
-    if s.gamestack_auth != 'discord':
-        raise ConfigError('The container requires GAMESTACK_AUTH=discord (the default); GAMESTACK_AUTH=none is for development on loopback only.')
+    if s.gamestack_auth != 'accounts':
+        raise ConfigError('The container requires GAMESTACK_AUTH=accounts (the default); GAMESTACK_AUTH=none is for development on loopback only.')
     validate_auth_config(s)
 except ConfigError as exc:
     sys.exit(f'ERROR: {exc}')

@@ -72,7 +72,7 @@ def main():
     if not (ROOT / "frontend/node_modules").is_dir():
         print("Frontend dependencies are missing. Run `just setup` first.", file=sys.stderr)
         return 1
-    # The dev servers listen on loopback only, so the Discord sign-in is skipped unless asked for in the shell.
+    # The dev servers listen on loopback only, so the sign-in is skipped unless asked for in the shell.
     os.environ.setdefault("GAMESTACK_AUTH", "none")
     os.environ.setdefault("GAMESTACK_COOKIE_SECURE", "false")
     try:

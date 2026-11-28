@@ -2,7 +2,7 @@
 
 A self-hosted game backlog that helps you actually finish games. Every game is an [IGDB](https://www.igdb.com) record in a cover grid organised by status. Steam, PlayStation and GOG libraries sync in with playtime, achievements and platinums, and the Progress page turns your backlog into goals, per-game targets and badges. It comes as a web app and a native iOS/iPadOS/Mac app, with a JSON API underneath.
 
-Several people can share one install: everyone signs in with Discord (only accounts you allow), and each account has its own profiles (see [Security](docs/DEPLOYMENT.md#security)).
+Several people can share one install: everyone signs in with Discord or Steam (only accounts you allow, or invite), and each account has its own profiles (see [Security](docs/DEPLOYMENT.md#security)).
 
 ## Features
 
@@ -51,7 +51,7 @@ The iOS app lives in `ios/` (`just ios-build`, `just ios-test`).
 
 ## Security
 
-Every API call needs a Discord sign-in from an account on your allowlist, and profiles belong to the account that made them. Serve it over HTTPS if it is reachable beyond your own machine. Saved store credentials are encrypted at rest with `APP_ENCRYPTION_KEY`. Details: [Security](docs/DEPLOYMENT.md#security).
+Every API call needs a sign-in (Discord or Steam) from an account you allowed or invited, and profiles belong to the account that made them. Serve it over HTTPS if it is reachable beyond your own machine. Saved store credentials are encrypted at rest with `APP_ENCRYPTION_KEY`. Details: [Security](docs/DEPLOYMENT.md#security).
 
 ## License
 
