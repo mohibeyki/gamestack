@@ -46,6 +46,20 @@ _AVATAR = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
+_SECRET_QUERY = re.compile(r"([?&](?:code|state)=)[^&\s]+")
+
+
+class RedactOAuthQuery(logging.Filter):
+    """uvicorn's access log prints the request path; keep the OAuth code and state of /api/auth/callback out of it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_SECRET_QUERY.sub(r"\1<redacted>", a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(RedactOAuthQuery())
+
 
 class ConfigError(RuntimeError):
     """The auth settings are unusable; the message tells the operator what to change."""

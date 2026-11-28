@@ -544,3 +544,20 @@ def test_claim_profiles_rejects_a_bad_id(factory, capsys):
 
     assert claim_main(["nope"]) == 2
     assert claim_main([]) == 2
+
+
+def test_the_access_log_never_shows_the_oauth_code_or_state():
+    import logging
+
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "GET", "/api/auth/callback?code=SECRETCODE&state=SECRETSTATE&x=1", "1.1", 302),
+        None,
+    )
+    assert all(f.filter(record) for f in logging.getLogger("uvicorn.access").filters)
+    text = record.getMessage()
+    assert "SECRET" not in text and "x=1" in text and "code=<redacted>" in text
