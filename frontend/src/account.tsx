@@ -1,8 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Copy, Link2, Trash2, Unlink } from 'lucide-react';
+import { Check, Copy, Trash2, Unlink } from 'lucide-react';
 import { api, CreatedInvite, Invite, SignInProvider } from './api';
 import { PROVIDER_NAME, useAuth } from './auth';
+import { PROVIDER_ICONS, ProviderIcon } from './providerIcons';
 import './account.css';
 import { useAction, useLoad } from './hooks';
 import { Loading, Notice } from './ui';
@@ -27,14 +28,14 @@ export function AccountSection({ available }: { available: SignInProvider[] }) {
         const name = PROVIDER_NAME[provider];
         return <li key={provider} className="provider-row">
           <div className="provider-who">
-            {found?.avatar_url ? <img className="account-avatar" src={found.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-avatar account-initial" aria-hidden="true">{name[0]}</span>}
+            {found?.avatar_url ? <img className="account-avatar" src={found.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-avatar account-initial" aria-hidden="true">{PROVIDER_ICONS[provider] ? <ProviderIcon provider={provider} /> : name[0]}</span>}
             <div><strong>{name}</strong><small>{found ? `${found.name} · linked ${when(found.linked_at)}` : 'Not linked'}</small></div>
           </div>
           {found
             ? <button className="button button-secondary" disabled={busy || count < 2} title={count < 2 ? 'This is your only sign-in method' : undefined}
                 onClick={() => void run(async () => { await api.unlinkProvider(provider); await refresh(); }, `Could not unlink ${name}`)}><Unlink size={15} aria-hidden="true" /> Unlink<span className="sr-only"> {name}</span></button>
             : available.includes(provider)
-              ? <a className="button button-primary" href={`/api/auth/${provider}/login?link=1`}><Link2 size={15} aria-hidden="true" /> Link<span className="sr-only"> {name}</span></a>
+              ? <a className="button button-primary" href={`/api/auth/${provider}/login?link=1`}><ProviderIcon provider={provider} size={16} /> Link<span className="sr-only"> {name}</span></a>
               : <small>Not available on this server</small>}
         </li>;
       })}

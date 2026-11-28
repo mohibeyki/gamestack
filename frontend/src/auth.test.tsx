@@ -30,6 +30,20 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const signedOut: Reply = { status: 401, body: { detail: 'Sign in required' }, headers: { 'X-Gamestack-Auth': 'required' } };
 
 describe('sign-in', () => {
+  it('gives every provider an identical button with its icon', async () => {
+    routes['GET /api/auth/me'] = signedOut;
+    render(<AuthGate><p>the app</p></AuthGate>);
+    const buttons = [await screen.findByRole('link', { name: /Sign in with Discord/ }), screen.getByRole('link', { name: /Sign in with Steam/ })];
+    for (const button of buttons) {
+      const icon = button.querySelector('svg');
+      expect(icon).toBeTruthy();
+      expect(icon?.getAttribute('aria-hidden')).toBe('true');
+      expect(button.classList.contains('sign-in-button')).toBe(true);
+    }
+    expect(buttons[0].className.split(' ').filter(c => !c.startsWith('sign-in-') || c === 'sign-in-button'))
+      .toEqual(buttons[1].className.split(' ').filter(c => !c.startsWith('sign-in-') || c === 'sign-in-button'));
+  });
+
   it('shows Sign in with Discord and Steam buttons instead of the app when nobody is signed in', async () => {
     routes['GET /api/auth/me'] = signedOut;
     render(<AuthGate><p>the app</p></AuthGate>);

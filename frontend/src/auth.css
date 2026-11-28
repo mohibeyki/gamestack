@@ -3,7 +3,14 @@
 .sign-in-hint { margin: -8px 0 0; color: var(--muted); font-size: 14px; }
 .sign-in .brand-mark { width: 52px; height: 52px; }
 .sign-in .notice { max-width: 420px; margin: 0; text-align: left; }
-.sign-in-button { min-height: 44px; padding: 10px 22px; font-size: 14px; }
+.sign-in-buttons { display: flex; flex-direction: column; gap: 12px; width: min(100%, 300px); }
+.button.sign-in-button { display: grid; grid-template-columns: 20px 1fr 20px; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 16px; box-sizing: border-box; font-size: 14px; font-weight: 600; white-space: nowrap; color: #fff; border: 1px solid transparent; }
+.sign-in-button .provider-icon { grid-column: 1; }
+.sign-in-button > span { grid-column: 2; text-align: center; }
+.sign-in-discord { background: #5865f2; }
+.sign-in-discord:hover { background: #4752c4; }
+.sign-in-steam { background: #1b2838; border-color: #ffffff24; }
+.sign-in-steam:hover { background: #2a475e; }
 .account { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff05; color: #c6cede; font-size: 13px; }
 .account-avatar { flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
 .account-initial { display: grid; place-items: center; background: #ffffff14; color: #d2d8e6; font-size: 13px; font-weight: 700; }

@@ -1,9 +1,10 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Gamepad2, HardDrive, LogIn, LogOut } from 'lucide-react';
+import { Gamepad2, HardDrive, LogOut } from 'lucide-react';
 import { api, AUTH_REQUIRED_EVENT, getSession, Session, SignInProvider } from './api';
 import './auth.css';
 import { errorText } from './format';
+import { ProviderIcon } from './providerIcons';
 import { Loading, Notice } from './ui';
 
 const AUTH_ERRORS: Record<string, string> = {
@@ -57,8 +58,10 @@ export function SignInScreen({ message = '' }: { message?: string }) {
     <h1>Gamestack</h1>
     <p className="sign-in-hint">{invite ? 'You have been invited. Sign in to create your account.' : 'Sign in to open your library.'}</p>
     {message && <Notice kind="error">{message}</Notice>}
-    {providers?.map(provider => <a key={provider} className="button button-primary sign-in-button" href={`/api/auth/${provider}/login${query}`}>
-      <LogIn size={16} aria-hidden="true" /> Sign in with {PROVIDER_NAME[provider]}</a>)}
+    <div className="sign-in-buttons">
+      {providers?.map(provider => <a key={provider} className={`button sign-in-button sign-in-${provider}`} href={`/api/auth/${provider}/login${query}`}>
+        <ProviderIcon provider={provider} /><span>Sign in with {PROVIDER_NAME[provider]}</span></a>)}
+    </div>
   </main>;
 }
 

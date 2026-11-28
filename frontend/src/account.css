@@ -7,6 +7,7 @@
 .provider-who > div { display: grid; min-width: 0; }
 .provider-who small { color: #98a1b5; overflow-wrap: anywhere; }
 .provider-row .account-avatar { width: 32px; height: 32px; }
+.provider-row .account-initial { color: #e6e9f2; }
 .invite-create { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
 .invite-create input { width: 90px; }
 .invite-new { margin-top: 14px; }
