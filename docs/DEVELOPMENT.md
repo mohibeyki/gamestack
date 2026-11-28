@@ -21,6 +21,17 @@ just check
 
 Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked Discord, IGDB, Steam, PlayStation and GOG services; the suite runs in `GAMESTACK_AUTH=none` and `tests/test_auth.py` switches Discord mode on. The iOS tests are separate (`just ios-test`, `just ios-uitest`).
 
+## Python dependencies
+
+`backend/requirements.txt` lists the direct dependencies with version ranges. `backend/requirements.lock` is the hashed, fully pinned set generated from it; the Docker image installs only from the lock (`pip install --require-hashes`), and CI runs `pip-audit` against it. Refresh it after changing `requirements.txt`, or to pick up newer releases:
+
+```sh
+just lock                     # re-resolve within the ranges, keeping current pins where possible
+just lock --upgrade           # move every pin to the newest allowed release
+```
+
+Commit the changed lock, then run `just check`. The lock is resolved for Python 3.12 (the image's version) and all platforms.
+
 ## Checking the live APIs
 
 Steam, PlayStation, GOG and IGDB are used through endpoints whose exact shapes were written from documentation and memory, and the unofficial ones change without notice. Each has a probe that calls the real service with your account and prints a PASS / WARN / FAIL checklist, every line naming the module and function that depends on it. Nothing is stored, and tokens, keys and account ids are never printed; `--save DIR` writes the responses with account ids removed (review them before sharing). The exit code is 1 when anything FAILs. [CHANGELOG.md](../CHANGELOG.md) lists the assumptions still to be verified.
