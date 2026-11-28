@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { detailMessage, localDate, PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, TIMED_OUT, UNREACHABLE, downloadExport, getProfileId, request, setProfileId } from './api';
+import { AUTH_REQUIRED, AUTH_REQUIRED_EVENT, detailMessage, localDate, PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, TIMED_OUT, UNREACHABLE, downloadExport, getProfileId, request, setProfileId } from './api';
 
 beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
@@ -22,6 +22,21 @@ describe('request', () => {
     window.removeEventListener(PROFILE_REQUIRED_EVENT, seen);
     expect(seen).toHaveBeenCalledOnce();
     expect(getProfileId()).toBeNull();
+  });
+
+  it('asks for the sign-in screen, and keeps the profile, when the session is missing', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"Sign in required"}', { status: 401, headers: { 'X-Gamestack-Auth': 'required' } })));
+    setProfileId(7);
+    const profile = vi.fn();
+    const auth = vi.fn();
+    window.addEventListener(PROFILE_REQUIRED_EVENT, profile);
+    window.addEventListener(AUTH_REQUIRED_EVENT, auth);
+    await expect(request('/api/v1/board')).rejects.toThrow(AUTH_REQUIRED);
+    window.removeEventListener(PROFILE_REQUIRED_EVENT, profile);
+    window.removeEventListener(AUTH_REQUIRED_EVENT, auth);
+    expect(auth).toHaveBeenCalledOnce();
+    expect(profile).not.toHaveBeenCalled();
+    expect(getProfileId()).toBe(7);
   });
 
   it('reports an unreachable server plainly', async () => {

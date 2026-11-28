@@ -121,6 +121,9 @@ export type Badge = { id: string; name: string; description: string; tiers: numb
 export type Milestone = { badge_id: string; name: string; tier: number; threshold: number; earned_at: string | null };
 export type Badges = { badges: Badge[]; milestones: Milestone[] };
 export type Profile = { id: number; name: string };
+// Who is signed in. `none` means the server runs without sign-in (local development): nothing to sign out of.
+export type AuthUser = { id: number; username: string; avatar_url: string | null };
+export type Session = { auth: 'discord' | 'none'; user: AuthUser | null };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
@@ -140,6 +143,8 @@ const PROFILE_KEY = 'gamestack.profile';
 const LAST_KEY = 'gamestack.lastProfile';
 export const PROFILE_REQUIRED_EVENT = 'gamestack:profile-required';
 export const PROFILE_REQUIRED = 'Choose a profile to continue.';
+export const AUTH_REQUIRED_EVENT = 'gamestack:auth-required';
+export const AUTH_REQUIRED = 'Sign in to continue.';
 export const TIMED_OUT = 'Gamestack took too long to respond. Try again.';
 // Generous: IGDB and store checks run server-side and can be slow. An export of a big library gets longer.
 const TIMEOUT_MS = 60_000;
@@ -162,6 +167,10 @@ export function setProfileId(id: number): void {
 }
 export function clearProfile(): void {
   try { store()?.removeItem(PROFILE_KEY); } catch { /* storage blocked */ }
+}
+// Signing out: the next person on this browser must not inherit the choice (or a hint about it).
+export function forgetProfiles(): void {
+  try { store()?.removeItem(PROFILE_KEY); store()?.removeItem(LAST_KEY); } catch { /* storage blocked */ }
 }
 
 // FastAPI sends a string for its own errors and a list of {loc, msg} items for validation (422).
@@ -193,7 +202,8 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-// Every request carries the chosen profile. A 401 means that profile is missing or was deleted (maybe from another
+// Every request carries the chosen profile. A 401 with the X-Gamestack-Auth header means the session is gone or never
+// existed: show the sign-in screen. Any other 401 means the profile is missing or was deleted (maybe from another
 // device): go back to the picker.
 async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
   const profile = getProfileId();
@@ -202,6 +212,10 @@ async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS)
     response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...init, headers: { ...(profile ? { 'X-Gamestack-Profile': String(profile) } : {}), ...(init.headers ?? {}) } });
   } catch (error) {
     throw new Error(error instanceof DOMException && error.name === 'TimeoutError' ? TIMED_OUT : UNREACHABLE);
+  }
+  if (response.status === 401 && response.headers.get('X-Gamestack-Auth')) {
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+    throw new Error(AUTH_REQUIRED);
   }
   if (response.status === 401) {
     clearProfile();
@@ -244,7 +258,18 @@ export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
   return filename;
 }
 
+/** The current sign-in: null when there is none (401). Other failures throw. */
+export async function getSession(): Promise<Session | null> {
+  let response: Response;
+  try { response = await fetch('/api/auth/me', { signal: AbortSignal.timeout(TIMEOUT_MS) }); }
+  catch { throw new Error(UNREACHABLE); }
+  if (response.status === 401) return null;
+  if (!response.ok) throw new Error(`Could not check the sign-in (${response.status})`);
+  return response.json() as Promise<Session>;
+}
+
 export const api = {
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   profiles: () => request<{ profiles: Profile[] }>('/api/v1/profiles'),
   createProfile: (name: string) => request<Profile>('/api/v1/profiles', { method: 'POST', body: JSON.stringify({ name }) }),
   renameProfile: (id: number, name: string) => request<Profile>(`/api/v1/profiles/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
