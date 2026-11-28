@@ -32,15 +32,16 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {memory: 512Mi}
+          # Probes name the pod's IP as the host, which the host check refuses; send an allowed name instead.
           startupProbe:
-            httpGet: {path: /api/v1/ready, port: http}
+            httpGet: {path: /api/v1/ready, port: http, httpHeaders: [{name: Host, value: localhost}]}
             periodSeconds: 3
             failureThreshold: 30
           readinessProbe:
-            httpGet: {path: /api/v1/ready, port: http}
+            httpGet: {path: /api/v1/ready, port: http, httpHeaders: [{name: Host, value: localhost}]}
             periodSeconds: 10
           livenessProbe:
-            httpGet: {path: /api/v1/health, port: http}
+            httpGet: {path: /api/v1/health, port: http, httpHeaders: [{name: Host, value: localhost}]}
             periodSeconds: 20
           securityContext:
             allowPrivilegeEscalation: false

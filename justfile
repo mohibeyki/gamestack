@@ -16,6 +16,10 @@ dev:
 migrate:
     cd backend && ../.venv/bin/python -m app.migrate
 
+# Give every profile that has no owner (made before accounts existed) to a Discord account: just claim-profiles <discord_id>
+claim-profiles discord_id:
+    cd backend && ../.venv/bin/python -m app.claim_profiles {{discord_id}}
+
 # Copy the local database (data/gamestack.db) to data/backups/ while it is in use; prints the path.
 backup:
     cd backend && ../.venv/bin/python -m app.backup
@@ -29,9 +33,10 @@ backup-docker:
     docker compose cp "gamestack:$f" backups/
     echo "Saved backups/$(basename "$f")"
 
-# Run just the API in this terminal, after applying migrations.
+# Run just the API in this terminal, after applying migrations. Local development on loopback skips the Discord
+# sign-in (GAMESTACK_AUTH=none) unless GAMESTACK_AUTH is already set in your shell.
 backend: migrate
-    cd backend && ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+    cd backend && GAMESTACK_AUTH="${GAMESTACK_AUTH:-none}" GAMESTACK_COOKIE_SECURE="${GAMESTACK_COOKIE_SECURE:-false}" ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 # Run just the frontend in this terminal (run `just setup` first).
 frontend:

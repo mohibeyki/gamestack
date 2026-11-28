@@ -2,7 +2,19 @@
 
 ## Unreleased
 
-Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: eleven new migrations are included.
+Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: twelve new migrations are included.
+
+### Accounts: Discord sign-in (action needed when upgrading)
+
+The API had no authentication: anyone who could reach the port could use every profile, including its saved PlayStation, Steam and GOG connections. It now requires a Discord sign-in.
+
+- **Upgrade steps.** Create a Discord application, set `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `GAMESTACK_PUBLIC_ORIGIN` (or `DISCORD_REDIRECT_URI`) and `GAMESTACK_DISCORD_ALLOWED_IDS` (your Discord user id, comma-separated for more people), start the new version (migration `0020` runs), then run **`just claim-profiles <your_discord_id>`** (Compose: `docker compose exec gamestack python -m app.claim_profiles <id>`). Profiles from before this release have no owner and are **inaccessible until claimed**. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#sign-in-and-profiles).
+- The server and the Docker image refuse to start in `discord` mode without the Discord settings. An empty allowlist admits nobody. `just dev` and `just backend` set `GAMESTACK_AUTH=none` (no sign-in, every profile open) unless it is already set, and `none` is refused unless every allowed host is loopback.
+- Profiles belong to the account that created them and every route checks it (another account's profile is `404`); profile names are unique per account instead of globally.
+- Session cookie `gamestack_session` (HttpOnly, SameSite=Lax, Secure by default, 30 days sliding), only a SHA-256 of its token is stored. Cross-origin writes (`Origin` of another site) are refused, and a `Host` outside `GAMESTACK_ALLOWED_HOSTS` (default `localhost,127.0.0.1,::1` plus the public origin's host) gets `400`: add your LAN name or proxy hostname.
+- New endpoints `GET /api/auth/login`, `GET /api/auth/callback`, `GET /api/auth/me`, `POST /api/auth/logout` (see [docs/API.md](docs/API.md#authentication)); the web app shows a sign-in screen and a Sign out button.
+- **The iOS app cannot sign in yet.** It only works against a server started with `GAMESTACK_AUTH=none` on loopback (the simulator UI-test backend needs `GAMESTACK_AUTH=none` in the environment: `GAMESTACK_AUTH=none just ios-uitest-backend`), until the app is updated.
+- Kubernetes: the probes now send `Host: localhost`, and the Discord variables go in `gamestack-secrets`.
 
 ### Needs live verification
 

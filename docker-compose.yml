@@ -2,8 +2,9 @@
 #
 #   docker compose up --build -d                        # single user, http://127.0.0.1:8080
 #
-# The port is published on 127.0.0.1 only. Gamestack has no login (you pick a profile on startup), so keep
-# it on a private network or VPN; change GAMESTACK_BIND only if you understand who can then reach it.
+# Users sign in with Discord; set DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, GAMESTACK_PUBLIC_ORIGIN and
+# GAMESTACK_DISCORD_ALLOWED_IDS in .env (the container refuses to start without them). The port is published on
+# 127.0.0.1 only; change GAMESTACK_BIND only if you understand who can then reach it.
 services:
   gamestack:
     build: .

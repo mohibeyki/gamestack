@@ -1,15 +1,28 @@
 # HTTP API
 
-The web app and other clients use the same JSON API under `/api/v1`. There is no login: a request names its profile with the `X-Gamestack-Profile` header (the numeric profile id from `GET /api/v1/profiles`). A missing, malformed or deleted profile gives `401`; another profile's ids give `404`. Errors are `{"detail": "message"}`. Timestamps (`started_at`, `last_played_at`, `earned_at`, ...) are ISO 8601 in UTC with an explicit offset, for example `2026-11-25T02:51:07.037487+00:00`; the fraction may be absent. Date-only fields (`finish_date`, `release_date`) are plain `YYYY-MM-DD` dates. Keep the server on a private network (see [Security](DEPLOYMENT.md#security)). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
+The web app and other clients use the same JSON API under `/api/v1`. Every route except `/health`, `/ready` and `/api/auth/*` needs a signed-in session (the `gamestack_session` cookie, see [Authentication](#authentication)); without one the answer is `401` with the header `X-Gamestack-Auth: required`. A request then names its profile with the `X-Gamestack-Profile` header (the numeric profile id from `GET /api/v1/profiles`). A missing or malformed header gives `401`; a profile that is not yours, or does not exist, gives `404` (with `GAMESTACK_AUTH=none` a profile that does not exist gives `401`, and every profile is open). Errors are `{"detail": "message"}`. Timestamps (`started_at`, `last_played_at`, `earned_at`, ...) are ISO 8601 in UTC with an explicit offset, for example `2026-11-25T02:51:07.037487+00:00`; the fraction may be absent. Date-only fields (`finish_date`, `release_date`) are plain `YYYY-MM-DD` dates. See [Security](DEPLOYMENT.md#security). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
 
-## Endpoints
+## Authentication
 
-All paths are under `/api/v1`. "Profile" means the request needs the `X-Gamestack-Profile` header. Sections below the table give the shapes that are not obvious.
+Sign-in is Discord's OAuth2 authorization code flow (state and PKCE, scope `identify`), outside `/api/v1`. Only Discord user ids listed in `GAMESTACK_DISCORD_ALLOWED_IDS` can sign in. The session is the cookie `gamestack_session` (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` unless `GAMESTACK_COOKIE_SECURE=false`), valid 30 days from the last use. A browser's `POST`, `PUT`, `PATCH` and `DELETE` requests under `/api` are refused with `403` when their `Origin` header names another site than the one served (the request's own host, `GAMESTACK_PUBLIC_ORIGIN` or the origin of `DISCORD_REDIRECT_URI`); requests without an `Origin` header (curl, apps) are not affected. A request for a `Host` not in `GAMESTACK_ALLOWED_HOSTS` gets `400`.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No header needed. |
-| `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`; a name is 1 to 40 characters, unique ignoring case, at most 30 profiles; `409` otherwise; delete answers `204`). No header needed. |
+| `GET /api/auth/login` | `302` to Discord's authorization page (sets a short-lived `gamestack_oauth` cookie that ties the sign-in to this browser). |
+| `GET /api/auth/callback` | Where Discord returns (`code`, `state`). On success it creates the session and answers `302 /`. On any failure it answers `302 /?auth_error=<code>` and nothing from Discord is echoed. Codes: `state_mismatch` (expired, replayed or started in another browser), `denied` (the user cancelled), `discord_error` (Discord did not answer properly), `not_allowed` (the account is not on the allowlist). A user who signs in with no profile gets one named after their Discord name. |
+| `GET /api/auth/me` | `{"auth": "discord", "user": {"id", "username", "avatar_url"}}`, or `401` without a session. With `GAMESTACK_AUTH=none` it is `{"auth": "none", "user": null}` (no sign-in, nothing to sign out of). |
+| `POST /api/auth/logout` | Deletes the session and the cookie: `204`. |
+
+`login`, `callback` and `logout` answer `404` with `GAMESTACK_AUTH=none`.
+
+## Endpoints
+
+All paths below are under `/api/v1` and need a session (except `/health` and `/ready`). "Profile" means the request also needs the `X-Gamestack-Profile` header. Sections below the table give the shapes that are not obvious.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No header or session needed. |
+| `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`; a name is 1 to 40 characters, unique ignoring case, at most 30 profiles; `409` otherwise; delete answers `204`). Only the signed-in user's own profiles are listed, renamed or deleted (another user's id is `404`); names are unique per user. No profile header needed. |
 | `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`, see "Targets"), `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
 | `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |

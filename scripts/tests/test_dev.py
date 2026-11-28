@@ -86,6 +86,19 @@ class DevLauncherTests(unittest.TestCase):
         self.assertEqual(dev.main(), 3)
         popen.assert_not_called()
 
+    @patch.object(dev.subprocess, "run", side_effect=subprocess.CalledProcessError(3, "alembic"))
+    @patch.object(dev.shutil, "which", return_value="corepack")
+    @patch.object(dev.Path, "exists", return_value=True)
+    @patch.object(dev.Path, "is_dir", return_value=True)
+    def test_dev_skips_sign_in_on_loopback_unless_the_shell_says_otherwise(self, _is_dir, _exists, _which, _run):
+        with patch.dict(os.environ, {}, clear=True):
+            dev.main()
+            self.assertEqual(os.environ["GAMESTACK_AUTH"], "none")
+            self.assertEqual(os.environ["GAMESTACK_COOKIE_SECURE"], "false")
+        with patch.dict(os.environ, {"GAMESTACK_AUTH": "discord"}, clear=True):
+            dev.main()
+            self.assertEqual(os.environ["GAMESTACK_AUTH"], "discord")
+
 
 if __name__ == "__main__":
     unittest.main()
