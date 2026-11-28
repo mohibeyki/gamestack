@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { AuthGate } from './auth';
 import { api } from './api';
 
@@ -13,7 +14,10 @@ beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState({}, '', '/');
   calls = [];
-  routes = { 'GET /api/auth/me': { status: 200, body: { auth: 'discord', user: { id: 1, username: 'Alice', avatar_url: null } } } };
+  routes = {
+    'GET /api/auth/me': { status: 200, body: { auth: 'accounts', user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: false }, providers: { discord: null, steam: null } } },
+    'GET /api/auth/providers': { status: 200, body: { auth: 'accounts', providers: ['discord', 'steam'] } },
+  };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method });
@@ -26,19 +30,56 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const signedOut: Reply = { status: 401, body: { detail: 'Sign in required' }, headers: { 'X-Gamestack-Auth': 'required' } };
 
 describe('sign-in', () => {
-  it('shows a Sign in with Discord button instead of the app when nobody is signed in', async () => {
+  it('shows Sign in with Discord and Steam buttons instead of the app when nobody is signed in', async () => {
     routes['GET /api/auth/me'] = signedOut;
     render(<AuthGate><p>the app</p></AuthGate>);
     const link = await screen.findByRole('link', { name: /Sign in with Discord/ });
-    expect(link.getAttribute('href')).toBe('/api/auth/login');
+    expect(link.getAttribute('href')).toBe('/api/auth/discord/login');
+    expect(screen.getByRole('link', { name: /Sign in with Steam/ }).getAttribute('href')).toBe('/api/auth/steam/login');
     expect(screen.queryByText('the app')).toBeNull();
+  });
+
+  it('only offers the providers the server has configured', async () => {
+    routes['GET /api/auth/me'] = signedOut;
+    routes['GET /api/auth/providers'] = { status: 200, body: { auth: 'accounts', providers: ['steam'] } };
+    render(<AuthGate><p>the app</p></AuthGate>);
+    expect(await screen.findByRole('link', { name: /Sign in with Steam/ })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Sign in with Discord/ })).toBeNull();
+  });
+
+  it('offers both when the provider list cannot be loaded', async () => {
+    routes['GET /api/auth/me'] = signedOut;
+    delete routes['GET /api/auth/providers'];
+    render(<AuthGate><p>the app</p></AuthGate>);
+    expect(await screen.findByRole('link', { name: /Sign in with Discord/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Sign in with Steam/ })).toBeTruthy();
+  });
+
+  it('carries the invite token of /invite/<token> into both sign-in links', async () => {
+    routes['GET /api/auth/me'] = signedOut;
+    window.history.replaceState({}, '', '/invite/abc-123_x');
+    render(<AuthGate><p>the app</p></AuthGate>);
+    expect((await screen.findByRole('link', { name: /Sign in with Discord/ })).getAttribute('href')).toBe('/api/auth/discord/login?invite=abc-123_x');
+    expect(screen.getByRole('link', { name: /Sign in with Steam/ }).getAttribute('href')).toBe('/api/auth/steam/login?invite=abc-123_x');
+    expect(screen.getByText(/You have been invited/)).toBeTruthy();
+  });
+
+  it.each([
+    ['invite_invalid', /invite link is no longer valid/],
+    ['steam_error', /Steam didn’t confirm/],
+    ['already_linked', /already belongs to another Gamestack user/],
+  ])('has a friendly message for %s', async (code, text) => {
+    routes['GET /api/auth/me'] = signedOut;
+    window.history.replaceState({}, '', `/?auth_error=${code}`);
+    render(<AuthGate><p>the app</p></AuthGate>);
+    expect(await screen.findByText(text)).toBeTruthy();
   });
 
   it('explains an allowlist refusal and removes the error from the address', async () => {
     routes['GET /api/auth/me'] = signedOut;
     window.history.replaceState({}, '', '/?auth_error=not_allowed&x=1');
     render(<AuthGate><p>the app</p></AuthGate>);
-    expect(await screen.findByText(/isn’t on the allowlist/)).toBeTruthy();
+    expect(await screen.findByText(/isn’t allowed in yet/)).toBeTruthy();
     expect(window.location.search).toBe('?x=1');
   });
 
@@ -72,7 +113,7 @@ describe('account badge', () => {
     routes['POST /api/auth/logout'] = { status: 204 };
     window.localStorage.setItem('gamestack.profile', '3');
     window.localStorage.setItem('gamestack.lastProfile', '3');
-    render(<AuthGate><AccountBadge /></AuthGate>);
+    render(<MemoryRouter><AuthGate><AccountBadge /></AuthGate></MemoryRouter>);
     expect(await screen.findByText('Alice')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('link', { name: /Sign in with Discord/ })).toBeTruthy();
@@ -84,7 +125,7 @@ describe('account badge', () => {
   it('has no Sign out when the server has no sign-in', async () => {
     const { AccountBadge } = await import('./auth');
     routes['GET /api/auth/me'] = { status: 200, body: { auth: 'none', user: null } };
-    render(<AuthGate><AccountBadge /><p>the app</p></AuthGate>);
+    render(<MemoryRouter><AuthGate><AccountBadge /><p>the app</p></AuthGate></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('the app')).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });

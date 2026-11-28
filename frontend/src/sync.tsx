@@ -2,6 +2,7 @@ import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { api, downloadExport, GameSummary, IntegrationStatuses, Store, SyncRun } from './api';
 import { daysUntil, errorText, STORE_NAME } from './format';
+import { useAuth } from './auth';
 import { Cover } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
@@ -248,10 +249,12 @@ function CredentialsModal({ name, statuses, onClose, onSaved }: { name: 'steam' 
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [apiKey, setApiKey] = useState('');
-  const [steamId, setSteamId] = useState('');
+  const linkedSteamId = useAuth().session?.providers?.steam?.id ?? '';
+  const configured = !!statuses?.[name].configured;
+  // A Steam account linked for sign-in is offered here, so only the Web API key is left to enter.
+  const [steamId, setSteamId] = useState(name === 'steam' && !configured ? linkedSteamId : '');
   const [message, setMessage] = useState('');
   const { busy, error, run } = useAction();
-  const configured = !!statuses?.[name].configured;
   const sharedKey = !!statuses?.steam.shared_key;
   function saveAndTest() {
     setMessage('');
@@ -282,7 +285,8 @@ function CredentialsModal({ name, statuses, onClose, onSaved }: { name: 'steam' 
       <label className="field-label">SteamID64<input autoComplete="off" inputMode="numeric" value={steamId} onChange={e => setSteamId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : '17-digit SteamID64'} />
       </label><label className="field-label">Steam Web API key{sharedKey ? ' (optional)' : ''}
       <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : sharedKey ? 'This server already provides one' : ''} />
-      </label><p className="help-text">Your Steam game details must be visible to the Steam Web API.</p></>}
+      </label>{steamId && steamId === linkedSteamId && !configured && <p className="help-text">Filled in from the Steam account you sign in with.</p>}
+      <p className="help-text">Your Steam game details must be visible to the Steam Web API.</p></>}
     {error && <Notice kind="error">{error}</Notice>}{message && <Notice kind="success">{message}</Notice>}
     <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button>
       <button className="button button-primary" disabled={busy} onClick={saveAndTest}>{busy ? 'Saving & testing…' : 'Save & test connection'}</button></div>

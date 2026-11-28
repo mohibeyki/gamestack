@@ -11,3 +11,6 @@
   .account-name { display: none; }
   .account-out { margin-left: 0; }
 }
+.account-link { display: flex; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
+.account-link:hover .account-name { color: #fff; }
+.sign-in-button + .sign-in-button { margin-top: 10px; }

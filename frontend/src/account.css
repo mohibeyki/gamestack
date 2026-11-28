@@ -1,0 +1,17 @@
+.account-page { max-width: 760px; }
+.account-section { margin-top: 28px; }
+.account-section h2 { margin: 0 0 6px; font-size: 18px; }
+.provider-list { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.provider-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid #ffffff14; border-radius: 12px; }
+.provider-who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.provider-who > div { display: grid; min-width: 0; }
+.provider-who small { color: #98a1b5; overflow-wrap: anywhere; }
+.provider-row .account-avatar { width: 32px; height: 32px; }
+.invite-create { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.invite-create input { width: 90px; }
+.invite-new { margin-top: 14px; }
+.invite-url { display: flex; gap: 8px; flex-wrap: wrap; }
+.invite-url input { flex: 1 1 260px; min-width: 0; }
+.invite-table { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 13px; }
+.invite-table th, .invite-table td { padding: 8px 6px; text-align: left; border-bottom: 1px solid #ffffff12; }
+.invite-table th { color: #98a1b5; font-weight: 600; }

@@ -122,8 +122,12 @@ export type Milestone = { badge_id: string; name: string; tier: number; threshol
 export type Badges = { badges: Badge[]; milestones: Milestone[] };
 export type Profile = { id: number; name: string };
 // Who is signed in. `none` means the server runs without sign-in (local development): nothing to sign out of.
-export type AuthUser = { id: number; username: string; avatar_url: string | null };
-export type Session = { auth: 'discord' | 'none'; user: AuthUser | null };
+export type AuthUser = { id: number; display_name: string; avatar_url: string | null; is_admin: boolean };
+export type SignInProvider = 'discord' | 'steam';
+export type LinkedProvider = { id: string; name: string; avatar_url: string | null; linked_at: string };
+export type Session = { auth: 'accounts' | 'none'; user: AuthUser | null; providers?: Record<SignInProvider, LinkedProvider | null> };
+export type Invite = { id: number; status: 'pending' | 'used' | 'expired'; created_by: string | null; created_at: string; expires_at: string; used_by: string | null; used_at: string | null };
+export type CreatedInvite = Invite & { token: string; url: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
@@ -270,6 +274,11 @@ export async function getSession(): Promise<Session | null> {
 
 export const api = {
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  authProviders: () => request<{ auth: 'accounts' | 'none'; providers: SignInProvider[] }>('/api/auth/providers'),
+  unlinkProvider: (provider: SignInProvider) => request<void>(`/api/auth/${provider}`, { method: 'DELETE' }),
+  invites: () => request<{ invites: Invite[] }>('/api/admin/invites'),
+  createInvite: (days: number) => request<CreatedInvite>('/api/admin/invites', { method: 'POST', body: JSON.stringify({ days }) }),
+  revokeInvite: (id: number) => request<void>(`/api/admin/invites/${id}`, { method: 'DELETE' }),
   profiles: () => request<{ profiles: Profile[] }>('/api/v1/profiles'),
   createProfile: (name: string) => request<Profile>('/api/v1/profiles', { method: 'POST', body: JSON.stringify({ name }) }),
   renameProfile: (id: number, name: string) => request<Profile>(`/api/v1/profiles/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
