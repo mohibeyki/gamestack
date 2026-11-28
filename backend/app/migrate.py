@@ -2,8 +2,9 @@
 
 * Empty database  -> create the current schema and stamp it as up to date.
 * Existing database -> run the Alembic migrations (this is what upgrades single-user data). If it is behind
-  the newest revision, a consistent copy is first written next to it as `<file>.bak-<current revision>`. It is
-  never overwritten, so a failed half-migration cannot replace the good copy.
+  the newest revision, a consistent copy is first written next to it as `<file>.bak-<current revision>`
+  (private and integrity checked; the newest three are kept). It is never overwritten, so a failed
+  half-migration cannot replace the good copy.
 """
 
 from __future__ import annotations
@@ -19,9 +20,11 @@ from sqlalchemy import inspect
 from alembic import command
 
 from . import models  # noqa: F401  (registers tables on Base.metadata)
+from .backup import finish_copy, keep_newest
 from .database import Base, engine
 
 BACKEND = Path(__file__).resolve().parents[1]
+KEEP_PRE_UPGRADE = 3  # `<file>.bak-<revision>` copies kept; older ones are deleted
 
 
 def backup_before_upgrade(cfg: Config, db_engine=engine) -> Path | None:
@@ -45,6 +48,8 @@ def backup_before_upgrade(cfg: Config, db_engine=engine) -> Path | None:
         copy.execute("VACUUM INTO ?", (str(backup),))
     finally:
         copy.close()
+    finish_copy(backup)
+    keep_newest(list(backup.parent.glob(f"{Path(name).name}.bak-*")), KEEP_PRE_UPGRADE)
     print(f"Backed up the database to {backup} before upgrading it")
     return backup
 
