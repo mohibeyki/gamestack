@@ -39,7 +39,7 @@ Steam, PlayStation, GOG and IGDB are used through endpoints whose exact shapes w
 | Command | Checks |
 | --- | --- |
 | `just psn-probe --verbose` | Sign-in, played/purchased/trophy lists, and the trophy detail endpoints for a PS5, a PS4 and a cross-gen list (which `npServiceName` works, hidden trophy fields, where `trophyEarnedRate` is, paging). Asks for an NPSSO or reads `$PSN_NPSSO`. |
-| `just steam-probe --profile NAME` | Owned games, achievements for a game with and without stats, the private-profile answer, the schema (hidden descriptions, icon hosts against the CSP), global percentages and the wishlist. Or `--steamid ID --key KEY` (or `$STEAM_ID` / `$STEAM_API_KEY`); `--app APPID` (repeatable) picks games to test. |
+| `just steam-probe --profile NAME` | Owned games, achievements for a game with and without stats, the private-profile answer, the schema (hidden descriptions, icon hosts against the CSP), global percentages and the wishlist. Or `--steamid ID --key KEY` (the key defaults to `$STEAM_API_KEY`); `--app APPID` (repeatable) picks games to test. |
 | `just gog-probe --profile NAME` | `userData.json`, the owned-games pages against `totalProducts`, `isGame` values and the cover image suffix, using the saved sign-in. `--code CODE` tests the code exchange with a fresh login code instead. An expired saved token is **not** refreshed unless `--allow-refresh` is given (GOG may rotate the refresh token, so the saved sign-in could stop working and you would reconnect GOG); run a GOG sync first instead. |
 | `just igdb-probe --profile NAME` | That external game source 5 is GOG and its uid is the product id (`--gog-id` to try another), that `game_time_to_beats` is in seconds, and the `date_format` values of upcoming releases. |
 
