@@ -8,10 +8,10 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from . import invites
-from .auth import linked_providers, require_admin
+from .auth import ACCOUNT_PROVIDERS, is_admin, linked_providers, require_admin
 from .config import get_settings
 from .database import get_db
-from .models import AuthSession, DiscordAccount, Invite, Profile, SteamAccount, User, iso_utc, utcnow
+from .models import AuthSession, Invite, Profile, User, iso_utc, utcnow
 from .profiles import delete_profile_data
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -72,7 +72,7 @@ def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
             {
                 "id": user.id,
                 "display_name": user.display_name,
-                "is_admin": bool(user.is_admin),
+                "is_admin": is_admin(db, user),
                 "created_at": iso_utc(user.created_at),
                 "last_login_at": iso_utc(user.last_login_at),
                 "providers": [name for name, linked in linked_providers(db, user).items() if linked],
@@ -85,7 +85,7 @@ def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
 @router.delete("/users/{user_id}", status_code=204)
 def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     """Delete an account with its sessions, linked sign-in methods and profiles (and everything in them). The only
-    way to cut someone off, since an existing account signs in whatever the allowlist says. Admins cannot delete
+    way to cut someone off, since an existing account always signs in. Admins cannot delete
     themselves, so there is always one."""
     user = db.get(User, user_id)
     if user is None:
@@ -94,7 +94,7 @@ def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session 
         raise HTTPException(409, "You cannot delete your own account")
     for profile in db.scalars(select(Profile).where(Profile.user_id == user.id)).all():
         delete_profile_data(db, profile)
-    for model in (AuthSession, DiscordAccount, SteamAccount):
+    for model in (AuthSession, *(spec[0] for spec in ACCOUNT_PROVIDERS.values())):
         db.execute(delete(model).where(model.user_id == user.id))
     db.delete(user)
     db.commit()

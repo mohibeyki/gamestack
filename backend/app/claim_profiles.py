@@ -2,7 +2,8 @@
 
 Profiles made before accounts existed have no owner, and nobody can open them while sign-in is on. Run this once
 after upgrading (`just claim-profiles discord:<id>`; a bare number means a Discord id). The account is created if no
-account has that identity yet (its name is filled in at the first sign-in, and it is the admin if there is none).
+account has that identity yet (its name is filled in at the first sign-in).
+It never makes the account an admin; that is what GAMESTACK_ADMINS is for.
 If a claimed profile has the name of one the account already has, it becomes "Name (2)" and so on.
 """
 
@@ -24,8 +25,7 @@ def claim_profiles(db: Session, account_ref: str) -> tuple[User, list[Profile]]:
     if account is not None:
         user = db.get(User, account.user_id)
     else:
-        has_admin = db.scalar(select(User.id).where(User.is_admin.is_(True)).limit(1)) is not None
-        user = User(display_name=external_id, created_at=utcnow(), is_admin=not has_admin)
+        user = User(display_name=external_id, created_at=utcnow())
         db.add(user)
         db.flush()
         add_account(db, user.id, Identity(provider, external_id, external_id, None))

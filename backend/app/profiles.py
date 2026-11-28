@@ -35,7 +35,6 @@ from .models import (
 from .stores import STORES
 
 PROFILE_HEADER = "X-Gamestack-Profile"
-MAX_PROFILES = 30
 MAX_NAME = 40
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -95,8 +94,9 @@ def _name_taken(db: Session, user: User | None, key: str, except_id: int | None 
 
 def _create(db: Session, user: User | None, name: str) -> Profile:
     name, key = _clean(name)
-    if (db.scalar(select(func.count(Profile.id)).where(_owned(user))) or 0) >= MAX_PROFILES:
-        raise HTTPException(409, f"At most {MAX_PROFILES} profiles are supported")
+    limit = get_settings().gamestack_max_profiles
+    if user is not None and (db.scalar(select(func.count(Profile.id)).where(Profile.user_id == user.id)) or 0) >= limit:
+        raise HTTPException(409, f"At most {limit} profiles per account are supported")
     if _name_taken(db, user, key):
         raise HTTPException(409, "A profile with that name already exists")
     profile = Profile(name=name, name_key=key, user_id=user.id if user else None)

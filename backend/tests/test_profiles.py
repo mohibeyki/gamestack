@@ -158,15 +158,6 @@ def test_deleting_a_profile_removes_every_row_it_owns_and_nothing_of_the_others(
     assert client.delete(f"/api/v1/profiles/{a}").status_code == 404
 
 
-def test_profile_limit(client, monkeypatch):
-    from app import profiles
-
-    monkeypatch.setattr(profiles, "MAX_PROFILES", 2)
-    new_profile(client, "One")
-    new_profile(client, "Two")
-    assert client.post("/api/v1/profiles", json={"name": "Three"}).status_code == 409
-
-
 def test_clearing_notes_with_null_does_not_500(client, factory):
     add_game(factory)
     pid, headers = new_profile(client, "Sam")

@@ -23,7 +23,8 @@ os.environ.update(
         # Most tests exercise the app itself, not sign-in; test_auth.py switches Discord mode on.
         "GAMESTACK_AUTH": "none",
         "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
-        "GAMESTACK_ALLOWED_ACCOUNTS": "",
+        "GAMESTACK_SIGNUP": "open",
+        "GAMESTACK_ADMINS": "",
         "GAMESTACK_DISCORD_ALLOWED_IDS": "",
         "GAMESTACK_PUBLIC_ORIGIN": "",
         "DISCORD_REDIRECT_URI": "",
@@ -205,7 +206,7 @@ def discord(settings_env, monkeypatch):
         discord_client_id="client-id",
         discord_client_secret="client-secret",
         gamestack_public_origin="http://localhost:8000",
-        gamestack_allowed_accounts=f"discord:{ALICE}, discord:{BOB}",
+        gamestack_admins=f"discord:{ALICE}",
         gamestack_cookie_secure="false",
     )
     fake = FakeDiscord()

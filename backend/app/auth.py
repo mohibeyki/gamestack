@@ -3,8 +3,9 @@ and the checks around them.
 
 * `GAMESTACK_AUTH=accounts` (default; `discord` is the old name): every /api route except the health probes and
   /api/auth/* needs a valid session cookie. A user is an account with one Discord and/or one Steam identity linked.
-  A new identity can create an account only if it is in GAMESTACK_ALLOWED_ACCOUNTS or the person holds an unused
-  invite; an identity that is already linked to an account can always sign in. Accounts are never merged.
+  With GAMESTACK_SIGNUP=open (default) any identity that is not linked yet creates an account; with `invite` only a
+  valid unused invite does. An identity that is already linked to an account can always sign in. Accounts are never
+  merged. Admins are the accounts with a linked identity listed in GAMESTACK_ADMINS (checked on every request).
 * `GAMESTACK_AUTH=none`: no sign-in, every profile is open (local development on loopback only).
 
 The session cookie holds a random token; the database keeps only its SHA-256, so a copy of the database cannot be
@@ -29,7 +30,7 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from . import invites, ratelimit, steam_login
@@ -48,9 +49,15 @@ OAUTH_TTL = 600  # seconds a started sign-in may take
 AUTH_HEADER = "X-Gamestack-Auth"  # on 401 answers that mean "sign in", so the UI can tell them from "pick a profile"
 OPEN_PATHS = {"/api/v1/health", "/api/v1/ready"}
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
-PROVIDERS = ("discord", "steam")
+# Everything provider-specific that is table-shaped lives here: provider name -> (linked-account model, its external
+# id column, pattern of a valid id, what to call the id in messages). A new provider is one more row, plus its
+# sign-in flow, _fill_account and _look.
+ACCOUNT_PROVIDERS = {
+    "discord": (DiscordAccount, "discord_id", r"\d{1,32}", "<user id>"),
+    "steam": (SteamAccount, "steam_id", r"\d{17}", "<17-digit SteamID64>"),
+}
+PROVIDERS = tuple(ACCOUNT_PROVIDERS)
 _AVATAR = re.compile(r"^[A-Za-z0-9_]{1,64}$")
-_ACCOUNT_REF = re.compile(r"^(?:(discord):(\d{1,32})|(steam):(\d{17}))$")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -82,22 +89,38 @@ class ConfigError(RuntimeError):
 # configuration
 
 
+def format_account_ref(provider: str, external_id: str) -> str:
+    return f"{provider}:{external_id}"
+
+
 def parse_account_ref(text: str, bare_is_discord: bool = False) -> tuple[str, str]:
-    """ "discord:<id>" or "steam:<17 digits>" as (provider, id). With bare_is_discord a plain number is a Discord id."""
+    """"<provider>:<id>" (see ACCOUNT_PROVIDERS) as (provider, id); bare_is_discord reads a bare number as Discord."""
     text = text.strip()
     if bare_is_discord and text.isdigit():
-        text = f"discord:{text}"
-    found = _ACCOUNT_REF.match(text)
-    if not found:
-        raise ValueError(f"'{text}' is not discord:<user id> or steam:<17-digit SteamID64>")
-    return (found.group(1), found.group(2)) if found.group(1) else (found.group(3), found.group(4))
+        text = format_account_ref("discord", text)
+    provider, _, external_id = text.partition(":")
+    if provider in ACCOUNT_PROVIDERS and re.fullmatch(ACCOUNT_PROVIDERS[provider][2], external_id):
+        return provider, external_id
+    expected = " or ".join(f"{name}:{spec[3]}" for name, spec in ACCOUNT_PROVIDERS.items())
+    raise ValueError(f"'{text}' is not {expected}")
 
 
-def allowed_accounts(settings: Settings) -> set[tuple[str, str]]:
-    """Identities that may create an account by signing in. The old Discord-only setting counts as discord: entries."""
-    entries = [(part, False) for part in settings.gamestack_allowed_accounts.split(",")]
-    entries += [(part, True) for part in settings.gamestack_discord_allowed_ids.split(",")]
-    return {parse_account_ref(part, old) for part, old in entries if part.strip()}
+def admin_refs(settings: Settings) -> set[tuple[str, str]]:
+    """Identities listed in GAMESTACK_ADMINS."""
+    return {parse_account_ref(part) for part in settings.gamestack_admins.split(",") if part.strip()}
+
+
+def is_admin(db: Session, user: User | None) -> bool:
+    """True when any identity linked to the user is listed in GAMESTACK_ADMINS."""
+    admins = admin_refs(get_settings())
+    if user is None or not admins:
+        return False
+    linked = {
+        (name, external_id)
+        for name, (model, column, _, _) in ACCOUNT_PROVIDERS.items()
+        for external_id in db.scalars(select(getattr(model, column)).where(model.user_id == user.id))
+    }
+    return not linked.isdisjoint(admins)
 
 
 def enabled_providers(settings: Settings) -> list[str]:
@@ -149,6 +172,11 @@ def _is_loopback(host: str) -> bool:
 
 def validate_auth_config(settings: Settings) -> None:
     """Refuse to start with a configuration that would leave the API open or sign-in unusable."""
+    if settings.gamestack_discord_allowed_ids.strip():
+        logger.warning(
+            "GAMESTACK_DISCORD_ALLOWED_IDS is ignored; sign-up is now controlled by GAMESTACK_SIGNUP "
+            "(open or invite) and admins by GAMESTACK_ADMINS"
+        )
     if settings.gamestack_auth == "none":
         exposed = [host for host in allowed_hosts(settings) if not _is_loopback(host)]
         if exposed:
@@ -171,16 +199,9 @@ def validate_auth_config(settings: Settings) -> None:
             "Steam sign-in only (see docs/DEPLOYMENT.md)."
         )
     try:
-        allowed = allowed_accounts(settings)
+        admin_refs(settings)
     except ValueError as exc:
-        raise ConfigError(f"GAMESTACK_ALLOWED_ACCOUNTS (or GAMESTACK_DISCORD_ALLOWED_IDS): {exc}") from exc
-    if settings.gamestack_discord_allowed_ids.strip():
-        logger.warning(
-            "GAMESTACK_DISCORD_ALLOWED_IDS is deprecated; its ids are treated as discord:<id> entries. "
-            "Move them to GAMESTACK_ALLOWED_ACCOUNTS."
-        )
-    if not allowed:
-        logger.warning("GAMESTACK_ALLOWED_ACCOUNTS is empty, so only existing accounts and invites can sign in")
+        raise ConfigError(f"GAMESTACK_ADMINS: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -224,8 +245,8 @@ def create_session(db: Session, user: User) -> str:
 def authenticate(request: Request, response: Response, db: Session) -> User | None:
     """The signed-in user of this request, or None. In `none` mode there is no user (and none is needed).
 
-    An account keeps working whatever GAMESTACK_ALLOWED_ACCOUNTS says: the allowlist only decides who may create
-    one. To cut someone off, an admin deletes the account (which ends its sessions)."""
+    An existing account always signs in, whatever GAMESTACK_SIGNUP says. To cut someone off, an admin deletes the
+    account (which ends its sessions)."""
     settings = get_settings()
     if settings.gamestack_auth == "none":
         return None
@@ -266,8 +287,8 @@ def require_user(user: User | None = Depends(optional_user)) -> User | None:
     return user
 
 
-def require_admin(user: User | None = Depends(require_user)) -> User:
-    if user is None or not user.is_admin:
+def require_admin(user: User | None = Depends(require_user), db: Session = Depends(get_db)) -> User:
+    if user is None or not is_admin(db, user):
         raise HTTPException(403, "Only an admin can do this")
     return user
 
@@ -538,13 +559,12 @@ def steam_callback(request: Request, state: str = "", db: Session = Depends(get_
 
 
 def find_account(db: Session, provider: str, external_id: str) -> DiscordAccount | SteamAccount | None:
-    if provider == "discord":
-        return db.scalar(select(DiscordAccount).where(DiscordAccount.discord_id == external_id))
-    return db.scalar(select(SteamAccount).where(SteamAccount.steam_id == external_id))
+    model, column, _, _ = ACCOUNT_PROVIDERS[provider]
+    return db.scalar(select(model).where(getattr(model, column) == external_id))
 
 
 def _has_provider(db: Session, user_id: int, provider: str) -> bool:
-    model = DiscordAccount if provider == "discord" else SteamAccount
+    model = ACCOUNT_PROVIDERS[provider][0]
     return db.scalar(select(model.id).where(model.user_id == user_id)) is not None
 
 
@@ -563,17 +583,15 @@ def _look(row: DiscordAccount | SteamAccount) -> tuple[str, str | None]:
 
 
 def add_account(db: Session, user_id: int, ident: Identity) -> None:
-    if ident.provider == "discord":
-        row = DiscordAccount(user_id=user_id, discord_id=ident.id, linked_at=utcnow())
-    else:
-        row = SteamAccount(user_id=user_id, steam_id=ident.id, linked_at=utcnow())
+    model, column, _, _ = ACCOUNT_PROVIDERS[ident.provider]
+    row = model(user_id=user_id, linked_at=utcnow(), **{column: ident.id})
     _fill_account(row, ident)
     db.add(row)
 
 
 def _complete(request: Request, db: Session, ident: Identity, pending: Pending) -> RedirectResponse:
-    """The provider vouched for this identity. Link it to the signed-in user, or sign in (creating the account if the
-    allowlist or an invite says so)."""
+    """The provider vouched for this identity. Link it to the signed-in user, or sign in (creating the account if
+    sign-up is open or an invite says so)."""
     from .integrations import connect_linked_steam
     from .profiles import ensure_default_profile  # both import this module
 
@@ -610,16 +628,14 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         if user.avatar_url == old_picture:
             user.avatar_url = ident.avatar_url
     else:
-        allowed = (ident.provider, ident.id) in allowed_accounts(settings)
-        token = request.cookies.get(INVITE_COOKIE, "")
-        invite = None if allowed else invites.find_valid(db, token)
-        if not allowed and invite is None:
-            logger.warning(
-                "Sign-in refused: %s account %s has no account, allowlist entry or invite", ident.provider, ident.id
-            )
-            return _failure("invite_invalid" if token else "not_allowed")
-        first_admin = allowed and db.scalar(select(func.count(User.id)).where(User.is_admin.is_(True))) == 0
-        user = User(display_name=ident.name, avatar_url=ident.avatar_url, created_at=now, is_admin=bool(first_admin))
+        invite = None
+        if settings.gamestack_signup == "invite":
+            token = request.cookies.get(INVITE_COOKIE, "")
+            invite = invites.find_valid(db, token)
+            if invite is None:
+                logger.warning("Sign-in refused: %s account %s has no account or invite", ident.provider, ident.id)
+                return _failure("invite_invalid" if token else "invite_required")
+        user = User(display_name=ident.name, avatar_url=ident.avatar_url, created_at=now)
         db.add(user)
         db.flush()
         add_account(db, user.id, ident)
@@ -652,30 +668,25 @@ def providers():
     settings = get_settings()
     if settings.gamestack_auth == "none":
         return {"auth": "none", "providers": []}
-    return {"auth": "accounts", "providers": enabled_providers(settings)}
+    return {"auth": "accounts", "providers": enabled_providers(settings), "signup": settings.gamestack_signup}
 
 
 def linked_providers(db: Session, user: User) -> dict:
-    discord = db.scalar(select(DiscordAccount).where(DiscordAccount.user_id == user.id))
-    steam = db.scalar(select(SteamAccount).where(SteamAccount.user_id == user.id))
-    return {
-        "discord": None
-        if discord is None
-        else {
-            "id": discord.discord_id,
-            "name": discord.username,
-            "avatar_url": discord_avatar_url(discord.discord_id, discord.avatar),
-            "linked_at": iso_utc(discord.linked_at),
-        },
-        "steam": None
-        if steam is None
-        else {
-            "id": steam.steam_id,
-            "name": steam.persona_name,
-            "avatar_url": steam.avatar_url,
-            "linked_at": iso_utc(steam.linked_at),
-        },
-    }
+    """provider -> {id, name, avatar_url, linked_at} for each linked provider, None for the others."""
+    result = {}
+    for name, (model, column, _, _) in ACCOUNT_PROVIDERS.items():
+        row = db.scalar(select(model).where(model.user_id == user.id))
+        if row is None:
+            result[name] = None
+        else:
+            display_name, avatar_url = _look(row)
+            result[name] = {
+                "id": getattr(row, column),
+                "name": display_name,
+                "avatar_url": avatar_url,
+                "linked_at": iso_utc(row.linked_at),
+            }
+    return result
 
 
 @router.get("/me")
@@ -690,9 +701,10 @@ def me(user: User | None = Depends(optional_user), db: Session = Depends(get_db)
             "id": user.id,
             "display_name": user.display_name,
             "avatar_url": user.avatar_url,
-            "is_admin": bool(user.is_admin),
+            "is_admin": is_admin(db, user),
         },
         "providers": linked_providers(db, user),
+        "signup": get_settings().gamestack_signup,
     }
 
 
@@ -708,7 +720,7 @@ def unlink(provider: str, user: User | None = Depends(optional_user), db: Sessio
         raise HTTPException(404, f"No {provider.title()} account is linked")
     if sum(1 for v in linked.values() if v is not None) < 2:
         raise HTTPException(409, "That is your only sign-in method; link another one before removing it")
-    model = DiscordAccount if provider == "discord" else SteamAccount
+    model = ACCOUNT_PROVIDERS[provider][0]
     db.execute(delete(model).where(model.user_id == user.id))
     db.commit()
     return Response(status_code=204)

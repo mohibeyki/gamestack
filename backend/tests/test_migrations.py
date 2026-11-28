@@ -235,10 +235,10 @@ def test_migration_0021_moves_discord_ids_to_linked_accounts_and_keeps_everythin
     alembic(db_file, "upgrade", "head")
     with sqlite3.connect(db_file) as con:
         assert con.execute(
-            "SELECT id, display_name, avatar_url, created_at, last_login_at, is_admin FROM users ORDER BY id"
+            "SELECT id, display_name, avatar_url, created_at, last_login_at FROM users ORDER BY id"
         ).fetchall() == [
-            (1, "alice", "https://cdn.discordapp.com/avatars/111/abc.png?size=64", "2026-01-01", "2026-02-01", 1),
-            (2, "bob", None, "2026-01-02", None, 0),
+            (1, "alice", "https://cdn.discordapp.com/avatars/111/abc.png?size=64", "2026-01-01", "2026-02-01"),
+            (2, "bob", None, "2026-01-02", None),
         ]
         assert con.execute(
             "SELECT user_id, discord_id, username, avatar, linked_at FROM discord_accounts ORDER BY user_id"
@@ -261,6 +261,19 @@ def test_migration_0021_moves_discord_ids_to_linked_accounts_and_keeps_everythin
         con.execute("DELETE FROM users WHERE id = 1")  # the linked accounts go with the user
         assert con.execute("SELECT COUNT(*) FROM steam_accounts").fetchone() == (0,)
     assert schema(create_engine(f"sqlite:///{db_file}")) == model_schema()
+
+
+def test_migration_0022_drops_is_admin_and_downgrade_restores_it_empty(tmp_path):
+    db_file = _db_at_0020(tmp_path)
+    alembic(db_file, "upgrade", "0021_linked_accounts")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT is_admin FROM users ORDER BY id").fetchall() == [(1,), (0,)]
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        assert "is_admin" not in {row[1] for row in con.execute("PRAGMA table_info(users)")}
+    alembic(db_file, "downgrade", "0021_linked_accounts")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT is_admin FROM users ORDER BY id").fetchall() == [(0,), (0,)]
 
 
 def test_migration_0021_downgrades_when_nothing_would_be_lost_and_otherwise_refuses(tmp_path):

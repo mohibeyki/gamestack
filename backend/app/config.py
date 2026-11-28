@@ -51,10 +51,14 @@ class Settings(BaseSettings):
     # Accounts. "accounts" (default; "discord" is the old name for it) needs a sign-in for every /api route; "none"
     # turns that off and is only accepted when every allowed host is loopback (see auth.validate_auth_config).
     gamestack_auth: Literal["accounts", "none"] = "accounts"
-    # Comma-separated "discord:<id>" / "steam:<id>" entries that may create an account by signing in (the first such
-    # account is the admin). Other people need an invite. Existing accounts always sign in.
-    gamestack_allowed_accounts: str = ""
-    # Deprecated: Discord user ids, read as "discord:<id>" entries of GAMESTACK_ALLOWED_ACCOUNTS.
+    # Who may create an account: "open" (anyone who signs in with Discord or Steam) or "invite" (only with an invite).
+    # Existing accounts always sign in.
+    gamestack_signup: Literal["open", "invite"] = "open"
+    # Comma-separated "discord:<id>" / "steam:<17-digit id>": accounts with a linked identity listed here are admins.
+    gamestack_admins: str = ""
+    # Profiles one account may have.
+    gamestack_max_profiles: int = Field(5, ge=1)
+    # Removed: only read to warn that it is ignored.
     gamestack_discord_allowed_ids: str = ""
     discord_client_id: str = ""
     discord_client_secret: str = ""

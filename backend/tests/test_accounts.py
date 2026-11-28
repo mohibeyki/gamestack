@@ -1,4 +1,4 @@
-"""Steam sign-in (OpenID 2.0), linking, invites, the allowlist, admin endpoints and the Steam connection prefill."""
+"""Steam sign-in (OpenID 2.0), linking, invites, sign-up modes, admins, admin endpoints and the Steam connection prefill."""
 
 import logging
 from datetime import datetime, timedelta, timezone
@@ -51,7 +51,7 @@ class FakeSteam:
 @pytest.fixture
 def steam(discord, monkeypatch, settings_env):
     """Discord and Steam both mocked behind one transport; Steam sign-in works for STEAM_A and STEAM_B."""
-    settings_env(gamestack_allowed_accounts=f"discord:{ALICE}, discord:{BOB}, steam:{STEAM_A}, steam:{STEAM_B}")
+    settings_env(gamestack_admins=f"discord:{ALICE}, steam:{STEAM_A}")
     fake = FakeSteam()
 
     def route(request):
@@ -104,6 +104,12 @@ def gaby(steam, make_client):
     return client
 
 
+@pytest.fixture
+def invite_mode(settings_env):
+    """Sign-up closed to everyone without an invite. Request it after the accounts a test needs already exist."""
+    settings_env(gamestack_signup="invite")
+
+
 def admin_invite(client, days=None):
     response = client.post("/api/admin/invites", json={} if days is None else {"days": days})
     assert response.status_code == 201, response.text
@@ -143,11 +149,12 @@ def test_a_valid_steam_sign_in_creates_the_account_and_is_verified_with_steam(st
         account = db.scalar(select(SteamAccount))
         assert (account.user_id, account.steam_id, account.persona_name) == (user.id, STEAM_A, "Gaby")
         assert account.avatar_url == "https://avatars.steamstatic.com/a_full.jpg"
-        assert (user.display_name, user.avatar_url, user.is_admin) == ("Gaby", account.avatar_url, True)
+        assert (user.display_name, user.avatar_url) == ("Gaby", account.avatar_url)
         assert [p.name for p in db.scalars(select(Profile))] == ["Gaby"]
         assert db.scalars(select(DiscordAccount)).all() == []
     me = client.get("/api/auth/me").json()
     assert me["user"]["display_name"] == "Gaby" and me["providers"]["steam"]["id"] == STEAM_A
+    assert me["user"]["is_admin"] is True  # STEAM_A is listed in GAMESTACK_ADMINS
 
 
 def test_without_a_server_key_the_steam_id_is_the_name(gaby, steam, factory):
@@ -237,8 +244,13 @@ def test_cancelling_at_steam_is_a_denial(steam, make_client):
     assert error_of(response) == "denied"
 
 
-def test_a_steam_id_that_is_not_allowed_is_refused(steam, make_client):
-    assert error_of(sign_in_steam(make_client(), steam, STEAM_C)) == "not_allowed"
+def test_open_sign_up_creates_an_account_for_any_steam_id(steam, make_client, factory):
+    client = make_client()
+    assert sign_in_steam(client, steam, STEAM_C).headers["location"] == "/"
+    me = client.get("/api/auth/me").json()
+    assert me["user"]["display_name"] == STEAM_C and me["user"]["is_admin"] is False
+    with factory() as db:
+        assert len(db.scalars(select(Profile)).all()) == 1  # one automatic profile
 
 
 def test_the_discord_urls_still_work_under_both_names(discord, make_client):
@@ -247,7 +259,11 @@ def test_the_discord_urls_still_work_under_both_names(discord, make_client):
 
 
 def test_providers_lists_what_is_configured(steam, make_client, settings_env):
-    assert make_client().get("/api/auth/providers").json() == {"auth": "accounts", "providers": ["discord", "steam"]}
+    assert make_client().get("/api/auth/providers").json() == {
+        "auth": "accounts",
+        "providers": ["discord", "steam"],
+        "signup": "open",
+    }
     settings_env(discord_client_id="", discord_client_secret="")
     client = make_client()
     assert client.get("/api/auth/providers").json()["providers"] == ["steam"]
@@ -279,9 +295,8 @@ def test_a_signed_in_user_links_steam_and_both_methods_then_sign_in_to_one_accou
         assert len(db.scalars(select(User)).all()) == 1
 
 
-def test_a_linked_identity_signs_in_even_when_it_is_not_on_the_allowlist(alice, steam, make_client, settings_env):
-    link_steam(alice, steam, STEAM_C)  # not on the list: linking never needed it
-    settings_env(gamestack_allowed_accounts="")
+def test_a_linked_identity_signs_in_when_sign_up_is_invite_only(alice, steam, make_client, invite_mode):
+    link_steam(alice, steam, STEAM_C)
     other = make_client()
     assert sign_in_steam(other, steam, STEAM_C).headers["location"] == "/"
     assert other.get("/api/auth/me").json()["user"]["display_name"] == "Alice A"
@@ -395,43 +410,99 @@ def test_without_a_server_key_nothing_is_stored_and_the_steam_id_is_exposed_for_
     assert alice.get("/api/auth/me").json()["providers"]["steam"]["id"] == STEAM_B
 
 
-# --- who can sign in: allowlist ----------------------------------------------------------------
+# --- who can sign up, who is admin ---------------------------------------------------------------
 
 
-def test_allowlist_entries_have_a_provider_prefix():
-    s = Settings(gamestack_allowed_accounts=f" discord:{ALICE} , steam:{STEAM_A},,")
-    assert auth.allowed_accounts(s) == {("discord", ALICE), ("steam", STEAM_A)}
-    assert auth.allowed_accounts(Settings()) == set()
+def test_open_sign_up_creates_accounts_with_either_provider(discord, steam, make_client, factory):
+    for client, ident in ((make_client(), "discord"), (make_client(), "steam")):
+        if ident == "discord":
+            assert sign_in(client, discord, EVE).headers["location"] == "/"
+        else:
+            assert sign_in_steam(client, steam, STEAM_C).headers["location"] == "/"
+        assert client.get("/api/auth/me").status_code == 200
+    with factory() as db:
+        assert len(db.scalars(select(User)).all()) == 2
+        assert [p.name for p in db.scalars(select(Profile).order_by(Profile.id))] == ["eve", STEAM_C]
 
 
-def test_the_old_allowlist_variable_still_works_and_warns(caplog):
+def test_invite_mode_refuses_new_identities_without_an_invite(discord, steam, make_client, factory, settings_env):
+    settings_env(gamestack_signup="invite")
+    assert error_of(sign_in(make_client(), discord, EVE)) == "invite_required"
+    assert error_of(sign_in_steam(make_client(), steam, STEAM_C)) == "invite_required"
+    with factory() as db:
+        assert db.scalars(select(User)).all() == []
+
+
+def test_invite_mode_accepts_an_invite(alice, discord, steam, make_client, invite_mode):
+    token = admin_invite(alice)["token"]
+    newcomer = make_client()
+    assert sign_in_steam(newcomer, steam, STEAM_C, query=f"?invite={token}").headers["location"] == "/"
+    assert newcomer.get("/api/auth/me").status_code == 200
+
+
+def test_existing_accounts_sign_in_under_invite_mode(alice, bob, discord, steam, make_client, invite_mode):
+    link_steam(bob, steam, STEAM_C)
+    assert sign_in(make_client(), discord, ALICE).headers["location"] == "/"
+    assert sign_in_steam(make_client(), steam, STEAM_C).headers["location"] == "/"
+
+
+def test_providers_reports_the_sign_up_mode(steam, make_client, settings_env):
+    settings_env(gamestack_signup="invite")
+    assert make_client().get("/api/auth/providers").json()["signup"] == "invite"
+
+
+def test_admins_come_from_the_environment_for_both_providers(alice, bob, steam, make_client):
+    assert alice.get("/api/auth/me").json()["user"]["is_admin"] is True
+    assert bob.get("/api/auth/me").json()["user"]["is_admin"] is False
+    gaby = make_client()
+    sign_in_steam(gaby, steam, STEAM_A)
+    assert gaby.get("/api/auth/me").json()["user"]["is_admin"] is True
+    assert gaby.get("/api/admin/users").status_code == 200
+
+
+def test_a_linked_identity_in_the_admin_list_makes_the_account_admin(bob, steam, settings_env):
+    link_steam(bob, steam, STEAM_B)
+    assert bob.get("/api/admin/users").status_code == 403
+    settings_env(gamestack_admins=f"steam:{STEAM_B}")  # editing the env and restarting takes effect for old accounts
+    assert bob.get("/api/auth/me").json()["user"]["is_admin"] is True
+    assert bob.get("/api/admin/users").status_code == 200
+
+
+def test_the_first_account_is_not_an_admin(discord, make_client, settings_env):
+    settings_env(gamestack_admins="")
+    client = make_client()
+    sign_in(client, discord, EVE)
+    assert client.get("/api/auth/me").json()["user"]["is_admin"] is False
+    assert client.get("/api/admin/users").status_code == 403
+
+
+def test_the_removed_allowlist_variable_only_warns(caplog):
     s = Settings(
-        gamestack_auth="accounts",
-        gamestack_public_origin="https://g.example",
-        gamestack_discord_allowed_ids=f"{ALICE},{BOB}",
-        gamestack_allowed_accounts=f"steam:{STEAM_A}",
+        gamestack_auth="accounts", gamestack_public_origin="https://g.example", gamestack_discord_allowed_ids=ALICE
     )
-    assert auth.allowed_accounts(s) == {("discord", ALICE), ("discord", BOB), ("steam", STEAM_A)}
     with caplog.at_level(logging.WARNING, logger="gamestack.auth"):
-        auth.validate_auth_config(s)
-    assert "GAMESTACK_DISCORD_ALLOWED_IDS is deprecated" in caplog.text
+        auth.validate_auth_config(s)  # does not raise
+    assert "GAMESTACK_DISCORD_ALLOWED_IDS is ignored" in caplog.text and "GAMESTACK_SIGNUP" in caplog.text
+
+
+def test_admin_entries_have_a_provider_prefix():
+    s = Settings(gamestack_admins=f" discord:{ALICE} , steam:{STEAM_A},,")
+    assert auth.admin_refs(s) == {("discord", ALICE), ("steam", STEAM_A)}
+    assert auth.admin_refs(Settings()) == set()
 
 
 @pytest.mark.parametrize("entry", [ALICE, "twitch:1", "steam:123", f"steam:{STEAM_A}x", "discord:abc", "discord:"])
-def test_a_malformed_allowlist_entry_stops_the_server_starting(entry):
-    s = Settings(gamestack_auth="accounts", gamestack_public_origin="https://g.example", gamestack_allowed_accounts=entry)
-    with pytest.raises(auth.ConfigError, match="ALLOWED"):
+def test_a_malformed_admin_entry_stops_the_server_starting(entry):
+    s = Settings(gamestack_auth="accounts", gamestack_public_origin="https://g.example", gamestack_admins=entry)
+    with pytest.raises(auth.ConfigError, match="GAMESTACK_ADMINS"):
         auth.validate_auth_config(s)
 
 
-def test_the_allowlist_decides_per_provider(discord, make_client, settings_env):
-    settings_env(gamestack_allowed_accounts=f"steam:{ALICE.ljust(17, '0')[:17]}")  # a Steam entry never admits Discord
-    assert error_of(sign_in(make_client(), discord, ALICE)) == "not_allowed"
-
-
-def test_only_the_first_allowlisted_account_is_admin(alice, bob):
-    assert alice.get("/api/auth/me").json()["user"]["is_admin"] is True
-    assert bob.get("/api/auth/me").json()["user"]["is_admin"] is False
+def test_an_account_may_have_only_a_limited_number_of_profiles(alice, bob, settings_env):
+    settings_env(gamestack_max_profiles=2)
+    assert alice.post("/api/v1/profiles", json={"name": "Second"}).status_code == 201
+    assert alice.post("/api/v1/profiles", json={"name": "Third"}).status_code == 409
+    assert bob.post("/api/v1/profiles", json={"name": "Second"}).status_code == 201  # the cap is per account
 
 
 # --- invites -----------------------------------------------------------------------------------
@@ -462,7 +533,7 @@ def test_invite_endpoints_are_admin_only(alice, bob, make_client):
     assert alice.post("/api/admin/invites", json={}, headers={"Origin": "https://evil.example"}).status_code == 403
 
 
-def test_an_invite_creates_an_account_with_either_provider_once(alice, steam, make_client, factory):
+def test_an_invite_creates_an_account_with_either_provider_once(alice, steam, make_client, factory, invite_mode):
     invite = admin_invite(alice)["token"]
     newcomer = make_client()
     response = sign_in_steam(newcomer, steam, STEAM_C, query=f"?invite={invite}")
@@ -477,7 +548,7 @@ def test_an_invite_creates_an_account_with_either_provider_once(alice, steam, ma
     assert error_of(sign_in_steam(make_client(), steam, STEAM_B, query=f"?invite={invite}")) == "invite_invalid"
 
 
-def test_an_invite_works_with_discord(alice, discord, make_client):
+def test_an_invite_works_with_discord(alice, discord, make_client, invite_mode):
     invite = admin_invite(alice)["token"]
     client = make_client()
     discord.signing_in = EVE
@@ -495,7 +566,7 @@ def test_an_invite_works_with_discord(alice, discord, make_client):
     assert error_of(client.get(f"/api/auth/discord/login?invite={invite}")) == "invite_invalid"
 
 
-def test_a_bad_expired_or_revoked_invite_does_not_let_anyone_in(alice, steam, make_client, factory):
+def test_a_bad_expired_or_revoked_invite_does_not_let_anyone_in(alice, steam, make_client, factory, invite_mode):
     assert error_of(make_client().get("/api/auth/steam/login?invite=nope")) == "invite_invalid"
     expired = admin_invite(alice)
     revoked = admin_invite(alice)
@@ -512,7 +583,7 @@ def test_a_bad_expired_or_revoked_invite_does_not_let_anyone_in(alice, steam, ma
         assert len(db.scalars(select(User)).all()) == 1
 
 
-def test_an_invite_revoked_during_the_sign_in_is_refused_at_the_callback(alice, steam, make_client, factory):
+def test_an_invite_revoked_during_the_sign_in_is_refused_at_the_callback(alice, steam, make_client, factory, invite_mode):
     invite = admin_invite(alice)
     client = make_client()
     state = steam_login_state(client, f"?invite={invite['token']}")
@@ -589,7 +660,7 @@ def test_an_admin_deletes_an_account_and_what_it_owns(alice, bob, factory):
     assert alice.delete(f"/api/admin/users/{bobs}").status_code == 404
 
 
-def test_an_admin_cannot_delete_themselves_and_deleting_keeps_used_invites_listed(alice, steam, make_client):
+def test_an_admin_cannot_delete_themselves_and_deleting_keeps_used_invites_listed(alice, steam, make_client, invite_mode):
     me = alice.get("/api/auth/me").json()["user"]["id"]
     assert alice.delete(f"/api/admin/users/{me}").status_code == 409
     token = admin_invite(alice)["token"]
@@ -612,11 +683,10 @@ def test_claim_profiles_takes_a_provider_prefix_and_a_bare_number_means_discord(
         user, claimed = claim_profiles(db, f"steam:{STEAM_A}")
         assert [p.name for p in claimed] == ["One", "Two"]
         assert db.scalar(select(SteamAccount.user_id).where(SteamAccount.steam_id == STEAM_A)) == user.id
-        assert user.is_admin
         db.add(Profile(name="Three", name_key="three"))
         db.commit()
         other, claimed = claim_profiles(db, ALICE)  # bare number: Discord
-        assert [p.name for p in claimed] == ["Three"] and not other.is_admin
+        assert [p.name for p in claimed] == ["Three"]
         assert db.scalar(select(DiscordAccount.user_id).where(DiscordAccount.discord_id == ALICE)) == other.id
         assert claim_profiles(db, f"discord:{ALICE}")[0].id == other.id  # the same account, not a new one
 
@@ -631,3 +701,13 @@ def test_claim_profiles_command_line(capsys):
     assert claim_main(["steam:12"]) == 2
     assert "error" in capsys.readouterr().err
     assert claim_main(["a", "b"]) == 2
+
+
+def test_every_account_has_a_linked_provider(discord, steam, make_client, factory):
+    sign_in(make_client(), discord, EVE)
+    sign_in_steam(make_client(), steam, STEAM_C)
+    with factory() as db:
+        claim_profiles(db, f"steam:{STEAM_A}")
+        for user in db.scalars(select(User)):
+            linked = [p for p, v in auth.linked_providers(db, user).items() if v is not None]
+            assert linked, user.display_name

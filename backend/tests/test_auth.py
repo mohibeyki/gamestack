@@ -56,7 +56,7 @@ def test_an_allowed_account_signs_in_and_gets_a_hardened_session_cookie(discord,
         account = db.scalar(select(DiscordAccount))
         assert (account.user_id, account.discord_id, account.username, account.avatar) == (user.id, ALICE, "Alice A", "abc123")
         assert user.display_name == "Alice A" and user.avatar_url == f"https://cdn.discordapp.com/avatars/{ALICE}/abc123.png?size=64"
-        assert user.last_login_at is not None and user.is_admin  # the first account made from the allowlist is the admin
+        assert user.last_login_at is not None
         assert [p.name for p in db.scalars(select(Profile).where(Profile.user_id == user.id))] == ["Alice A"]
 
 
@@ -75,18 +75,12 @@ def test_me_reports_the_user_and_a_missing_session_is_401(alice, make_client):
     assert anonymous.status_code == 401 and anonymous.headers["x-gamestack-auth"] == "required"
 
 
-def test_an_account_not_on_the_allowlist_is_refused_and_not_stored(discord, make_client, factory):
+def test_a_new_account_gets_one_profile_and_is_not_an_admin_unless_listed(discord, make_client, factory):
     client = make_client()
-    response = sign_in(client, discord, EVE)
-    assert error_of(response) == "not_allowed"
-    assert client.get("/api/auth/me").status_code == 401
+    assert sign_in(client, discord, EVE).headers["location"] == "/"
+    assert client.get("/api/auth/me").json()["user"]["is_admin"] is False
     with factory() as db:
-        assert db.scalars(select(User)).all() == [] and db.scalars(select(AuthSession)).all() == []
-
-
-def test_an_empty_allowlist_admits_nobody(discord, make_client, settings_env):
-    settings_env(gamestack_allowed_accounts="")
-    assert error_of(sign_in(make_client(), discord, ALICE)) == "not_allowed"
+        assert [p.name for p in db.scalars(select(Profile))] == ["eve"]
 
 
 def test_a_wrong_state_is_refused(discord, make_client, factory):
@@ -197,13 +191,6 @@ def test_the_session_slides_but_is_written_at_most_hourly(alice, factory):
     assert updated.last_seen_at.replace(tzinfo=None) > (utcnow() - timedelta(minutes=1)).replace(tzinfo=None)
     assert updated.expires_at.replace(tzinfo=None) > (utcnow() + timedelta(days=29)).replace(tzinfo=None)
     assert auth.SESSION_COOKIE in response.headers["set-cookie"]
-
-
-def test_removing_an_account_from_the_allowlist_does_not_lock_an_existing_account_out(alice, discord, settings_env):
-    # The allowlist only decides who may create an account; an admin deletes accounts to cut people off.
-    settings_env(gamestack_allowed_accounts=f"discord:{BOB}")
-    assert alice.get("/api/auth/me").status_code == 200
-    assert sign_in(alice, discord, ALICE).headers["location"] == "/"
 
 
 def test_signing_in_again_replaces_the_old_session_and_keeps_the_profiles(discord, make_client, factory):
@@ -415,7 +402,7 @@ def test_claim_profiles_assigns_unowned_profiles_and_creates_the_user(factory):
         db.commit()
         user, claimed = claim_profiles(db, ALICE)
         assert sorted(p.name for p in claimed) == ["Me", "Sam"]
-        assert (user.display_name, user.is_admin) == (ALICE, True)
+        assert user.display_name == ALICE
         assert db.scalar(select(DiscordAccount.user_id).where(DiscordAccount.discord_id == ALICE)) == user.id
         assert {p.user_id for p in db.scalars(select(Profile))} == {user.id}
         assert claim_profiles(db, ALICE)[1] == []  # nothing left to claim
