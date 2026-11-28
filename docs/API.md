@@ -1,6 +1,6 @@
 # HTTP API
 
-The web app and other clients use the same JSON API under `/api/v1`. Every route except `/health`, `/ready` and `/api/auth/*` needs a signed-in session (the `gamestack_session` cookie, see [Authentication](#authentication)); without one the answer is `401` with the header `X-Gamestack-Auth: required`. A request then names its profile with the `X-Gamestack-Profile` header (the numeric profile id from `GET /api/v1/profiles`). A missing or malformed header gives `401`; a profile that is not yours, or does not exist, gives `404` (with `GAMESTACK_AUTH=none` a profile that does not exist gives `401`, and every profile is open). Errors are `{"detail": "message"}`. Timestamps (`started_at`, `last_played_at`, `earned_at`, ...) are ISO 8601 in UTC with an explicit offset, for example `2026-11-25T02:51:07.037487+00:00`; the fraction may be absent. Date-only fields (`finish_date`, `release_date`) are plain `YYYY-MM-DD` dates. See [Security](DEPLOYMENT.md#security). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
+The web app and other clients use the same JSON API under `/api/v1`. Every route except `/health`, `/ready` and `/api/auth/*` needs a signed-in session (the `gamestack_session` cookie, see [Authentication](#authentication)); without one the answer is `401` with the header `X-Gamestack-Auth: required`. Each account has exactly one library, and every data route works on the signed-in account's own, so there is nothing to select: no header and no ids of other accounts' data (another account's card or sync run id answers `404`). With `GAMESTACK_AUTH=none` there is no session and the lowest-id library is used (created on first use). Clients written for the earlier `X-Gamestack-Profile` header and `/profiles` routes (the iOS app) must drop them: the header is ignored and the routes are gone. Errors are `{"detail": "message"}`. Timestamps (`started_at`, `last_played_at`, `earned_at`, ...) are ISO 8601 in UTC with an explicit offset, for example `2026-11-25T02:51:07.037487+00:00`; the fraction may be absent. Date-only fields (`finish_date`, `release_date`) are plain `YYYY-MM-DD` dates. See [Security](DEPLOYMENT.md#security). Interactive docs (`/docs`) are off unless `ENABLE_DOCS=true`.
 
 ## Authentication
 
@@ -9,17 +9,19 @@ Accounts are provider-neutral: a user signs in with a linked **Discord** identit
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/auth/providers` | No session needed. `{"auth": "accounts", "providers": ["discord", "steam"], "signup": "open"}` (`signup` is `GAMESTACK_SIGNUP`): Steam is always listed, Discord only when its client id and secret are set. `{"auth": "none", "providers": []}` with `GAMESTACK_AUTH=none`. |
-| `GET /api/auth/discord/login` | `302` to Discord's authorization page and a short-lived `gamestack_oauth` cookie that ties the sign-in to this browser. `/api/auth/login` is the same route (the original address). |
-| `GET /api/auth/discord/callback` | Where Discord returns (`code`, `state`); also served at `/api/auth/callback`, the redirect URI registered with Discord. |
+| `GET /api/auth/discord/login` | `302` to Discord's authorization page and a short-lived `gamestack_oauth` cookie that ties the sign-in to this browser. |
+| `GET /api/auth/discord/callback` | Where Discord returns (`code`, `state`); `<GAMESTACK_PUBLIC_ORIGIN>/api/auth/discord/callback` is the redirect URI to register with Discord. |
 | `GET /api/auth/steam/login` | `302` to `https://steamcommunity.com/openid/login` (`checkid_setup`, identifier select, `return_to=<origin>/api/auth/steam/callback?state=...`, `realm=<origin>`), with the same cookie. |
 | `GET /api/auth/steam/callback` | Where Steam returns. Requires `openid.mode=id_res`, Steam's exact `op_endpoint`, the `return_to` we sent (state included) and the matching state cookie, a `claimed_id` of `https://steamcommunity.com/openid/id/<17 digits>`, signed identity, nonce, return URL and endpoint, a fresh `response_nonce` not seen in the last ten minutes, and `is_valid:true` from Steam's `check_authentication`. The name and avatar come from GetPlayerSummaries when `STEAM_API_KEY` is set, else the SteamID is the name. |
 | `GET /api/auth/{discord,steam}/login?link=1` | Needs a session: the callback attaches the identity to the signed-in user instead of signing in. |
 | `GET /api/auth/{discord,steam}/login?invite=<token>` | With `GAMESTACK_SIGNUP=invite` the sign-in may create an account with this unused, unexpired invite (kept in an `HttpOnly` cookie across the round trip; used up when the account is created). The web app's `/invite/<token>` page links here. |
-| `GET /api/auth/me` | `{"auth": "accounts", "user": {"id", "display_name", "avatar_url", "is_admin"}, "signup": "open" \| "invite", "providers": {"discord": {"id", "name", "avatar_url", "linked_at"} \| null, "steam": ... \| null}}`, or `401` without a session. With `GAMESTACK_AUTH=none` it is `{"auth": "none", "user": null}` (no sign-in, nothing to sign out of). |
+| `GET /api/auth/me` | `{"auth": "accounts", "signup": "open" \| "invite", "user": {"id", "display_name", "avatar_url", "is_admin", "providers": {"discord": {"id", "name", "avatar_url", "linked_at"} \| null, "steam": ... \| null}}}`, or `401` without a session. With `GAMESTACK_AUTH=none` it is `{"auth": "none", "user": null}` (no sign-in, nothing to sign out of). |
+| `PATCH /api/auth/me` | Body `{"display_name"}` (1 to 100 characters; control characters are removed and runs of spaces collapse; `400` if nothing is left, `422` for a bad length). Answers like `GET /api/auth/me`. The name is also what exports are named after. |
+| `DELETE /api/auth/me` | Delete your own account with its library and everything in it, your sessions and linked sign-ins. The JSON body must be `{"confirm": "<your display name>"}` (`400` when it differs, `422` without a body). `204` and the session cookie is cleared. There is no undo. |
 | `DELETE /api/auth/{discord,steam}` | Unlink a provider: `204`. `404` if it is not linked, `409` if it is the user's last sign-in method. |
 | `POST /api/auth/logout` | Deletes the session and the cookie: `204`. |
 
-Every callback answers `302 /` on success (`302 /?linked=<provider>` when linking), and on any failure `302 /?auth_error=<code>`; nothing from the provider is echoed. Codes: `state_mismatch` (expired, replayed or started in another browser), `denied` (the user cancelled), `discord_error` / `steam_error` (the provider did not answer properly or the assertion did not verify), `invite_required` (`GAMESTACK_SIGNUP=invite` and no invite was presented), `invite_invalid` (the invite is unknown, used, expired or revoked), `already_linked` (that identity belongs to another user), `provider_linked` (this user already has an account of that provider linked), `sign_in_required` (linking needs a session). A user who signs in with no profile gets one named after their display name. When a Steam identity is linked or used to sign in, the user's first profile gets that SteamID as its Steam connection if it has none and the server has a `STEAM_API_KEY`; an existing connection is never changed (without a server key the web app offers the SteamID in the connect form, from `providers.steam.id`).
+Every callback answers `302 /` on success (`302 /?linked=<provider>` when linking), and on any failure `302 /?auth_error=<code>`; nothing from the provider is echoed. Codes: `state_mismatch` (expired, replayed or started in another browser), `denied` (the user cancelled), `discord_error` / `steam_error` (the provider did not answer properly or the assertion did not verify), `invite_required` (`GAMESTACK_SIGNUP=invite` and no invite was presented), `invite_invalid` (the invite is unknown, used, expired or revoked), `already_linked` (that identity belongs to another user), `provider_linked` (this user already has an account of that provider linked), `sign_in_required` (linking needs a session). A new account gets its one (empty) library when it is created. When a Steam identity is linked or used to sign in, the account's library gets that SteamID as its Steam connection if it has none and the server has a `STEAM_API_KEY`; an existing connection is never changed (without a server key the web app offers the SteamID in the connect form, from `providers.steam.id`).
 
 The auth endpoints answer `404` with `GAMESTACK_AUTH=none`, and for a provider that is not configured.
 
@@ -33,20 +35,19 @@ Admin-only (`403` for other users, `401` without a session), under `/api/admin`.
 | `GET /api/admin/invites` | `{"invites": [{"id", "status": "pending" \| "used" \| "expired", "created_by", "created_at", "expires_at", "used_by", "used_at"}]}`, newest first. |
 | `DELETE /api/admin/invites/{id}` | Revoke (delete) an invite: `204`. |
 | `GET /api/admin/users` | `{"users": [{"id", "display_name", "is_admin", "created_at", "last_login_at", "providers"}]}`. |
-| `DELETE /api/admin/users/{id}` | Delete an account with its sessions, linked sign-ins and profiles (and everything in them): `204`. `409` for your own account. |
+| `DELETE /api/admin/users/{id}` | Delete an account with its sessions, linked sign-ins and library (and everything in it): `204`. `409` for your own account (use `DELETE /api/auth/me` for that). |
 
 ## Endpoints
 
-All paths below are under `/api/v1` and need a session (except `/health` and `/ready`). "Profile" means the request also needs the `X-Gamestack-Profile` header. Sections below the table give the shapes that are not obvious.
+All paths below are under `/api/v1` and need a session (except `/health` and `/ready`). Sections below the table give the shapes that are not obvious.
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No header or session needed. |
-| `GET /profiles`, `POST /profiles`, `PATCH /profiles/{id}`, `DELETE /profiles/{id}` | Profiles (`{"profiles": [{"id", "name"}]}`; a name is 1 to 40 characters, unique ignoring case, at most `GAMESTACK_MAX_PROFILES` (default 5) per account, not enforced with `GAMESTACK_AUTH=none`; `409` otherwise; delete answers `204`). Only the signed-in user's own profiles are listed, renamed or deleted (another user's id is `404`); names are unique per user. No profile header needed. |
+| `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No session needed. |
 | `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`, see "Targets"), `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
 | `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
-| `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the profile exactly once (`400` otherwise): `{"ok": true}`. |
+| `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the library exactly once (`400` otherwise): `{"ok": true}`. |
 | `DELETE /columns/{id}` | `204`; `409` when it is the last status or still has cards. |
 | `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"`, `"endless"` or null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target"}`. |
 | `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?}` returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
@@ -70,7 +71,7 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | `GET /sync/{steam,psn,gog}/items`, `GET /sync/{steam,psn,gog}/unmatched`, `PATCH .../items/{key}/classification`, `POST .../items/{key}/match`, `GET /sync/psn/items/{title_id}/candidates` | Store items and manual matching (see "Store items"). |
 | `GET /export.json`, `GET /export.csv` | Download the library (see "Export"). |
 
-Writes that name another profile's id answer `404`.
+An id that belongs to another account's library answers `404`.
 
 ## Integrations
 
@@ -83,7 +84,7 @@ Writes that name another profile's id answer `404`.
  "gog": {"configured": true, "username": "name", "needs_reconnect": false, "login_url": "https://auth.gog.com/auth?..."}}
 ```
 
-`shared` and `shared_key` say the server provides IGDB credentials or a Steam key (`IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET`, `STEAM_API_KEY`), which a profile may override. `import_wishlist` is the profile's Steam wishlist setting (default `true`).
+`shared` and `shared_key` say the server provides IGDB credentials or a Steam key (`IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET`, `STEAM_API_KEY`), which an account may override. `import_wishlist` is the account's Steam wishlist setting (default `true`).
 
 | Call | Body and answer |
 | --- | --- |
@@ -103,7 +104,7 @@ The sign-in routes, sync start, the credential tests and `PUT` calls above, and 
 
 ## Store items
 
-Each store has `items` (every item of the profile), `unmatched` (items that match no IGDB game and are not hidden), a `classification` call and a `match` call. `{key}` is the Steam app id, the PlayStation `title_id` (like `concept:123`, it may contain `/` or `:`; clients may percent-encode it) or the GOG `product_id`.
+Each store has `items` (every item of the library), `unmatched` (items that match no IGDB game and are not hidden), a `classification` call and a `match` call. `{key}` is the Steam app id, the PlayStation `title_id` (like `concept:123`, it may contain `/` or `:`; clients may percent-encode it) or the GOG `product_id`.
 
 - `GET /sync/steam/items` returns `{"items": [{"app_id", "title", "app_type", "igdb_id", "playtime_forever", "last_played_at", "achievements_earned", "achievements_total"}]}`; `unmatched` has `app_id`, `title`, `app_type` and `playtime_forever`.
 - `GET /sync/psn/items` returns `{"items": [{"title_id", "title", "app_type", "igdb_id", "platforms", "playtime_forever", "last_played_at", "sources", "owned", "ps_plus", "image_url", "trophy_progress", "platinum"}]}`; `unmatched` has the same keys minus `igdb_id`, `last_played_at` and `owned`. `GET /sync/psn/items/{title_id}/candidates` returns `{"candidates": [...]}`, suggested IGDB matches (`502` when IGDB fails).
@@ -113,7 +114,7 @@ Each store has `items` (every item of the profile), `unmatched` (items that matc
 
 ## Stats
 
-`GET /stats` is computed from the local database for the profile's cards:
+`GET /stats` is computed from the local database for the library's cards:
 
 ```json
 {"game_count": 120,
@@ -133,7 +134,7 @@ Playtime is summed across stores per game (GOG has none). `store_counts` counts 
 
 ## Export
 
-`GET /export.json` and `GET /export.csv` need the profile header and answer with `Content-Disposition: attachment; filename="gamestack-<profile>-<date>.<ext>"` and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "profile": {"name"}, "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`), `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. It also has `"goals": {"finished_per_year", "platinums_per_year"}` (integers or `null`). The CSV has one row per game (it does not carry `target`) with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
+`GET /export.json` and `GET /export.csv` answer with `Content-Disposition: attachment; filename="gamestack-<display name>-<date>.<ext>"` (just `gamestack-<date>.<ext>` without sign-in or a usable name) and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`), `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. It also has `"goals": {"finished_per_year", "platinums_per_year"}` (integers or `null`). The CSV has one row per game (it does not carry `target`) with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
 
 ## Time to beat
 
@@ -143,7 +144,7 @@ Every game summary (`game` in board cards, `GET /games/{igdb_id}`, DLC entries a
 {"hastily": 8.5, "normally": 12.0, "completely": 20.3, "count": 14}
 ```
 
-Values are **hours** (one decimal); each of `hastily` (rushed), `normally` (main story) and `completely` can be `null`, and `count` is IGDB's number of submissions (or `null`). Clients that need one number use `normally`, else `hastily`, else `completely`. The figures are read from the local database; they are fetched from IGDB (`game_time_to_beats`) when a game is added or a Steam sync matches it, and filled in for existing games at the end of every successful store sync (up to 500 of the profile's due games, in batches of 200; an IGDB error is counted as `time_to_beat_errors` in the run summary and does not fail the sync). `GET /board` never calls IGDB. Seconds are stored; the API rounds to 0.1 h.
+Values are **hours** (one decimal); each of `hastily` (rushed), `normally` (main story) and `completely` can be `null`, and `count` is IGDB's number of submissions (or `null`). Clients that need one number use `normally`, else `hastily`, else `completely`. The figures are read from the local database; they are fetched from IGDB (`game_time_to_beats`) when a game is added or a Steam sync matches it, and filled in for existing games at the end of every successful store sync (up to 500 of the library's due games, in batches of 200; an IGDB error is counted as `time_to_beat_errors` in the run summary and does not fail the sync). `GET /board` never calls IGDB. Seconds are stored; the API rounds to 0.1 h.
 
 `GET /stats` has `"backlog": {"hours": 142.4, "games": 9, "unknown": 3}`: the estimated hours to beat (main-story estimate as above) of every game without a finish date and without an `"endless"` target, in a status other than Wishlist, Finished, Completed, Gave up and Not gonna bother (matched case-insensitively), `games` being how many of those have an estimate and `unknown` how many do not.
 
@@ -183,7 +184,7 @@ Steam and PlayStation report cumulative playtime only, so each Steam or PlayStat
 
 ### `GET /review/{year}`
 
-`year` is 1970 to 2100 (else `422`). Everything is the current profile's, in UTC, and read from the local database. A year without data returns the same shape with zeros and `"empty": true`.
+`year` is 1970 to 2100 (else `422`). Everything is your library's, in UTC, and read from the local database. A year without data returns the same shape with zeros and `"empty": true`.
 
 ```json
 {
@@ -258,7 +259,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 
 ### `GET /achievements/recent?limit=50`
 
-`limit` is 1 to 200 (default 50). Latest unlocks across the profile's library (only items matched to a game), newest first. `game_key` is the list the achievement belongs to (see above); `store`, `game_key` and `id` together identify an unlock, since the same `id` can occur in several lists:
+`limit` is 1 to 200 (default 50). Latest unlocks across the library (only items matched to a game), newest first. `game_key` is the list the achievement belongs to (see above); `store`, `game_key` and `id` together identify an unlock, since the same `id` can occur in several lists:
 
 ```json
 {"unlocks": [
@@ -284,7 +285,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 
 ### How the data is collected
 
-- **Steam**: for a game whose playtime changed since the last check (the same gating as the progress figures, at most 750 games per sync), `GetPlayerAchievements` supplies the unlock state and time. Names, descriptions, icons, hidden flags and global percentages (`GetSchemaForGame/v2`, `GetGlobalAchievementPercentagesForApp/v2`) are cached per app, shared by all profiles and refetched after 30 days; at most 300 apps per sync are fetched (two requests each). Stale definitions are refetched when one of the profile's games is next checked (a playtime change), not on their own. An app whose definitions cannot be fetched (or come back empty) is stored as an empty list and asked again after a day, so it cannot hold up other games. A failed player request skips that game until its playtime changes; a "private" answer, or three failures in a row, ends the pass and those games are retried by the next sync.
+- **Steam**: for a game whose playtime changed since the last check (the same gating as the progress figures, at most 750 games per sync), `GetPlayerAchievements` supplies the unlock state and time. Names, descriptions, icons, hidden flags and global percentages (`GetSchemaForGame/v2`, `GetGlobalAchievementPercentagesForApp/v2`) are cached per app, shared by all accounts and refetched after 30 days; at most 300 apps per sync are fetched (two requests each). Stale definitions are refetched when one of the profile's games is next checked (a playtime change), not on their own. An app whose definitions cannot be fetched (or come back empty) is stored as an empty list and asked again after a day, so it cannot hold up other games. A failed player request skips that game until its playtime changes; a "private" answer, or three failures in a row, ends the pass and those games are retried by the next sync.
 - **PlayStation**: a trophy list is read (two requests: its definitions and the account's earned state) only when Sony reports different progress than at the last read, at most 150 lists per sync, most recently updated first. A list that fails is skipped for a day; three failures in a row end the pass.
 - A failure never fails a sync: it is listed in `summary.skipped_sources` and retried by a later sync (after a day for definitions and trophy lists).
 
@@ -296,7 +297,7 @@ Completion is worked out from the stored achievements, per list: one Steam app o
 - `complete`: PlayStation, every trophy is earned, DLC groups included, on top of the platinum. `complete` wins over `platinum`.
 - `mastered`: every achievement of the list is earned and the list has at least one. This is a Steam app at 100% (Steam has no platinums) or a PlayStation list without a platinum trophy at 100%. Its date is the latest `earned_at`; `null` when no unlock has a date.
 
-A game counts as platinumed when any of its lists is `platinum`, `complete` or `mastered`. Only games on the profile's board count (removed games do not). `completion` on an entry of `GET /games/{igdb_id}/achievements` is `"complete"`, `"platinum"`, `"mastered"` or `null`. In the cards of `GET /board`, `platinum` is that per-game boolean and `achievement_percent` the best list's percent.
+A game counts as platinumed when any of its lists is `platinum`, `complete` or `mastered`. Only games on the board count (removed games do not). `completion` on an entry of `GET /games/{igdb_id}/achievements` is `"complete"`, `"platinum"`, `"mastered"` or `null`. In the cards of `GET /board`, `platinum` is that per-game boolean and `achievement_percent` the best list's percent.
 
 ### `GET /completion`
 
@@ -404,19 +405,19 @@ Badges are computed on every request from the data; nothing is stored.
 
 ## Steam wishlist
 
-A Steam sync (after the owned games, unless the profile switched `import_wishlist` off) reads `IWishlistService/GetWishlist/v1` for the profile's SteamID, matches the apps to IGDB by Steam app id, and adds matched games that have no card yet to the status named "Wishlist" (case-insensitive). Existing cards are never moved or removed by this import. Its figures are in the run's `summary`, present only when the whole wishlist step finished (a failure part-way leaves them out, with the skip below):
+A Steam sync (after the owned games, unless the account switched `import_wishlist` off) reads `IWishlistService/GetWishlist/v1` for the account's SteamID, matches the apps to IGDB by Steam app id, and adds matched games that have no card yet to the status named "Wishlist" (case-insensitive). Existing cards are never moved or removed by this import. Its figures are in the run's `summary`, present only when the whole wishlist step finished (a failure part-way leaves them out, with the skip below):
 
 ```json
 {"wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2, "wishlist_in_library": 3, "wishlist_added": 7}
 ```
 
-`wishlist_items` is the wishlist size (apps the profile already owns on Steam are left out), `wishlist_in_library` the matched games that already had a card, `wishlist_added` the cards created. A failure, or a missing Wishlist status, adds `{"source": "wishlist", "error": "..."}` to `skipped_sources`; the sync still completes.
+`wishlist_items` is the wishlist size (apps the account already owns on Steam are left out), `wishlist_in_library` the matched games that already had a card, `wishlist_added` the cards created. A failure, or a missing Wishlist status, adds `{"source": "wishlist", "error": "..."}` to `skipped_sources`; the sync still completes.
 
 ## Upcoming releases
 
 ### `GET /upcoming?today=YYYY-MM-DD`
 
-The profile's cards (any status) whose earliest known release date is today or later, or within the last 30 days, grouped by period. Read from the local database; nothing is fetched. Games without a date, or whose only dates are IGDB's "to be determined", are left out.
+Your cards (any status) whose earliest known release date is today or later, or within the last 30 days, grouped by period. Read from the local database; nothing is fetched. Games without a date, or whose only dates are IGDB's "to be determined", are left out.
 
 ```json
 {
@@ -445,7 +446,7 @@ The profile's cards (any status) whose earliest known release date is today or l
 {"card_ids": [12, 7, 31], "target_column_id": 3}
 ```
 
-Appends the cards to the end of the target status in the order given (so `[12, 7, 31]` ends as 12, 7, 31), whatever statuses they came from; a card already in the target moves behind the others like the rest. The positions in the target and in every status the cards left are renumbered. It is all or nothing: if any card or the target is missing or belongs to another profile the answer is `404` and nothing moves. `card_ids` has 1 to 500 distinct ids (`422` when empty or too long, `400` when an id repeats).
+Appends the cards to the end of the target status in the order given (so `[12, 7, 31]` ends as 12, 7, 31), whatever statuses they came from; a card already in the target moves behind the others like the rest. The positions in the target and in every status the cards left are renumbered. It is all or nothing: if any card or the target is missing or belongs to another account the answer is `404` and nothing moves. `card_ids` has 1 to 500 distinct ids (`422` when empty or too long, `400` when an id repeats).
 
 ```json
 {"ok": true, "column_id": 3,
@@ -459,7 +460,7 @@ Appends the cards to the end of the target status in the order given (so `[12, 7
 
 ### `DELETE /cards/{id}`
 
-Removes the card from the profile's library and renumbers the positions of its status. `204` with no body; `404` for an unknown card or another profile's card.
+Removes the card from the library and renumbers the positions of its status. `204` with no body; `404` for an unknown card or another account's card.
 
 ### `POST /cards/delete`
 
@@ -467,10 +468,10 @@ Removes the card from the profile's library and renumbers the positions of its s
 {"card_ids": [12, 7, 31]}
 ```
 
-Removes several cards at once. `204`, all or nothing: if any card is missing or belongs to another profile the answer is `404` and nothing is removed. `card_ids` has 1 to 500 distinct ids (`422` when empty or too long, `400` when an id repeats).
+Removes several cards at once. `204`, all or nothing: if any card is missing or belongs to another account the answer is `404` and nothing is removed. `card_ids` has 1 to 500 distinct ids (`422` when empty or too long, `400` when an id repeats).
 
 What removal means:
 
-- The game is recorded as **dismissed** for the profile, with the card's rating, notes, finish date and the date it was first added. Store syncs (Steam, PlayStation, GOG), the Steam wishlist import and re-matching never create a card for a dismissed game. Their store items stay, so playtime, trophies and achievements are kept and re-adding the game restores them, but a removed game is **hidden everywhere games are listed or counted**: the board, stats (including the `achievements` block), export, year in review (top played, perfect games, rarest unlock, unlock counts, playtime totals, the list of years), upcoming releases, `GET /achievements/recent` and `GET /activity` (its `games` list and its `total_minutes` / `by_day`; playtime of store items that match no game still counts). `GET /games/{igdb_id}`, `GET /games/{igdb_id}/achievements` and `GET /games/{igdb_id}/activity` still work for it (`"card": null`).
+- The game is recorded as **dismissed** for the library, with the card's rating, notes, finish date and the date it was first added. Store syncs (Steam, PlayStation, GOG), the Steam wishlist import and re-matching never create a card for a dismissed game. Their store items stay, so playtime, trophies and achievements are kept and re-adding the game restores them, but a removed game is **hidden everywhere games are listed or counted**: the board, stats (including the `achievements` block), export, year in review (top played, perfect games, rarest unlock, unlock counts, playtime totals, the list of years), upcoming releases, `GET /achievements/recent` and `GET /activity` (its `games` list and its `total_minutes` / `by_day`; playtime of store items that match no game still counts). `GET /games/{igdb_id}`, `GET /games/{igdb_id}/achievements` and `GET /games/{igdb_id}/activity` still work for it (`"card": null`).
 - Adding the game again on purpose clears the dismissal: `POST /games`, a CSV import, or matching a store item to it by hand (`.../match`). The new card gets the rating, notes, finish date and added date it had when it was removed.
 - There is no undo call. To undo, `POST /games` with the old `igdb_id` and the old `column_id`, then `PATCH /cards/{id}/move` with the new card id and `before_card_id` as for a bulk move. The web app does this.

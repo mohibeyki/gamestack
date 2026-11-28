@@ -2,7 +2,7 @@
 
 A self-hosted game backlog that helps you actually finish games. Every game is an [IGDB](https://www.igdb.com) record in a cover grid organised by status. Steam, PlayStation and GOG libraries sync in with playtime, achievements and platinums, and the Progress page turns your backlog into goals, per-game targets and badges. It comes as a web app and a native iOS/iPadOS/Mac app, with a JSON API underneath.
 
-Several people can share one install: everyone signs in with Discord or Steam (only accounts you allow, or invite), and each account has its own profiles (see [Security](docs/DEPLOYMENT.md#security)).
+Several people can share one install: everyone signs in with Discord or Steam (open sign-up, or by invite only), and each account has its own library (see [Security](docs/DEPLOYMENT.md#security)).
 
 ## Features
 
@@ -12,7 +12,7 @@ Several people can share one install: everyone signs in with Discord or Steam (o
 - Progress: yearly goals, targets (Beat it or 100% it), quick wins, "gone cold" games, backlog hours and badges
 - Stats, playtime history and a year in review; an Upcoming page for releases
 - IGDB time to beat, "Pick for me", and JSON/CSV export and CSV import
-- Multiple profiles, each with its own library and store connections
+- Accounts, each with its own library and store connections
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the details.
 
@@ -26,7 +26,7 @@ docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptog
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret (set `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` in `.env`, or per profile on the Sync page). Back up the database together with `.env` (`just backup-docker`). To update: `git pull && docker compose up --build -d`.
+Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret (set `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` in `.env`, or per account on the Sync page). Back up the database together with `.env` (`just backup-docker`). To update: `git pull && docker compose up --build -d`.
 
 ## Local development
 
@@ -51,7 +51,7 @@ The iOS app lives in `ios/` (`just ios-build`, `just ios-test`).
 
 ## Security
 
-Every API call needs a sign-in (Discord or Steam) from an account you allowed or invited, and profiles belong to the account that made them. Serve it over HTTPS if it is reachable beyond your own machine. Saved store credentials are encrypted at rest with `APP_ENCRYPTION_KEY`. Details: [Security](docs/DEPLOYMENT.md#security).
+Every API call needs a sign-in (Discord or Steam) from an account, and each library belongs to its account. Serve it over HTTPS if it is reachable beyond your own machine. Saved store credentials are encrypted at rest with `APP_ENCRYPTION_KEY`. Details: [Security](docs/DEPLOYMENT.md#security).
 
 ## License
 

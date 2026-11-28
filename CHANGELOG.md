@@ -2,24 +2,24 @@
 
 ## Unreleased
 
-Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: twelve new migrations are included.
+Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: new migrations are included (see Migrations below).
 
-### Accounts: Discord and Steam sign-in (action needed when upgrading)
+### Accounts: Discord and Steam sign-in, one library per account (action needed when upgrading)
 
-The API had no authentication: anyone who could reach the port could use every profile, including its saved PlayStation, Steam and GOG connections. It now requires a sign-in, with accounts of its own and Discord and Steam as linked sign-in methods.
+The API had no authentication: anyone who could reach the port could use every library, including its saved PlayStation, Steam and GOG connections. It now requires a sign-in, with accounts of their own and Discord and Steam as linked sign-in methods. Each account has exactly one library; profiles as a user-facing concept (the picker, names, the `X-Gamestack-Profile` header and the `/profiles` routes) are gone.
 
-- **Upgrade steps.** Set `GAMESTACK_PUBLIC_ORIGIN` (now required; the address people open) and `GAMESTACK_ADMINS` (comma-separated `discord:<id>` / `steam:<17-digit id>`; put your own identity in it), and optionally `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` to offer Discord (create an application, redirect `<origin>/api/auth/callback`; Steam needs no registration). Start the new version (migrations `0020`, `0021` and `0022` run), then run **`just claim-profiles discord:<your_discord_id>`** or `steam:<your_steamid64>` (Compose: `docker compose exec gamestack python -m app.claim_profiles ...`; a bare number still means a Discord id) so profiles from before accounts get an owner. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#sign-in-and-profiles).
-- **Config.** `GAMESTACK_AUTH` is `accounts` (default) or `none`; `discord` still works as the old name of `accounts`. `GAMESTACK_DISCORD_ALLOWED_IDS` is ignored (a warning is logged if it is set); there is no allowlist. Discord is optional now; Steam is always available. The server and the Docker image refuse to start in `accounts` mode without `GAMESTACK_PUBLIC_ORIGIN`, with only one of the Discord client id and secret, or with a malformed `GAMESTACK_ADMINS` entry. `just dev` and `just backend` still default to `GAMESTACK_AUTH=none`, which is refused unless every allowed host is loopback.
-- **Accounts.** Migration `0021` makes `users` provider-neutral (`display_name`, `avatar_url`), moves each Discord id to a new `discord_accounts` table and adds `steam_accounts` and `invites`. Downgrading refuses (with an explanation) if it would lose a Steam-only account or a linked Steam account.
+- **Upgrade steps.** Set `GAMESTACK_PUBLIC_ORIGIN` (now required; the address people open) and `GAMESTACK_ADMINS` (comma-separated `discord:<id>` / `steam:<17-digit id>`; put your own identity in it), and optionally `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` to offer Discord (create an application, redirect `<origin>/api/auth/discord/callback`; Steam needs no registration). Start the new version (migrations `0022` and `0023` run, after a `.bak-<revision>` backup), then run **`just claim discord:<your_discord_id>`** or `steam:<your_steamid64>` (Compose: `docker compose exec gamestack python -m app.claim ...`; a bare number means a Discord id) so your existing library gets an owner. With several unowned profiles the command lists them (id, games, last activity) and wants `--profile ID`; if you signed in first, it replaces the empty library that sign-in created, and refuses if that one has games. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#sign-in-and-accounts).
+- **Config.** `GAMESTACK_AUTH` is `accounts` (default) or `none`. Discord is optional; Steam is always available. The server and the Docker image refuse to start in `accounts` mode without `GAMESTACK_PUBLIC_ORIGIN`, with only one of the Discord client id and secret, or with a malformed `GAMESTACK_ADMINS` entry. `just dev` and `just backend` still default to `GAMESTACK_AUTH=none`, which is refused unless every allowed host is loopback; there the lowest-id profile is the library (created if there is none) and no picker is shown.
+- **Accounts.** `users` (display name, avatar), one linked Discord and/or one Steam identity per user (`discord_accounts`, `steam_accounts`), `sessions` and `invites`; every profile has an owner (`profiles.user_id`, NULL until claimed) and, since `0023`, at most one per user: the account's display name replaces the profile name, and profile names are gone from the schema. `0023` refuses to run when a user owns several profiles and names their ids so you can delete or reassign them; nothing is deleted for you. Internally the library is still a `profiles` row and the data tables keep `profile_id`.
+- **Self-service.** `PATCH /api/auth/me` changes the display name (1 to 100 characters); `DELETE /api/auth/me` with `{"confirm": "<display name>"}` deletes your account, library, sessions and linked sign-ins and clears the cookie. Admins can still delete other accounts (`DELETE /api/admin/users/<id>`), not themselves. Export files are named after the display name (`gamestack-<name>-<date>`), and the export JSON no longer carries a `profile` name.
 - **Steam sign-in** uses OpenID 2.0 over plain httpx: the callback is checked against our endpoint, return URL, state cookie and claimed id, replayed nonces are refused, and Steam itself confirms the assertion. With a server `STEAM_API_KEY` it also gets your persona name and avatar.
-- **Linking and Account page.** Signed-in users link or unlink Discord and Steam from the new Account page (never the last method; identities are never merged). Linking or signing in with Steam puts the SteamID in your first profile's Steam connection if it has none and the server has a Steam Web API key; otherwise the Steam connect form is pre-filled with it. An existing connection is never overwritten.
-- **Who can sign up.** Sign-up is open by default: any Discord or Steam identity that is not linked yet creates an account. `GAMESTACK_SIGNUP=invite` closes registration to people holding an invite; existing accounts always sign in (an admin deletes an account to cut someone off: `DELETE /api/admin/users/<id>`). In invite mode, admins create, list and revoke single-use invite links (`/invite/<token>`, 7 days by default) on the Account page, which shows the Invites panel only then.
-- **Admins** come from `GAMESTACK_ADMINS` (`discord:<id>` / `steam:<17-digit id>`), checked on every request: an account is an admin when any linked identity is listed. The first account is no longer an admin, `claim-profiles` never grants admin, and migration `0022` drops the stored `is_admin` column.
-- **Abuse bounds.** An account may have `GAMESTACK_MAX_PROFILES` profiles (default 5, replacing the old global 30); the auth rate limits still apply.
-- Profiles belong to the account that created them and every route checks it (another account's profile is `404`); profile names are unique per account instead of globally.
-- Session cookie `gamestack_session` (HttpOnly, SameSite=Lax, Secure by default, 30 days sliding), only a SHA-256 of its token is stored. Cross-origin writes (`Origin` of another site) are refused, and a `Host` outside `GAMESTACK_ALLOWED_HOSTS` (default `localhost,127.0.0.1,::1` plus the public origin's host) gets `400`: add your LAN name or proxy hostname.
-- New endpoints under `/api/auth` (`providers`, `discord/*`, `steam/*`, `me`, `DELETE {provider}`, `logout`) and `/api/admin` (see [docs/API.md](docs/API.md#authentication)). `/api/auth/login` and `/api/auth/callback` still work as the Discord addresses, so an existing Discord redirect registration stays valid.
-- **The iOS app cannot sign in yet.** It only works against a server started with `GAMESTACK_AUTH=none` on loopback (the simulator UI-test backend needs `GAMESTACK_AUTH=none` in the environment: `GAMESTACK_AUTH=none just ios-uitest-backend`), until the app is updated.
+- **Linking and Account page.** Signed-in users link or unlink Discord and Steam (never the last method; identities are never merged). Linking or signing in with Steam puts the SteamID in your library's Steam connection if it has none and the server has a Steam Web API key; otherwise the Steam connect form is pre-filled with it. An existing connection is never overwritten.
+- **Who can sign up.** Sign-up is open by default: any Discord or Steam identity that is not linked yet creates an account (with its empty library, in one transaction). `GAMESTACK_SIGNUP=invite` closes registration to people holding an invite; existing accounts always sign in. In invite mode, admins create, list and revoke single-use invite links (`/invite/<token>`, 7 days by default).
+- **Admins** come from `GAMESTACK_ADMINS`, checked on every request: an account is an admin when any linked identity is listed. The first account is not an admin and `claim` never grants admin.
+- Every route works on the signed-in account's own library (another account's card or run id is `404`). Session cookie `gamestack_session` (HttpOnly, SameSite=Lax, Secure by default, 30 days sliding), only a SHA-256 of its token is stored. Cross-origin writes (`Origin` of another site) are refused, and a `Host` outside `GAMESTACK_ALLOWED_HOSTS` (default `localhost,127.0.0.1,::1` plus the public origin's host) gets `400`: add your LAN name or proxy hostname.
+- Endpoints under `/api/auth` (`providers`, `discord/login`, `discord/callback`, `steam/login`, `steam/callback`, `me` with `GET`, `PATCH` and `DELETE`, `DELETE {provider}`, `logout`) and `/api/admin`; see [docs/API.md](docs/API.md#authentication).
+- **If a database was left at revision 0020 or 0021** (builds of this branch before the accounts migration was squashed), it cannot be upgraded: restore the `.bak-<revision>` file that `just migrate` wrote next to the database before upgrading (`gamestack.db.bak-0019_card_target`), and start again. Databases at 0019 or already at the new head (`0022`) are fine.
+- **The iOS app is not updated yet.** It still sends the removed `X-Gamestack-Profile` header, uses the removed `/profiles` routes and cannot sign in; it needs an update before it works against this server.
 - Kubernetes: the probes now send `Host: localhost`, and the sign-in variables go in `gamestack-secrets`.
 
 ### Needs live verification
@@ -28,16 +28,16 @@ The new third-party integrations were written from documentation and memory and 
 
 | Assumption | Probe |
 | --- | --- |
-| **Steam achievements**: `ISteamUserStats/GetPlayerAchievements` returns `achievements` with `apiname`, `achieved` and `unlocktime`; a game without stats and a private profile answer in the way the sync treats as "no achievements" or "private". | `just steam-probe --profile NAME` (add `--app APPID` for specific games) |
-| **Steam schema and rarity**: `GetSchemaForGame/v2` (names, descriptions, icons, hidden flag; hidden achievements may come without a description) and `GetGlobalAchievementPercentagesForApp/v2`. | `just steam-probe --profile NAME` |
-| **Steam icon hosts** are allowed by the Content-Security-Policy `img-src`, so achievement icons are not blocked in the browser. | `just steam-probe --profile NAME` |
-| **Steam wishlist**: `IWishlistService/GetWishlist/v1` answers for a public wishlist with `response.items[].appid`, and with an empty object for an empty one. | `just steam-probe --profile NAME` |
+| **Steam achievements**: `ISteamUserStats/GetPlayerAchievements` returns `achievements` with `apiname`, `achieved` and `unlocktime`; a game without stats and a private profile answer in the way the sync treats as "no achievements" or "private". | `just steam-probe --profile ID` (add `--app APPID` for specific games) |
+| **Steam schema and rarity**: `GetSchemaForGame/v2` (names, descriptions, icons, hidden flag; hidden achievements may come without a description) and `GetGlobalAchievementPercentagesForApp/v2`. | `just steam-probe --profile ID` |
+| **Steam icon hosts** are allowed by the Content-Security-Policy `img-src`, so achievement icons are not blocked in the browser. | `just steam-probe --profile ID` |
+| **Steam wishlist**: `IWishlistService/GetWishlist/v1` answers for a public wishlist with `response.items[].appid`, and with an empty object for an empty one. | `just steam-probe --profile ID` |
 | **PSN trophy details**: the trophy definition and earned-state endpoints for a PS5 list (`npServiceName=trophy2`) and a PS3/PS4/Vita list (`trophy`), cross-gen lists, hidden trophy fields, where `trophyEarnedRate` appears (definition or earned state) and the paging size. | `just psn-probe --verbose` (asks for an NPSSO or reads `$PSN_NPSSO`) |
-| **GOG endpoints**: the token endpoint (called with GET and a query string, POST only tried when GOG rejects the method), `embed.gog.com/userData.json`, the `account/getFilteredProducts` pages adding up to `totalProducts`, the values of `isGame`, and the cover image URL suffix. | `just gog-probe --profile NAME` (or `--code CODE` with a fresh login code to test the exchange; `--allow-refresh` only if you accept having to reconnect GOG) |
+| **GOG endpoints**: the token endpoint (called with GET and a query string, POST only tried when GOG rejects the method), `embed.gog.com/userData.json`, the `account/getFilteredProducts` pages adding up to `totalProducts`, the values of `isGame`, and the cover image URL suffix. | `just gog-probe --profile ID` (or `--code CODE` with a fresh login code to test the exchange; `--allow-refresh` only if you accept having to reconnect GOG) |
 | **GOG sign-in client**: the public client id and the redirect used by community tools still work. | `just gog-probe --code CODE` |
-| **IGDB external game source 5 is GOG** and its `uid` is the GOG product id, which GOG matching relies on. | `just igdb-probe --profile NAME` |
-| **IGDB time to beat**: `game_time_to_beats` exists and its `hastily`, `normally`, `completely` values are in **seconds**. | `just igdb-probe --profile NAME` |
-| **IGDB release dates**: `release_dates.date_format` has only the values the Upcoming page knows (day, month, quarter, year and "to be determined"). | `just igdb-probe --profile NAME` |
+| **IGDB external game source 5 is GOG** and its `uid` is the GOG product id, which GOG matching relies on. | `just igdb-probe --profile ID` |
+| **IGDB time to beat**: `game_time_to_beats` exists and its `hastily`, `normally`, `completely` values are in **seconds**. | `just igdb-probe --profile ID` |
+| **IGDB release dates**: `release_dates.date_format` has only the values the Upcoming page knows (day, month, quarter, year and "to be determined"). | `just igdb-probe --profile ID` |
 
 If a probe fails, the line names the module and function that depends on the assumption. Until the probes pass: Steam and PlayStation syncs still complete when achievement, trophy or wishlist details fail (the sync history lists what was skipped), and time to beat or release dates are simply missing when IGDB answers differently than assumed.
 
@@ -55,7 +55,7 @@ Web app
 - Remove from library, one game or several, with Undo.
 - Pick for me, keyboard shortcuts (`/` focuses search), undo toasts, a loading skeleton, a hero header and sticky save in the game dialog.
 - Steam wishlist toggle and wishlist figures on the Sync page; GOG as a third store (connect, unmatched titles, sync history).
-- Export of a profile's library as JSON or CSV from the Sync page.
+- Export of your library as JSON or CSV from the Sync page.
 - Phone layout: bottom tab bar, safe areas, selection bar and dialog actions that fit, forced-colors support.
 - Progress page: yearly goals for games finished and platinums, a trophy case, Almost there, Quick wins, Did you finish these? (played past the main story, with a one-click Mark finished), Gone cold, your targets and pace; Quick wins, Almost there, Gone cold and Did you finish these? show five rows with a "Show all" button.
 - Backlog burndown on the Progress page: backlog over the last 12 months with added and finished bars, and a verdict line; `burndown` in `GET /completion`.
@@ -64,7 +64,7 @@ Web app
 
 Backend
 - CSV import (`just import-csv`, with `--status` and `--dry-run`) and CSV/JSON export (`GET /export.json`, `GET /export.csv`).
-- Steam: achievement progress, per-achievement data with names, icons, hidden flags and global rarity (cached 30 days, shared by profiles), wishlist import.
+- Steam: achievement progress, per-achievement data with names, icons, hidden flags and global rarity (cached 30 days, shared by accounts), wishlist import.
 - PlayStation: per-trophy data (type, group, hidden flag, rarity).
 - GOG library sync (unofficial Galaxy sign-in), with GOG cover images allowed by the CSP.
 - IGDB time to beat, fetched on add and on Steam match and backfilled at the end of each store sync.
@@ -97,7 +97,7 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 - Newly matched games with a Steam 100% or PlayStation platinum go to Completed instead of Owned.
 - Backlog hours exclude the Wishlist status.
 - A sync no longer fails because a part of it did: achievements, trophy lists and the wishlist are skipped with a note in the sync history and retried later: Steam definitions and PlayStation trophy lists that fail are tried again after a day, and a "private" Steam answer or three failures in a row end that pass. Stale Steam definitions are refetched when the game is next checked.
-- Automatic sync only runs for profiles with IGDB credentials, and failed syncs count toward the interval.
+- Automatic sync only runs for libraries with IGDB credentials, and failed syncs count toward the interval.
 - A Steam sync no longer fails when IGDB cannot answer the Steam app id lookup: like PlayStation and GOG it counts `igdb_lookup_errors`, tries the titles and leaves the rest for the next sync.
 
 ### Migrations
@@ -113,3 +113,5 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 - `0015_dismissed_games`: games a profile removed from its library.
 - `0016_drop_sync_heartbeat`: removes the heartbeat column from sync runs.
 - `0017_drop_steam_schema_failures`: removes the schema failure table (a failure is now an empty cached definition).
+- `0022_admins_from_env` (accounts): users, sessions, linked Discord and Steam accounts, invites and `profiles.user_id`.
+- `0023_one_profile_per_account`: one profile per user, profile names dropped.
