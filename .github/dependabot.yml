@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # backend/requirements.txt holds the ranges; after merging, run `just lock` to refresh the hashed lock.
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: {interval: weekly}
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}
