@@ -23,7 +23,7 @@ from . import achievements as achievement_data
 from . import activity as activity_data
 from . import badges as badge_data
 from . import completion as completion_data
-from . import gog, psn
+from . import gog, psn, ratelimit
 from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
@@ -639,7 +639,7 @@ def update_card(
 # IGDB catalog
 
 
-@app.get("/api/v1/igdb/search")
+@app.get("/api/v1/igdb/search", dependencies=[Depends(ratelimit.IGDB)])
 def igdb_search(
     q: str = Query(min_length=1, max_length=200),
     profile: Profile = Depends(active_profile),
@@ -667,7 +667,7 @@ def igdb_search(
     return {"results": output}
 
 
-@app.post("/api/v1/games", status_code=201)
+@app.post("/api/v1/games", status_code=201, dependencies=[Depends(ratelimit.IGDB)])
 def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     try:
         game = add_game_by_id(db, profile.id, payload.igdb_id)
@@ -802,7 +802,7 @@ def get_integrations(profile: Profile = Depends(active_profile), db: Session = D
     return integration_status(db, profile.id)
 
 
-@app.put("/api/v1/integrations/igdb")
+@app.put("/api/v1/integrations/igdb", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def set_igdb_credentials(
     payload: IGDBCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
@@ -815,7 +815,7 @@ def set_igdb_credentials(
     return {"configured": True}
 
 
-@app.post("/api/v1/integrations/igdb/test")
+@app.post("/api/v1/integrations/igdb/test", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def test_igdb(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     try:
         count = test_igdb_connection(db, profile.id)
@@ -824,7 +824,7 @@ def test_igdb(profile: Profile = Depends(active_profile), db: Session = Depends(
     return {"connected": True, "sample_result_count": count}
 
 
-@app.put("/api/v1/integrations/steam")
+@app.put("/api/v1/integrations/steam", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def set_steam_credentials(
     payload: SteamCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
@@ -857,7 +857,7 @@ def set_steam_settings(
     return {"import_wishlist": credentials_for(db, profile.id, "steam")["import_wishlist"]}
 
 
-@app.post("/api/v1/integrations/steam/test")
+@app.post("/api/v1/integrations/steam/test", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def test_steam(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     try:
         return test_steam_connection(db, profile.id)
@@ -865,7 +865,7 @@ def test_steam(profile: Profile = Depends(active_profile), db: Session = Depends
         raise HTTPException(502, str(exc)) from exc
 
 
-@app.put("/api/v1/integrations/psn")
+@app.put("/api/v1/integrations/psn", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def set_psn_credentials(
     payload: PSNCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
@@ -879,7 +879,7 @@ def set_psn_credentials(
         raise HTTPException(502, str(exc)) from exc
 
 
-@app.post("/api/v1/integrations/psn/test")
+@app.post("/api/v1/integrations/psn/test", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def test_psn(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     if not integration_status(db, profile.id)["psn"]["configured"]:
         raise HTTPException(409, "Connect PlayStation first")
@@ -894,7 +894,7 @@ def disconnect_psn(profile: Profile = Depends(active_profile), db: Session = Dep
     delete_credentials(db, profile.id, "psn")
 
 
-@app.put("/api/v1/integrations/gog")
+@app.put("/api/v1/integrations/gog", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def set_gog_credentials(
     payload: GOGCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
@@ -908,7 +908,7 @@ def set_gog_credentials(
         raise HTTPException(502, str(exc)) from exc
 
 
-@app.post("/api/v1/integrations/gog/test")
+@app.post("/api/v1/integrations/gog/test", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def test_gog(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     if not integration_status(db, profile.id)["gog"]["configured"]:
         raise HTTPException(409, "Connect GOG first")
@@ -967,7 +967,7 @@ def get_sync_run(run_id: int, profile: Profile = Depends(active_profile), db: Se
     return _run_out(_owned_or_404(db, SyncRun, run_id, profile, "Sync run"))
 
 
-@app.post("/api/v1/sync/{store}", status_code=202)
+@app.post("/api/v1/sync/{store}", status_code=202, dependencies=[Depends(ratelimit.STORE_ACTION)])
 def start_sync(
     store: str,
     background_tasks: BackgroundTasks,

@@ -49,6 +49,14 @@ def _app_schema():
 
 
 @pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """Every test starts with empty limiter buckets (they are keyed by the test client's one address)."""
+    from app import ratelimit
+
+    ratelimit.reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch):
     """A test that forgets to mock IGDB or a store must fail, never reach out."""
     import httpx

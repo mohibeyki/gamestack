@@ -28,6 +28,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from . import ratelimit
 from .config import Settings, get_settings
 from .database import get_db
 from .models import AuthSession, User, aware, utcnow
@@ -265,7 +266,7 @@ async def origin_guard(request: Request, call_next):
 
 _pending: dict[str, tuple[str, float]] = {}
 _pending_lock = threading.Lock()
-_MAX_PENDING = 500
+_MAX_PENDING = 1000
 
 
 def _start(state: str, verifier: str) -> None:
@@ -299,7 +300,7 @@ def _need_discord() -> None:
         raise HTTPException(404, "Sign-in is turned off (GAMESTACK_AUTH=none)")
 
 
-@router.get("/login")
+@router.get("/login", dependencies=[Depends(ratelimit.AUTH)])
 def login():
     _need_discord()
     settings = get_settings()
@@ -368,7 +369,7 @@ def _discord_user(settings: Settings, code: str, verifier: str) -> dict | None:
     return data
 
 
-@router.get("/callback")
+@router.get("/callback", dependencies=[Depends(ratelimit.AUTH)])
 def callback(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
     _need_discord()
     settings = get_settings()
