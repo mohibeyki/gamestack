@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from . import invites, ratelimit, steam_login
 from .config import Settings, get_settings
 from .database import get_db
-from .models import AuthSession, DiscordAccount, SteamAccount, User, aware, utcnow
+from .models import AuthSession, DiscordAccount, SteamAccount, User, aware, iso_utc, utcnow
 
 logger = logging.getLogger("gamestack.auth")
 
@@ -665,7 +665,7 @@ def linked_providers(db: Session, user: User) -> dict:
             "id": discord.discord_id,
             "name": discord.username,
             "avatar_url": discord_avatar_url(discord.discord_id, discord.avatar),
-            "linked_at": discord.linked_at.isoformat(),
+            "linked_at": iso_utc(discord.linked_at),
         },
         "steam": None
         if steam is None
@@ -673,7 +673,7 @@ def linked_providers(db: Session, user: User) -> dict:
             "id": steam.steam_id,
             "name": steam.persona_name,
             "avatar_url": steam.avatar_url,
-            "linked_at": steam.linked_at.isoformat(),
+            "linked_at": iso_utc(steam.linked_at),
         },
     }
 
