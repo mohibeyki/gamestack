@@ -78,6 +78,16 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL must be a SQLite URL such as sqlite:////app/data/gamestack.db")
         return value
 
+    @field_validator("cors_origins")
+    @classmethod
+    def _no_wildcard_origin(cls, value: str) -> str:
+        if "*" in value:
+            raise ValueError(
+                "CORS_ORIGINS must list exact origins such as https://games.example.com; '*' is not allowed "
+                "(leave it unset if only the bundled web app, which is same-origin, calls the API)"
+            )
+        return value
+
     @field_validator("log_level")
     @classmethod
     def _known_level(cls, value: str) -> str:

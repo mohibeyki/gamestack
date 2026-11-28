@@ -98,7 +98,8 @@ async def lifespan(_: FastAPI):
     try:
         validate_key()
     except CredentialError as exc:
-        logger.warning("%s. Profiles will not be able to save or use stored credentials.", exc)
+        logger.critical("%s. Set it to a Fernet key (or a comma-separated list, newest first).", exc)
+        raise
     # One process: any run still marked active belongs to a previous, dead process.
     with SessionLocal() as db:
         db.execute(

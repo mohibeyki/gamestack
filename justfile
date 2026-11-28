@@ -20,6 +20,10 @@ dev:
 migrate:
     cd backend && ../.venv/bin/python -m app.migrate
 
+# Re-encrypt stored store credentials with the first key in APP_ENCRYPTION_KEY (see docs/DEPLOYMENT.md, "Rotating the encryption key").
+rotate-key:
+    cd backend && ../.venv/bin/python -m app.rotate_key
+
 # Give every profile that has no owner (made before accounts existed) to a Discord account: just claim-profiles <discord_id>
 claim-profiles discord_id:
     cd backend && ../.venv/bin/python -m app.claim_profiles {{discord_id}}
