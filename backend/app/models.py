@@ -39,16 +39,56 @@ def iso_utc(value: datetime | None) -> str | None:
 
 
 class User(Base):
-    """A Discord account allowed to sign in. Owns profiles."""
+    """An account. Signs in with a linked Discord and/or Steam identity (see DiscordAccount, SteamAccount)."""
 
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    discord_id: Mapped[str] = mapped_column(String(32), unique=True)
-    username: Mapped[str] = mapped_column(String(100))
-    avatar: Mapped[str | None] = mapped_column(String(100))
+    display_name: Mapped[str] = mapped_column(String(100))
+    avatar_url: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
+
+class DiscordAccount(Base):
+    """A Discord identity linked to a user (at most one per user, and each Discord id belongs to one user)."""
+
+    __tablename__ = "discord_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    discord_id: Mapped[str] = mapped_column(String(32), unique=True)
+    username: Mapped[str] = mapped_column(String(100))
+    avatar: Mapped[str | None] = mapped_column(String(100))  # Discord's avatar hash
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SteamAccount(Base):
+    """A Steam identity (SteamID64, proven by Steam's OpenID sign-in) linked to a user."""
+
+    __tablename__ = "steam_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    steam_id: Mapped[str] = mapped_column(String(20), unique=True)
+    persona_name: Mapped[str] = mapped_column(String(100))
+    avatar_url: Mapped[str | None] = mapped_column(String(500))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Invite(Base):
+    """A single-use link that lets one new person create an account. Only the SHA-256 of the token is stored."""
+
+    __tablename__ = "invites"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuthSession(Base):

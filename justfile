@@ -24,9 +24,9 @@ migrate:
 rotate-key:
     cd backend && ../.venv/bin/python -m app.rotate_key
 
-# Give every profile that has no owner (made before accounts existed) to a Discord account: just claim-profiles <discord_id>
-claim-profiles discord_id:
-    cd backend && ../.venv/bin/python -m app.claim_profiles {{discord_id}}
+# Give every profile that has no owner (made before accounts existed) to an account: just claim-profiles discord:<id> | steam:<id> (a bare number means Discord)
+claim-profiles account:
+    cd backend && ../.venv/bin/python -m app.claim_profiles {{account}}
 
 # Copy the local database (data/gamestack.db) to data/backups/ while it is in use; prints the path.
 backup:

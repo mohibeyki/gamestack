@@ -23,6 +23,7 @@ os.environ.update(
         # Most tests exercise the app itself, not sign-in; test_auth.py switches Discord mode on.
         "GAMESTACK_AUTH": "none",
         "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
+        "GAMESTACK_ALLOWED_ACCOUNTS": "",
         "GAMESTACK_DISCORD_ALLOWED_IDS": "",
         "GAMESTACK_PUBLIC_ORIGIN": "",
         "DISCORD_REDIRECT_URI": "",
@@ -32,11 +33,16 @@ os.environ.update(
     }
 )
 
+from urllib.parse import parse_qs  # noqa: E402
+
+import httpx  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
+
+from tests.helpers import ALICE, BOB, EVE, sign_in  # noqa: E402
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -161,3 +167,90 @@ def steam_fake(monkeypatch):
     monkeypatch.setattr(steam.httpx, "get", f)
     monkeypatch.setattr(steam, "credentials_for", lambda *_: CREDS)
     return f
+
+
+# --- accounts mode: a mocked Discord and signed-in browsers (used by test_auth.py and test_accounts.py) ---------
+
+class FakeDiscord:
+    """Stands in for discord.com: the token endpoint and /users/@me, over httpx's MockTransport."""
+
+    def __init__(self):
+        self.users = {
+            ALICE: {"id": ALICE, "username": "alice", "global_name": "Alice A", "avatar": "abc123"},
+            BOB: {"id": BOB, "username": "bob", "avatar": None},
+            EVE: {"id": EVE, "username": "eve"},
+        }
+        self.signing_in = ALICE
+        self.token_status = 200
+        self.token_requests = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/oauth2/token"):
+            self.token_requests.append(parse_qs(request.content.decode()))
+            if self.token_status != 200:
+                return httpx.Response(self.token_status, json={"error": "secret upstream words"})
+            return httpx.Response(200, json={"access_token": f"token-for-{self.signing_in}"})
+        assert request.url.path.endswith("/users/@me")
+        assert request.headers["authorization"] == f"Bearer token-for-{self.signing_in}"
+        return httpx.Response(200, json=self.users[self.signing_in])
+
+
+@pytest.fixture
+def discord(settings_env, monkeypatch):
+    from app import auth
+
+
+    settings_env(
+        gamestack_auth="discord",
+        discord_client_id="client-id",
+        discord_client_secret="client-secret",
+        gamestack_public_origin="http://localhost:8000",
+        gamestack_allowed_accounts=f"discord:{ALICE}, discord:{BOB}",
+        gamestack_cookie_secure="false",
+    )
+    fake = FakeDiscord()
+    monkeypatch.setattr(auth, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(fake.handler)))
+    auth._pending.clear()
+    return fake
+
+
+@pytest.fixture
+def make_client(factory):
+    from app import main
+    from app.database import get_db
+
+
+    clients = []
+
+    def override():
+        with factory() as db:
+            yield db
+
+    main.app.dependency_overrides[get_db] = override
+
+    def make():
+        c = TestClient(main.app, base_url="http://localhost", follow_redirects=False)
+        c.__enter__()
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        c.__exit__(None, None, None)
+    main.app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def alice(discord, make_client):
+    client = make_client()
+    assert sign_in(client, discord).status_code == 302
+    return client
+
+
+@pytest.fixture
+def bob(discord, make_client, alice):
+    client = make_client()
+    assert sign_in(client, discord, BOB).status_code == 302
+    return client
+
+

@@ -27,6 +27,7 @@ from . import gog, psn, ratelimit
 from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
+from .admin import router as admin_router
 from .auth import ConfigError, host_patterns, origin_guard, require_login, validate_auth_config
 from .auth import router as auth_router
 from .board import ensure_card, is_dlc, link_item
@@ -122,6 +123,7 @@ app = FastAPI(
     dependencies=[Depends(require_login)],
 )
 app.include_router(auth_router)
+app.include_router(admin_router)
 app.include_router(profiles_router)
 origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
 app.add_middleware(

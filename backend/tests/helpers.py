@@ -3,6 +3,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from app import activity
 from app.models import (
@@ -16,6 +17,7 @@ from app.models import (
 
 BACKEND = Path(__file__).resolve().parents[1]
 HEADER = "X-Gamestack-Profile"
+ALICE, BOB, EVE = "111111111111111111", "222222222222222222", "333333333333333333"  # Discord user ids
 
 
 def new_profile(client, name="Alice"):
@@ -181,3 +183,23 @@ def alembic(db_file, *args):
     finally:
         os.environ["DATABASE_URL"] = previous
         get_settings.cache_clear()
+
+
+# --- accounts mode ---
+
+def sign_in(client, discord, discord_id=ALICE, state=None):
+    discord.signing_in = discord_id
+    login = client.get("/api/auth/login")
+    assert login.status_code == 302
+    sent = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
+    return client.get("/api/auth/callback", params={"code": "the-code", "state": state or sent})
+
+
+def error_of(response):
+    assert response.status_code == 302
+    return parse_qs(urlsplit(response.headers["location"]).query).get("auth_error", [None])[0]
+
+
+def profile_header(client):
+    profiles = client.get("/api/v1/profiles").json()["profiles"]
+    return {HEADER: str(profiles[0]["id"])}

@@ -3,10 +3,11 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import IntegrationCredential
+from .models import IntegrationCredential, Profile
 from .security import decrypt_secret, encrypt_secret
 from .util import parse_time
 
@@ -59,6 +60,20 @@ def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, st
         # Personal, so never read from the environment. Holds tokens only, never the NPSSO or GOG code.
         return stored
     raise ValueError("Unknown integration")
+
+
+def connect_linked_steam(db: Session, user_id: int, steam_id: str) -> bool:
+    """A Steam identity was linked or used to sign in: give the user's first profile that SteamID, unless it already has
+    a Steam connection (never overwritten). The Steam Web API needs a key too, so this only completes the
+    connection when the server has a shared key (STEAM_API_KEY); otherwise the Sync tab offers the linked SteamID
+    in its connect form and the user adds their own key."""
+    if not get_settings().steam_api_key:
+        return False
+    profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user_id).order_by(Profile.id).limit(1))
+    if profile_id is None or _stored(db, profile_id, "steam").get("steam_id"):
+        return False
+    merge_credentials(db, profile_id, "steam", {"steam_id": steam_id})
+    return True
 
 
 def delete_credentials(db: Session, profile_id: int, platform: str) -> None:

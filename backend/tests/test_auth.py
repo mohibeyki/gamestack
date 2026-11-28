@@ -4,7 +4,6 @@ import hashlib
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -13,106 +12,8 @@ from app import auth, main
 from app.auth import ConfigError, validate_auth_config
 from app.claim_profiles import claim_profiles
 from app.config import Settings, get_settings
-from app.database import get_db
-from app.models import AuthSession, Profile, User, utcnow
-from tests.helpers import HEADER
-
-ALICE, BOB, EVE = "111111111111111111", "222222222222222222", "333333333333333333"
-
-
-class FakeDiscord:
-    """Stands in for discord.com: the token endpoint and /users/@me, over httpx's MockTransport."""
-
-    def __init__(self):
-        self.users = {
-            ALICE: {"id": ALICE, "username": "alice", "global_name": "Alice A", "avatar": "abc123"},
-            BOB: {"id": BOB, "username": "bob", "avatar": None},
-            EVE: {"id": EVE, "username": "eve"},
-        }
-        self.signing_in = ALICE
-        self.token_status = 200
-        self.token_requests = []
-
-    def handler(self, request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/oauth2/token"):
-            self.token_requests.append(parse_qs(request.content.decode()))
-            if self.token_status != 200:
-                return httpx.Response(self.token_status, json={"error": "secret upstream words"})
-            return httpx.Response(200, json={"access_token": f"token-for-{self.signing_in}"})
-        assert request.url.path.endswith("/users/@me")
-        assert request.headers["authorization"] == f"Bearer token-for-{self.signing_in}"
-        return httpx.Response(200, json=self.users[self.signing_in])
-
-
-@pytest.fixture
-def discord(settings_env, monkeypatch):
-    settings_env(
-        gamestack_auth="discord",
-        discord_client_id="client-id",
-        discord_client_secret="client-secret",
-        gamestack_public_origin="http://localhost:8000",
-        gamestack_discord_allowed_ids=f"{ALICE}, {BOB}",
-        gamestack_cookie_secure="false",
-    )
-    fake = FakeDiscord()
-    monkeypatch.setattr(auth, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(fake.handler)))
-    auth._pending.clear()
-    return fake
-
-
-@pytest.fixture
-def make_client(factory):
-    clients = []
-
-    def override():
-        with factory() as db:
-            yield db
-
-    main.app.dependency_overrides[get_db] = override
-
-    def make():
-        c = TestClient(main.app, base_url="http://localhost", follow_redirects=False)
-        c.__enter__()
-        clients.append(c)
-        return c
-
-    yield make
-    for c in clients:
-        c.__exit__(None, None, None)
-    main.app.dependency_overrides.clear()
-
-
-def sign_in(client, discord, discord_id=ALICE, state=None):
-    discord.signing_in = discord_id
-    login = client.get("/api/auth/login")
-    assert login.status_code == 302
-    sent = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
-    return client.get("/api/auth/callback", params={"code": "the-code", "state": state or sent})
-
-
-def error_of(response):
-    assert response.status_code == 302
-    return parse_qs(urlsplit(response.headers["location"]).query).get("auth_error", [None])[0]
-
-
-@pytest.fixture
-def alice(discord, make_client):
-    client = make_client()
-    assert sign_in(client, discord).status_code == 302
-    return client
-
-
-@pytest.fixture
-def bob(discord, make_client, alice):
-    client = make_client()
-    assert sign_in(client, discord, BOB).status_code == 302
-    return client
-
-
-def profile_header(client):
-    profiles = client.get("/api/v1/profiles").json()["profiles"]
-    return {HEADER: str(profiles[0]["id"])}
-
+from app.models import AuthSession, DiscordAccount, Profile, User, utcnow
+from tests.helpers import ALICE, BOB, EVE, HEADER, error_of, profile_header, sign_in
 
 # --- the sign-in flow --------------------------------------------------------------------------
 
@@ -152,20 +53,23 @@ def test_an_allowed_account_signs_in_and_gets_a_hardened_session_cookie(discord,
         row = db.scalar(select(AuthSession))
         assert row.token_hash == hashlib.sha256(token.encode()).hexdigest() and token not in row.token_hash
         user = db.scalar(select(User))
-        assert (user.discord_id, user.username, user.avatar) == (ALICE, "Alice A", "abc123")
-        assert user.last_login_at is not None
+        account = db.scalar(select(DiscordAccount))
+        assert (account.user_id, account.discord_id, account.username, account.avatar) == (user.id, ALICE, "Alice A", "abc123")
+        assert user.display_name == "Alice A" and user.avatar_url == f"https://cdn.discordapp.com/avatars/{ALICE}/abc123.png?size=64"
+        assert user.last_login_at is not None and user.is_admin  # the first account made from the allowlist is the admin
         assert [p.name for p in db.scalars(select(Profile).where(Profile.user_id == user.id))] == ["Alice A"]
 
 
 def test_me_reports_the_user_and_a_missing_session_is_401(alice, make_client):
     me = alice.get("/api/auth/me").json()
-    assert me == {
-        "auth": "discord",
-        "user": {
-            "id": me["user"]["id"],
-            "username": "Alice A",
-            "avatar_url": f"https://cdn.discordapp.com/avatars/{ALICE}/abc123.png?size=64",
-        },
+    avatar = f"https://cdn.discordapp.com/avatars/{ALICE}/abc123.png?size=64"
+    assert me["auth"] == "accounts"
+    assert me["user"] == {"id": me["user"]["id"], "display_name": "Alice A", "avatar_url": avatar, "is_admin": True}
+    assert me["providers"]["steam"] is None
+    assert {k: me["providers"]["discord"][k] for k in ("id", "name", "avatar_url")} == {
+        "id": ALICE,
+        "name": "Alice A",
+        "avatar_url": avatar,
     }
     anonymous = make_client().get("/api/auth/me")
     assert anonymous.status_code == 401 and anonymous.headers["x-gamestack-auth"] == "required"
@@ -181,7 +85,7 @@ def test_an_account_not_on_the_allowlist_is_refused_and_not_stored(discord, make
 
 
 def test_an_empty_allowlist_admits_nobody(discord, make_client, settings_env):
-    settings_env(gamestack_discord_allowed_ids="")
+    settings_env(gamestack_allowed_accounts="")
     assert error_of(sign_in(make_client(), discord, ALICE)) == "not_allowed"
 
 
@@ -295,10 +199,11 @@ def test_the_session_slides_but_is_written_at_most_hourly(alice, factory):
     assert auth.SESSION_COOKIE in response.headers["set-cookie"]
 
 
-def test_removing_an_account_from_the_allowlist_ends_its_sessions(alice, settings_env):
+def test_removing_an_account_from_the_allowlist_does_not_lock_an_existing_account_out(alice, discord, settings_env):
+    # The allowlist only decides who may create an account; an admin deletes accounts to cut people off.
+    settings_env(gamestack_allowed_accounts=f"discord:{BOB}")
     assert alice.get("/api/auth/me").status_code == 200
-    settings_env(gamestack_discord_allowed_ids=BOB)
-    assert alice.get("/api/auth/me").status_code == 401
+    assert sign_in(alice, discord, ALICE).headers["location"] == "/"
 
 
 def test_signing_in_again_replaces_the_old_session_and_keeps_the_profiles(discord, make_client, factory):
@@ -339,7 +244,7 @@ def test_profile_routes_only_touch_the_callers_own(alice, bob, factory):
     assert alice.post("/api/v1/profiles", json={"name": "BOB"}).status_code == 409
     with factory() as db:
         assert db.get(Profile, created.json()["id"]).user_id == db.scalar(
-            select(User.id).where(User.discord_id == ALICE)
+            select(DiscordAccount.user_id).where(DiscordAccount.discord_id == ALICE)
         )
     assert alice.patch(f"/api/v1/profiles/{created.json()['id']}", json={"name": "Second"}).json()["name"] == "Second"
     assert alice.delete(f"/api/v1/profiles/{created.json()['id']}").status_code == 204
@@ -453,44 +358,41 @@ def test_none_mode_is_only_allowed_on_loopback():
         validate_auth_config(settings(discord_redirect_uri="https://games.example.com/api/auth/callback"))
 
 
-def test_discord_mode_needs_its_configuration():
-    complete = {
-        "gamestack_auth": "discord",
-        "discord_client_id": "i",
-        "discord_client_secret": "s",
-        "gamestack_public_origin": "https://games.example.com",
-    }
-    validate_auth_config(Settings(**complete))
-    validate_auth_config(
-        Settings(
-            **{
-                **complete,
-                "gamestack_public_origin": "",
-                "discord_redirect_uri": "http://localhost:5173/api/auth/callback",
-            }
-        )
-    )
-    for missing, text in (
-        ("discord_client_id", "DISCORD_CLIENT_ID"),
-        ("discord_client_secret", "DISCORD_CLIENT_SECRET"),
-    ):
-        with pytest.raises(ConfigError, match=text):
-            validate_auth_config(Settings(**{**complete, missing: ""}))
-    with pytest.raises(ConfigError, match="GAMESTACK_PUBLIC_ORIGIN"):
-        validate_auth_config(Settings(**{**complete, "gamestack_public_origin": ""}))
+def test_accounts_mode_needs_the_public_origin_and_a_complete_discord_pair():
+    steam_only = {"gamestack_auth": "accounts", "gamestack_public_origin": "https://games.example.com"}
+    validate_auth_config(Settings(**steam_only))  # Steam needs no secret, so this is a usable setup
+    validate_auth_config(Settings(**steam_only, discord_client_id="i", discord_client_secret="s"))
+    assert auth.enabled_providers(Settings(**steam_only)) == ["steam"]
+    assert auth.enabled_providers(Settings(**steam_only, discord_client_id="i", discord_client_secret="s")) == [
+        "discord",
+        "steam",
+    ]
+    for lone in ({"discord_client_id": "i"}, {"discord_client_secret": "s"}):
+        with pytest.raises(ConfigError, match="DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET"):
+            validate_auth_config(Settings(**steam_only, **lone))
+    for bad in ("", "games.example.com", "https://games.example.com/app"):
+        with pytest.raises(ConfigError, match="GAMESTACK_PUBLIC_ORIGIN"):
+            validate_auth_config(Settings(**{**steam_only, "gamestack_public_origin": bad}))
+    with pytest.raises(ConfigError, match="GAMESTACK_PUBLIC_ORIGIN"):  # a redirect URI alone is no longer enough
+        validate_auth_config(Settings(gamestack_auth="accounts", discord_redirect_uri="http://localhost/api/auth/callback"))
+
+
+def test_discord_is_the_old_name_of_accounts_mode():
+    assert Settings(gamestack_auth="discord").gamestack_auth == "accounts"
+    assert Settings(gamestack_auth="none").gamestack_auth == "none"
 
 
 def test_the_server_refuses_to_start_with_an_unsafe_configuration(settings_env, factory):
     settings_env(gamestack_auth="none", gamestack_allowed_hosts="localhost,games.example.com")
     with pytest.raises(ConfigError), TestClient(main.app, base_url="http://localhost"):
         pass
-    settings_env(gamestack_auth="discord", discord_client_id="", discord_client_secret="")
+    settings_env(gamestack_auth="accounts", gamestack_public_origin="")
     with pytest.raises(ConfigError), TestClient(main.app, base_url="http://localhost"):
         pass
 
 
-def test_the_default_mode_is_discord():
-    assert Settings.model_fields["gamestack_auth"].default == "discord"
+def test_the_default_mode_is_accounts():
+    assert Settings.model_fields["gamestack_auth"].default == "accounts"
     assert get_settings().gamestack_auth == "none"  # only because the test suite sets it
 
 
@@ -513,17 +415,24 @@ def test_claim_profiles_assigns_unowned_profiles_and_creates_the_user(factory):
         db.commit()
         user, claimed = claim_profiles(db, ALICE)
         assert sorted(p.name for p in claimed) == ["Me", "Sam"]
-        assert (user.discord_id, user.username) == (ALICE, ALICE)
+        assert (user.display_name, user.is_admin) == (ALICE, True)
+        assert db.scalar(select(DiscordAccount.user_id).where(DiscordAccount.discord_id == ALICE)) == user.id
         assert {p.user_id for p in db.scalars(select(Profile))} == {user.id}
         assert claim_profiles(db, ALICE)[1] == []  # nothing left to claim
 
 
 def test_claim_profiles_leaves_other_owners_alone_and_resolves_name_clashes(factory):
     with factory() as db:
-        other = User(discord_id=BOB, username="bob", created_at=utcnow())
-        mine = User(discord_id=ALICE, username="alice", created_at=utcnow())
+        other = User(display_name="bob", created_at=utcnow())
+        mine = User(display_name="alice", created_at=utcnow())
         db.add_all([other, mine])
         db.flush()
+        db.add_all(
+            [
+                DiscordAccount(user_id=other.id, discord_id=BOB, username="bob", linked_at=utcnow()),
+                DiscordAccount(user_id=mine.id, discord_id=ALICE, username="alice", linked_at=utcnow()),
+            ]
+        )
         db.add_all(
             [
                 Profile(name="Me", name_key="me", user_id=other.id),
@@ -538,7 +447,7 @@ def test_claim_profiles_leaves_other_owners_alone_and_resolves_name_clashes(fact
 
 
 def test_claim_profiles_rejects_a_bad_id(factory, capsys):
-    with factory() as db, pytest.raises(ValueError, match="number"):
+    with factory() as db, pytest.raises(ValueError, match="discord:"):
         claim_profiles(db, "not-an-id")
     from app.claim_profiles import main as claim_main
 

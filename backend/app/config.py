@@ -48,16 +48,20 @@ class Settings(BaseSettings):
     enable_docs: bool = False
     log_level: str = "INFO"
 
-    # Accounts. "discord" (default) needs a Discord sign-in for every /api route; "none" turns that off and is
-    # only accepted when every allowed host is loopback (see auth.validate_auth_config).
-    gamestack_auth: Literal["discord", "none"] = "discord"
-    # Comma-separated Discord user ids that may sign in. Empty means nobody can (fail closed).
+    # Accounts. "accounts" (default; "discord" is the old name for it) needs a sign-in for every /api route; "none"
+    # turns that off and is only accepted when every allowed host is loopback (see auth.validate_auth_config).
+    gamestack_auth: Literal["accounts", "none"] = "accounts"
+    # Comma-separated "discord:<id>" / "steam:<id>" entries that may create an account by signing in (the first such
+    # account is the admin). Other people need an invite. Existing accounts always sign in.
+    gamestack_allowed_accounts: str = ""
+    # Deprecated: Discord user ids, read as "discord:<id>" entries of GAMESTACK_ALLOWED_ACCOUNTS.
     gamestack_discord_allowed_ids: str = ""
     discord_client_id: str = ""
     discord_client_secret: str = ""
     # Defaults to <GAMESTACK_PUBLIC_ORIGIN>/api/auth/callback; must match the redirect registered with Discord.
     discord_redirect_uri: str = ""
-    # The origin users type into the browser (https://games.example.com). Also trusted for the CSRF Origin check.
+    # The origin users type into the browser (https://games.example.com). Required with sign-in: it is the Steam realm
+    # and return URL and the base of Discord's redirect and of invite links. Also trusted for the CSRF Origin check.
     gamestack_public_origin: str = ""
     # Host names the server answers to (DNS rebinding defence); the hosts of the redirect URI and public origin
     # are added automatically.
@@ -70,6 +74,13 @@ class Settings(BaseSettings):
     discord_auth_url: str = "https://discord.com/oauth2/authorize"
     discord_token_url: str = "https://discord.com/api/oauth2/token"
     discord_api_url: str = "https://discord.com/api"
+    # Steam sign-in is OpenID 2.0: no registration or secret. Overridable for tests like the Discord URLs.
+    steam_openid_url: str = "https://steamcommunity.com/openid/login"
+
+    @field_validator("gamestack_auth", mode="before")
+    @classmethod
+    def _auth_alias(cls, value: object) -> object:
+        return "accounts" if isinstance(value, str) and value.strip().lower() == "discord" else value
 
     @field_validator("database_url")
     @classmethod

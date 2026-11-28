@@ -1,11 +1,14 @@
-"""Accounts: Discord sign-in (OAuth2 authorization code with state and PKCE), sessions and the checks around them.
+"""Accounts: sign-in with Discord (OAuth2 authorization code with state and PKCE) or Steam (OpenID 2.0), sessions
+and the checks around them.
 
-* `GAMESTACK_AUTH=discord` (default): every /api route except the health probes and /api/auth/* needs a valid
-  session cookie. Only Discord user ids in GAMESTACK_DISCORD_ALLOWED_IDS can sign in; an empty list admits nobody.
+* `GAMESTACK_AUTH=accounts` (default; `discord` is the old name): every /api route except the health probes and
+  /api/auth/* needs a valid session cookie. A user is an account with one Discord and/or one Steam identity linked.
+  A new identity can create an account only if it is in GAMESTACK_ALLOWED_ACCOUNTS or the person holds an unused
+  invite; an identity that is already linked to an account can always sign in. Accounts are never merged.
 * `GAMESTACK_AUTH=none`: no sign-in, every profile is open (local development on loopback only).
 
 The session cookie holds a random token; the database keeps only its SHA-256, so a copy of the database cannot be
-replayed. Nothing here logs tokens, codes or the client secret, and Discord's error text is never shown to users.
+replayed. Nothing here logs tokens, codes or the client secret, and the providers' error text is never shown to users.
 """
 
 from __future__ import annotations
@@ -19,43 +22,52 @@ import re
 import secrets
 import threading
 import time
+from dataclasses import dataclass
 from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from . import ratelimit
+from . import invites, ratelimit, steam_login
 from .config import Settings, get_settings
 from .database import get_db
-from .models import AuthSession, User, aware, utcnow
+from .models import AuthSession, DiscordAccount, SteamAccount, User, aware, utcnow
 
 logger = logging.getLogger("gamestack.auth")
 
 SESSION_COOKIE = "gamestack_session"
 OAUTH_COOKIE = "gamestack_oauth"
+INVITE_COOKIE = "gamestack_invite"
 SESSION_DAYS = 30
 SESSION_TOUCH = timedelta(hours=1)  # last_seen_at (and the sliding expiry) are written at most this often
 OAUTH_TTL = 600  # seconds a started sign-in may take
 AUTH_HEADER = "X-Gamestack-Auth"  # on 401 answers that mean "sign in", so the UI can tell them from "pick a profile"
 OPEN_PATHS = {"/api/v1/health", "/api/v1/ready"}
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
+PROVIDERS = ("discord", "steam")
 _AVATAR = re.compile(r"^[A-Za-z0-9_]{1,64}$")
+_ACCOUNT_REF = re.compile(r"^(?:(discord):(\d{1,32})|(steam):(\d{17}))$")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-_SECRET_QUERY = re.compile(r"([?&](?:code|state)=)[^&\s]+")
+_SECRET_QUERY = re.compile(r"([?&](?:code|state|invite|openid\.[\w.]+)=)[^&\s]+")
+_SECRET_PATH = re.compile(r"(/invite/)[^/?\s]+")
 
 
 class RedactOAuthQuery(logging.Filter):
-    """uvicorn's access log prints the request path; keep the OAuth code and state of /api/auth/callback out of it."""
+    """uvicorn's access log prints the request path; keep OAuth codes, states, Steam assertions and invite tokens
+    out of it."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
-            record.args = tuple(_SECRET_QUERY.sub(r"\1<redacted>", a) if isinstance(a, str) else a for a in record.args)
+            record.args = tuple(
+                _SECRET_PATH.sub(r"\1<redacted>", _SECRET_QUERY.sub(r"\1<redacted>", a)) if isinstance(a, str) else a
+                for a in record.args
+            )
         return True
 
 
@@ -70,8 +82,27 @@ class ConfigError(RuntimeError):
 # configuration
 
 
-def allowed_ids(settings: Settings) -> set[str]:
-    return {part.strip() for part in settings.gamestack_discord_allowed_ids.split(",") if part.strip()}
+def parse_account_ref(text: str, bare_is_discord: bool = False) -> tuple[str, str]:
+    """ "discord:<id>" or "steam:<17 digits>" as (provider, id). With bare_is_discord a plain number is a Discord id."""
+    text = text.strip()
+    if bare_is_discord and text.isdigit():
+        text = f"discord:{text}"
+    found = _ACCOUNT_REF.match(text)
+    if not found:
+        raise ValueError(f"'{text}' is not discord:<user id> or steam:<17-digit SteamID64>")
+    return (found.group(1), found.group(2)) if found.group(1) else (found.group(3), found.group(4))
+
+
+def allowed_accounts(settings: Settings) -> set[tuple[str, str]]:
+    """Identities that may create an account by signing in. The old Discord-only setting counts as discord: entries."""
+    entries = [(part, False) for part in settings.gamestack_allowed_accounts.split(",")]
+    entries += [(part, True) for part in settings.gamestack_discord_allowed_ids.split(",")]
+    return {parse_account_ref(part, old) for part, old in entries if part.strip()}
+
+
+def enabled_providers(settings: Settings) -> list[str]:
+    """Steam needs no secret, so it is always on; Discord needs its client id and secret."""
+    return [p for p in PROVIDERS if p != "discord" or (settings.discord_client_id and settings.discord_client_secret)]
 
 
 def redirect_uri(settings: Settings) -> str:
@@ -124,27 +155,32 @@ def validate_auth_config(settings: Settings) -> None:
             raise ConfigError(
                 "GAMESTACK_AUTH=none turns off sign-in and is only allowed when every allowed host is loopback, but "
                 f"these are not: {', '.join(exposed)}. Remove them from GAMESTACK_ALLOWED_HOSTS (and unset "
-                "DISCORD_REDIRECT_URI / GAMESTACK_PUBLIC_ORIGIN), or use GAMESTACK_AUTH=discord."
+                "DISCORD_REDIRECT_URI / GAMESTACK_PUBLIC_ORIGIN), or use GAMESTACK_AUTH=accounts."
             )
         return
-    for name, value in (
-        ("DISCORD_CLIENT_ID", settings.discord_client_id),
-        ("DISCORD_CLIENT_SECRET", settings.discord_client_secret),
-    ):
-        if not value:
-            raise ConfigError(
-                f"Sign-in with Discord is required but {name} is not set. Create a Discord application and set "
-                "DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET and GAMESTACK_DISCORD_ALLOWED_IDS (see docs/DEPLOYMENT.md). "
-                "For local development on loopback only, set GAMESTACK_AUTH=none instead."
-            )
-    uri = redirect_uri(settings)
-    if urlsplit(uri).scheme not in ("http", "https") or not urlsplit(uri).hostname:
+    origin = urlsplit(settings.gamestack_public_origin)
+    if origin.scheme not in ("http", "https") or not origin.hostname or origin.path.strip("/"):
         raise ConfigError(
-            "Set GAMESTACK_PUBLIC_ORIGIN (for example https://games.example.com) or DISCORD_REDIRECT_URI to the "
-            "address people open Gamestack at; Discord redirects back to <origin>/api/auth/callback."
+            "Set GAMESTACK_PUBLIC_ORIGIN to the address people open Gamestack at, for example "
+            "https://games.example.com (no path). It is the Steam sign-in realm and return URL, the base of Discord's "
+            "redirect and of invite links. For local development on loopback only, set GAMESTACK_AUTH=none instead."
         )
-    if not allowed_ids(settings):
-        logger.warning("GAMESTACK_DISCORD_ALLOWED_IDS is empty, so nobody can sign in")
+    if bool(settings.discord_client_id) != bool(settings.discord_client_secret):
+        raise ConfigError(
+            "Set both DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to enable Discord sign-in, or neither to use "
+            "Steam sign-in only (see docs/DEPLOYMENT.md)."
+        )
+    try:
+        allowed = allowed_accounts(settings)
+    except ValueError as exc:
+        raise ConfigError(f"GAMESTACK_ALLOWED_ACCOUNTS (or GAMESTACK_DISCORD_ALLOWED_IDS): {exc}") from exc
+    if settings.gamestack_discord_allowed_ids.strip():
+        logger.warning(
+            "GAMESTACK_DISCORD_ALLOWED_IDS is deprecated; its ids are treated as discord:<id> entries. "
+            "Move them to GAMESTACK_ALLOWED_ACCOUNTS."
+        )
+    if not allowed:
+        logger.warning("GAMESTACK_ALLOWED_ACCOUNTS is empty, so only existing accounts and invites can sign in")
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -186,7 +222,10 @@ def create_session(db: Session, user: User) -> str:
 
 
 def authenticate(request: Request, response: Response, db: Session) -> User | None:
-    """The signed-in user of this request, or None. In `none` mode there is no user (and none is needed)."""
+    """The signed-in user of this request, or None. In `none` mode there is no user (and none is needed).
+
+    An account keeps working whatever GAMESTACK_ALLOWED_ACCOUNTS says: the allowlist only decides who may create
+    one. To cut someone off, an admin deletes the account (which ends its sessions)."""
     settings = get_settings()
     if settings.gamestack_auth == "none":
         return None
@@ -202,15 +241,12 @@ def authenticate(request: Request, response: Response, db: Session) -> User | No
             db.delete(session)
             db.commit()
         elif session is not None:
-            candidate = db.get(User, session.user_id)
-            # Taking someone off the allowlist ends their access immediately, whatever sessions they hold.
-            if candidate is not None and candidate.discord_id in allowed_ids(settings):
-                user = candidate
-                if now - aware(session.last_seen_at) >= SESSION_TOUCH:
-                    session.last_seen_at = now
-                    session.expires_at = now + timedelta(days=SESSION_DAYS)
-                    db.commit()
-                    _set_session_cookie(response, token)
+            user = db.get(User, session.user_id)
+            if user is not None and now - aware(session.last_seen_at) >= SESSION_TOUCH:
+                session.last_seen_at = now
+                session.expires_at = now + timedelta(days=SESSION_DAYS)
+                db.commit()
+                _set_session_cookie(response, token)
     request.state.auth_user = user
     return user
 
@@ -227,6 +263,12 @@ def require_user(user: User | None = Depends(optional_user)) -> User | None:
     """For code that needs the owner of the request. None means `none` mode (everything is open)."""
     if user is None and get_settings().gamestack_auth != "none":
         raise _sign_in_required()
+    return user
+
+
+def require_admin(user: User | None = Depends(require_user)) -> User:
+    if user is None or not user.is_admin:
+        raise HTTPException(403, "Only an admin can do this")
     return user
 
 
@@ -261,76 +303,153 @@ async def origin_guard(request: Request, call_next):
 
 
 # ---------------------------------------------------------------------------------------------------
-# OAuth: state and the PKCE verifier live in a small in-memory table for ten minutes (one process), and the
-# browser holds the state in an HttpOnly cookie, so a callback only completes in the browser that started it.
+# Sign-in flows. State (and the PKCE verifier) live in a small in-memory table for ten minutes (one process), and
+# the browser holds the state in an HttpOnly cookie, so a callback only completes in the browser that started it.
 
-_pending: dict[str, tuple[str, float]] = {}
+
+@dataclass
+class Pending:
+    provider: str
+    verifier: str
+    link_user_id: int | None  # set when the flow attaches the identity to this signed-in user
+    expires: float
+
+
+_pending: dict[str, Pending] = {}
 _pending_lock = threading.Lock()
 _MAX_PENDING = 1000
 
 
-def _start(state: str, verifier: str) -> None:
+def _start(state: str, provider: str, verifier: str = "", link_user_id: int | None = None) -> None:
     now = time.monotonic()
     with _pending_lock:
-        for key in [k for k, (_, expires) in _pending.items() if expires < now]:
+        for key in [k for k, p in _pending.items() if p.expires < now]:
             del _pending[key]
         while len(_pending) >= _MAX_PENDING:
             del _pending[next(iter(_pending))]
-        _pending[state] = (verifier, now + OAUTH_TTL)
+        _pending[state] = Pending(provider, verifier, link_user_id, now + OAUTH_TTL)
 
 
-def _take(state: str) -> str | None:
+def _take(state: str) -> Pending | None:
     with _pending_lock:
-        verifier, expires = _pending.pop(state, ("", 0.0))
-    return verifier if verifier and expires >= time.monotonic() else None
+        pending = _pending.pop(state, None)
+    return pending if pending is not None and pending.expires >= time.monotonic() else None
 
 
 def _http_client() -> httpx.Client:
     return httpx.Client(timeout=10)
 
 
+def _clear_flow_cookies(response: Response) -> None:
+    response.delete_cookie(OAUTH_COOKIE, path="/api/auth")
+    response.delete_cookie(INVITE_COOKIE, path="/api/auth")
+
+
 def _failure(code: str) -> RedirectResponse:
     response = RedirectResponse(f"/?{urlencode({'auth_error': code})}", status_code=302)
-    response.delete_cookie(OAUTH_COOKIE, path="/api/auth")
+    _clear_flow_cookies(response)
     return response
 
 
-def _need_discord() -> None:
-    if get_settings().gamestack_auth == "none":
-        raise HTTPException(404, "Sign-in is turned off (GAMESTACK_AUTH=none)")
-
-
-@router.get("/login", dependencies=[Depends(ratelimit.AUTH)])
-def login():
-    _need_discord()
+def _need_accounts(provider: str | None = None) -> None:
     settings = get_settings()
-    state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(64)
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
-    _start(state, verifier)
-    query = urlencode(
-        {
-            "client_id": settings.discord_client_id,
-            "response_type": "code",
-            "redirect_uri": redirect_uri(settings),
-            "scope": "identify",
-            "state": state,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-            "prompt": "none",
-        }
-    )
-    response = RedirectResponse(f"{settings.discord_auth_url}?{query}", status_code=302)
+    if settings.gamestack_auth == "none":
+        raise HTTPException(404, "Sign-in is turned off (GAMESTACK_AUTH=none)")
+    if provider is not None and provider not in enabled_providers(settings):
+        raise HTTPException(404, "That sign-in method is not available")
+
+
+def _flow_cookie(response: Response, name: str, value: str) -> None:
     response.set_cookie(
-        OAUTH_COOKIE,
-        state,
+        name,
+        value,
         max_age=OAUTH_TTL,
         path="/api/auth",
         httponly=True,
         samesite="lax",
-        secure=settings.gamestack_cookie_secure,
+        secure=get_settings().gamestack_cookie_secure,
     )
+
+
+def _begin(provider: str, request: Request, db: Session, link: bool, invite: str, url_for) -> Response:
+    """Start a flow: remember the state, then send the browser to the provider. `url_for(state)` builds that URL."""
+    link_user_id = None
+    if link:
+        user = authenticate(request, Response(), db)
+        if user is None:
+            return _failure("sign_in_required")
+        link_user_id = user.id
+    elif invite and invites.find_valid(db, invite) is None:
+        return _failure("invite_invalid")
+    state = secrets.token_urlsafe(24)
+    verifier = secrets.token_urlsafe(64) if provider == "discord" else ""
+    _start(state, provider, verifier, link_user_id)
+    response = RedirectResponse(url_for(state, verifier), status_code=302)
+    _flow_cookie(response, OAUTH_COOKIE, state)
+    if invite and not link:
+        _flow_cookie(response, INVITE_COOKIE, invite)
+    else:
+        response.delete_cookie(INVITE_COOKIE, path="/api/auth")
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+def _check_state(request: Request, state: str, provider: str) -> Pending | None:
+    """The pending flow for a callback, only when the browser's cookie names the same state. A state is good for
+    one callback only, even a failed one."""
+    cookie_state = request.cookies.get(OAUTH_COOKIE, "")
+    pending = _take(state) if state else None
+    if cookie_state:
+        _take(cookie_state)
+    if not state or not cookie_state or not hmac.compare_digest(state.encode(), cookie_state.encode()):
+        return None
+    return pending if pending is not None and pending.provider == provider else None
+
+
+@dataclass
+class Identity:
+    provider: str
+    id: str
+    name: str
+    avatar: str | None  # Discord: the avatar hash; Steam: the avatar URL
+
+    @property
+    def avatar_url(self) -> str | None:
+        if self.provider == "discord":
+            return discord_avatar_url(self.id, self.avatar)
+        return self.avatar
+
+
+def discord_avatar_url(discord_id: str, avatar: str | None) -> str | None:
+    return f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar}.png?size=64" if avatar else None
+
+
+# -- Discord -----------------------------------------------------------------------------------------
+
+
+@router.get("/discord/login", dependencies=[Depends(ratelimit.AUTH)])
+@router.get("/login", dependencies=[Depends(ratelimit.AUTH)], include_in_schema=False)  # the original address
+def discord_login(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+    _need_accounts("discord")
+    settings = get_settings()
+
+    def url(state: str, verifier: str) -> str:
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        query = urlencode(
+            {
+                "client_id": settings.discord_client_id,
+                "response_type": "code",
+                "redirect_uri": redirect_uri(settings),
+                "scope": "identify",
+                "state": state,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "prompt": "none",
+            }
+        )
+        return f"{settings.discord_auth_url}?{query}"
+
+    return _begin("discord", request, db, link, invite, url)
 
 
 def _discord_user(settings: Settings, code: str, verifier: str) -> dict | None:
@@ -369,69 +488,235 @@ def _discord_user(settings: Settings, code: str, verifier: str) -> dict | None:
     return data
 
 
-@router.get("/callback", dependencies=[Depends(ratelimit.AUTH)])
-def callback(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
-    _need_discord()
-    settings = get_settings()
-    cookie_state = request.cookies.get(OAUTH_COOKIE, "")
-    verifier = _take(state) if state else None
-    if cookie_state:
-        _take(cookie_state)  # a state is good for one callback only, even a failed one
-    if not state or not cookie_state or not hmac.compare_digest(state.encode(), cookie_state.encode()) or not verifier:
+@router.get("/discord/callback", dependencies=[Depends(ratelimit.AUTH)])
+@router.get("/callback", dependencies=[Depends(ratelimit.AUTH)], include_in_schema=False)  # the registered redirect
+def discord_callback(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
+    _need_accounts("discord")
+    pending = _check_state(request, state, "discord")
+    if pending is None:
         return _failure("state_mismatch")
     if error or not code:
         return _failure("denied")
-    data = _discord_user(settings, code, verifier)
+    data = _discord_user(get_settings(), code, pending.verifier)
     if data is None:
         return _failure("discord_error")
-    if data["id"] not in allowed_ids(settings):
-        logger.warning("Sign-in refused: Discord account %s is not on the allowlist", data["id"])
-        return _failure("not_allowed")
-
     avatar = data.get("avatar")
-    name = data.get("global_name") or data.get("username")
+    name = str(data.get("global_name") or data.get("username") or data["id"])[:100]
+    ident = Identity("discord", data["id"], name, avatar if isinstance(avatar, str) and _AVATAR.match(avatar) else None)
+    return _complete(request, db, ident, pending)
+
+
+# -- Steam -------------------------------------------------------------------------------------------
+
+
+@router.get("/steam/login", dependencies=[Depends(ratelimit.AUTH)])
+def steam_login_start(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+    _need_accounts("steam")
+    settings = get_settings()
+    return _begin("steam", request, db, link, invite, lambda state, _: steam_login.login_url(settings, state))
+
+
+@router.get("/steam/callback", dependencies=[Depends(ratelimit.AUTH)])
+def steam_callback(request: Request, state: str = "", db: Session = Depends(get_db)):
+    _need_accounts("steam")
+    pending = _check_state(request, state, "steam")
+    if pending is None:
+        return _failure("state_mismatch")
+    params = dict(request.query_params)
+    if params.get("openid.mode") == "cancel":
+        return _failure("denied")
+    settings = get_settings()
+    with _http_client() as http:
+        steam_id = steam_login.verify(http, settings, params, state)
+        if steam_id is None:
+            return _failure("steam_error")
+        name, avatar = steam_login.persona(http, settings, steam_id)
+    return _complete(request, db, Identity("steam", steam_id, name, avatar), pending)
+
+
+# -- both: who is this, and may they in ----------------------------------------------------------------
+
+
+def find_account(db: Session, provider: str, external_id: str) -> DiscordAccount | SteamAccount | None:
+    if provider == "discord":
+        return db.scalar(select(DiscordAccount).where(DiscordAccount.discord_id == external_id))
+    return db.scalar(select(SteamAccount).where(SteamAccount.steam_id == external_id))
+
+
+def _has_provider(db: Session, user_id: int, provider: str) -> bool:
+    model = DiscordAccount if provider == "discord" else SteamAccount
+    return db.scalar(select(model.id).where(model.user_id == user_id)) is not None
+
+
+def _fill_account(row: DiscordAccount | SteamAccount, ident: Identity) -> None:
+    if isinstance(row, DiscordAccount):
+        row.username, row.avatar = ident.name, ident.avatar
+    else:
+        row.persona_name, row.avatar_url = ident.name, ident.avatar
+
+
+def _look(row: DiscordAccount | SteamAccount) -> tuple[str, str | None]:
+    """The name and picture a provider account would give its user."""
+    if isinstance(row, DiscordAccount):
+        return row.username, discord_avatar_url(row.discord_id, row.avatar)
+    return row.persona_name, row.avatar_url
+
+
+def add_account(db: Session, user_id: int, ident: Identity) -> None:
+    if ident.provider == "discord":
+        row = DiscordAccount(user_id=user_id, discord_id=ident.id, linked_at=utcnow())
+    else:
+        row = SteamAccount(user_id=user_id, steam_id=ident.id, linked_at=utcnow())
+    _fill_account(row, ident)
+    db.add(row)
+
+
+def _complete(request: Request, db: Session, ident: Identity, pending: Pending) -> RedirectResponse:
+    """The provider vouched for this identity. Link it to the signed-in user, or sign in (creating the account if the
+    allowlist or an invite says so)."""
+    from .integrations import connect_linked_steam
+    from .profiles import ensure_default_profile  # both import this module
+
+    settings = get_settings()
+    account = find_account(db, ident.provider, ident.id)
+    if pending.link_user_id is not None:
+        current = authenticate(request, Response(), db)
+        if current is None or current.id != pending.link_user_id:
+            return _failure("sign_in_required")
+        if account is not None and account.user_id != current.id:
+            return _failure("already_linked")
+        if account is None:
+            if _has_provider(db, current.id, ident.provider):
+                return _failure("provider_linked")
+            add_account(db, current.id, ident)
+        else:
+            _fill_account(account, ident)
+        db.commit()
+        if ident.provider == "steam":
+            connect_linked_steam(db, current.id, ident.id)
+        response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
+        _clear_flow_cookies(response)
+        return response
+
     now = utcnow()
-    user = db.scalar(select(User).where(User.discord_id == data["id"]))
-    if user is None:
-        user = User(discord_id=data["id"], created_at=now)
+    if account is not None:
+        user = db.get(User, account.user_id)
+        # The account's name and picture follow this provider only while they still come from it, so signing in
+        # with Steam does not rename someone who is known by their Discord name.
+        old_name, old_picture = _look(account)
+        _fill_account(account, ident)
+        if user.display_name == old_name:
+            user.display_name = ident.name
+        if user.avatar_url == old_picture:
+            user.avatar_url = ident.avatar_url
+    else:
+        allowed = (ident.provider, ident.id) in allowed_accounts(settings)
+        token = request.cookies.get(INVITE_COOKIE, "")
+        invite = None if allowed else invites.find_valid(db, token)
+        if not allowed and invite is None:
+            logger.warning(
+                "Sign-in refused: %s account %s has no account, allowlist entry or invite", ident.provider, ident.id
+            )
+            return _failure("invite_invalid" if token else "not_allowed")
+        first_admin = allowed and db.scalar(select(func.count(User.id)).where(User.is_admin.is_(True))) == 0
+        user = User(display_name=ident.name, avatar_url=ident.avatar_url, created_at=now, is_admin=bool(first_admin))
         db.add(user)
-    user.username = str(name or data["id"])[:100]
-    user.avatar = avatar if isinstance(avatar, str) and _AVATAR.match(avatar) else None
+        db.flush()
+        add_account(db, user.id, ident)
+        if invite is not None and not invites.consume(db, invite, user.id):
+            db.rollback()
+            return _failure("invite_invalid")
     user.last_login_at = now
     db.flush()
-    from .profiles import ensure_default_profile  # profiles imports this module
-
     ensure_default_profile(db, user)
     db.commit()
+    if ident.provider == "steam":
+        connect_linked_steam(db, user.id, ident.id)
 
     old = request.cookies.get(SESSION_COOKIE)
     if old:
         db.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(old)))
     token = create_session(db, user)
     response = RedirectResponse("/", status_code=302)
-    response.delete_cookie(OAUTH_COOKIE, path="/api/auth")
+    _clear_flow_cookies(response)
     _set_session_cookie(response, token)
     return response
 
 
-def avatar_url(user: User) -> str | None:
-    if not user.avatar:
-        return None
-    return f"https://cdn.discordapp.com/avatars/{user.discord_id}/{user.avatar}.png?size=64"
+# -- who am I, which methods exist, unlink, sign out ----------------------------------------------------
+
+
+@router.get("/providers")
+def providers():
+    """What the sign-in screen may offer (no sign-in needed to ask)."""
+    settings = get_settings()
+    if settings.gamestack_auth == "none":
+        return {"auth": "none", "providers": []}
+    return {"auth": "accounts", "providers": enabled_providers(settings)}
+
+
+def linked_providers(db: Session, user: User) -> dict:
+    discord = db.scalar(select(DiscordAccount).where(DiscordAccount.user_id == user.id))
+    steam = db.scalar(select(SteamAccount).where(SteamAccount.user_id == user.id))
+    return {
+        "discord": None
+        if discord is None
+        else {
+            "id": discord.discord_id,
+            "name": discord.username,
+            "avatar_url": discord_avatar_url(discord.discord_id, discord.avatar),
+            "linked_at": discord.linked_at.isoformat(),
+        },
+        "steam": None
+        if steam is None
+        else {
+            "id": steam.steam_id,
+            "name": steam.persona_name,
+            "avatar_url": steam.avatar_url,
+            "linked_at": steam.linked_at.isoformat(),
+        },
+    }
 
 
 @router.get("/me")
-def me(user: User | None = Depends(optional_user)):
+def me(user: User | None = Depends(optional_user), db: Session = Depends(get_db)):
     if get_settings().gamestack_auth == "none":
         return {"auth": "none", "user": None}
     if user is None:
         raise _sign_in_required()
-    return {"auth": "discord", "user": {"id": user.id, "username": user.username, "avatar_url": avatar_url(user)}}
+    return {
+        "auth": "accounts",
+        "user": {
+            "id": user.id,
+            "display_name": user.display_name,
+            "avatar_url": user.avatar_url,
+            "is_admin": bool(user.is_admin),
+        },
+        "providers": linked_providers(db, user),
+    }
+
+
+@router.delete("/{provider}", status_code=204)
+def unlink(provider: str, user: User | None = Depends(optional_user), db: Session = Depends(get_db)):
+    _need_accounts()
+    if provider not in PROVIDERS:
+        raise HTTPException(404, "Unknown sign-in method")
+    if user is None:
+        raise _sign_in_required()
+    linked = linked_providers(db, user)
+    if linked[provider] is None:
+        raise HTTPException(404, f"No {provider.title()} account is linked")
+    if sum(1 for v in linked.values() if v is not None) < 2:
+        raise HTTPException(409, "That is your only sign-in method; link another one before removing it")
+    model = DiscordAccount if provider == "discord" else SteamAccount
+    db.execute(delete(model).where(model.user_id == user.id))
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/logout", status_code=204)
 def logout(request: Request, db: Session = Depends(get_db)):
-    _need_discord()
+    _need_accounts()
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         db.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(token)))

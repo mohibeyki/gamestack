@@ -1,6 +1,6 @@
 """Profiles: named workspaces (board, libraries, credentials) owned by a signed-in user.
 
-The browser remembers its choice and sends it in the X-Gamestack-Profile header. With Discord sign-in on, a
+The browser remembers its choice and sends it in the X-Gamestack-Profile header. With sign-in on, a
 profile is only usable by its owner: someone else's profile answers 404, exactly like one that does not exist,
 and the profile routes only ever list and change the caller's own. With GAMESTACK_AUTH=none (loopback
 development) every profile is open.
@@ -112,12 +112,12 @@ def _create(db: Session, user: User | None, name: str) -> Profile:
 
 
 def ensure_default_profile(db: Session, user: User) -> None:
-    """A user who signs in with no profile gets one, named after their Discord name."""
+    """A user who signs in with no profile gets one, named after their display name."""
     if db.scalar(select(Profile.id).where(Profile.user_id == user.id).limit(1)) is not None:
         return
     try:
-        _clean(user.username)
-        name = user.username
+        _clean(user.display_name)
+        name = user.display_name
     except HTTPException:
         name = "Me"
     _create(db, user, name[:40])
@@ -163,6 +163,12 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db), user: User | 
     """Delete one of the caller's profiles and everything it owns. Cards go before columns (columns are RESTRICTed).
     The picker copes with having none (it offers to create one), so the last profile may go too."""
     profile = _own_or_404(db, user, profile_id)
+    delete_profile_data(db, profile)
+    db.commit()
+
+
+def delete_profile_data(db: Session, profile: Profile) -> None:
+    """Remove a profile and everything it owns (no commit). Cards go before columns (columns are RESTRICTed)."""
     for model in (
         Achievement,
         PlaytimeSnapshot,
@@ -174,6 +180,5 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db), user: User | 
         SyncRun,
         IntegrationCredential,
     ):
-        db.execute(delete(model).where(model.profile_id == profile_id))
+        db.execute(delete(model).where(model.profile_id == profile.id))
     db.delete(profile)
-    db.commit()

@@ -202,8 +202,8 @@ def test_migration_0020_keeps_profiles_unowned_and_every_reference_intact(tmp_pa
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert {row[2] for row in con.execute("PRAGMA foreign_key_list(board_columns)")} == {"profiles"}
         # The same name may now belong to two users, but not twice to one.
-        con.execute("INSERT INTO users (discord_id, username, created_at) VALUES ('1', 'a', '2026-01-01')")
-        con.execute("INSERT INTO users (discord_id, username, created_at) VALUES ('2', 'b', '2026-01-01')")
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('a', '2026-01-01')")
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('b', '2026-01-01')")
         for uid in (1, 2):
             con.execute(
                 f"INSERT INTO profiles (user_id, name, name_key, created_at) VALUES ({uid}, 'Me', 'me', '2026-01-01')"
@@ -212,3 +212,77 @@ def test_migration_0020_keeps_profiles_unowned_and_every_reference_intact(tmp_pa
             con.execute(
                 "INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'ME', 'me', '2026-01-01')"
             )
+
+
+def _db_at_0020(tmp_path):
+    db_file = tmp_path / "linked.db"
+    alembic(db_file, "upgrade", "0020_accounts")
+    with sqlite3.connect(db_file) as con:
+        con.execute(
+            "INSERT INTO users (discord_id, username, avatar, created_at, last_login_at) "
+            "VALUES ('111', 'alice', 'abc', '2026-01-01', '2026-02-01'), ('222', 'bob', NULL, '2026-01-02', NULL)"
+        )
+        con.execute("INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (2, 'Bob', 'bob', '2026-01-02')")
+        con.execute(
+            "INSERT INTO sessions (user_id, token_hash, created_at, expires_at, last_seen_at) "
+            "VALUES (2, 'h', '2026-01-02', '2099-01-01', '2026-01-02')"
+        )
+    return db_file
+
+
+def test_migration_0021_moves_discord_ids_to_linked_accounts_and_keeps_everything_else(tmp_path):
+    db_file = _db_at_0020(tmp_path)
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute(
+            "SELECT id, display_name, avatar_url, created_at, last_login_at, is_admin FROM users ORDER BY id"
+        ).fetchall() == [
+            (1, "alice", "https://cdn.discordapp.com/avatars/111/abc.png?size=64", "2026-01-01", "2026-02-01", 1),
+            (2, "bob", None, "2026-01-02", None, 0),
+        ]
+        assert con.execute(
+            "SELECT user_id, discord_id, username, avatar, linked_at FROM discord_accounts ORDER BY user_id"
+        ).fetchall() == [(1, "111", "alice", "abc", "2026-01-01"), (2, "222", "bob", None, "2026-01-02")]
+        assert con.execute("SELECT COUNT(*) FROM steam_accounts").fetchone() == (0,)
+        assert con.execute("SELECT name, user_id FROM profiles").fetchall() == [("Bob", 2)]
+        assert con.execute("SELECT user_id, token_hash FROM sessions").fetchall() == [(2, "h")]
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert "discord_id" not in {row[1] for row in con.execute("PRAGMA table_info(users)")}
+        # At most one account per provider per user, and an identity belongs to one user.
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute("INSERT INTO discord_accounts VALUES (3, 1, '333', 'x', NULL, '2026-01-01')")
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute("INSERT INTO discord_accounts VALUES (3, 3, '111', 'x', NULL, '2026-01-01')")
+        con.execute("INSERT INTO steam_accounts VALUES (1, 1, '76561198000000001', 'p', NULL, '2026-01-01')")
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute("INSERT INTO steam_accounts VALUES (2, 2, '76561198000000001', 'p', NULL, '2026-01-01')")
+        con.commit()
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("DELETE FROM users WHERE id = 1")  # the linked accounts go with the user
+        assert con.execute("SELECT COUNT(*) FROM steam_accounts").fetchone() == (0,)
+    assert schema(create_engine(f"sqlite:///{db_file}")) == model_schema()
+
+
+def test_migration_0021_downgrades_when_nothing_would_be_lost_and_otherwise_refuses(tmp_path):
+    db_file = _db_at_0020(tmp_path)
+    alembic(db_file, "upgrade", "head")
+    alembic(db_file, "downgrade", "0020_accounts")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT id, discord_id, username, avatar FROM users ORDER BY id").fetchall() == [
+            (1, "111", "alice", "abc"),
+            (2, "222", "bob", None),
+        ]
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:  # a Steam-only account cannot be expressed before 0021
+        con.execute("INSERT INTO users (display_name, created_at) VALUES ('steamer', '2026-03-01')")
+        con.execute("INSERT INTO steam_accounts VALUES (1, 3, '76561198000000001', 'p', NULL, '2026-03-01')")
+    with pytest.raises(RuntimeError, match="Cannot downgrade past 0021"):
+        alembic(db_file, "downgrade", "0020_accounts")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT COUNT(*) FROM users").fetchone() == (3,)  # refused before changing anything
+        con.execute("DELETE FROM steam_accounts")  # a linked Steam account alone is lossy too
+        con.execute("INSERT INTO steam_accounts VALUES (2, 1, '76561198000000002', 'p', NULL, '2026-03-01')")
+        con.execute("DELETE FROM users WHERE id = 3")
+    with pytest.raises(RuntimeError, match="1 linked Steam"):
+        alembic(db_file, "downgrade", "0020_accounts")
