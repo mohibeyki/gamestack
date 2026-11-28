@@ -125,7 +125,8 @@ export type Profile = { id: number; name: string };
 export type AuthUser = { id: number; display_name: string; avatar_url: string | null; is_admin: boolean };
 export type SignInProvider = 'discord' | 'steam';
 export type LinkedProvider = { id: string; name: string; avatar_url: string | null; linked_at: string };
-export type Session = { auth: 'accounts' | 'none'; user: AuthUser | null; providers?: Record<SignInProvider, LinkedProvider | null> };
+export type SignUpMode = 'open' | 'invite';
+export type Session = { auth: 'accounts' | 'none'; user: AuthUser | null; providers?: Record<SignInProvider, LinkedProvider | null>; signup?: SignUpMode };
 export type Invite = { id: number; status: 'pending' | 'used' | 'expired'; created_by: string | null; created_at: string; expires_at: string; used_by: string | null; used_at: string | null };
 export type CreatedInvite = Invite & { token: string; url: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
@@ -274,7 +275,7 @@ export async function getSession(): Promise<Session | null> {
 
 export const api = {
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
-  authProviders: () => request<{ auth: 'accounts' | 'none'; providers: SignInProvider[] }>('/api/auth/providers'),
+  authProviders: () => request<{ auth: 'accounts' | 'none'; providers: SignInProvider[]; signup?: SignUpMode }>('/api/auth/providers'),
   unlinkProvider: (provider: SignInProvider) => request<void>(`/api/auth/${provider}`, { method: 'DELETE' }),
   invites: () => request<{ invites: Invite[] }>('/api/admin/invites'),
   createInvite: (days: number) => request<CreatedInvite>('/api/admin/invites', { method: 'POST', body: JSON.stringify({ days }) }),

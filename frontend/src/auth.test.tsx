@@ -75,11 +75,11 @@ describe('sign-in', () => {
     expect(await screen.findByText(text)).toBeTruthy();
   });
 
-  it('explains an allowlist refusal and removes the error from the address', async () => {
+  it('explains an invite-required refusal and removes the error from the address', async () => {
     routes['GET /api/auth/me'] = signedOut;
-    window.history.replaceState({}, '', '/?auth_error=not_allowed&x=1');
+    window.history.replaceState({}, '', '/?auth_error=invite_required&x=1');
     render(<AuthGate><p>the app</p></AuthGate>);
-    expect(await screen.findByText(/isn’t allowed in yet/)).toBeTruthy();
+    expect(await screen.findByText(/invitation only/)).toBeTruthy();
     expect(window.location.search).toBe('?x=1');
   });
 

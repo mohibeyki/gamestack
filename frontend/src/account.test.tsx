@@ -13,6 +13,7 @@ const me = (over: object = {}) => ({
   auth: 'accounts',
   user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: false },
   providers: { discord: { id: '1', name: 'alice', avatar_url: null, linked_at: '2026-01-01T00:00:00+00:00' }, steam: null },
+  signup: 'invite',
   ...over,
 });
 const linkedBoth = { discord: { id: '1', name: 'alice', avatar_url: null, linked_at: '2026-01-01T00:00:00+00:00' }, steam: { id: '76561198000000001', name: 'Gaby', avatar_url: null, linked_at: '2026-02-01T00:00:00+00:00' } };
@@ -94,6 +95,31 @@ describe('account section', () => {
     await screen.findByText('Sign-in methods');
     expect(screen.queryByText('Invites')).toBeNull();
     expect(calls.some(c => c.url === '/api/admin/invites')).toBe(false);
+  });
+});
+
+describe('invites panel visibility', () => {
+  const admin = { id: 1, display_name: 'Alice', avatar_url: null, is_admin: true };
+
+  it('is hidden from an admin while sign-up is open', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ user: admin, signup: 'open' }) };
+    renderPage();
+    await screen.findByText('Sign-in methods');
+    expect(screen.queryByText('Invites')).toBeNull();
+    expect(calls.some(c => c.url === '/api/admin/invites')).toBe(false);
+  });
+
+  it('is hidden from a non-admin in invite mode', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ signup: 'invite' }) };
+    renderPage();
+    await screen.findByText('Sign-in methods');
+    expect(screen.queryByText('Invites')).toBeNull();
+  });
+
+  it('shows for an admin in invite mode', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ user: admin, signup: 'invite' }) };
+    renderPage();
+    expect(await screen.findByText('Invites')).toBeTruthy();
   });
 });
 

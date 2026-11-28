@@ -89,6 +89,6 @@ export default function AccountPage() {
     <p className="help-text">Signed in as <strong>{session.user.display_name}</strong>{session.user.is_admin ? ' (admin)' : ''}.</p>
     {flash && <Notice kind={flash.kind} onDismiss={clearFlash}>{flash.text}</Notice>}
     <AccountSection available={data?.providers ?? []} />
-    {session.user.is_admin && <InvitesPanel />}
+    {session.user.is_admin && session.signup === 'invite' && <InvitesPanel />}
   </main>;
 }

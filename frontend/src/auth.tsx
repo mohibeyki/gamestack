@@ -7,7 +7,7 @@ import { errorText } from './format';
 import { Loading, Notice } from './ui';
 
 const AUTH_ERRORS: Record<string, string> = {
-  not_allowed: 'This account isn’t allowed in yet. Ask the owner for an invite link.',
+  invite_required: 'Sign-up is by invitation only. Ask the owner for an invite link.',
   invite_invalid: 'That invite link is no longer valid: it was used, has expired or was revoked. Ask for a new one.',
   state_mismatch: 'That sign-in expired or was started in a different browser. Try again.',
   denied: 'Sign-in was cancelled.',
