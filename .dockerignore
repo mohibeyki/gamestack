@@ -2,8 +2,7 @@
 .git
 .github
 .env
-.env.*
-!.env.example
+.env*
 .envrc
 .venv
 .direnv
@@ -12,16 +11,20 @@
 **/*.py[cod]
 **/.pytest_cache
 **/.ruff_cache
-node_modules
-frontend/node_modules
+**/node_modules
 frontend/dist
 frontend/coverage
 backend/tests
 frontend/src/**/*.test.tsx
 data
+backups
+**/*.db
+**/*.db-*
+**/*.sqlite*
 .cache
 # local files that are not part of the app
 Games
+**/Games
 games.csv
 .obsidian
 .pi
