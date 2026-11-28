@@ -90,14 +90,28 @@ class DevLauncherTests(unittest.TestCase):
     @patch.object(dev.shutil, "which", return_value="corepack")
     @patch.object(dev.Path, "exists", return_value=True)
     @patch.object(dev.Path, "is_dir", return_value=True)
-    def test_dev_skips_sign_in_on_loopback_unless_the_shell_says_otherwise(self, _is_dir, _exists, _which, _run):
-        with patch.dict(os.environ, {}, clear=True):
+    def test_dev_sign_in_defaults_off_unless_shell_or_dotenv_sets_it(self, _is_dir, _exists, _which, _run):
+        with patch.object(dev, "dotenv_keys", return_value=set()):
+            with patch.dict(os.environ, {}, clear=True):
+                dev.main()
+                self.assertEqual(os.environ["GAMESTACK_AUTH"], "none")
+                self.assertEqual(os.environ["GAMESTACK_COOKIE_SECURE"], "false")
+            with patch.dict(os.environ, {"GAMESTACK_AUTH": "accounts"}, clear=True):
+                dev.main()
+                self.assertEqual(os.environ["GAMESTACK_AUTH"], "accounts")
+        # Set in .env: the backend reads it from there, so the launcher must not override it.
+        with patch.object(dev, "dotenv_keys", return_value={"GAMESTACK_AUTH"}), patch.dict(os.environ, {}, clear=True):
             dev.main()
-            self.assertEqual(os.environ["GAMESTACK_AUTH"], "none")
+            self.assertNotIn("GAMESTACK_AUTH", os.environ)
             self.assertEqual(os.environ["GAMESTACK_COOKIE_SECURE"], "false")
-        with patch.dict(os.environ, {"GAMESTACK_AUTH": "discord"}, clear=True):
-            dev.main()
-            self.assertEqual(os.environ["GAMESTACK_AUTH"], "discord")
+
+    def test_dotenv_keys_reads_names_and_skips_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, ".env").write_text("# GAMESTACK_AUTH=none\nGAMESTACK_AUTH=accounts\n\nX = 1\n", encoding="utf-8")
+            with patch.object(dev, "ROOT", Path(tmp)):
+                self.assertEqual(dev.dotenv_keys(), {"GAMESTACK_AUTH", "X"})
+            with patch.object(dev, "ROOT", Path(tmp, "missing")):
+                self.assertEqual(dev.dotenv_keys(), set())
 
 
 if __name__ == "__main__":

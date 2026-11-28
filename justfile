@@ -44,7 +44,14 @@ backup-docker:
 # Run just the API in this terminal, after applying migrations. Local development on loopback skips the
 # sign-in (GAMESTACK_AUTH=none) unless GAMESTACK_AUTH is already set in your shell.
 backend: migrate
-    cd backend && GAMESTACK_AUTH="${GAMESTACK_AUTH:-none}" GAMESTACK_COOKIE_SECURE="${GAMESTACK_COOKIE_SECURE:-false}" ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Sign-in is off on loopback unless the shell or .env sets it (the backend reads .env itself).
+    for key in GAMESTACK_AUTH:none GAMESTACK_COOKIE_SECURE:false; do
+        name=${key%%:*}
+        if [ -z "${!name:-}" ] && ! grep -q "^${name}=" .env 2>/dev/null; then export "$name=${key#*:}"; fi
+    done
+    cd backend && exec ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 # Run just the frontend in this terminal (run `just setup` first).
 frontend:

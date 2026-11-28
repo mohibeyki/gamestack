@@ -12,6 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON = ROOT / ".venv/bin/python"
 
 
+def dotenv_keys():
+    """Names set in .env, which the backend reads itself; values are not needed here."""
+    try:
+        lines = (ROOT / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    return {line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")}
+
+
 def stop_children(children):
     # Signal whole groups: uvicorn's reloader and pnpm both spawn children.
     for child in children:
@@ -72,9 +81,10 @@ def main():
     if not (ROOT / "frontend/node_modules").is_dir():
         print("Frontend dependencies are missing. Run `just setup` first.", file=sys.stderr)
         return 1
-    # The dev servers listen on loopback only, so the sign-in is skipped unless asked for in the shell.
-    os.environ.setdefault("GAMESTACK_AUTH", "none")
-    os.environ.setdefault("GAMESTACK_COOKIE_SECURE", "false")
+    # The dev servers listen on loopback only, so the sign-in is skipped unless the shell or .env asks for it.
+    for key, default in (("GAMESTACK_AUTH", "none"), ("GAMESTACK_COOKIE_SECURE", "false")):
+        if key not in os.environ and key not in dotenv_keys():
+            os.environ[key] = default
     try:
         subprocess.run([str(PYTHON), "-m", "app.migrate"], cwd=ROOT / "backend", check=True)
         return supervise(
