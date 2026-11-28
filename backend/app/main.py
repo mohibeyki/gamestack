@@ -17,6 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session, defer, joinedload
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import achievements as achievement_data
 from . import activity as activity_data
@@ -26,6 +27,8 @@ from . import gog, psn
 from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
+from .auth import ConfigError, host_patterns, origin_guard, require_login, validate_auth_config
+from .auth import router as auth_router
 from .board import ensure_card, is_dlc, link_item
 from .config import get_settings
 from .database import SessionLocal, get_db
@@ -88,6 +91,11 @@ for _noisy in ("httpx", "httpcore"):
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     try:
+        validate_auth_config(get_settings())
+    except ConfigError as exc:
+        logger.critical("%s", exc)
+        raise
+    try:
         validate_key()
     except CredentialError as exc:
         logger.warning("%s. Profiles will not be able to save or use stored credentials.", exc)
@@ -110,7 +118,9 @@ app = FastAPI(
     docs_url="/docs" if settings.enable_docs else None,
     redoc_url=None,
     openapi_url="/openapi.json" if settings.enable_docs else None,
+    dependencies=[Depends(require_login)],
 )
+app.include_router(auth_router)
 app.include_router(profiles_router)
 origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
 app.add_middleware(
@@ -122,6 +132,7 @@ app.add_middleware(
 )
 
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+app.middleware("http")(origin_guard)
 
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -130,7 +141,8 @@ _SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; "
         "img-src 'self' https://images.igdb.com https://image.api.playstation.com https://*.playstation.net "
-        "https://*.gog.com https://images.gog-statics.com https://*.steamstatic.com https://*.akamaihd.net data:; "
+        "https://*.gog.com https://images.gog-statics.com https://*.steamstatic.com https://*.akamaihd.net "
+        "https://cdn.discordapp.com data:; "
         "style-src 'self' 'unsafe-inline'; "
         "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
@@ -143,6 +155,10 @@ async def security_headers(request: Request, call_next):
     for key, value in _SECURITY_HEADERS.items():
         response.headers.setdefault(key, value)
     return response
+
+
+# Outermost, so a request for any other host name (DNS rebinding) is refused before anything else runs.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=host_patterns(settings))
 
 
 @app.exception_handler(CredentialError)

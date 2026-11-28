@@ -20,6 +20,15 @@ os.environ.update(
         "CORS_ORIGINS": "http://localhost:5173",
         # Automatic syncing is exercised explicitly in test_auto_sync.py.
         "AUTO_SYNC_HOURS": "0",
+        # Most tests exercise the app itself, not sign-in; test_auth.py switches Discord mode on.
+        "GAMESTACK_AUTH": "none",
+        "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
+        "GAMESTACK_DISCORD_ALLOWED_IDS": "",
+        "GAMESTACK_PUBLIC_ORIGIN": "",
+        "DISCORD_REDIRECT_URI": "",
+        "DISCORD_CLIENT_ID": "",
+        "DISCORD_CLIENT_SECRET": "",
+        "GAMESTACK_COOKIE_SECURE": "true",
     }
 )
 
@@ -87,7 +96,7 @@ def client(factory):
             yield db
 
     main.app.dependency_overrides[get_db] = override
-    with TestClient(main.app) as c:
+    with TestClient(main.app, base_url="http://localhost") as c:
         yield c
     main.app.dependency_overrides.clear()
 

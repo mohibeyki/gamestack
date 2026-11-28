@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -39,6 +40,26 @@ class Settings(BaseSettings):
     # Interactive API docs (/docs, /openapi.json) are off unless asked for.
     enable_docs: bool = False
     log_level: str = "INFO"
+
+    # Accounts. "discord" (default) needs a Discord sign-in for every /api route; "none" turns that off and is
+    # only accepted when every allowed host is loopback (see auth.validate_auth_config).
+    gamestack_auth: Literal["discord", "none"] = "discord"
+    # Comma-separated Discord user ids that may sign in. Empty means nobody can (fail closed).
+    gamestack_discord_allowed_ids: str = ""
+    discord_client_id: str = ""
+    discord_client_secret: str = ""
+    # Defaults to <GAMESTACK_PUBLIC_ORIGIN>/api/auth/callback; must match the redirect registered with Discord.
+    discord_redirect_uri: str = ""
+    # The origin users type into the browser (https://games.example.com). Also trusted for the CSRF Origin check.
+    gamestack_public_origin: str = ""
+    # Host names the server answers to (DNS rebinding defence); the hosts of the redirect URI and public origin
+    # are added automatically.
+    gamestack_allowed_hosts: str = "localhost,127.0.0.1,::1"
+    # The session cookie is Secure unless this is false (plain-HTTP local development).
+    gamestack_cookie_secure: bool = True
+    discord_auth_url: str = "https://discord.com/oauth2/authorize"
+    discord_token_url: str = "https://discord.com/api/oauth2/token"
+    discord_api_url: str = "https://discord.com/api"
 
     @field_validator("database_url")
     @classmethod

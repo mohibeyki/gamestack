@@ -22,7 +22,7 @@ def client(factory):
             yield db
 
     main.app.dependency_overrides[get_db] = override
-    with TestClient(main.app) as c:
+    with TestClient(main.app, base_url="http://localhost") as c:
         pid = c.post("/api/v1/profiles", json={"name": "Alice"}).json()["id"]
         H["X-Gamestack-Profile"] = str(pid)
         yield c

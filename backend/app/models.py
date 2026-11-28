@@ -38,15 +38,43 @@ def iso_utc(value: datetime | None) -> str | None:
     return value.astimezone(timezone.utc).isoformat() if value else None
 
 
-class Profile(Base):
-    """A named workspace (board, Steam library, credentials). Chosen at startup; not a login."""
+class User(Base):
+    """A Discord account allowed to sign in. Owns profiles."""
 
-    __tablename__ = "profiles"
+    __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    discord_id: Mapped[str] = mapped_column(String(32), unique=True)
+    username: Mapped[str] = mapped_column(String(100))
+    avatar: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthSession(Base):
+    """A browser sign-in. Only the SHA-256 of the cookie token is stored, never the token."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Profile(Base):
+    """A named workspace (board, Steam library, credentials), owned by one user (NULL until claimed)."""
+
+    __tablename__ = "profiles"
+    __table_args__ = (UniqueConstraint("user_id", "name_key", name="uq_profile_user_name_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     name: Mapped[str] = mapped_column(String(40))
-    # Case-folded name, unique so "Sam" and "sam" cannot both exist.
-    name_key: Mapped[str] = mapped_column(String(40), unique=True)
+    # Case-folded name, unique per user so "Sam" and "sam" cannot both exist (NULL owners are checked in code).
+    name_key: Mapped[str] = mapped_column(String(40))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # Yearly targets set on the Goals page; NULL means no goal.
     goal_finished_per_year: Mapped[int | None] = mapped_column(Integer)

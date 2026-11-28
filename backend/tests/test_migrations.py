@@ -2,6 +2,7 @@
 
 import sqlite3
 
+import pytest
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session
 
@@ -170,7 +171,9 @@ def test_a_database_behind_head_is_copied_to_bak_before_upgrading_and_a_current_
     backup = backup_before_upgrade(cfg, engine)
 
     assert backup == tmp_path / "old.db.bak-0017_drop_steam_schema_failures"
-    assert sqlite3.connect(backup).execute("select version_num from alembic_version").fetchone() == ("0017_drop_steam_schema_failures",)
+    assert sqlite3.connect(backup).execute("select version_num from alembic_version").fetchone() == (
+        "0017_drop_steam_schema_failures",
+    )
     backup.write_bytes(b"good copy")
     assert backup_before_upgrade(cfg, engine) == backup  # a rerun keeps the existing copy
     assert backup.read_bytes() == b"good copy"
@@ -182,3 +185,30 @@ def test_a_database_behind_head_is_copied_to_bak_before_upgrading_and_a_current_
     assert backup_before_upgrade(cfg, engine) is None
     assert not backup.exists()
     assert backup_before_upgrade(cfg, create_engine("sqlite://")) is None
+
+
+def test_migration_0020_keeps_profiles_unowned_and_every_reference_intact(tmp_path):
+    db_file = tmp_path / "accounts.db"
+    alembic(db_file, "upgrade", "0019_card_target")
+    with sqlite3.connect(db_file) as con:
+        con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Me', 'me', '2026-01-01')")
+        con.execute(
+            "INSERT INTO board_columns (profile_id, name, position, created_at) VALUES (1, 'Owned', 1, '2026-01-01')"
+        )
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT name, user_id FROM profiles").fetchall() == [("Me", None)]
+        assert con.execute("SELECT profile_id FROM board_columns").fetchall() == [(1,)]
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert {row[2] for row in con.execute("PRAGMA foreign_key_list(board_columns)")} == {"profiles"}
+        # The same name may now belong to two users, but not twice to one.
+        con.execute("INSERT INTO users (discord_id, username, created_at) VALUES ('1', 'a', '2026-01-01')")
+        con.execute("INSERT INTO users (discord_id, username, created_at) VALUES ('2', 'b', '2026-01-01')")
+        for uid in (1, 2):
+            con.execute(
+                f"INSERT INTO profiles (user_id, name, name_key, created_at) VALUES ({uid}, 'Me', 'me', '2026-01-01')"
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            con.execute(
+                "INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'ME', 'me', '2026-01-01')"
+            )

@@ -31,7 +31,7 @@ def client(factory, monkeypatch, started):
             yield db
 
     main.app.dependency_overrides[get_db] = override
-    with TestClient(main.app) as c:
+    with TestClient(main.app, base_url="http://localhost") as c:
         yield c
     main.app.dependency_overrides.clear()
     get_settings.cache_clear()
