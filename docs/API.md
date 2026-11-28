@@ -79,6 +79,8 @@ Writes that name another profile's id answer `404`.
 
 A missing or wrong `APP_ENCRYPTION_KEY` makes anything that reads or saves credentials answer `503`.
 
+The sign-in routes, sync start, the credential tests and `PUT` calls above, and IGDB search and add-game are rate limited per client IP; beyond the limit they answer `429` with a `Retry-After` header (seconds).
+
 ## Store items
 
 Each store has `items` (every item of the profile), `unmatched` (items that match no IGDB game and are not hidden), a `classification` call and a `match` call. `{key}` is the Steam app id, the PlayStation `title_id` (like `concept:123`, it may contain `/` or `:`; clients may percent-encode it) or the GOG `product_id`.

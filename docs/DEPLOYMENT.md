@@ -37,7 +37,7 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 
 | Variable | Purpose |
 |---|---|
-| `APP_ENCRYPTION_KEY` | **Required.** Encrypts saved connections in the database. Back it up with the database. The Docker image will not start without a valid key; outside Docker a missing or wrong key logs a warning and saving credentials fails with a clear `503`. |
+| `APP_ENCRYPTION_KEY` | **Required.** Encrypts saved connections in the database. Back it up with the database. The server (and the Docker image) **will not start** without a valid key. It may be a comma-separated list for rotation: the first key encrypts, every key decrypts (see [Rotating the encryption key](#rotating-the-encryption-key)). A key that differs from the one the data was saved with makes reading credentials fail with a clear `503`. |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `STEAM_API_KEY` | Optional, set once for the whole instance so profiles only need their own SteamID64. A profile may override them in the Sync tab. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | **Required** (unless `GAMESTACK_AUTH=none`). From your Discord application. The secret is never logged or sent to the browser. |
 | `GAMESTACK_PUBLIC_ORIGIN` | **Required** unless `DISCORD_REDIRECT_URI` is set. The address people open the app at (`https://games.example.com`, no path). Its host is allowed automatically and it is trusted by the cross-origin write check. |
@@ -47,7 +47,9 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 | `GAMESTACK_COOKIE_SECURE` | Default `true`. `false` only for plain-http use. |
 | `GAMESTACK_AUTH` | `discord` (default) or `none` (loopback development only, see above). |
 | `DATABASE_URL` | A SQLite URL (`sqlite:////path/to/gamestack.db`); anything else is rejected at start. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
-| `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). |
+| `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). Exact origins only; `*` is refused at start. |
+| `GAMESTACK_HSTS` | Default `false`. `Strict-Transport-Security` is always sent on requests that arrive as https (directly, or through a proxy uvicorn trusts via `--proxy-headers`, which the image enables for loopback proxies; see `FORWARDED_ALLOW_IPS`). Set `true` to send it always, e.g. when TLS ends at a proxy uvicorn does not trust. |
+| `BACKUP_KEEP` | How many snapshots `python -m app.backup` keeps in the `backups/` folder; default `14`. Older ones are deleted after a new one is written. |
 | `LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `CRITICAL`. Logs carry timestamps and never contain tokens or credentials. |
 | `ENABLE_DOCS` | `true` serves `/docs` and `/openapi.json` (off by default). |
 | `AUTO_SYNC_HOURS` | Any request by a profile's owner starts a background sync of each connected store (Steam, PlayStation, GOG) whose last sync started longer ago than this, for profiles with IGDB credentials; default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once per interval, not on every request. |
@@ -71,6 +73,7 @@ The other integrations have probes too: `just steam-probe --profile NAME`, `just
 ```sh
 git clone <this repository's URL> gamestack && cd gamestack
 cp .env.example .env            # fill in APP_ENCRYPTION_KEY and the Discord settings
+chmod 600 .env                  # it holds the encryption key and the Discord secret
 docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-data` volume
 ```
@@ -95,7 +98,7 @@ docker compose exec gamestack python -m app.backup               # prints the fi
 docker compose cp gamestack:/app/data/backups/gamestack-<time>.db ./backups/
 ```
 
-Keep `.env` (it holds `APP_ENCRYPTION_KEY`) with the backup; saved connections cannot be decrypted without it. Snapshots accumulate in the volume's `backups/` folder; delete old ones when you like.
+Keep `.env` (it holds `APP_ENCRYPTION_KEY`) with the backup; saved connections cannot be decrypted without it. Each snapshot is checked with `PRAGMA integrity_check` (the command fails, and deletes the copy, if the check does not pass), is readable by its owner only (`0600` in a `0700` `backups/` folder), and only the newest `BACKUP_KEEP` (default 14) stay in the volume's `backups/` folder. The pre-upgrade `gamestack.db.bak-<revision>` copies are private too, and the newest three are kept.
 
 **Restore** (Compose), replacing the current database with a snapshot:
 
@@ -125,13 +128,21 @@ kubectl -n gamestack apply -k deploy/k8s/base
 * `ingress.example.yaml`: an ingress-nginx example (TLS, optionally also restricted by source IP). Not applied by the base. The Discord variables above are required (the pod exits without them); the probes send `Host: localhost`, which the host check allows. With `kubectl port-forward` use `GAMESTACK_PUBLIC_ORIGIN=http://localhost:8000`, `GAMESTACK_COOKIE_SECURE=false` and that redirect URI in Discord.
 * **SQLite means exactly one pod.** Do not raise `replicas` on the base. Keep the SQLite volume on local/block storage (not NFS/SMB): WAL mode needs working file locking.
 
+### Rotating the encryption key
+
+`APP_ENCRYPTION_KEY` takes a comma-separated list: the first key encrypts, all of them decrypt. To rotate:
+
+1. Generate a new key (the command in [Docker / Compose](#docker--compose)) and set `APP_ENCRYPTION_KEY=<new>,<old>` in `.env`; restart.
+2. Re-encrypt what is stored: `just rotate-key` (source checkout) or `docker compose exec gamestack python -m app.rotate_key`. It rewrites every saved connection with the new key, and changes nothing if any of them cannot be read. (Saving a connection again in the Sync tab also re-encrypts that one.)
+3. Remove the old key: `APP_ENCRYPTION_KEY=<new>`, restart. Keep the old key until you have a database backup made after step 2, because older backups need it.
+
 ## Moving a local database into Compose
 
 `just dev` keeps its SQLite database at `data/gamestack.db`. To start the Compose install from it: `docker compose run --rm --no-deps -v "$PWD/data:/old:ro" --entrypoint cp gamestack /old/gamestack.db /app/data/gamestack.db`.
 
 ## What CI covers
 
-CI runs the backend and frontend tests and builds the Docker image. The tests cover the application, the database migrations on SQLite and profile isolation. The Kubernetes manifests are not exercised by CI.
+CI runs the backend and frontend tests, audits the locked Python dependencies (`pip-audit`) and the production npm dependencies (`pnpm audit --prod`), and builds the Docker image (which installs Python packages from the hashed `backend/requirements.lock` only). Dependabot proposes updates weekly. The tests cover the application, the database migrations on SQLite and profile isolation. The Kubernetes manifests are not exercised by CI.
 
 ## Security
 
@@ -143,4 +154,8 @@ CI runs the backend and frontend tests and builds the Docker image. The tests co
 - Every library, card, status, sync and credential query is scoped to the chosen profile (which must be the caller's); IDs from another profile return 404.
 - API keys, account identifiers and PlayStation and GOG tokens are encrypted at rest (Fernet) with `APP_ENCRYPTION_KEY`, masked in the UI and never returned to the browser.
 - IGDB credentials are a Twitch Client ID and Client Secret. IGDB, Steam, PlayStation and GOG data and images are subject to the providers' terms; review them before sharing an install with other people.
-- Not covered: rate limiting of the sign-in endpoints, two-factor or per-device session lists, and a Discord account takeover (anyone who controls an allowed Discord account is you).
+- **Rate limits.** A small in-process limiter (per client IP) answers `429` with `Retry-After` beyond about 10 requests a minute on sign-in (`/api/auth/login`, `/callback`) and on sync start, connection tests and saving a connection, and about 60 a minute on IGDB search and add-game. The IP is the one uvicorn reports; behind a reverse proxy it is the visitor's address only if uvicorn's `--proxy-headers` trusts the proxy (the image passes it; set `FORWARDED_ALLOW_IPS` to the proxy's address if it is not on loopback), otherwise every visitor shares the proxy's bucket.
+- **Headers.** Every answer carries a CSP (`default-src 'self'`, images only from the known cover CDNs, `object-src 'none'`, `base-uri` and `form-action` `'self'`, no framing), `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, a restrictive `Permissions-Policy`, and HSTS over https. Stored cover URLs must be https on one of the image hosts in the CSP, otherwise none is stored.
+- **Files.** The process runs with `umask 077`: the database, WAL files and backups are owner-only. Run `chmod 600 .env` on the host, since it holds the encryption key and the Discord secret. The container's user (uid 10001) owns its volume and is unaffected.
+- **Logs.** `key=` query values (the Steam API key) are scrubbed from logged tracebacks and stored sync errors.
+- Not covered: two-factor or per-device session lists, and a Discord account takeover (anyone who controls an allowed Discord account is you).
