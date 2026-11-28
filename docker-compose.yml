@@ -2,8 +2,8 @@
 #
 #   docker compose up --build -d                        # single user, http://127.0.0.1:8080
 #
-# Users sign in with Discord and/or Steam; set GAMESTACK_PUBLIC_ORIGIN and GAMESTACK_ALLOWED_ACCOUNTS (and the
-# DISCORD_* settings for Discord) in .env; the container refuses to start without the origin. The port is published on
+# Users sign in with Discord and/or Steam; set GAMESTACK_PUBLIC_ORIGIN and your own identity in GAMESTACK_ADMINS (and the
+# DISCORD_* settings for Discord) in .env; sign-up is open unless GAMESTACK_SIGNUP=invite; the container refuses to start without the origin. The port is published on
 # 127.0.0.1 only; change GAMESTACK_BIND only if you understand who can then reach it.
 services:
   gamestack:
