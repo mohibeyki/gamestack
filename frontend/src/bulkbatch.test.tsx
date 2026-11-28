@@ -25,7 +25,6 @@ const names = (columnId: number) => columns.find(c => c.id === columnId)!.cards.
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
-  window.localStorage.setItem('gamestack.profile', '1');
   calls = [];
   columns = [
     { id: 1, name: 'Playing', position: 1, cards: [] },
@@ -34,7 +33,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ url, body });
-    if (url === '/api/v1/profiles') return new Response(JSON.stringify({ profiles: [{ id: 1, name: 'Sam' }] }), { status: 200 });
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns, syncing: [] }), { status: 200 });
     if (url === '/api/v1/cards/move') {
       if (body.card_ids.length > 2) return new Response(JSON.stringify({ detail: 'Too many cards' }), { status: 422 });

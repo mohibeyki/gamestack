@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
-import { Copy, Link2, Trash2, Unlink } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, Copy, Link2, Trash2, Unlink } from 'lucide-react';
 import { api, CreatedInvite, Invite, SignInProvider } from './api';
 import { PROVIDER_NAME, useAuth } from './auth';
 import './account.css';
@@ -13,8 +14,8 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() :
 export function AccountSection({ available }: { available: SignInProvider[] }) {
   const { session, refresh } = useAuth();
   const { busy, error, run } = useAction();
-  const linked = session?.providers;
-  if (!session?.user || !linked) return null;
+  const linked = session?.user?.providers;
+  if (!linked) return null;
   const count = PROVIDERS.filter(p => linked[p]).length;
   return <section className="account-section" aria-labelledby="sign-in-methods">
     <h2 id="sign-in-methods">Sign-in methods</h2>
@@ -80,15 +81,55 @@ export function InvitesPanel() {
   </section>;
 }
 
+/** The name shown in the sidebar. */
+function DisplayName({ current }: { current: string }) {
+  const { refresh } = useAuth();
+  const [name, setName] = useState(current);
+  const { busy, error, run } = useAction();
+  const trimmed = name.trim();
+  return <section className="account-section" aria-labelledby="display-name-title">
+    <h2 id="display-name-title">Display name</h2>
+    {error && <Notice kind="error">{error}</Notice>}
+    <form className="name-form" onSubmit={event => {
+      event.preventDefault();
+      void run(async () => { await api.updateMe(trimmed); await refresh(); }, 'Could not save the name');
+    }}>
+      <label className="field-label">Name<input maxLength={40} value={name} onChange={event => setName(event.target.value)} /></label>
+      <button type="submit" className="button button-primary" disabled={busy || !trimmed || trimmed === current}><Check size={15} aria-hidden="true" /> Save</button>
+    </form>
+  </section>;
+}
+
+/** Deleting the account removes the whole library and every connection; typing the name guards against a stray click. */
+function DeleteAccount({ name }: { name: string }) {
+  const { ended } = useAuth();
+  const [typed, setTyped] = useState('');
+  const { busy, error, run } = useAction();
+  return <section className="account-section danger-zone" aria-labelledby="delete-title">
+    <h2 id="delete-title">Delete account</h2>
+    <p className="help-text">This deletes your whole library (board, notes, ratings, store progress) and every saved connection, and cannot be undone.
+      {' '}<Link to="/sync">Export your library</Link> first if you want a copy.</p>
+    {error && <Notice kind="error">{error}</Notice>}
+    <div className="name-form">
+      <label className="field-label">Type {name} to confirm<input value={typed} autoComplete="off" onChange={event => setTyped(event.target.value)} /></label>
+      <button className="button button-danger" disabled={busy || typed !== name} onClick={() => void run(async () => { await api.deleteMe(typed); ended(); }, 'Could not delete the account')}>
+        <Trash2 size={15} aria-hidden="true" /> Delete account</button>
+    </div>
+  </section>;
+}
+
 export default function AccountPage() {
   const { session, flash, clearFlash } = useAuth();
   const { data } = useLoad(() => api.authProviders(), [], 'Could not load the sign-in methods');
-  if (!session?.user) return <main className="page"><h1>Account</h1><p>Sign-in is turned off on this server, so there is no account to manage.</p></main>;
+  const user = session?.user;
+  if (!user) return <main className="page"><h1>Account</h1><Notice kind="info">Sign-in is off (local mode). This server has a single library and no account to manage.</Notice></main>;
   return <main className="page account-page">
     <h1>Account</h1>
-    <p className="help-text">Signed in as <strong>{session.user.display_name}</strong>{session.user.is_admin ? ' (admin)' : ''}.</p>
+    {user.is_admin && <p className="help-text">You are an admin.</p>}
     {flash && <Notice kind={flash.kind} onDismiss={clearFlash}>{flash.text}</Notice>}
+    <DisplayName key={user.display_name} current={user.display_name} />
     <AccountSection available={data?.providers ?? []} />
-    {session.user.is_admin && session.signup === 'invite' && <InvitesPanel />}
+    {user.is_admin && session.signup === 'invite' && <InvitesPanel />}
+    <DeleteAccount name={user.display_name} />
   </main>;
 }

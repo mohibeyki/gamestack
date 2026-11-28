@@ -13,10 +13,8 @@ const board = { columns: [{
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
-  window.localStorage.setItem('gamestack.profile', '1');
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': board,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/runs': { runs: [] },

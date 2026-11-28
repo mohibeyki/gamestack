@@ -9,12 +9,12 @@ let routes: Record<string, Reply>;
 let calls: { url: string; method: string; body?: string }[];
 let invites: unknown[];
 
-const me = (over: object = {}) => ({
+const discord = { id: '1', name: 'alice', avatar_url: null, linked_at: '2026-01-01T00:00:00+00:00' };
+const me = (user: object = {}, top: object = {}) => ({
   auth: 'accounts',
-  user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: false },
-  providers: { discord: { id: '1', name: 'alice', avatar_url: null, linked_at: '2026-01-01T00:00:00+00:00' }, steam: null },
+  user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: false, providers: { discord, steam: null }, ...user },
   signup: 'invite',
-  ...over,
+  ...top,
 });
 const linkedBoth = { discord: { id: '1', name: 'alice', avatar_url: null, linked_at: '2026-01-01T00:00:00+00:00' }, steam: { id: '76561198000000001', name: 'Gaby', avatar_url: null, linked_at: '2026-02-01T00:00:00+00:00' } };
 const invite = (over: object = {}) => ({ id: 1, status: 'pending', created_by: 'Alice', created_at: '2026-11-01T00:00:00+00:00', expires_at: '2026-11-08T00:00:00+00:00', used_by: null, used_at: null, ...over });
@@ -26,7 +26,7 @@ beforeEach(() => {
   invites = [];
   routes = {
     'GET /api/auth/me': { status: 200, body: me() },
-    'GET /api/auth/providers': { status: 200, body: { auth: 'accounts', providers: ['discord', 'steam'] } },
+    'GET /api/auth/providers': { status: 200, body: { auth: 'accounts', signup: 'invite', providers: ['discord', 'steam'] } },
   };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -99,10 +99,10 @@ describe('account section', () => {
 });
 
 describe('invites panel visibility', () => {
-  const admin = { id: 1, display_name: 'Alice', avatar_url: null, is_admin: true };
+  const admin = { is_admin: true };
 
   it('is hidden from an admin while sign-up is open', async () => {
-    routes['GET /api/auth/me'] = { status: 200, body: me({ user: admin, signup: 'open' }) };
+    routes['GET /api/auth/me'] = { status: 200, body: me(admin, { signup: 'open' }) };
     renderPage();
     await screen.findByText('Sign-in methods');
     expect(screen.queryByText('Invites')).toBeNull();
@@ -110,14 +110,14 @@ describe('invites panel visibility', () => {
   });
 
   it('is hidden from a non-admin in invite mode', async () => {
-    routes['GET /api/auth/me'] = { status: 200, body: me({ signup: 'invite' }) };
+    routes['GET /api/auth/me'] = { status: 200, body: me() };
     renderPage();
     await screen.findByText('Sign-in methods');
     expect(screen.queryByText('Invites')).toBeNull();
   });
 
   it('shows for an admin in invite mode', async () => {
-    routes['GET /api/auth/me'] = { status: 200, body: me({ user: admin, signup: 'invite' }) };
+    routes['GET /api/auth/me'] = { status: 200, body: me(admin) };
     renderPage();
     expect(await screen.findByText('Invites')).toBeTruthy();
   });
@@ -125,7 +125,7 @@ describe('invites panel visibility', () => {
 
 describe('invites panel', () => {
   beforeEach(() => {
-    routes['GET /api/auth/me'] = { status: 200, body: me({ user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: true } }) };
+    routes['GET /api/auth/me'] = { status: 200, body: me({ is_admin: true }) };
   });
 
   it('creates an invite and lets the admin copy the link', async () => {
@@ -159,5 +159,64 @@ describe('invites panel', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'Create invite link' }));
     expect(await screen.findByText(/At most 50 unused invites/)).toBeTruthy();
+  });
+});
+
+describe('display name', () => {
+  it('saves a new name with PATCH and shows the refreshed one', async () => {
+    routes['PATCH /api/auth/me'] = { status: 200, body: me({ display_name: 'Alicia' }) };
+    renderPage();
+    const input = (await screen.findByLabelText('Name')) as HTMLInputElement;
+    const save = screen.getByRole('button', { name: /Save/ }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true); // unchanged
+    fireEvent.change(input, { target: { value: '  Alicia ' } });
+    routes['GET /api/auth/me'] = { status: 200, body: me({ display_name: 'Alicia' }) };
+    fireEvent.click(save);
+    await waitFor(() => expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Alicia'));
+    expect(calls.find(c => c.method === 'PATCH')).toEqual({ url: '/api/auth/me', method: 'PATCH', body: JSON.stringify({ display_name: 'Alicia' }) });
+  });
+
+  it('shows the server’s refusal', async () => {
+    routes['PATCH /api/auth/me'] = { status: 422, body: { detail: 'Name is too long' } };
+    renderPage();
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Bob' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    expect(await screen.findByText('Name is too long')).toBeTruthy();
+  });
+});
+
+describe('delete account', () => {
+  it('stays disabled until the display name is typed, then deletes and returns to the sign-in screen', async () => {
+    routes['DELETE /api/auth/me'] = { status: 204 };
+    renderPage();
+    const input = await screen.findByLabelText(/Type Alice to confirm/);
+    const button = screen.getByRole('button', { name: /Delete account/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(screen.getByRole('link', { name: 'Export your library' }).getAttribute('href')).toBe('/sync');
+    fireEvent.change(input, { target: { value: 'alice' } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: 'Alice' } });
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(await screen.findByRole('link', { name: /Sign in with Discord/ })).toBeTruthy();
+    expect(calls.find(c => c.method === 'DELETE')).toEqual({ url: '/api/auth/me', method: 'DELETE', body: JSON.stringify({ confirm: 'Alice' }) });
+  });
+
+  it('keeps the account and says why when the server refuses', async () => {
+    routes['DELETE /api/auth/me'] = { status: 400, body: { detail: 'Type your display name to confirm' } };
+    renderPage();
+    fireEvent.change(await screen.findByLabelText(/Type Alice to confirm/), { target: { value: 'Alice' } });
+    fireEvent.click(screen.getByRole('button', { name: /Delete account/ }));
+    expect(await screen.findByText('Type your display name to confirm')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Sign in with/ })).toBeNull();
+  });
+});
+
+describe('local mode', () => {
+  it('shows a note instead of account controls', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: { auth: 'none', user: null } };
+    renderPage();
+    expect(await screen.findByText(/Sign-in is off \(local mode\)/)).toBeTruthy();
+    expect(screen.queryByText('Delete account')).toBeNull();
   });
 });

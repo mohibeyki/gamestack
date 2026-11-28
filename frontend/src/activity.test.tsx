@@ -25,11 +25,9 @@ let history: { date: string; minutes: number }[];
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
-  window.localStorage.setItem('gamestack.profile', '1');
   history = [{ date: '2026-11-01T10:00:00+00:00', minutes: 60 }, { date: '2026-11-10T10:00:00+00:00', minutes: 180 }, { date: '2026-11-24T10:00:00+00:00', minutes: 300 }];
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': { columns: [{ id: 1, name: 'Playing', position: 1, cards: [card] }] },
       '/api/v1/games/7/achievements': { igdb_id: 7, stores: [] },
       '/api/v1/games/7/activity': { igdb_id: 7, playtime_history: history },

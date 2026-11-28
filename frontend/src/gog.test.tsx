@@ -17,12 +17,10 @@ beforeEach(() => {
     { id: 3, platform: 'gog', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { gog_items: 6, already_matched: 1, matched_by_gog_id: 2, matched_by_title: 1, unmatched: 1, removed: 0, other_items: 1 } },
   ];
   window.history.replaceState({}, '', '/sync');
-  window.localStorage.setItem('gamestack.profile', '1');
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: init?.body as string | undefined });
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': board,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: false }, psn: { configured: false, online_id: null, expires_at: null }, gog },
       '/api/v1/sync/runs': { runs: runList },

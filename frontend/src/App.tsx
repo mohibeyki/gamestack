@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Award, BarChart3, Medal, Cable, CalendarClock, Gamepad2, Library, Repeat2 } from 'lucide-react';
+import { Award, BarChart3, Medal, Cable, CalendarClock, Gamepad2, Library } from 'lucide-react';
 import { api } from './api';
 import { AccountBadge, AuthGate } from './auth';
-import { ProfileGate, useProfile } from './profiles';
 import './style.css';
 import { useLoad } from './hooks';
 import { Loading, Notice } from './ui';
@@ -20,7 +19,6 @@ import { MilestoneToast } from './milestones';
 
 function Navigation() {
   const location = useLocation().pathname;
-  const { profile, switchProfile } = useProfile();
   return <header className="app-header">
     <Link to="/" className="brand"><span className="brand-mark"><Gamepad2 size={20} /></span><span className="brand-name">gamestack</span></Link>
     <nav aria-label="Main navigation">
@@ -36,9 +34,6 @@ function Navigation() {
       <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} />
         <span className="nav-label">Sync</span></Link>
     </nav>
-    <button className="profile-switch" onClick={switchProfile} title="Switch profile" aria-label={`Playing as ${profile.name}. Switch profile`}>
-      <span className="profile-dot" aria-hidden="true">{profile.name.slice(0, 1).toUpperCase()}</span><b className="badge-name">{profile.name}</b>
-      <Repeat2 size={14} aria-hidden="true" /></button>
     <AccountBadge />
   </header>;
 }
@@ -47,7 +42,7 @@ function NotFound() { return <main className="page"><div className="library-empt
   <p>This page doesn't exist. Your games are all still in the library.</p><Link className="button button-primary" to="/">Back to library</Link></div></main>; }
 
 export default function App() {
-  return <AuthGate><ProfileGate><Workspace /></ProfileGate></AuthGate>;
+  return <AuthGate><Workspace /></AuthGate>;
 }
 
 function Workspace() {

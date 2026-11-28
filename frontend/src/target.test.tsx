@@ -9,7 +9,6 @@ let target: CardTarget | null;
 let patches: Record<string, unknown>[];
 
 beforeEach(() => {
-  window.localStorage.setItem('gamestack.profile', '1');
   target = null;
   patches = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -20,7 +19,6 @@ beforeEach(() => {
       return json({ id: 9, notes: '', user_rating: null, finish_date: null, target });
     }
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': { columns: [{ id: 1, name: 'Owned', position: 1, cards: [{ id: 9, igdb_id: 5, position: 1, notes: '', user_rating: null, finish_date: null, target, game, stores: [], dlc: [] }] }], syncing: [] },
       '/api/v1/games/5': { game, igdb_data: {}, card: { id: 9, column_id: 1, notes: '', user_rating: null, finish_date: null, target }, stores: [], dlc: [] },
       '/api/v1/games/5/activity': { points: [] },

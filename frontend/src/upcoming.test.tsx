@@ -18,14 +18,14 @@ const data: Upcoming = {
 
 function mock(body: unknown, status = 200) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const responses: Record<string, unknown> = { '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] }, '/api/v1/upcoming': body };
+    const responses: Record<string, unknown> = { '/api/v1/upcoming': body };
     url = url.replace(/\?today=\d{4}-\d{2}-\d{2}$/, '');
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: url === '/api/v1/upcoming' ? status : 200, headers: { 'Content-Type': 'application/json' } });
   }));
 }
 
-beforeEach(() => { window.history.replaceState({}, '', '/upcoming'); window.localStorage.setItem('gamestack.profile', '1'); });
+beforeEach(() => { window.history.replaceState({}, '', '/upcoming'); });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
 describe('Upcoming', () => {

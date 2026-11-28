@@ -46,7 +46,6 @@ let activityBodies = { long: activityLong as unknown, recent: activityRecent as 
 function mockStats(body: Stats) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/stats': body,
       '/api/v1/activity?days=182': activityBodies.long,
       '/api/v1/activity?days=30': activityBodies.recent,
@@ -61,7 +60,6 @@ beforeEach(() => {
   activityFails = false;
   activityBodies = { long: activityLong, recent: activityRecent };
   window.history.replaceState({}, '', '/stats');
-  window.localStorage.setItem('gamestack.profile', '1');
 });
 afterEach(() => {
   cleanup();

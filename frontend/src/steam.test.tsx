@@ -16,14 +16,12 @@ let wishlistOn: boolean;
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
-  window.localStorage.setItem('gamestack.profile', '1');
   runList = [];
   steamSettings = [];
   wishlistOn = true;
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/v1/integrations/steam/settings') { steamSettings.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ import_wishlist: false }), { status: 200 }); }
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': board,
       '/api/v1/sync/runs': { runs: runList },
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true, import_wishlist: wishlistOn }, psn: { configured: false, online_id: null, expires_at: null } },
@@ -76,7 +74,7 @@ describe('Steam wishlist', () => {
     expect(await screen.findByText(/12 wishlisted on Steam, 7 added · 2 not matched to IGDB/)).toBeTruthy();
   });
 
-  it('turns the import on or off per profile', async () => {
+  it('turns the import on or off', async () => {
     window.history.replaceState({}, '', '/sync');
     render(<App />);
     const box = (await screen.findByLabelText('Import Steam wishlist')) as HTMLInputElement;
@@ -86,7 +84,7 @@ describe('Steam wishlist', () => {
     await waitFor(() => expect(box.checked).toBe(false));
   });
 
-  it('shows the toggle off when the profile switched it off', async () => {
+  it('shows the toggle off when it is switched off', async () => {
     window.history.replaceState({}, '', '/sync');
     wishlistOn = false;
     render(<App />);

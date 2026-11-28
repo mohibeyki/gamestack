@@ -22,12 +22,10 @@ beforeEach(() => {
   calls = []; boardData = board; runList = runs;
   candidates = [{ igdb_id: 777, name: 'Astro Bot Rescue', cover_url: null, release_date: '2018-10-02' }];
   window.history.replaceState({}, '', '/sync');
-  window.localStorage.setItem('gamestack.profile', '1');
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method });
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': boardData,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn },
       '/api/v1/sync/runs': { runs: runList },

@@ -43,11 +43,6 @@ a { color: var(--purple); }
 .app-header nav a { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; color: #98a1b5; text-decoration: none; font-size: 14px; font-weight: 550; transition: background 140ms, color 140ms; }
 .app-header nav a:hover { background: #ffffff08; color: #f0efff; }
 .app-header nav a.active { background: #8f82ff1c; color: #d6d0ff; }
-.profile-switch { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff05; color: #c6cede; font-size: 13px; text-align: left; }
-.profile-switch:hover { border-color: var(--line-strong); color: #fff; }
-.profile-switch svg { margin-left: auto; color: #77819a; }
-.profile-dot { display: grid; place-items: center; flex-shrink: 0; width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; font-size: 13px; font-weight: 700; }
-.badge-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .connection-state i, .run-status span { display: inline-block; flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: #748097; }
 .connection-state.is-connected i, .status-completed span { background: #81cfb1; }
 .page { margin-left: var(--sidebar); padding: 32px 40px 64px; }
@@ -247,7 +242,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
   .app-header nav a { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 2px; font-size: 11px; text-align: center; }
   .app-header nav a svg { display: block; flex: none; width: 20px; height: 20px; }
   .nav-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .profile-switch { width: auto; max-width: 150px; margin: 0 0 0 auto; }
   .page { padding: 20px 16px calc(84px + env(safe-area-inset-bottom)); }
   .page-title-row { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
   .sync-overview { grid-template-columns: 1fr; }
@@ -267,8 +261,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
 @media (max-width: 520px) {
 
   .app-header { gap: 8px; padding: 10px 12px; }
-  .profile-switch { flex: none; margin-left: auto; gap: 6px; padding: 5px; border-radius: 99px; }
-  .profile-switch > svg { display: none; }
   .detail-hero-main .rating-star { width: 28px; height: 28px; }
   .detail-hero-main .rating-control { gap: 3px; }
   .detail-footer .modal-actions { flex-wrap: wrap; }

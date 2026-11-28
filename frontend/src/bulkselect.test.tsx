@@ -24,7 +24,6 @@ const tile = (name: string) => screen.getByRole('button', { name });
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
-  window.localStorage.setItem('gamestack.profile', '1');
   calls = [];
   failBulk = false;
   columns = [
@@ -35,7 +34,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     calls.push({ method: init?.method ?? 'GET', url, body });
-    if (url === '/api/v1/profiles') return new Response(JSON.stringify({ profiles: [{ id: 1, name: 'Sam' }] }), { status: 200 });
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns, syncing: [] }), { status: 200 });
     if (url === '/api/v1/cards/move') {
       if (failBulk) return new Response(JSON.stringify({ detail: 'Card not found' }), { status: 404 });

@@ -48,7 +48,6 @@ let failCompletion: boolean;
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/progress');
-  window.localStorage.setItem('gamestack.profile', '1');
   bodies = { completion, badges, goals };
   puts = [];
   patches = [];
@@ -69,7 +68,6 @@ beforeEach(() => {
     if (url === '/api/v1/goals') goalsLoads += 1;
     if (url === '/api/v1/completion' && failCompletion) return new Response('{}', { status: 500 });
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/completion': bodies.completion, '/api/v1/badges': bodies.badges, '/api/v1/goals': bodies.goals,
       '/api/v1/board': { columns: [] },
     };
@@ -266,7 +264,7 @@ describe('Milestone toast', () => {
 
   it('stays quiet on the first load, then announces only new milestones', async () => {
     const { unmount } = render(<App />);
-    await waitFor(() => expect(window.localStorage.getItem('gamestack.milestones.1')).toBe('["finisher:3"]'));
+    await waitFor(() => expect(window.localStorage.getItem('gamestack.milestones')).toBe('["finisher:3"]'));
     expect(screen.queryByText(/New badges?:/)).toBeNull();
     unmount();
 
@@ -284,7 +282,7 @@ describe('Milestone toast', () => {
 
     render(<App />);
     await settled();
-    expect(window.localStorage.getItem('gamestack.milestones.1')).toBe('["finisher:4","finisher:3"]');
+    expect(window.localStorage.getItem('gamestack.milestones')).toBe('["finisher:4","finisher:3"]');
     expect(screen.queryByText(/New badges?:/)).toBeNull();
   });
 });

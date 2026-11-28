@@ -1,42 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AUTH_REQUIRED, AUTH_REQUIRED_EVENT, detailMessage, localDate, PROFILE_REQUIRED, PROFILE_REQUIRED_EVENT, TIMED_OUT, UNREACHABLE, downloadExport, getProfileId, request, setProfileId } from './api';
+import { AUTH_REQUIRED, AUTH_REQUIRED_EVENT, detailMessage, localDate, TIMED_OUT, UNREACHABLE, downloadExport, request } from './api';
 
 beforeEach(() => window.localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 describe('request', () => {
-  it('sends the chosen profile with every request', async () => {
+  it('sends no profile header', async () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    setProfileId(7);
     await request('/api/v1/board');
-    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toMatchObject({ 'X-Gamestack-Profile': '7' });
+    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(JSON.stringify(init.headers).toLowerCase()).not.toContain('profile');
   });
 
-  it('forgets the profile and asks for the picker when the server says it is gone', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"Choose a profile to continue"}', { status: 401 })));
-    setProfileId(7);
-    const seen = vi.fn();
-    window.addEventListener(PROFILE_REQUIRED_EVENT, seen);
-    await expect(request('/api/v1/board')).rejects.toThrow(PROFILE_REQUIRED);
-    window.removeEventListener(PROFILE_REQUIRED_EVENT, seen);
-    expect(seen).toHaveBeenCalledOnce();
-    expect(getProfileId()).toBeNull();
-  });
-
-  it('asks for the sign-in screen, and keeps the profile, when the session is missing', async () => {
+  it('asks for the sign-in screen when the session is missing', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"Sign in required"}', { status: 401, headers: { 'X-Gamestack-Auth': 'required' } })));
-    setProfileId(7);
-    const profile = vi.fn();
     const auth = vi.fn();
-    window.addEventListener(PROFILE_REQUIRED_EVENT, profile);
     window.addEventListener(AUTH_REQUIRED_EVENT, auth);
     await expect(request('/api/v1/board')).rejects.toThrow(AUTH_REQUIRED);
-    window.removeEventListener(PROFILE_REQUIRED_EVENT, profile);
     window.removeEventListener(AUTH_REQUIRED_EVENT, auth);
     expect(auth).toHaveBeenCalledOnce();
-    expect(profile).not.toHaveBeenCalled();
-    expect(getProfileId()).toBe(7);
+  });
+
+  it('treats any other 401 as an ordinary error', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"detail":"Nope"}', { status: 401 })));
+    const auth = vi.fn();
+    window.addEventListener(AUTH_REQUIRED_EVENT, auth);
+    await expect(request('/api/v1/board')).rejects.toThrow('Nope');
+    window.removeEventListener(AUTH_REQUIRED_EVENT, auth);
+    expect(auth).not.toHaveBeenCalled();
   });
 
   it('reports an unreachable server plainly', async () => {

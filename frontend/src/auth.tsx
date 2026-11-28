@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Gamepad2, LogIn, LogOut } from 'lucide-react';
-import { api, AUTH_REQUIRED_EVENT, forgetProfiles, getSession, Session, SignInProvider } from './api';
+import { Gamepad2, HardDrive, LogIn, LogOut } from 'lucide-react';
+import { api, AUTH_REQUIRED_EVENT, getSession, Session, SignInProvider } from './api';
 import './auth.css';
 import { errorText } from './format';
 import { Loading, Notice } from './ui';
@@ -22,8 +22,8 @@ export const authErrorText = (code: string) => AUTH_ERRORS[code] ?? 'Sign-in fai
 export const PROVIDER_NAME: Record<SignInProvider, string> = { discord: 'Discord', steam: 'Steam' };
 export type Flash = { kind: 'error' | 'success'; text: string };
 
-const AuthContext = createContext<{ session: Session | null; signOut: () => Promise<void>; refresh: () => Promise<void>; flash: Flash | null; clearFlash: () => void }>(
-  { session: null, signOut: async () => {}, refresh: async () => {}, flash: null, clearFlash: () => {} });
+const AuthContext = createContext<{ session: Session | null; signOut: () => Promise<void>; ended: () => void; refresh: () => Promise<void>; flash: Flash | null; clearFlash: () => void }>(
+  { session: null, signOut: async () => {}, ended: () => {}, refresh: async () => {}, flash: null, clearFlash: () => {} });
 export const useAuth = () => useContext(AuthContext);
 
 // What the server put in the address after a sign-in or link (`/?auth_error=code`, `/?linked=steam`); read once and removed.
@@ -52,10 +52,10 @@ export function SignInScreen({ message = '' }: { message?: string }) {
     return () => { live = false; };
   }, []);
   const query = invite ? `?invite=${encodeURIComponent(invite)}` : '';
-  return <main className="profile-gate sign-in">
+  return <main className="sign-in">
     <div className="brand-mark"><Gamepad2 size={26} /></div>
     <h1>Gamestack</h1>
-    <p className="profile-hint">{invite ? 'You have been invited. Sign in to create your account.' : 'Sign in to open your library.'}</p>
+    <p className="sign-in-hint">{invite ? 'You have been invited. Sign in to create your account.' : 'Sign in to open your library.'}</p>
     {message && <Notice kind="error">{message}</Notice>}
     {providers?.map(provider => <a key={provider} className="button button-primary sign-in-button" href={`/api/auth/${provider}/login${query}`}>
       <LogIn size={16} aria-hidden="true" /> Sign in with {PROVIDER_NAME[provider]}</a>)}
@@ -88,23 +88,24 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(AUTH_REQUIRED_EVENT, out);
   }, []);
 
+  // The session is over (signed out, or the account deleted): back to the sign-in screen.
+  const ended = useCallback(() => { setFlash(null); setSession(null); }, []);
   const signOut = useCallback(async () => {
     try { await api.logout(); } catch (e) { if (!(e instanceof Error && e.message.startsWith('Sign in'))) { setFlash({ kind: 'error', text: errorText(e, 'Could not sign out') }); return; } }
-    forgetProfiles();
-    setFlash(null);
-    setSession(null);
-  }, []);
+    ended();
+  }, [ended]);
 
   if (session === undefined) return <Loading />;
   if (session === null) return <SignInScreen message={flash?.kind === 'error' ? flash.text : ''} />;
-  return <AuthContext.Provider value={{ session, signOut, refresh, flash, clearFlash }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ session, signOut, ended, refresh, flash, clearFlash }}>{children}</AuthContext.Provider>;
 }
 
-/** Name (a link to the Account page) and Sign out for the sidebar; renders nothing when the server has no sign-in. */
+/** Sidebar: the account (a link to the Account page) with Sign out, or "Local" when the server has no sign-in. */
 export function AccountBadge() {
   const { session, signOut } = useAuth();
   const user = session?.user;
-  if (!user) return null;
+  if (!session) return null;
+  if (!user) return <div className="account"><span className="account-avatar account-initial" aria-hidden="true"><HardDrive size={12} /></span><span className="account-name">Local</span></div>;
   return <div className="account">
     <Link className="account-link" to="/account" title="Account and sign-in methods">
       {user.avatar_url ? <img className="account-avatar" src={user.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-avatar account-initial" aria-hidden="true">{user.display_name.slice(0, 1).toUpperCase()}</span>}

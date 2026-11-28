@@ -7,12 +7,10 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/sync');
-  window.localStorage.setItem('gamestack.profile', '1');
   exportResponse = () => new Response('{"format":"gamestack-export"}', { status: 200, headers: { 'Content-Disposition': 'attachment; filename="gamestack-sam-2026-11-21.json"' } });
   fetchMock = vi.fn(async (url: string) => {
     if (url.startsWith('/api/v1/export.')) return exportResponse();
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/sync/runs': { runs: [] },
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/steam/unmatched': { items: [] },
@@ -29,15 +27,14 @@ beforeEach(() => {
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Export library', () => {
-  it('offers JSON and CSV and downloads the file for the chosen profile', async () => {
+  it('offers JSON and CSV and downloads the file', async () => {
     const clicked: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicked.push(this.download); });
     render(<App />);
     expect(await screen.findByRole('button', { name: /Export CSV/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Export JSON/ }));
     expect(await screen.findByText('Saved gamestack-sam-2026-11-21.json.')).toBeTruthy();
-    const call = fetchMock.mock.calls.find(([url]) => url === '/api/v1/export.json') as unknown as [string, RequestInit];
-    expect(call[1].headers).toMatchObject({ 'X-Gamestack-Profile': '1' });
+    
     expect(clicked).toEqual(['gamestack-sam-2026-11-21.json']);
   });
 

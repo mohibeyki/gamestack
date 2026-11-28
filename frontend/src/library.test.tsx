@@ -18,7 +18,6 @@ let syncingReplies: string[][];
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
-  window.localStorage.setItem('gamestack.profile', '1');
   calls = [];
   syncingReplies = [];
   columns = [
@@ -27,7 +26,6 @@ beforeEach(() => {
   ];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
-    if (url === '/api/v1/profiles') return new Response(JSON.stringify({ profiles: [{ id: 1, name: 'Sam' }, { id: 2, name: 'Kim' }] }), { status: 200 });
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns, syncing: syncingReplies.length > 1 ? syncingReplies.shift() : syncingReplies[0] ?? [] }), { status: 200 });
     return new Response('{}', { status: 200 });
   }));
@@ -439,7 +437,7 @@ describe('Pick for me', () => {
       expect(screen.getByRole('button', { name: 'Hades' })).toBeTruthy();
     });
 
-    it('remembers the choice per profile', async () => {
+    it('remembers the choice', async () => {
       withWishlist();
       render(<App />);
       await screen.findByRole('button', { name: 'Hades' });
@@ -449,11 +447,7 @@ describe('Pick for me', () => {
       await screen.findByRole('button', { name: 'Hades' });
       expect((toggle() as HTMLInputElement).checked).toBe(false);
       expect(screen.queryByRole('button', { name: 'Tunic' })).toBeNull();
-      cleanup();
-      window.localStorage.setItem('gamestack.profile', '2');
-      render(<App />);
-      await screen.findByRole('button', { name: 'Hades' });
-      expect((toggle() as HTMLInputElement).checked).toBe(true);
+      expect(window.localStorage.getItem('gamestack.wishlist')).toBe('hidden');
     });
 
     it('has no switch without a Wishlist status', async () => {

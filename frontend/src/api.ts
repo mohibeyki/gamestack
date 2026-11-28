@@ -120,13 +120,12 @@ export type BadgeTier = { tier: number; threshold: number; earned_at: string | n
 export type Badge = { id: string; name: string; description: string; tiers: number[]; value: number; tier: number; next: number | null; earned: BadgeTier[] };
 export type Milestone = { badge_id: string; name: string; tier: number; threshold: number; earned_at: string | null };
 export type Badges = { badges: Badge[]; milestones: Milestone[] };
-export type Profile = { id: number; name: string };
 // Who is signed in. `none` means the server runs without sign-in (local development): nothing to sign out of.
-export type AuthUser = { id: number; display_name: string; avatar_url: string | null; is_admin: boolean };
 export type SignInProvider = 'discord' | 'steam';
 export type LinkedProvider = { id: string; name: string; avatar_url: string | null; linked_at: string };
+export type AuthUser = { id: number; display_name: string; avatar_url: string | null; is_admin: boolean; providers: Record<SignInProvider, LinkedProvider | null> };
 export type SignUpMode = 'open' | 'invite';
-export type Session = { auth: 'accounts' | 'none'; user: AuthUser | null; providers?: Record<SignInProvider, LinkedProvider | null>; signup?: SignUpMode };
+export type Session = { auth: 'accounts' | 'none'; user: AuthUser | null; signup?: SignUpMode };
 export type Invite = { id: number; status: 'pending' | 'used' | 'expired'; created_by: string | null; created_at: string; expires_at: string; used_by: string | null; used_at: string | null };
 export type CreatedInvite = Invite & { token: string; url: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
@@ -142,12 +141,6 @@ export type GameDetailResponse = {
   dlc: DLC[];
 };
 
-// The chosen profile is remembered in localStorage, so the app opens straight into it. "Switch profile"
-// forgets it (back to the picker); the last one used is still kept to highlight it there.
-const PROFILE_KEY = 'gamestack.profile';
-const LAST_KEY = 'gamestack.lastProfile';
-export const PROFILE_REQUIRED_EVENT = 'gamestack:profile-required';
-export const PROFILE_REQUIRED = 'Choose a profile to continue.';
 export const AUTH_REQUIRED_EVENT = 'gamestack:auth-required';
 export const AUTH_REQUIRED = 'Sign in to continue.';
 export const TIMED_OUT = 'Gamestack took too long to respond. Try again.';
@@ -155,28 +148,6 @@ export const TIMED_OUT = 'Gamestack took too long to respond. Try again.';
 const TIMEOUT_MS = 60_000;
 const EXPORT_TIMEOUT_MS = 300_000;
 export const UNREACHABLE = 'Could not reach Gamestack. Check your connection and try again.';
-
-function store(): Storage | null {
-  try { return window.localStorage; } catch { return null; }
-}
-export function getProfileId(): number | null {
-  const value = Number(store()?.getItem(PROFILE_KEY));
-  return Number.isInteger(value) && value > 0 ? value : null;
-}
-export function getLastProfileId(): number | null {
-  const value = Number(store()?.getItem(LAST_KEY));
-  return Number.isInteger(value) && value > 0 ? value : null;
-}
-export function setProfileId(id: number): void {
-  try { store()?.setItem(PROFILE_KEY, String(id)); store()?.setItem(LAST_KEY, String(id)); } catch { /* storage blocked */ }
-}
-export function clearProfile(): void {
-  try { store()?.removeItem(PROFILE_KEY); } catch { /* storage blocked */ }
-}
-// Signing out: the next person on this browser must not inherit the choice (or a hint about it).
-export function forgetProfiles(): void {
-  try { store()?.removeItem(PROFILE_KEY); store()?.removeItem(LAST_KEY); } catch { /* storage blocked */ }
-}
 
 // FastAPI sends a string for its own errors and a list of {loc, msg} items for validation (422).
 export function detailMessage(detail: unknown): string {
@@ -207,25 +178,17 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-// Every request carries the chosen profile. A 401 with the X-Gamestack-Auth header means the session is gone or never
-// existed: show the sign-in screen. Any other 401 means the profile is missing or was deleted (maybe from another
-// device): go back to the picker.
+// A 401 with the X-Gamestack-Auth header means the session is gone or never existed: show the sign-in screen.
 async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
-  const profile = getProfileId();
   let response: Response;
   try {
-    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...init, headers: { ...(profile ? { 'X-Gamestack-Profile': String(profile) } : {}), ...(init.headers ?? {}) } });
+    response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), ...init });
   } catch (error) {
     throw new Error(error instanceof DOMException && error.name === 'TimeoutError' ? TIMED_OUT : UNREACHABLE);
   }
   if (response.status === 401 && response.headers.get('X-Gamestack-Auth')) {
     window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
     throw new Error(AUTH_REQUIRED);
-  }
-  if (response.status === 401) {
-    clearProfile();
-    window.dispatchEvent(new Event(PROFILE_REQUIRED_EVENT));
-    throw new Error(PROFILE_REQUIRED);
   }
   return response;
 }
@@ -245,8 +208,7 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-// The profile is chosen by a header, not a cookie or URL, so a plain link cannot be used: fetch the file
-// as a blob and click a temporary anchor to save it under the name the server suggests.
+// Fetched as a blob (not a plain link) so an expired session shows the sign-in screen and a failure can be reported.
 export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
   const response = await send(`/api/v1/export.${format}`, {}, EXPORT_TIMEOUT_MS);
   if (!response.ok) throw new Error(`Export failed (${response.status} ${response.statusText})`);
@@ -275,15 +237,13 @@ export async function getSession(): Promise<Session | null> {
 
 export const api = {
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
+  updateMe: (display_name: string) => request<Session>('/api/auth/me', { method: 'PATCH', body: JSON.stringify({ display_name }) }),
+  deleteMe: (confirm: string) => request<void>('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ confirm }) }),
   authProviders: () => request<{ auth: 'accounts' | 'none'; providers: SignInProvider[]; signup?: SignUpMode }>('/api/auth/providers'),
   unlinkProvider: (provider: SignInProvider) => request<void>(`/api/auth/${provider}`, { method: 'DELETE' }),
   invites: () => request<{ invites: Invite[] }>('/api/admin/invites'),
   createInvite: (days: number) => request<CreatedInvite>('/api/admin/invites', { method: 'POST', body: JSON.stringify({ days }) }),
   revokeInvite: (id: number) => request<void>(`/api/admin/invites/${id}`, { method: 'DELETE' }),
-  profiles: () => request<{ profiles: Profile[] }>('/api/v1/profiles'),
-  createProfile: (name: string) => request<Profile>('/api/v1/profiles', { method: 'POST', body: JSON.stringify({ name }) }),
-  renameProfile: (id: number, name: string) => request<Profile>(`/api/v1/profiles/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
-  deleteProfile: (id: number) => request<void>(`/api/v1/profiles/${id}`, { method: 'DELETE' }),
   stats: () => request<Stats>('/api/v1/stats'),
   activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
   upcoming: () => request<Upcoming>(`/api/v1/upcoming?today=${localDate()}`),

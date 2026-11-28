@@ -54,22 +54,22 @@ export function hoursText(hours: number): string {
   return `${Number(hours.toFixed(1))} h`;
 }
 
-// Milestones are remembered per profile, as the keys of the ones already seen.
+// Milestones are remembered in this browser, as the keys of the ones already seen.
 export const milestoneKey = (m: Milestone) => `${m.badge_id}:${m.tier}`;
-export const milestoneStorageKey = (profileId: number) => `gamestack.milestones.${profileId}`;
+const MILESTONES_KEY = 'gamestack.milestones';
 
-export function seenMilestones(profileId: number): string[] | null {
+function seenMilestones(): string[] | null {
   try {
-    const raw = window.localStorage.getItem(milestoneStorageKey(profileId));
+    const raw = window.localStorage.getItem(MILESTONES_KEY);
     const value = raw ? JSON.parse(raw) : null;
     return Array.isArray(value) ? value : null;
   } catch { return null; }
 }
 
 // Milestones not seen before. The first ever load (nothing stored) reports none and just records what exists.
-export function takeNewMilestones(profileId: number, milestones: Milestone[]): Milestone[] {
-  const seen = seenMilestones(profileId);
-  try { window.localStorage.setItem(milestoneStorageKey(profileId), JSON.stringify(milestones.map(milestoneKey))); } catch { /* storage blocked */ }
+export function takeNewMilestones(milestones: Milestone[]): Milestone[] {
+  const seen = seenMilestones();
+  try { window.localStorage.setItem(MILESTONES_KEY, JSON.stringify(milestones.map(milestoneKey))); } catch { /* storage blocked */ }
   if (seen == null) return [];
   return milestones.filter(m => !seen.includes(milestoneKey(m)));
 }

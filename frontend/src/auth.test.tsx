@@ -15,7 +15,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/');
   calls = [];
   routes = {
-    'GET /api/auth/me': { status: 200, body: { auth: 'accounts', user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: false }, providers: { discord: null, steam: null } } },
+    'GET /api/auth/me': { status: 200, body: { auth: 'accounts', user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: false, providers: { discord: null, steam: null } } } },
     'GET /api/auth/providers': { status: 200, body: { auth: 'accounts', providers: ['discord', 'steam'] } },
   };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -108,25 +108,36 @@ describe('sign-in', () => {
 });
 
 describe('account badge', () => {
-  it('shows who is signed in and signs out', async () => {
+  it('shows the avatar initial and name as a link to the account page, and signs out', async () => {
     const { AccountBadge } = await import('./auth');
     routes['POST /api/auth/logout'] = { status: 204 };
-    window.localStorage.setItem('gamestack.profile', '3');
-    window.localStorage.setItem('gamestack.lastProfile', '3');
     render(<MemoryRouter><AuthGate><AccountBadge /></AuthGate></MemoryRouter>);
-    expect(await screen.findByText('Alice')).toBeTruthy();
+    expect((await screen.findByRole('link', { name: /Alice/ })).getAttribute('href')).toBe('/account');
+    expect(screen.getByText('A')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('link', { name: /Sign in with Discord/ })).toBeTruthy();
-    expect(window.localStorage.getItem('gamestack.profile')).toBeNull();
-    expect(window.localStorage.getItem('gamestack.lastProfile')).toBeNull();
     expect(calls.filter(call => call.method === 'POST')).toEqual([{ url: '/api/auth/logout', method: 'POST' }]);
   });
 
-  it('has no Sign out when the server has no sign-in', async () => {
+  it('shows Local, with no link and no Sign out, when the server has no sign-in', async () => {
     const { AccountBadge } = await import('./auth');
     routes['GET /api/auth/me'] = { status: 200, body: { auth: 'none', user: null } };
     render(<MemoryRouter><AuthGate><AccountBadge /><p>the app</p></AuthGate></MemoryRouter>);
     await waitFor(() => expect(screen.getByText('the app')).toBeTruthy());
+    expect(screen.getByText('Local')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Local/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+});
+
+describe('requests', () => {
+  it('never send the old profile header', async () => {
+    routes['GET /api/v1/board'] = { status: 200, body: { columns: [] } };
+    const fetchMock = fetch as unknown as { mock: { calls: [string, RequestInit?][] } };
+    render(<AuthGate><p>the app</p></AuthGate>);
+    await screen.findByText('the app');
+    await api.board();
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
+    for (const [, init] of fetchMock.mock.calls) expect(JSON.stringify(init?.headers ?? {}).toLowerCase()).not.toContain('x-gamestack-profile');
   });
 });

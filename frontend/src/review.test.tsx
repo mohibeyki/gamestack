@@ -27,13 +27,13 @@ let requested: string[] = [];
 function mock(bodies: Record<string, unknown>) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     requested.push(url);
-    const responses: Record<string, unknown> = { '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] }, ...bodies };
+    const responses: Record<string, unknown> = { ...bodies };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));
 }
 
-beforeEach(() => { requested = []; window.localStorage.setItem('gamestack.profile', '1'); });
+beforeEach(() => { requested = []; });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
 describe('Year in review', () => {

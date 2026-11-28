@@ -145,7 +145,7 @@ function ExportSection() {
     finally { setBusy(null); }
   }
   return <section className="sync-section"><div className="section-title"><div><h2>Export library</h2>
-    <p>Download this profile's games, statuses, ratings, notes and store progress as a portable copy (not a full backup). Connections and credentials are never included.</p>
+    <p>Download your games, statuses, ratings, notes and store progress as a portable copy (not a full backup). Connections and credentials are never included.</p>
     </div></div>
     <div className="export-actions">
       <button className="button button-secondary" onClick={() => void save('json')} disabled={busy !== null}>
@@ -249,7 +249,7 @@ function CredentialsModal({ name, statuses, onClose, onSaved }: { name: 'steam' 
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
   const [apiKey, setApiKey] = useState('');
-  const linkedSteamId = useAuth().session?.providers?.steam?.id ?? '';
+  const linkedSteamId = useAuth().session?.user?.providers.steam?.id ?? '';
   const configured = !!statuses?.[name].configured;
   // A Steam account linked for sign-in is offered here, so only the Web API key is left to enter.
   const [steamId, setSteamId] = useState(name === 'steam' && !configured ? linkedSteamId : '');

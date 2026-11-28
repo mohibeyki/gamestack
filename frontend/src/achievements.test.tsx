@@ -23,7 +23,6 @@ const unlock = (id: string, name: string, extra: Partial<Unlock> = {}): Unlock =
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
-  window.localStorage.setItem('gamestack.profile', '1');
   requested = [];
   detail = {
     igdb_id: 7,
@@ -52,7 +51,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     requested.push(url);
     const responses: Record<string, unknown> = {
-      '/api/v1/profiles': { profiles: [{ id: 1, name: 'Sam' }] },
       '/api/v1/board': board,
       '/api/v1/games/7/achievements': detail,
       '/api/v1/games/7/achievements?reveal=1': revealed,

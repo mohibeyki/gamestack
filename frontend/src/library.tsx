@@ -2,7 +2,7 @@ import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'r
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { api, ApiError, getProfileId, Board, BulkPrevious, Card, Column } from './api';
+import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
 import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { errorText, STORE_NAME } from './format';
 import { useLoad } from './hooks';
@@ -34,8 +34,7 @@ export default function LibraryPage() {
   const [sort, setSort] = useState<SortKey>(() => (SORTS.some(item => item.key === remembered('sort')) ? remembered('sort') as SortKey : DEFAULT_SORT));
   const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
   const [compact, setCompact] = useState(() => remembered('density') === 'compact');
-  const wishlistKey = `wishlist.${getProfileId() ?? 0}`;
-  const [showWishlist, setShowWishlist] = useState(() => remembered(wishlistKey) !== 'hidden');
+  const [showWishlist, setShowWishlist] = useState(() => remembered('wishlist') !== 'hidden');
   const [shown, setShown] = useState(PAGE_SIZE);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -314,7 +313,7 @@ export default function LibraryPage() {
           onClick={() => selecting ? endSelecting() : setSelecting(true)} title="Select several games to move together (or Shift/Cmd-click covers)"><CheckSquare size={15} 
           aria-hidden="true" /> Select</button>
         {hasWishlist && activeTab === ALL && <label className="switch-row">
-          <input type="checkbox" role="switch" checked={showWishlist} onChange={event => { setShowWishlist(event.target.checked); remember(wishlistKey, event.target.checked ? 'shown' : 'hidden'); setShown(PAGE_SIZE); }} /> Show wishlist</label>}
+          <input type="checkbox" role="switch" checked={showWishlist} onChange={event => { setShowWishlist(event.target.checked); remember('wishlist', event.target.checked ? 'shown' : 'hidden'); setShown(PAGE_SIZE); }} /> Show wishlist</label>}
         <div className="segmented" role="group" aria-label="Cover size">
           <button aria-pressed={!compact} onClick={() => { setCompact(false); remember('density', 'comfortable'); }}>Large</button>
           <button aria-pressed={compact} onClick={() => { setCompact(true); remember('density', 'compact'); }}>Compact</button>
