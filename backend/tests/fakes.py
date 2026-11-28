@@ -315,7 +315,7 @@ def product(pid, title, is_game=True, **extra):
         "title": title,
         "slug": title.lower().replace(" ", "_"),
         "isGame": is_game,
-        "image": f"//images/{pid}",
+        "image": f"//images.gog-statics.com/{pid}",
         **extra,
     }
 

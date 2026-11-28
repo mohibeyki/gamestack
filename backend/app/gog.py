@@ -227,7 +227,8 @@ def _image_url(item: dict[str, Any]) -> str | None:
     image = str(item.get("image") or "")
     if not image:
         return None
-    return https_url(image) + "_product_card_v2_thumbnail_271.jpg"
+    base = https_url(image)
+    return base + "_product_card_v2_thumbnail_271.jpg" if base else None
 
 
 def _is_game(item: dict[str, Any]) -> bool:

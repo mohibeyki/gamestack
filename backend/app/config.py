@@ -64,6 +64,9 @@ class Settings(BaseSettings):
     gamestack_allowed_hosts: str = "localhost,127.0.0.1,::1"
     # The session cookie is Secure unless this is false (plain-HTTP local development).
     gamestack_cookie_secure: bool = True
+    # Send Strict-Transport-Security on every answer. It is always sent for requests that arrive as https (directly,
+    # or behind a proxy that uvicorn's --proxy-headers trusts); set this when TLS ends at a proxy it does not trust.
+    gamestack_hsts: bool = False
     discord_auth_url: str = "https://discord.com/oauth2/authorize"
     discord_token_url: str = "https://discord.com/api/oauth2/token"
     discord_api_url: str = "https://discord.com/api"

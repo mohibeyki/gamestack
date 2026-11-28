@@ -79,7 +79,7 @@ from .security import CredentialError, validate_key
 from .steam import SteamError
 from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
-from .util import https_url
+from .util import IMAGE_HOSTS, https_url
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("gamestack")
@@ -134,19 +134,25 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 app.middleware("http")(origin_guard)
 
+_IMG_SRC = " ".join(["'self'", *(f"https://{host}" for host in IMAGE_HOSTS), "data:"])
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": (
+        "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), "
+        "payment=(), usb=(), interest-cohort=()"
+    ),
     "Content-Security-Policy": (
         "default-src 'self'; "
-        "img-src 'self' https://images.igdb.com https://image.api.playstation.com https://*.playstation.net "
-        "https://*.gog.com https://images.gog-statics.com https://*.steamstatic.com https://*.akamaihd.net "
-        "https://cdn.discordapp.com data:; "
+        f"img-src {_IMG_SRC}; "
         "style-src 'self' 'unsafe-inline'; "
-        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        "object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
     ),
 }
+_HSTS = "max-age=31536000"
 
 
 @app.middleware("http")
@@ -154,6 +160,9 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     for key, value in _SECURITY_HEADERS.items():
         response.headers.setdefault(key, value)
+    # request.url.scheme is https behind a proxy only when uvicorn's --proxy-headers is on (the image sets it).
+    if request.url.scheme == "https" or get_settings().gamestack_hsts:
+        response.headers.setdefault("Strict-Transport-Security", _HSTS)
     return response
 
 

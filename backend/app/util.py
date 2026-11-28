@@ -4,6 +4,21 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlsplit
+
+# Image CDNs the pages may load from. The Content-Security-Policy img-src (main.py) is built from this list and
+# stored cover URLs are checked against it, so a URL that is stored can always be shown. `*.` matches subdomains.
+IMAGE_HOSTS = (
+    "images.igdb.com",
+    "image.api.playstation.com",
+    "*.playstation.net",
+    "*.gog.com",
+    "images.gog-statics.com",
+    "*.gog-statics.com",
+    "*.steamstatic.com",
+    "*.akamaihd.net",
+    "cdn.discordapp.com",
+)
 
 
 def clip(value: Any, length: int) -> str | None:
@@ -26,9 +41,26 @@ def split_list(value: str | None) -> list[str]:
     return [part.strip() for part in (value or "").split(",") if part.strip()]
 
 
-def https_url(url: Any) -> Any:
-    """IGDB and GOG list some image URLs protocol-relative (`//host/path`)."""
-    return "https:" + url if isinstance(url, str) and url.startswith("//") else url
+def image_host_allowed(host: str) -> bool:
+    return any(
+        host.endswith(allowed[1:]) if allowed.startswith("*.") else host == allowed for allowed in IMAGE_HOSTS
+    )
+
+
+def https_url(url: Any) -> str | None:
+    """A cover URL to store: https on one of IMAGE_HOSTS, else None. IGDB and GOG list some as `//host/path`."""
+    if not isinstance(url, str):
+        return None
+    if url.startswith("//"):
+        url = "https:" + url
+    try:
+        parts = urlsplit(url)
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not host or parts.username or parts.password or port not in (None, 443):
+        return None
+    return url if image_host_allowed(host.lower()) else None
 
 
 def parse_time(value: Any) -> datetime | None:

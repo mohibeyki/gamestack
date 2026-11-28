@@ -189,7 +189,7 @@ def test_sync_paginates_filters_non_games_and_matches_by_gog_id_then_title(clien
         assert rows["102"].igdb_id == 2 and rows["102"].match_method == "exact_title"
         assert rows["103"].app_type == "other" and rows["103"].igdb_id is None
         assert rows["104"].igdb_id is None and rows["104"].app_type == "game"
-        assert rows["101"].image_url == "https://images/101_product_card_v2_thumbnail_271.jpg"
+        assert rows["101"].image_url == "https://images.gog-statics.com/101_product_card_v2_thumbnail_271.jpg"
     board = client.get("/api/v1/board", headers=h).json()
     owned = next(c for c in board["columns"] if c["name"] == "Owned")
     assert sorted(card["igdb_id"] for card in owned["cards"]) == [1, 2, 4]
@@ -321,7 +321,7 @@ def test_detail_stats_and_export_include_gog(client, factory, fake, monkeypatch)
             "title": "Alpha",
             "playtime_forever": None,
             "last_played_at": None,
-            "image_url": "https://images/1_product_card_v2_thumbnail_271.jpg",
+            "image_url": "https://images.gog-statics.com/1_product_card_v2_thumbnail_271.jpg",
             "trophy_progress": None,
             "platinum": False,
             "perfect": False,
