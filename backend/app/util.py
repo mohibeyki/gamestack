@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import traceback
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
@@ -19,6 +21,18 @@ IMAGE_HOSTS = (
     "*.akamaihd.net",
     "cdn.discordapp.com",
 )
+
+_KEY_PARAM = re.compile(r"(?i)\b((?:api[_-]?)?key=)[^&\s\"')>]+")
+
+
+def scrub_secrets(text: str) -> str:
+    """Hide `key=<value>` query parameters (the Steam Web API key is in the URL) in text that is logged or stored."""
+    return _KEY_PARAM.sub(r"\1<redacted>", text)
+
+
+def format_exception_scrubbed() -> str:
+    """The traceback of the exception being handled, chained causes included, with secrets in it hidden."""
+    return scrub_secrets(traceback.format_exc())
 
 
 def clip(value: Any, length: int) -> str | None:

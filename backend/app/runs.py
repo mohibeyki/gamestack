@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from . import igdb
 from .achievements import delete_item
 from .models import SyncRun, utcnow
+from .util import format_exception_scrubbed, scrub_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -62,13 +63,16 @@ def run_job(
         run.finished_at = utcnow()
         db.commit()
     except Exception as exc:
-        logger.exception("%s sync run %s failed", platform, run_id)
+        # An httpx error can carry the request URL, and the Steam key is in its query string.
+        logger.error("%s sync run %s failed\n%s", platform, run_id, format_exception_scrubbed())
         db.rollback()
         run = db.get(SyncRun, run_id)
         if run:
             run.status = "failed"
             run.error_message = (
-                str(exc) if isinstance(exc, user_errors) else "Sync failed unexpectedly; check server logs."
+                scrub_secrets(str(exc))
+                if isinstance(exc, user_errors)
+                else "Sync failed unexpectedly; check server logs."
             )
             run.summary = {**counts, "skipped_sources": skipped}
             run.finished_at = utcnow()

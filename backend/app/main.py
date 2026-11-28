@@ -79,7 +79,7 @@ from .security import CredentialError, validate_key
 from .steam import SteamError
 from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
-from .util import IMAGE_HOSTS, https_url
+from .util import IMAGE_HOSTS, format_exception_scrubbed, https_url
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("gamestack")
@@ -382,7 +382,7 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
                 pass  # one is already running
     except Exception:
         db.rollback()
-        logger.exception("Automatic sync check failed for profile %s", profile.id)
+        logger.error("Automatic sync check failed for profile %s\n%s", profile.id, format_exception_scrubbed())
     return queued
 
 
