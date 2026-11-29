@@ -59,10 +59,16 @@ export default function HomePage() {
     catch (e) { setError(errorText(e, 'Could not move game')); }
     await refresh();
   }
+  async function hideCard(card: Card) {
+    setMenuFor(null);
+    try { await api.hideCard(card.id, true); setError(''); }
+    catch (e) { setError(errorText(e, 'Could not hide game')); }
+    await refresh();
+  }
   const open = (entry: Entry) => setDetailId(entry.card.id);
 
   const tile = (entry: Entry & { pinned: boolean }) => <Tile key={entry.card.id} entry={entry} columns={columns} compact={false} showLastPlayed pinned={entry.pinned} selecting={false} selected={false}
-    menuOpen={menuFor === entry.card.id} onOpen={() => open(entry)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />;
+    menuOpen={menuFor === entry.card.id} onOpen={() => open(entry)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} onHide={() => void hideCard(entry.card)} />;
 
   if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Now playing</h1>
     <p className="subheading" role="status">Loading your games…</p></div></div><GridSkeleton /></main>;

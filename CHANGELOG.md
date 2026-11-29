@@ -57,6 +57,7 @@ Web app
 - Endless target for games with no ending, like Dota 2: picked next to None, Beat it and 100% it, shown as an infinity mark on the tile, and kept out of the backlog figures (pace, burndown, quick wins, maybe finished, gone cold, your targets, Stats backlog hours and Pick for me). Achievements and the library still count them.
 - Bulk select mode: select several covers (click, Shift-click ranges), move them to a status in one request, with Undo.
 - Remove from library, one game or several, with Undo.
+- **Hidden games.** Hide a game from its card menu, its page or the selection bar: it keeps its status and leaves every list, count and statistic (Library tabs, Home, Pick for me, Stats, Progress, Achievements, Upcoming, activity, year in review) except the new Hidden tab at the end of the Library tabs, where it can be unhidden. Syncs never unhide or move a hidden game. API: `hidden` on cards, `PATCH /cards/{id}` with `{"hidden"}`, `POST /cards/hidden` for several, a `hidden` array in `GET /board`, and a `hidden` field in the JSON and CSV export (the CSV import reads it back). Migration `0028`.
 - Pick for me, keyboard shortcuts (`/` focuses search), undo toasts, a loading skeleton, a hero header and sticky save in the game dialog.
 - Steam wishlist toggle and wishlist figures on the Sync page; GOG as a third store (connect, unmatched titles, sync history).
 - Export of your library as JSON or CSV from the Sync page.
@@ -119,3 +120,4 @@ iOS (`ios/`, see [ios/README.md](ios/README.md))
 - `0017_drop_steam_schema_failures`: removes the schema failure table (a failure is now an empty cached definition).
 - `0022_admins_from_env` (accounts): users, sessions, linked Discord and Steam accounts, invites and `profiles.user_id`.
 - `0023_one_profile_per_account`: one profile per user, profile names dropped.
+- `0028_hidden_cards`: `board_cards.hidden` (off for every existing card).

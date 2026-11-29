@@ -35,6 +35,7 @@ export type Card = {
   user_rating?: number | null;
   finish_date?: string | null;
   target?: CardTarget | null;
+  hidden?: boolean; // hidden games are only in Board.hidden
   game: GameSummary;
   stores: SteamSource[];
   dlc: DLC[];
@@ -44,7 +45,8 @@ export type Card = {
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
 // syncing: the stores (steam, psn, gog) with a sync queued or running right now.
-export type Board = { columns: Column[]; syncing?: string[] };
+// hidden: the cards the owner hid, each with the status it keeps. They are never in a column's cards.
+export type Board = { columns: Column[]; hidden?: (Card & { column_id: number })[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncProgress = { stage: string | null; done: number | null; total: number | null };
 export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
@@ -139,7 +141,7 @@ export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem 
 // What the game page gets: the game, and the library card (with its status) when it is in the library.
 export type GameDetailResponse = {
   game: GameSummary;
-  card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null } | null;
+  card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null; hidden?: boolean } | null;
   stores: SteamSource[];
   dlc: DLC[];
 };
@@ -262,6 +264,8 @@ export const api = {
   deleteCard: (id: number) => request<void>(`/api/v1/cards/${id}`, { method: 'DELETE' }),
   deleteCards: (card_ids: number[]) => request<void>('/api/v1/cards/delete', { method: 'POST', body: JSON.stringify({ card_ids }) }),
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
+  hideCard: (id: number, hidden: boolean) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
+  hideCards: (card_ids: number[], hidden: boolean) => request<{ ok: boolean; hidden: boolean; card_ids: number[] }>('/api/v1/cards/hidden', { method: 'POST', body: JSON.stringify({ card_ids, hidden }) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),
   addGame: (igdb_id: number, column_id?: number) => request<{ game: GameSummary; card_id: number | null; is_dlc: boolean }>('/api/v1/games', { method: 'POST', body: JSON.stringify({ igdb_id, column_id }) }),
   gameDetail: (id: number) => request<GameDetailResponse>(`/api/v1/games/${id}`),

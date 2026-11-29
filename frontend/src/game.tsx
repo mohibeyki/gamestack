@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Gamepad2, Plus, Search, Star, Target, Trash2, Trophy, X } from 'lucide-react';
+import { Eye, EyeOff, Gamepad2, Plus, Search, Star, Target, Trash2, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, CardTarget, Column, GameSummary, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
@@ -45,6 +45,8 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
   const [target, setTarget] = useState<CardTarget | null>(card.target ?? null);
   const { busy: saving, error, run } = useAction();
+  const { busy: hiding, error: hideError, run: runHide } = useAction();
+  const toggleHidden = () => runHide(async () => { await api.hideCard(card.id, !card.hidden); await onSaved(); }, card.hidden ? 'Could not unhide the game' : 'Could not hide the game');
   const fields = () => ({ notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target });
   const save = () => run(async () => { await api.updateCard(card.id, fields()); await onSaved(); onClose(); }, 'Save failed');
   // Unsaved edits are saved just before a removal (once it is confirmed), so the server keeps them with the
@@ -69,6 +71,8 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
         <div className="detail-chips">{status && <span className="status-chip">{status}</span>}{stores.map(name => <span className="pill" key={name}>{name}</span>)}
           <span className="pill" title="IGDB ID">IGDB #{card.igdb_id}</span></div>
         <h2>{card.game.name}</h2>
+        {card.hidden && <p className="hidden-note" role="status"><EyeOff size={14} aria-hidden="true" /><span>Hidden: left out of your lists, stats and Home.</span>
+          <button type="button" className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()}><Eye size={14} aria-hidden="true" /> Unhide</button></p>}
         {facts.length > 0 && <p className="detail-facts">{facts.join(' · ')}</p>}
         {beat && <p className="detail-facts detail-beat">Time to beat: {beat}</p>}
         <div className="rating-control" role="group" aria-label="Your rating from 1 to 5 stars">
@@ -91,8 +95,9 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="detail-footer">
-      {error && <Notice kind="error">{error}</Notice>}
-      <div className="modal-actions">{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}>
+      {(error || hideError) && <Notice kind="error">{error || hideError}</Notice>}
+      <div className="modal-actions">{!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
+        <EyeOff size={14} aria-hidden="true" /> Hide</button>}{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}>
         <Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button>
         <button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
     </div>

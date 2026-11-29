@@ -1,6 +1,6 @@
 import { CSSProperties, MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { Bookmark, Check, Clock3, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
+import { Bookmark, Check, Clock3, Eye, EyeOff, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
 import { coverOf, Entry, formatHours, hoursPlayed, hueOf, isWishlist, lastPlayed, PLAYTIME_UNKNOWN, PLAYTIME_UNKNOWN_HINT, playtimeUnknown, psnStores, storeLabel } from '../cards';
 import { timeAgo } from '../format';
@@ -10,9 +10,11 @@ import { timeToBeatText } from '../timetobeat';
 // Rounded 3:4 outline (radius 8 assumes the cover's --cover-radius of 8% / 6%), from bottom-centre, clockwise.
 const RING = 'M50 132.083H8A6.75 6.75 0 0 1 1.25 125.333V8A6.75 6.75 0 0 1 8 1.25H92A6.75 6.75 0 0 1 98.75 8V125.333A6.75 6.75 0 0 1 92 132.083H50';
 
-export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove }: {
+export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove, onHide, onUnhide }: {
   entry: Entry; compact: boolean; showLastPlayed?: boolean; pinned?: boolean; menuOpen: boolean; columns: Column[]; selecting: boolean; selected: boolean;
   onOpen: (event: MouseEvent) => void; onToggleMenu: () => void; onMove: (column: Column) => void;
+  onHide?: () => void; // adds Hide to the Move menu
+  onUnhide?: () => void; // for a hidden game (the Library's Hidden tab): an Unhide button on the cover
 }) {
   const { card, column } = entry;
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: `card-${card.id}`, disabled: selecting });
@@ -45,9 +47,11 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
         <Star size={11} fill="currentColor" aria-hidden="true" />{card.user_rating}/5</span>}
       {selecting && <span className={`tile-check ${selected ? 'is-on' : ''}`} aria-hidden="true">{selected && <Check size={14} />}</span>}
       {!selecting && <button className="tile-move" aria-label={`Move ${card.game.name}`} aria-expanded={menuOpen} onClick={onToggleMenu}><MoveRight size={13} aria-hidden="true" /><span className="tile-move-text">Move</span></button>}
+      {!selecting && onUnhide && <button className="tile-unhide" aria-label={`Unhide ${card.game.name}`} onClick={onUnhide}><Eye size={13} aria-hidden="true" /><span className="tile-move-text">Unhide</span></button>}
       {menuOpen && !selecting && <div className="tile-menu" role="menu" aria-label={`Move ${card.game.name} to`}>
         {columns.map(target => <button key={target.id} role="menuitemradio" aria-checked={target.id === column.id} disabled={target.id === column.id} onClick={() => onMove(target)}>
           {target.name}{target.id === column.id && <Check size={14} aria-hidden="true" />}</button>)}
+        {onHide && <><div className="tile-menu-sep" role="separator" /><button role="menuitem" onClick={onHide}>Hide<EyeOff size={14} aria-hidden="true" /></button></>}
       </div>}
     </div>
     <div className="tile-body">

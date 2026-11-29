@@ -1,6 +1,6 @@
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
-import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
+import { CheckSquare, ChevronDown, Dices, Eye, EyeOff, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
 import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
@@ -18,11 +18,12 @@ import { Notice } from './ui';
 import './library.css';
 
 const ALL = 'all';
+const HIDDEN = 'hidden'; // the tab of hidden games; no status has this id (they are numbers)
 const PAGE_SIZE = 60;
 const SYNC_POLL_MS = 4000;
 
 function StatusTab({ id, label, count, active, onSelect }: { id: string; label: string; count: number; active: boolean; onSelect: () => void }) {
-  const { setNodeRef, isOver } = useDroppable({ id: `tab-${id}`, disabled: id === ALL });
+  const { setNodeRef, isOver } = useDroppable({ id: `tab-${id}`, disabled: id === ALL || id === HIDDEN });
   return <button ref={setNodeRef} role="tab" aria-selected={active} className={`tab ${active ? 'on' : ''} ${isOver ? 'drop' : ''}`} onClick={onSelect}>{label}<b>{count}</b></button>;
 }
 
@@ -125,12 +126,19 @@ export default function LibraryPage() {
 
   const columns = useMemo(() => [...(board?.columns ?? [])].sort((a, b) => a.position - b.position), [board]);
   const entries = useMemo(() => columns.flatMap(column => column.cards.map(card => ({ card, column }))), [columns]);
+  // Hidden games come apart from the columns (so nothing above counts them); each keeps its status.
+  const hiddenEntries = useMemo(() => (board?.hidden ?? []).flatMap(card => {
+    const column = columns.find(item => item.id === card.column_id);
+    return column ? [{ card: { ...card, hidden: true }, column }] : [];
+  }), [board, columns]);
+  const everyEntry = useMemo(() => [...entries, ...hiddenEntries], [entries, hiddenEntries]);
   const needle = query.trim().toLowerCase();
   const filtering = needle !== '' || filters.size > 0;
   const matches = useCallback((entry: Entry) =>
     (!needle || entry.card.game.name.toLowerCase().includes(needle)) && [...filters].every(key => FILTERS.find(item => item.key === key)!.test(entry.card)),
   [needle, filters]);
   const filtered = useMemo(() => entries.filter(matches), [entries, matches]);
+  const filteredHidden = useMemo(() => hiddenEntries.filter(matches), [hiddenEntries, matches]);
   const hasWishlist = columns.some(column => isWishlist(column.name));
   // The All tab (and its count) leaves the Wishlist status out while the switch is off.
   const allList = useMemo(() => showWishlist ? filtered : filtered.filter(entry => !isWishlist(entry.column.name)), [filtered, showWishlist]);
@@ -141,13 +149,15 @@ export default function LibraryPage() {
     return result;
   }, [filtered, allList, columns]);
 
-  const activeTab = tab === ALL || columns.some(column => String(column.id) === tab) ? tab : ALL;
+  // The Hidden tab exists while any game is hidden.
+  const activeTab = tab === ALL || (tab === HIDDEN && hiddenEntries.length > 0) || columns.some(column => String(column.id) === tab) ? tab : ALL;
+  const inHidden = activeTab === HIDDEN;
   const activeColumn = columns.find(column => String(column.id) === activeTab);
-  const list = useMemo(() => sortEntries(activeTab === ALL ? allList : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, allList, activeTab, sort]);
+  const list = useMemo(() => sortEntries(inHidden ? filteredHidden : activeTab === ALL ? allList : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, filteredHidden, allList, activeTab, inHidden, sort]);
   const visible = list.slice(0, shown);
-  const selectedCount = entries.reduce((n, entry) => n + (selected.has(entry.card.id) ? 1 : 0), 0);
+  const selectedCount = everyEntry.reduce((n, entry) => n + (selected.has(entry.card.id) ? 1 : 0), 0);
   const pick = useMemo(() => pickCandidates(columns), [columns]);
-  const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId)?.card ?? null;
+  const detail = detailId == null ? null : everyEntry.find(entry => entry.card.id === detailId)?.card ?? null;
 
   const selectTab = (id: string) => { setTab(id); remember(userKey('tab', userId), id); setShown(PAGE_SIZE); setMenuFor(null); };
   const toggleFilter = (key: FilterKey) => { setFilters(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); setShown(PAGE_SIZE); };
@@ -159,8 +169,8 @@ export default function LibraryPage() {
     if (!board) return;
     const index = origin ? origin.cards.findIndex(item => item.id === card.id) : -1;
     const previous: BulkPrevious | null = origin ? { card_id: card.id, column_id: origin.id, position: index, before_card_id: origin.cards[index + 1]?.id ?? null } : null;
-    // Show the move straight away; the server answer replaces it.
-    setBoard(latest => latest && { ...latest, columns: latest.columns.map(column => {
+    // Show the move straight away; the server answer replaces it (a hidden card is in no column yet).
+    if (!card.hidden) setBoard(latest => latest && { ...latest, columns: latest.columns.map(column => {
       const rest = column.cards.filter(item => item.id !== card.id);
       return column.id === target.id ? { ...column, cards: [...rest, card] } : { ...column, cards: rest };
     }) });
@@ -176,6 +186,25 @@ export default function LibraryPage() {
     catch (e) { setError(errorText(e, 'Could not undo the move')); }
     await refresh();
   }
+  // Hides or unhides games (a hidden game keeps its status), at most BULK_BATCH per request; Undo does the reverse.
+  async function setHidden(cards: Card[], hidden: boolean) {
+    if (bulkBusy || cards.length === 0) return;
+    setMenuFor(null); setBulkBusy(true); setError('');
+    let done = 0;
+    try {
+      for (const batch of chunks(cards.map(item => item.id), BULK_BATCH)) {
+        if (batch.length === 1) await api.hideCard(batch[0], hidden); else await api.hideCards(batch, hidden);
+        done += batch.length;
+      }
+    } catch (e) { setError(errorText(e, hidden ? 'Could not hide games' : 'Could not unhide games')); }
+    await refresh();
+    setBulkBusy(false);
+    if (done === 0) return;
+    const changed = cards.slice(0, done);
+    endSelecting();
+    const what = changed.length === 1 ? changed[0].game.name : `${changed.length} games`;
+    setToast({ message: `${hidden ? 'Hid' : 'Unhid'} ${what}`, undo: () => { setToast(null); void setHidden(changed, !hidden); } });
+  }
   // Removes games from the library after a confirmation. Undo adds each one back to its old status (the
   // server restores rating, notes and finish date) and places it before the game that followed it.
   async function removeCards(cards: Card[], beforeRemove?: () => Promise<void>) {
@@ -184,8 +213,10 @@ export default function LibraryPage() {
     const it = cards.length === 1 ? 'it' : 'them';
     if (!window.confirm(`Remove ${label} from your library? Store syncs will not add ${it} back. Ratings, notes and finish dates are kept if you add ${it} again.`)) return;
     const gone = new Set(cards.map(item => item.id));
-    const info = board.columns.flatMap(column => column.cards.map((item, index) => ({ card: item, columnId: column.id, index, followingId: column.cards[index + 1]?.id ?? null })))
-      .filter(item => gone.has(item.card.id));
+    const info = [
+      ...board.columns.flatMap(column => column.cards.map((item, index) => ({ card: item, columnId: column.id, index, followingId: column.cards[index + 1]?.id ?? null }))),
+      ...hiddenEntries.map(entry => ({ card: entry.card, columnId: entry.column.id, index: 0, followingId: null })), // a hidden game comes back as a normal card
+    ].filter(item => gone.has(item.card.id));
     setMenuFor(null); setBulkBusy(true); setError('');
     let removed = 0;
     try {
@@ -249,7 +280,7 @@ export default function LibraryPage() {
   // Moves the selected cards (in library order), at most BULK_BATCH per request; Undo puts each back where it was.
   async function moveSelected(target: Column) {
     if (!board || bulkBusy) return;
-    const chosen = entries.filter(entry => selected.has(entry.card.id) && entry.column.id !== target.id);
+    const chosen = everyEntry.filter(entry => selected.has(entry.card.id) && entry.column.id !== target.id);
     setBulkMenu(false);
     if (chosen.length === 0) { setError(`The selected games are already in ${target.name}.`); return; }
     const batches: BulkPrevious[][] = [];
@@ -270,13 +301,13 @@ export default function LibraryPage() {
   }
   function onDragStart(event: DragStartEvent) {
     setMenuFor(null);
-    setDragging(entries.find(entry => `card-${entry.card.id}` === String(event.active.id)) ?? null);
+    setDragging(everyEntry.find(entry => `card-${entry.card.id}` === String(event.active.id)) ?? null);
   }
   function onDragEnd(event: DragEndEvent) {
     setDragging(null);
     const over = event.over ? String(event.over.id) : '';
     if (!over.startsWith('tab-')) return;
-    const entry = entries.find(item => `card-${item.card.id}` === String(event.active.id));
+    const entry = everyEntry.find(item => `card-${item.card.id}` === String(event.active.id));
     const target = columns.find(column => `tab-${column.id}` === over);
     if (entry && target && target.id !== entry.column.id) void moveCard(entry.card, target);
   }
@@ -285,7 +316,7 @@ export default function LibraryPage() {
     <p className="subheading" role="status">Loading your library…</p></div></div><GridSkeleton /></main>;
   const total = entries.length;
   const left = list.length - visible.length;
-  const heading = activeColumn?.name ?? 'All games';
+  const heading = inHidden ? 'Hidden games' : activeColumn?.name ?? 'All games';
   return <main className="page library-page">
     <div className="library-head">
       <div><h1>Library</h1><p className="subheading">
@@ -300,6 +331,7 @@ export default function LibraryPage() {
         <div className="tabs" role="tablist" aria-label="Status">
           <StatusTab id={ALL} label="All" count={counts.get(ALL) ?? 0} active={activeTab === ALL} onSelect={() => selectTab(ALL)} />
           {columns.map(column => <StatusTab key={column.id} id={String(column.id)} label={column.name} count={counts.get(String(column.id)) ?? 0} active={activeTab === String(column.id)} onSelect={() => selectTab(String(column.id))} />)}
+          {hiddenEntries.length > 0 && <StatusTab id={HIDDEN} label="Hidden" count={filteredHidden.length} active={inHidden} onSelect={() => selectTab(HIDDEN)} />}
         </div>
         <button className="icon-button" onClick={() => setManaging(true)} aria-label="Manage statuses" title="Manage statuses"><Settings2 size={16} /></button>
       </div>
@@ -307,7 +339,7 @@ export default function LibraryPage() {
       <div className="toolbar">
         <label className="search-box"><Search size={16} aria-hidden="true" />
           <input ref={searchRef} aria-label="Find a game" aria-keyshortcuts="/" value={query} onChange={event => { setQuery(event.target.value); setShown(PAGE_SIZE); }} 
-            placeholder={`Search ${activeColumn ? activeColumn.name.toLowerCase() : 'your library'}…  ( / )`} />
+            placeholder={`Search ${inHidden ? 'hidden games' : activeColumn ? activeColumn.name.toLowerCase() : 'your library'}…  ( / )`} />
             {query && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}</label>
         <label className="select-wrap"><span className="sr-only">Sort by</span>
           <select aria-label="Sort by" value={sort} onChange={event => { setSort(event.target.value as SortKey); remember('sort', event.target.value); }}>
@@ -335,7 +367,8 @@ export default function LibraryPage() {
 
       <div className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
         {visible.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} compact={compact}
-          menuOpen={menuFor === entry.card.id} selecting={selecting} selected={selected.has(entry.card.id)} onOpen={event => clickTile(entry, event)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}
+          menuOpen={menuFor === entry.card.id} selecting={selecting} selected={selected.has(entry.card.id)} onOpen={event => clickTile(entry, event)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)}
+          onHide={inHidden ? undefined : () => void setHidden([entry.card], true)} onUnhide={inHidden ? () => void setHidden([entry.card], false) : undefined} />)}
       </div>
       <DragOverlay dropAnimation={null}>{dragging && <div className="tile-ghost">{dragging.card.game.name}</div>}</DragOverlay>
     </DndContext>
@@ -343,6 +376,7 @@ export default function LibraryPage() {
     {list.length === 0 && (filtering
       ? <div className="library-empty"><Search size={22} /><h2>No games match</h2><p>Try another title, or clear the search and filters.</p>
         <button className="button button-secondary" onClick={() => { setQuery(''); setFilters(new Set()); }}>Clear search and filters</button></div>
+      : inHidden ? <div className="library-empty"><EyeOff size={24} /><h2>No hidden games</h2><p>Hide a game from its Move menu to keep it out of your lists and stats.</p></div>
       : <div className="library-empty"><Gamepad2 size={24} /><h2>{total === 0 ? 'Your library is ready' : `Nothing in ${heading} yet`}</h2><p>
         {total === 0 ? 'Search IGDB to add a game, or connect Steam in the Sync tab to bring in your library.' : 'Add a game here, or use Move on any cover to put it in this status.'}
           </p><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add a game</button></div>)}
@@ -363,15 +397,18 @@ export default function LibraryPage() {
               {columns.map(target => <button key={target.id} role="menuitem" onClick={() => void moveSelected(target)}>{target.name}</button>)}
             </div>}
           </div>
+          <button className="button button-secondary" disabled={selectedCount === 0 || bulkBusy}
+            onClick={() => void setHidden(everyEntry.filter(entry => selected.has(entry.card.id)).map(entry => entry.card), !inHidden)}>{inHidden ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15}
+            aria-hidden="true" />} {inHidden ? 'Unhide' : 'Hide'}</button>
           <button className="button button-secondary" disabled={selectedCount === 0 || bulkBusy} 
-            onClick={() => void removeCards(entries.filter(entry => selected.has(entry.card.id)).map(entry => entry.card))}><Trash2 size={15} 
+            onClick={() => void removeCards(everyEntry.filter(entry => selected.has(entry.card.id)).map(entry => entry.card))}><Trash2 size={15} 
             aria-hidden="true" /> Remove from library</button>
           <button className="button button-secondary" disabled={selectedCount === 0} onClick={() => { setSelected(new Set()); anchorRef.current = null; setBulkMenu(false); }}>Clear</button>
           <button className="button button-secondary" onClick={endSelecting}>Done</button>
         </div>
       </div>}
     </div>}
-    {detail && <GameDetail card={detail} status={entries.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={saveEdits => void removeCards([detail], saveEdits)} />}
+    {detail && <GameDetail card={detail} status={everyEntry.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={saveEdits => void removeCards([detail], saveEdits)} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
     {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
   </main>;

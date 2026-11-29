@@ -142,6 +142,8 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .detail-hero-main h2 { margin: 0; font-size: 26px; line-height: 1.15; }
 .detail-facts { margin: 0; color: var(--muted); font-size: 13px; }
 .detail-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.hidden-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: #ffffff0a; color: var(--muted); font-size: 12.5px; }
+.hidden-note .button { padding: 4px 10px; font-size: 12px; }
 .status-chip { padding: 4px 10px; border-radius: 99px; background: #8f82ff26; color: #e2deff; font-size: 11.5px; font-weight: 600; }
 .detail-fields { display: grid; grid-template-columns: 170px 1fr; gap: 0 16px; }
 .detail-fields .field-label { margin: 14px 0 8px; }
