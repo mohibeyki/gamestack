@@ -32,7 +32,7 @@ from .igdb import (
 )
 from .integrations import credentials_for, delete_credentials, psn_status, save_credentials
 from .matching import clean_title, match_by_title, normalized_title
-from .models import Achievement, IGDBGame, Profile, PsnAccount, PSNLibraryItem, utcnow
+from .models import Achievement, IGDBGame, Profile, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
 from .oauth import access_token, refresh_name
 from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job
 from .util import https_url, parse_time, split_list
@@ -840,6 +840,67 @@ def _sync_trophy_details(
     return None
 
 
+# Trophy lists whose group names are looked up per sync, apart from the lists read in full.
+GROUP_BACKFILL_LIMIT = 100
+
+
+def _backfill_trophy_groups(db: Session, profile_id: int, token: str, merged: dict[str, dict[str, Any]]) -> str | None:
+    """Fetch the group names of lists that have stored trophies but no `trophy_groups` rows.
+
+    Lists read before group names were stored are unchanged, so the pass above skips them. Only the groups
+    endpoint is called here, never the trophies. A list whose groups came back empty is marked `done` and one
+    that failed is marked with a `retry_at` a day away (both in the item's `trophy_group_checks` raw_data), so
+    neither is asked again on every sync. Best effort like the fetch it repeats: returns why the pass stopped
+    early (an expired sign-in, or three failures in a row), else None.
+    """
+    have = set(db.scalars(select(TrophyGroup.np_communication_id).distinct()))
+    todo: list[tuple[str, str, str]] = []
+    queued: set[str] = set()
+    for key, entry in merged.items():
+        row = db.get(PSNLibraryItem, (profile_id, key))
+        raw = (row.raw_data or {}) if row else {}
+        known = raw.get("trophy_markers") or {}
+        checks = raw.get("trophy_group_checks") or {}
+        for title in entry["trophies"]:
+            np_id = str(title.get("npCommunicationId") or "").strip()
+            if not np_id or np_id in have or np_id in queued or np_id not in known:
+                continue
+            check = checks.get(np_id)
+            if check and (check.get("done") or _backed_off(check)):
+                continue
+            queued.add(np_id)
+            todo.append((key, np_id, trophy_service(title.get("trophyTitlePlatform"))))
+    batch = todo[:GROUP_BACKFILL_LIMIT]
+    if not batch:
+        return None
+    progress_stage("Reading trophy groups", len(batch))
+    failures = 0
+    for number, (key, np_id, service) in enumerate(batch):
+        progress_step(number)
+        check: dict[str, Any] | None = None
+        try:
+            groups = fetch_trophy_groups(token, np_id, service)
+        except PSNError as exc:
+            logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
+            if isinstance(exc, PSNAuthError):
+                return str(exc)
+            failures += 1
+            check = {"retry_at": (utcnow() + TROPHY_RETRY).isoformat()}
+        else:
+            failures = 0
+            replace_trophy_groups(db, np_id, groups)
+            if not groups:
+                check = {"done": True}
+        if check:
+            row = db.get(PSNLibraryItem, (profile_id, key))
+            raw = dict(row.raw_data or {})
+            row.raw_data = {**raw, "trophy_group_checks": {**(raw.get("trophy_group_checks") or {}), np_id: check}}
+        db.commit()
+        if failures >= 3:
+            return "PlayStation would not give the trophy group names"
+    return None
+
+
 def attach_trophies(
     merged: dict[str, dict[str, Any]], trophy_titles: list[dict[str, Any]], links: dict[str, list[str]]
 ) -> int:
@@ -1111,6 +1172,10 @@ def _sync(
         reason = _sync_trophy_details(db, profile_id, token, merged, counts)
         if reason:
             skipped.append({"source": "trophy details", "error": reason})
+        else:
+            reason = _backfill_trophy_groups(db, profile_id, token, merged)
+            if reason:
+                skipped.append({"source": "trophy groups", "error": reason})
 
     rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
     current = [row for row in rows if row.title_id in merged]

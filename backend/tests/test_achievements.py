@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app import psn, steam
 from app.achievements import aware
@@ -337,6 +337,110 @@ def test_a_failed_refetch_keeps_the_names_already_stored(client, factory, fake, 
     fake.trophies = [trophy("NPWR1_00", "Game One", platform="PS5", progress=70, last="2024-07-01T00:00:00Z")]
     psn_run_sync(client, factory, h)
     assert stored_groups(factory)["001"][0] == "Extra Pack"
+
+
+def legacy_lists(factory, fake):
+    """Lists synced before group names were stored: trophies and markers are there, the group rows are not."""
+    with factory() as db:
+        db.execute(delete(TrophyGroup))
+        db.commit()
+    fake.calls.clear()
+
+
+def many_lists(client, factory, fake, monkeypatch, n):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.titles, fake.links = [], {}
+    fake.trophies = [trophy(f"NPWR{i}_00", f"Game {i}", platform="PS5", progress=1) for i in range(1, n + 1)]
+    for i in range(1, n + 1):
+        fake.trophy_lists[f"NPWR{i}_00"] = (trophy_defs(), trophy_state())
+        fake.trophy_groups[f"NPWR{i}_00"] = [BASE, PACK]
+    return pid, h
+
+
+def test_unchanged_lists_without_groups_get_them_backfilled_without_rereading_trophies(
+    client, factory, fake, monkeypatch
+):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.trophy_groups = {"NPWR1_00": [BASE, PACK]}
+    psn_run_sync(client, factory, h)
+    legacy_lists(factory, fake)
+    assert stored_groups(factory) == {}
+    _, summary, _ = psn_run_sync(client, factory, h)
+    assert trophy_calls(fake) == [] and len(group_calls(fake)) == 1
+    assert set(stored_groups(factory)) == {"default", "001"}
+    assert not summary.get("skipped")
+    psn_run_sync(client, factory, h)
+    assert len(group_calls(fake)) == 1  # has groups now
+
+
+def test_lists_that_already_have_groups_are_not_fetched_again(client, factory, fake, monkeypatch):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.trophy_groups = {"NPWR1_00": [BASE, PACK]}
+    psn_run_sync(client, factory, h)
+    fake.calls.clear()
+    psn_run_sync(client, factory, h)
+    assert group_calls(fake) == [] and trophy_calls(fake) == []
+
+
+def test_group_backfill_is_capped_per_sync(client, factory, fake, monkeypatch):
+    monkeypatch.setattr(psn, "GROUP_BACKFILL_LIMIT", 2)
+    pid, h = many_lists(client, factory, fake, monkeypatch, 5)
+    fake.trophy_groups_status = 404  # the sync itself stores no names
+    psn_run_sync(client, factory, h)
+    fake.trophy_groups_status = 200
+    with factory() as db:  # forget the failure marks: these lists are legacy
+        for item in db.scalars(select(PSNLibraryItem)):
+            item.raw_data = {k: v for k, v in item.raw_data.items() if k != "trophy_group_checks"}
+        db.commit()
+    fake.calls.clear()
+    psn_run_sync(client, factory, h)
+    assert len(group_calls(fake)) == 2 and trophy_calls(fake) == []
+    psn_run_sync(client, factory, h)
+    assert len(group_calls(fake)) == 4
+    psn_run_sync(client, factory, h)
+    assert len(group_calls(fake)) == 5
+
+
+def test_failed_or_empty_group_lookups_do_not_break_the_sync_or_repeat_every_sync(client, factory, fake, monkeypatch):
+    monkeypatch.setattr(psn, "_sleep", lambda s: None)
+    pid, h = many_lists(client, factory, fake, monkeypatch, 2)
+    fake.trophy_groups["NPWR2_00"] = []  # answers, but with nothing
+    fake.trophy_groups_status = 404
+    status, summary, error = psn_run_sync(client, factory, h)
+    assert status == "completed", error
+    fake.trophy_groups_status = 200
+    fake.calls.clear()
+    psn_run_sync(client, factory, h)
+    assert group_calls(fake) == []  # backed off for a day
+    with factory() as db:
+        for item in db.scalars(select(PSNLibraryItem)):
+            checks = item.raw_data.get("trophy_group_checks") or {}
+            item.raw_data = {
+                **item.raw_data,
+                "trophy_group_checks": {k: {**v, "retry_at": "2000-01-01T00:00:00+00:00"} for k, v in checks.items()},
+            }
+        db.commit()
+    psn_run_sync(client, factory, h)
+    assert len(group_calls(fake)) == 2
+    assert {g for g in stored_groups(factory)} == {"default", "001"}  # NPWR1 got its names
+    fake.calls.clear()
+    psn_run_sync(client, factory, h)
+    assert group_calls(fake) == []  # NPWR2 answered empty: marked done
+
+
+def test_an_auth_error_stops_the_group_backfill(client, factory, fake, monkeypatch):
+    pid, h = many_lists(client, factory, fake, monkeypatch, 3)
+    fake.trophy_groups_status = 404
+    psn_run_sync(client, factory, h)
+    fake.trophy_groups_status = 401
+    with factory() as db:
+        for item in db.scalars(select(PSNLibraryItem)):
+            item.raw_data = {k: v for k, v in item.raw_data.items() if k != "trophy_group_checks"}
+        db.commit()
+    fake.calls.clear()
+    status, summary, _ = psn_run_sync(client, factory, h)
+    assert status == "completed" and len(group_calls(fake)) == 1
+    assert stored_groups(factory) == {}
 
 
 def test_steam_lists_have_no_groups(client, factory):
