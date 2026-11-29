@@ -130,7 +130,7 @@ describe('Home', () => {
     expect(await screen.findByLabelText('Endless', { selector: '.tile-grid' })).toBeTruthy();
     expect(screen.queryByLabelText('Now playing', { selector: '.tile-grid' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Nothing is being played right now' })).toBeNull();
-    expect(screen.getByText('0 games · 1 endless')).toBeTruthy();
+    expect(screen.getByText('1 endless')).toBeTruthy();
   });
 
   it('formats how long ago a game was played', () => {

@@ -54,7 +54,7 @@ export default function HomePage() {
     <p className="subheading" role="status">Loading your games…</p></div></div><GridSkeleton /></main>;
   return <main className="page library-page">
     <div className="library-head"><div><h1>Now playing</h1>
-      <p className="subheading">{playing.length + endless.length === 0 ? 'Nothing right now' : `${playing.length} ${playing.length === 1 ? 'game' : 'games'}${endless.length > 0 ? ` · ${endless.length} endless` : ''}`}</p></div></div>
+      <p className="subheading">{[playing.length > 0 && `${playing.length} ${playing.length === 1 ? 'game' : 'games'}`, endless.length > 0 && `${endless.length} endless`].filter(Boolean).join(' · ') || 'Nothing right now'}</p></div></div>
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
 
     {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}
