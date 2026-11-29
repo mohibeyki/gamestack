@@ -199,6 +199,33 @@ describe('Platinum / 100%', () => {
   });
 });
 
+describe('Games without achievements', () => {
+  const dota = () => card(1, 'Dota 2', { platinum: true, no_achievements: true, achievement_percent: 100, stores: [{ platform: 'Steam', app_id: '570', title: 'Dota 2', playtime_forever: 600, last_played_at: null, platinum: false, perfect: false }] });
+
+  it('counts as platinum: platinum tile, full ring, its own badge tooltip and the Platinum / 100% filter', async () => {
+    columns = [{ id: 1, name: 'Owned', position: 1, cards: [dota(), card(2, 'Nearly', { achievement_percent: 60, stores: steam(60) })] }];
+    render(<App />);
+    await screen.findByRole('button', { name: 'Dota 2' });
+    const tile = (name: string) => screen.getByRole('button', { name }).closest('article') as HTMLElement;
+    expect(tile('Dota 2').classList.contains('is-platinum')).toBe(true);
+    expect(within(tile('Dota 2')).getByRole('progressbar', { name: 'Achievements earned' }).getAttribute('aria-valuenow')).toBe('100');
+    const badge = tile('Dota 2').querySelector('.tile-badge.is-platinum')!;
+    expect(badge.getAttribute('aria-label')).toBe('No achievements: counts as platinum');
+    expect(badge.getAttribute('title')).toBe('No achievements: counts as platinum');
+    expect(tile('Nearly').querySelector('.tile-badge.is-platinum')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Platinum / 100%' }));
+    expect(screen.getByRole('button', { name: 'Dota 2' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Nearly' })).toBeNull();
+  });
+
+  it('keeps the normal platinum tooltip for a real platinum', async () => {
+    columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Real', { platinum: true, achievement_percent: 100, stores: steam(60) })] }];
+    render(<App />);
+    const tile = (await screen.findByRole('button', { name: 'Real' })).closest('article') as HTMLElement;
+    expect(tile.querySelector('.tile-badge.is-platinum')?.getAttribute('aria-label')).toBe('Platinum or 100% complete');
+  });
+});
+
 describe('Cover marks', () => {
   it('shows no status label, only a Wishlist corner on wishlist cards, and keeps the status for screen readers', async () => {
     columns = [

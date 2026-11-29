@@ -230,7 +230,12 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
                 "achievements": [achievement_out(row, reveal=reveal) for row in rows],
             }
         )
-    return {"igdb_id": igdb_id, "stores": stores}
+    # Imported here: completion.py builds on this module.
+    from .completion import no_achievement_games
+
+    # True when the game counts as platinumed without achievements (a store said it has none, no store has a list).
+    none = igdb_id in no_achievement_games(db, profile_id, {igdb_id}, include_hidden=True)
+    return {"igdb_id": igdb_id, "no_achievements": none, "stores": stores}
 
 
 def library_achievements(profile_id: int, include_hidden: bool = False):

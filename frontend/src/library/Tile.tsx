@@ -2,7 +2,7 @@ import { CSSProperties, MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { Bookmark, Check, Clock3, Eye, EyeOff, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
-import { coverOf, Entry, formatHours, hoursPlayed, hueOf, isWishlist, lastPlayed, PLAYTIME_UNKNOWN, PLAYTIME_UNKNOWN_HINT, playtimeUnknown, psnStores, storeLabel } from '../cards';
+import { coverOf, Entry, NO_ACHIEVEMENTS_LABEL, formatHours, hoursPlayed, hueOf, isWishlist, lastPlayed, PLAYTIME_UNKNOWN, PLAYTIME_UNKNOWN_HINT, playtimeUnknown, psnStores, storeLabel } from '../cards';
 import { timeAgo } from '../format';
 import { TARGET_LABEL } from '../completion';
 import { timeToBeatText } from '../timetobeat';
@@ -22,6 +22,7 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
   const unknown = playtimeUnknown(card);
   const cover = coverOf(card);
   const platinum = card.platinum === true;
+  const platinumLabel = card.no_achievements ? NO_ACHIEVEMENTS_LABEL : 'Platinum or 100% complete';
   const wishlist = isWishlist(column.name);
   const percent = card.achievement_percent;
   const psPlus = psnStores(card).some(store => store.ps_plus);
@@ -38,7 +39,7 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
         <path className="ring-fill" d={RING} pathLength={100} strokeDasharray={`${percent} 100`} />
       </svg>}
       {(platinum || psPlus || card.target) && <span className="tile-badges">
-        {platinum && <span className="tile-badge is-platinum" role="img" title="Platinum or 100% complete" aria-label="Platinum or 100% complete"><Trophy size={11} aria-hidden="true" /></span>}
+        {platinum && <span className="tile-badge is-platinum" role="img" title={platinumLabel} aria-label={platinumLabel}><Trophy size={11} aria-hidden="true" /></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
         {card.target && <span className="tile-badge is-target" role="img" title={`Target: ${TARGET_LABEL[card.target]}`} aria-label={`Target: ${TARGET_LABEL[card.target]}`}>{card.target === 'endless' ? <span aria-hidden="true">∞</span> : <Target size={11} aria-hidden="true" />}</span>}
       </span>}

@@ -80,6 +80,16 @@ afterEach(() => { vi.useRealTimers(); cleanup(); window.localStorage.clear(); vi
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 
 describe('Progress page', () => {
+  it('lists a game without achievements in the trophy case as "No achievements", without a date', async () => {
+    const dota = { igdb_id: 570, game_name: 'Dota 2', cover_url: null, store: 'steam' as const, game_key: '570', kind: 'platinum' as const, no_achievements: true, earned_at: null, total: 0, rarest_rarity: null };
+    bodies = { ...bodies, completion: { ...completion, trophy_case: [...completion.trophy_case, dota], totals: { ...completion.totals, platinum: 2 } } };
+    render(<App />);
+    const link = (await screen.findByRole('region', { name: 'Trophy case' })).querySelector('a[title="Dota 2"]') as HTMLElement;
+    expect(within(link).getByText('No achievements')).toBeTruthy();
+    expect(within(link).getByText('Platinum').getAttribute('title')).toBe('No achievements: counts as platinum');
+    expect(link.closest('li')?.nextElementSibling).toBeNull(); // after the dated entries
+  });
+
   it('shows every section from the data', async () => {
     render(<App />);
     const goalsPanel = await screen.findByRole('region', { name: 'Goals' });

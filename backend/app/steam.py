@@ -61,9 +61,11 @@ PRIVATE_HINTS = ("not public", "private")
 
 
 def fetch_player_achievements(creds: dict[str, str], app_id: str) -> list[dict[str, Any]] | None:
-    """The player's achievements for one game ({apiname, achieved, unlocktime, ...}), or None when it has none.
+    """The player's achievements for one game ({apiname, achieved, unlocktime, ...}).
 
-    Raises SteamError when Steam refuses (private data, rate limit, network, bad response).
+    `[]` is Steam's definitive "this app has no achievements": "Requested app has no stats", or a successful
+    answer without any. None is an answer that says nothing either way (a bare HTTP 400). Raises SteamError when
+    Steam refuses (private data, rate limit, network, bad response), which is never a "none".
     """
     params = {"key": creds["api_key"], "steamid": creds["steam_id"], "appid": app_id, "format": "json"}
     try:
@@ -81,13 +83,15 @@ def fetch_player_achievements(creds: dict[str, str], app_id: str) -> list[dict[s
         raise SteamError("Steam achievement data is private; set your game details to public")
     if response.status_code == 429:
         raise SteamError("Steam rate-limited the achievement requests")
-    if NO_STATS in message or (response.status_code == 400 and not message):
+    if NO_STATS in message:
+        return []
+    if response.status_code == 400 and not message:
         return None
     if response.status_code != 200 or stats.get("success") is False:
         raise SteamError(f"Steam Web API returned HTTP {response.status_code} for achievements")
     achievements = stats.get("achievements")
     if not isinstance(achievements, list) or not achievements:
-        return None
+        return []
     return [item for item in achievements if isinstance(item, dict) and item.get("apiname")]
 
 
@@ -281,9 +285,12 @@ def _sync_achievements(
             None,
         )
         if player:
+            row.no_achievements = False
             detailed = _store_details(db, profile_id, creds, row, player, fetched, counts)
         else:
             delete_item(db, profile_id, "steam", row.app_id)
+            if player is not None:  # `[]`: Steam said the app has none (never set by a failure or an unclear answer)
+                row.no_achievements = True
             detailed = True
         # Without the definitions the game is looked at again by the next sync instead of waiting for playtime.
         row.achievements_playtime = row.playtime_forever if detailed else previous

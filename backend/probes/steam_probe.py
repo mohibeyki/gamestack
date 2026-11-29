@@ -154,8 +154,8 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
         except steam.SteamError as exc:
             report.fail("game without stats: treated as 'no achievements'", where, f"{detail}; SteamError: {exc}")
         else:
-            (report.passed if ours is None else report.fail)(
-                "game without stats: treated as 'no achievements'", where, detail
+            (report.passed if ours == [] else report.fail)(  # [] is the definitive "no achievements"
+                "game without stats: recorded as definitively 'no achievements'", where, detail
             )
     else:
         report.warn(

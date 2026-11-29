@@ -44,7 +44,7 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | Method and path | Purpose |
 | --- | --- |
 | `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No session needed. |
-| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "hidden": [Card], "syncing": ["steam", ...]}`. `hidden` holds the cards the owner hid (see "Hiding games"), each with the `column_id` of the status it keeps; the `cards` of the columns never include them. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`, see "Targets"), `hidden` (boolean), `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
+| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "hidden": [Card], "syncing": ["steam", ...]}`. `hidden` holds the cards the owner hid (see "Hiding games"), each with the `column_id` of the status it keeps; the `cards` of the columns never include them. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`, see "Targets"), `hidden` (boolean), `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any), `no_achievements` (boolean: the game has none and counts as platinumed, see "Games without achievements") and `dlc`. May queue a time-to-beat lookup (see below). |
 | `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
 | `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the library exactly once (`400` otherwise): `{"ok": true}`. |
@@ -131,7 +131,7 @@ Each store has `items` (every item of the library), `unmatched` (items that matc
  "top_played": [{"igdb_id": 113112, "name": "Hades", "cover_url": "//...", "minutes": 840}]}
 ```
 
-Playtime is summed across stores per game (GOG has none). `store_counts` counts a game owned on two stores for both. A game counts as `finished_count` when it has a finish date or sits in a status named Finished or Completed (case-insensitive); `finished_by_year` uses finish dates only. `perfect_count` is games with every Steam achievement or a PlayStation platinum or 100%. `achievements` is described under "Achievements" and `backlog` under "Time to beat". `top_played` has at most ten games.
+Playtime is summed across stores per game (GOG has none). `store_counts` counts a game owned on two stores for both. A game counts as `finished_count` when it has a finish date or sits in a status named Finished or Completed (case-insensitive); `finished_by_year` uses finish dates only. `perfect_count` is games with every Steam achievement or a PlayStation platinum or 100%, plus games without achievements (see "Games without achievements"). `achievements` is described under "Achievements" and `backlog` under "Time to beat". `top_played` has at most ten games.
 
 ## Export
 
@@ -220,7 +220,7 @@ Steam achievements and PlayStation trophies share one shape. `store` is `"steam"
 
 ### `GET /games/{igdb_id}/achievements`
 
-Query: `reveal=1` shows the real name and description of hidden achievements that are still locked (otherwise `"name": "Hidden achievement"`, `"description": null`, and `icon_url` and `icon_locked_url` are `null` too, so the icon cannot give it away). `404` for an unknown IGDB game; a game without achievements returns `"stores": []`.
+Query: `reveal=1` shows the real name and description of hidden achievements that are still locked (otherwise `"name": "Hidden achievement"`, `"description": null`, and `icon_url` and `icon_locked_url` are `null` too, so the icon cannot give it away). `404` for an unknown IGDB game; a game without achievements returns `"stores": []`. The response also has `no_achievements`, true when the game counts as platinumed without achievements (see "Games without achievements" under Completion); the web app then shows a message instead of an empty section.
 
 ```json
 {
@@ -303,6 +303,15 @@ Completion is worked out from the stored achievements, per list: one Steam app o
 
 A game counts as platinumed when any of its lists is `platinum`, `complete` or `mastered`. Only games on the board count (removed games do not). `completion` on an entry of `GET /games/{igdb_id}/achievements` is `"complete"`, `"platinum"`, `"mastered"` or `null`. In the cards of `GET /board`, `platinum` is that per-game boolean and `achievement_percent` the best list's percent.
 
+**Games without achievements.** A game with no achievements counts as platinumed (the owner's rule), but only when a store said so for sure; missing data (a private profile, a failed or unclear answer, a game not synced yet) never counts. The one place that decides it is `no_achievement_games` in `backend/app/completion.py`:
+
+- Steam: the app is a game (not DLC) and the last achievements check got Steam's definitive answer, `GetPlayerAchievements` saying "Requested app has no stats" or succeeding without any achievement. The sync stores it as `steam_library_items.no_achievements` (migration `0029`), clears it as soon as the game has achievements, and leaves it alone on a failed, private or unclear (bare HTTP 400) answer. Only played games are checked, so an unplayed game is not counted until it has been.
+- PlayStation: not included. A title without a stored trophy list could just as well be unsynced, so there is no definitive answer to go on.
+- GOG: not included. GOG has no achievement data at all. Manual games without a store do not count either.
+- A game counts when a Steam item says so and no store has an achievement list for it. If any store has a list, the normal rules above apply.
+
+Such a game has `platinum: true`, `achievement_percent: 100` and `no_achievements: true` on its card, a `no_achievements` entry in the trophy case, and counts in `totals.platinum`, the Platinum badge and its milestones, `perfect_count` of `GET /stats`, a met `"complete"` target (`progress` 100) and the web app's Platinum / 100% filter. It has no date, so it is in no `by_year` count, no year's platinum goal and not in the year in review, which is by date. Hidden games stay excluded as before.
+
 ### `GET /completion`
 
 ```json
@@ -340,7 +349,7 @@ A game counts as platinumed when any of its lists is `platinum`, `complete` or `
 }
 ```
 
-- `trophy_case` has one entry per platinum or mastered list (a game with two lists can appear twice), newest `earned_at` first, undated last. `kind` is `"platinum"` (platinum or complete) or `"mastered"`. `total` is the list's size and `rarest_rarity` its lowest rarity in percent (`null` when unknown); for PlayStation platinums it is the platinum trophy's own rarity. `totals` counts those entries by `kind` and by the year of `earned_at` (undated entries are not in `by_year`, ascending).
+- `trophy_case` has one entry per platinum or mastered list (a game with two lists can appear twice), newest `earned_at` first, undated last. `kind` is `"platinum"` (platinum or complete) or `"mastered"`. A game that counts as platinumed without achievements is `"platinum"` with `"no_achievements": true`, `"earned_at": null` and `total` 0; undated entries are sorted by title after the dated ones, and every entry has the `no_achievements` boolean. `total` is the list's size and `rarest_rarity` its lowest rarity in percent (`null` when unknown); for PlayStation platinums it is the platinum trophy's own rarity. `totals` counts those entries by `kind` and by the year of `earned_at` (undated entries are not in `by_year`, ascending).
 - `almost_there` (endless games included, achievements still count) lists board games that are not platinumed or mastered and have a list at 50% or more: one entry per game, for its best list, fewest `remaining` first, then highest `percent` (`earned * 100 / total`, rounded down). At most 20. `next` is up to 3 locked achievements, most common (highest `rarity`) first; a hidden one has `"name": "Hidden achievement"` as in `GET /games/{igdb_id}/achievements` without `reveal`.
 - `quick_wins` lists board games (not `"endless"` ones) with no `finish_date` and a known main-story time to beat (`time_to_beat.normally`). `played_hours` is the playtime summed across stores, as on the cards; `remaining_hours` is `main_hours - played_hours`, so it can round to 0.0 for a game with minutes left. Games with `played_hours` at least `main_hours` are left out (see `maybe_finished`). Smallest `remaining_hours` first, at most 20. Hours have one decimal.
 - `maybe_finished` lists board games (not `"endless"` ones) with no `finish_date` and a known main-story time whose `played_hours` is at least `main_hours` (played equal to main counts), most played first, at most 10. Every non-endless game with those conditions is in exactly one of `quick_wins` and `maybe_finished`, compared before rounding. Each row has the `card_id` to mark it finished by setting `finish_date` with `PATCH /cards/{card_id}`.

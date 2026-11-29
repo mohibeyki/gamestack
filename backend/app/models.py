@@ -260,6 +260,9 @@ class SteamLibraryItem(Base):
     achievements_total: Mapped[int | None] = mapped_column(Integer)
     last_achievement_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     achievements_playtime: Mapped[int | None] = mapped_column(Integer)
+    # True only when Steam answered, at the last check, that the app has no achievements (see completion.py for what
+    # that means for a game); never set by a failed, private or unclear answer, cleared once achievements show up.
+    no_achievements: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

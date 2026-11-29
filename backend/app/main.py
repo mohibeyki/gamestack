@@ -296,8 +296,15 @@ def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dic
                 "game": _game_summary(game),
                 "stores": stores_by_game.get(game.igdb_id, []),
                 "platinum": any(s["kind"] for s in lists.get(game.igdb_id, [])),
+                # A game without achievements (a store said so, no store has a list) counts as platinumed: 100%.
+                "no_achievements": any(s["no_achievements"] for s in lists.get(game.igdb_id, [])),
                 "achievement_percent": max(
-                    (completion_data.percent_of(s) for s in lists.get(game.igdb_id, []) if s["total"]), default=None
+                    (
+                        completion_data.percent_of(s)
+                        for s in lists.get(game.igdb_id, [])
+                        if completion_data.has_progress(s)
+                    ),
+                    default=None,
                 ),
                 "dlc": [_game_summary(dlc_games[i]) for i in dlc_by_parent.get(game.igdb_id, []) if i in dlc_games],
             }
@@ -1124,6 +1131,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
         .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
     ).all()
     stores_by_game = _stores_by_game(db, profile.id)
+    without_achievements = completion_data.no_achievement_games(db, profile.id)
     column_names = {c.id: c.name.strip().lower() for c in columns}
     counts: dict[int, int] = {}
     minutes = {store.label: 0 for store in STORES}
@@ -1158,7 +1166,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
                 backlog_unknown += 1
         if card.finish_date:
             by_year[card.finish_date.year] = by_year.get(card.finish_date.year, 0) + 1
-        if any(s["perfect"] for s in stores):
+        if any(s["perfect"] for s in stores) or card.igdb_id in without_achievements:
             perfect += 1
         if card.user_rating in ratings:
             ratings[card.user_rating] += 1

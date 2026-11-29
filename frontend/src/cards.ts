@@ -33,8 +33,10 @@ export type Entry = { card: Card; column: Column };
 const REAUTH_DAYS = 7;
 
 export function psnStores(card: Card) { return card.stores.filter(store => store.platform === 'PlayStation'); }
-// Every trophy or achievement earned, as the server computes it for each store (a PlayStation platinum or 100%, every Steam achievement).
-export function isCompleted(card: Card): boolean { return card.stores.some(store => store.perfect); }
+// Every trophy or achievement earned, as the server computes it for each store (a PlayStation platinum or 100%, every Steam achievement),
+// or a game without achievements, which counts as platinumed.
+export function isCompleted(card: Card): boolean { return card.stores.some(store => store.perfect) || card.no_achievements === true; }
+export const NO_ACHIEVEMENTS_LABEL = 'No achievements: counts as platinum';
 // The IGDB cover when there is one, else a store's artwork (PlayStation or GOG; used as is: it is not an IGDB thumbnail URL).
 export function coverOf(card: Card): string | undefined {
   return coverUrl(card.game.cover_url) ?? card.stores.find(store => store.image_url)?.image_url ?? undefined;

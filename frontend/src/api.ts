@@ -42,6 +42,8 @@ export type Card = {
   // Any achievement list of the game is platinum, complete or mastered; the best list's percent (null without any).
   platinum?: boolean;
   achievement_percent?: number | null;
+  // A store said the game has no achievements and no store has a list: it counts as platinumed (platinum true, percent 100).
+  no_achievements?: boolean;
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
 // syncing: the stores (steam, psn, gog) with a sync queued or running right now.
@@ -60,7 +62,7 @@ export type AchievementSummary = { total: number; earned: number; locked: number
 export type Completion = 'complete' | 'platinum' | 'mastered';
 export type AchievementGroup = { id: string; name: string; icon_url: string | null; earned: number; total: number; complete: boolean };
 export type AchievementList = { store: 'steam' | 'psn'; item_key: string; game_key: string; title: string; summary: AchievementSummary; completion?: Completion | null; groups?: AchievementGroup[]; achievements: Achievement[] };
-export type GameAchievements = { igdb_id: number; stores: AchievementList[] };
+export type GameAchievements = { igdb_id: number; no_achievements?: boolean; stores: AchievementList[] };
 export type Unlock = { igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; id: string; name: string; description: string | null; icon_url: string | null; trophy_type: TrophyType | null; earned_at: string | null; rarity: number | null };
 export type AchievementStats = { total: number; unlocked: number; by_month: { month: string; count: number }[]; rarest: Unlock[] };
 export type Stats = {
@@ -95,7 +97,7 @@ export type YearReview = {
   by_month: { month: string; finished: number; unlocks: number; minutes: number | null }[];
 };
 export type TrophyCaseEntry = {
-  igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; kind: 'platinum' | 'mastered';
+  igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; kind: 'platinum' | 'mastered'; no_achievements?: boolean;
   earned_at: string | null; total: number; rarest_rarity: number | null;
 };
 export type AlmostThere = {

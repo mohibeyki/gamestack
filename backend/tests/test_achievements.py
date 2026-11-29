@@ -536,7 +536,11 @@ def test_trophy_summary_counts_by_type(client, factory):
 def test_a_game_without_achievements_is_empty_and_an_unknown_game_is_404(client, factory):
     pid, h = new_profile(client)
     seed_library(factory, pid)
-    assert client.get("/api/v1/games/500/achievements", headers=h).json() == {"igdb_id": 500, "stores": []}
+    assert client.get("/api/v1/games/500/achievements", headers=h).json() == {
+        "igdb_id": 500,
+        "no_achievements": False,
+        "stores": [],
+    }
     assert client.get("/api/v1/games/12345/achievements", headers=h).status_code == 404
 
 

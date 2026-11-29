@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, Crown, Flag, Flame, Gamepad2, Gem, Layers, Library, Pencil, Sparkles, Target, Trophy } from 'lucide-react';
 import { api, localDate, Badge, Badges, CompletionReport, Goals, GoalProgress, GoalsUpdate } from './api';
 import { dateText, rarityText } from './achievements';
+import { NO_ACHIEVEMENTS_LABEL } from './cards';
 import { coverUrl, STORE_NAME } from './format';
 import { useAction, useLoad } from './hooks';
 import { badgeProgress, badgeTier, burndownVerdict, coldText, goalLabel, goalPercent, hoursText, milestoneTierLabel, paceText, TARGET_LABEL, tierLabel } from './completion';
@@ -211,10 +212,10 @@ function TrophyCase({ report }: { report: CompletionReport }) {
         <ul className="trophy-grid">{cases.map(entry => <li key={`${entry.igdb_id}:${entry.store}:${entry.game_key}`}>
           <Link to={`/games/${entry.igdb_id}`} title={entry.game_name}>
             <span className="trophy-art"><Cover url={entry.cover_url} />
-              <span className={`trophy-kind is-${entry.kind}`}>{entry.kind === 'platinum' ? <Trophy size={11} aria-hidden="true" /> : <Crown size={11} aria-hidden="true" />}
+              <span className={`trophy-kind is-${entry.kind}`} title={entry.no_achievements ? NO_ACHIEVEMENTS_LABEL : undefined}>{entry.kind === 'platinum' ? <Trophy size={11} aria-hidden="true" /> : <Crown size={11} aria-hidden="true" />}
                 {entry.kind === 'platinum' ? 'Platinum' : '100%'}</span></span>
             <strong>{entry.game_name}</strong>
-            <small>{[dateText(entry.earned_at), entry.rarest_rarity != null ? `rarest ${rarityText(entry.rarest_rarity)}` : ''].filter(Boolean).join(' · ') || STORE_NAME[entry.store]}</small>
+            <small>{entry.no_achievements ? 'No achievements' : [dateText(entry.earned_at), entry.rarest_rarity != null ? `rarest ${rarityText(entry.rarest_rarity)}` : ''].filter(Boolean).join(' · ') || STORE_NAME[entry.store]}</small>
           </Link></li>)}</ul></>}
   </section>;
 }

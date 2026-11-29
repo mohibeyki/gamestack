@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from .achievements import HIDDEN_NAME, sort_key
 from .activity import gains
-from .completion import list_summaries, percent_of, platinum_dates
+from .completion import has_progress, list_summaries, percent_of, platinum_dates
 from .models import Achievement, BoardCard, BoardColumn, IGDBGame, Profile, aware, iso_utc, utcnow, visible_cards
 from .stores import STORES
 from .util import https_url
@@ -77,8 +77,15 @@ def _game_fields(game: IGDBGame | None, igdb_id: int) -> dict[str, Any]:
 def trophy_case(db: Session, summaries: list[dict[str, Any]]) -> dict[str, Any]:
     """Every platinum or mastered list, newest first (undated last). Totals count lists, not games."""
     lists = [s for s in summaries if s["kind"]]
-    lists.sort(key=lambda s: (s["earned_at"] is None, -(s["earned_at"].timestamp() if s["earned_at"] else 0)))
     games = _games(db, {s["igdb_id"] for s in lists})
+    # newest first; the undated (mastered without dates, games without achievements) come last, by title
+    lists.sort(
+        key=lambda s: (
+            s["earned_at"] is None,
+            -(s["earned_at"].timestamp() if s["earned_at"] else 0),
+            _game_fields(games.get(s["igdb_id"]), s["igdb_id"])["game_name"].casefold(),
+        )
+    )
     by_year: dict[int, int] = {}
     for s in lists:
         if s["earned_at"]:
@@ -90,6 +97,7 @@ def trophy_case(db: Session, summaries: list[dict[str, Any]]) -> dict[str, Any]:
                 "store": s["store"],
                 "game_key": s["game_key"],
                 "kind": s["kind"],
+                "no_achievements": s["no_achievements"],
                 "earned_at": iso_utc(s["earned_at"]),
                 "total": s["total"],
                 "rarest_rarity": s["rarest_rarity"],
@@ -229,7 +237,7 @@ def targets(cards: list[BoardCard], played: dict[int, int], summaries: list[dict
     done = {s["igdb_id"] for s in summaries if s["kind"]}
     best: dict[int, int] = {}
     for s in summaries:
-        if s["total"]:
+        if has_progress(s):
             best[s["igdb_id"]] = max(best.get(s["igdb_id"], 0), percent_of(s))
     rows = []
     for card in cards:

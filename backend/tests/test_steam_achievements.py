@@ -319,3 +319,59 @@ def test_api_exposes_progress_like_trophies(client, session_factory, monkeypatch
     assert none["trophy_progress"] is None and none["perfect"] is False
     detail = client.get("/api/v1/games/102").json()["stores"][0]
     assert detail["achievements_total"] == 7 and detail["perfect"] is True
+
+
+# ---------------------------------------------------------------------------------------------------
+# "no achievements" is recorded only on Steam's definitive answer
+
+
+def flags(session_factory, uid, *apps):
+    with session_factory() as db:
+        return {a: db.get(SteamLibraryItem, (uid, a)).no_achievements for a in apps}
+
+
+def test_definitive_none_is_recorded_and_nothing_else_is(session_factory, api, monkeypatch):
+    api.update(
+        {
+            "10": NO_STATS,  # "Requested app has no stats"
+            "20": reply(200, {"playerstats": {"success": True}}),  # a successful answer without achievements
+            "30": reply(400, {}),  # unclear
+            "40": stats(1, 2),
+            "50": reply(500, {}),  # failed
+        }
+    )
+    owned = [
+        {"appid": a, "name": a, "playtime_forever": 60, "rtime_last_played": 900 - int(a)}
+        for a in ("10", "20", "30", "40", "50", "60")
+    ]
+    api["60"] = reply(500, {})
+    uid, _ = run_sync(session_factory, monkeypatch, owned)
+    assert flags(session_factory, uid, "10", "20", "30", "40", "50", "60") == {
+        "10": True, "20": True, "30": False, "40": False, "50": False, "60": False,
+    }  # fmt: skip
+
+
+def test_a_private_profile_never_counts_as_none(session_factory, api, monkeypatch):
+    api.update({"10": PRIVATE, "20": NO_STATS})
+    owned = [{"appid": a, "name": a, "playtime_forever": 60, "rtime_last_played": 900 - int(a)} for a in ("10", "20")]
+    uid, summary = run_sync(session_factory, monkeypatch, owned)
+    assert "private" in summary["skipped_sources"][0]["error"]
+    assert flags(session_factory, uid, "10", "20") == {"10": False, "20": False}  # the pass ended at the private answer
+
+
+def test_unplayed_games_are_not_asked_so_they_are_not_flagged(session_factory, api, monkeypatch):
+    uid, _ = run_sync(session_factory, monkeypatch, [{"appid": "10", "name": "A", "playtime_forever": 0}])
+    assert api["calls"] == [] and flags(session_factory, uid, "10") == {"10": False}
+
+
+def test_the_flag_is_cleared_when_achievements_appear_and_kept_through_a_failure(session_factory, api, monkeypatch):
+    api["10"] = NO_STATS
+    owned = [{"appid": "10", "name": "A", "playtime_forever": 60}]
+    uid, _ = run_sync(session_factory, monkeypatch, owned)
+    assert flags(session_factory, uid, "10") == {"10": True}
+    api["10"] = reply(500, {})  # the next check fails: the earlier answer stays
+    sync_again(session_factory, monkeypatch, uid, [{"appid": "10", "name": "A", "playtime_forever": 90}])
+    assert flags(session_factory, uid, "10") == {"10": True}
+    api["10"] = stats(1, 3)  # the developer added achievements
+    sync_again(session_factory, monkeypatch, uid, [{"appid": "10", "name": "A", "playtime_forever": 120}])
+    assert flags(session_factory, uid, "10") == {"10": False}

@@ -64,7 +64,7 @@ def test_steam_at_100_percent_is_mastered_and_dated_by_the_last_unlock(client, f
     case = client.get("/api/v1/completion", headers=headers).json()
     assert case["trophy_case"] == [
         {"igdb_id": 1, "game_name": "Hades", "cover_url": "https://images.igdb.com/1.jpg", "store": "steam", "game_key": "10",
-         "kind": "mastered", "earned_at": "2026-02-01T12:00:00+00:00", "total": 2, "rarest_rarity": 0.5}
+         "kind": "mastered", "no_achievements": False, "earned_at": "2026-02-01T12:00:00+00:00", "total": 2, "rarest_rarity": 0.5}
     ]  # fmt: skip
     assert case["totals"] == {"platinum": 0, "mastered": 1, "by_year": [{"year": 2026, "count": 1}]}
     board = client.get("/api/v1/board", headers=headers).json()

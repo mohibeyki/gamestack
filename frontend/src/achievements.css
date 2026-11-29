@@ -62,3 +62,5 @@
 .ach-group-head em { flex: none; padding: 2px 8px; border-radius: 99px; background: #8f82ff26; color: #e2deff; font-size: 11px; font-style: normal; font-weight: 650; }
 .ach-days .ach-list { max-height: none; padding: 4px; }
 @media (max-width: 820px) { .ach-strip li { width: 230px; } }
+.ach-none { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--platinum) 14%, transparent); color: #d9e2f2; font-size: 13px; }
+.ach-none svg { color: var(--platinum); flex: none; }

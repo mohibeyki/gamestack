@@ -69,6 +69,24 @@ async function openGame() {
   return screen.findByRole('group', { name: 'Steam Hades achievements' });
 }
 
+describe('A game without achievements', () => {
+  it('says it counts as platinumed instead of an empty section', async () => {
+    detail = { igdb_id: 7, no_achievements: true, stores: [] };
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hades' }));
+    expect(await screen.findByText('This game has no achievements; it counts as platinumed.')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: /achievements$/ })).toBeNull();
+  });
+
+  it('shows nothing for a game with neither a list nor the flag', async () => {
+    detail = { igdb_id: 7, no_achievements: false, stores: [] };
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Hades' }));
+    await waitFor(() => expect(requested).toContain('/api/v1/games/7/achievements'));
+    expect(screen.queryByText(/counts as platinumed/)).toBeNull();
+  });
+});
+
 describe('Achievements in a game', () => {
   it('shows progress per store with trophy types, rarity and dates', async () => {
     const steam = within(await openGame());

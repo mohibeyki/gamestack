@@ -61,7 +61,7 @@ def test_all_pass_and_nothing_secret_is_printed(router, capsys, tmp_path):
     out = capsys.readouterr().out
     assert KEY not in out and STEAM_ID not in out
     assert "FAIL" not in out
-    assert "game without stats: treated as 'no achievements'" in out
+    assert "game without stats: recorded as definitively 'no achievements'" in out
     assert "Requested app has no stats" in out
     for path in tmp_path.glob("*.json"):
         text = path.read_text()

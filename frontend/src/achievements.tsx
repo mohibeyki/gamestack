@@ -191,6 +191,8 @@ export function AchievementsSection({ igdbId }: { igdbId: number }) {
   const { data, error } = useLoad(() => api.gameAchievements(igdbId, reveal), [igdbId, reveal], 'Could not load achievements');
   if (error) return <div className="detail-section"><h3>Achievements</h3><Notice kind="error">{error}</Notice></div>;
   const stores = data?.stores ?? [];
+  if (!stores.length && data?.no_achievements) return <div className="detail-section"><h3>Achievements</h3>
+    <p className="ach-none"><Trophy size={14} aria-hidden="true" />This game has no achievements; it counts as platinumed.</p></div>;
   if (!stores.length) return null;
   const anyHidden = stores.some(s => s.achievements.some(a => a.hidden && !a.earned));
   return <div className="detail-section"><h3>Achievements</h3>
