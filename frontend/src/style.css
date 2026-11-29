@@ -287,3 +287,10 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .target-hint { flex-basis: 100%; margin: 2px 0 0; color: var(--muted); font-size: 12px; }
 .target-option:hover { border-color: #8f82ff44; }
 .target-option.selected { border-color: #8f82ff88; background: #8f82ff18; color: #fff; }
+
+/* Seven tabs do not fit with readable labels on a phone: below 430px only the current tab keeps its label (the others stay in the accessibility tree). */
+@media (max-width: 430px) {
+  .app-header nav a:not(.active) .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .app-header nav a:not(.active) { padding: 10px 2px; }
+  .app-header nav a.active { flex: 1.8 1 0; }
+}

@@ -27,7 +27,7 @@ export function UpcomingView({ upcoming }: { upcoming: Upcoming }) {
   if (upcoming.count === 0) {
     return <div className="library-empty" aria-label="No upcoming releases"><CalendarClock size={34} aria-hidden="true" /><h2>Nothing upcoming</h2>
       <p>None of the games in your library has a release date in the future or in the last 30 days. Add unreleased games to your Wishlist and they show up here, or sync your Steam wishlist.</p>
-        <Link className="button button-primary" to="/">Back to library</Link></div>;
+        <Link className="button button-primary" to="/library">Back to library</Link></div>;
   }
   return <>{upcoming.groups.map(group => <section key={group.key} className="upcoming-group" aria-label={group.label}>
     <h2>{group.label}<small>{group.games.length}</small></h2>

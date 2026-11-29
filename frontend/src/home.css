@@ -1,0 +1,19 @@
+/* Home: the Library's grid and tiles, plus the Recently played strip. */
+.tile-last { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-recent { margin-top: 36px; }
+.home-recent:empty { display: none; }
+.recent-strip { margin: 0; }
+.recent-strip h2 { margin: 0 0 12px; color: #dfe2f0; font-size: 14px; font-weight: 650; letter-spacing: .1px; }
+.recent-row { display: flex; gap: 12px; margin: 0; padding: 0 0 6px; overflow-x: auto; list-style: none; scroll-snap-type: x proximity; }
+.recent-item { flex: none; display: flex; flex-direction: column; gap: 8px; width: 236px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); scroll-snap-align: start; transition: border-color 140ms, background 140ms; }
+.recent-item:hover { border-color: #8f82ff66; background: var(--panel2); }
+.recent-open { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.recent-open img, .recent-fallback { flex: none; width: 42px; height: 56px; border-radius: 7px; object-fit: cover; background: #ffffff10; }
+.recent-fallback { display: grid; place-items: center; color: var(--muted); }
+.recent-open span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.recent-open b { overflow: hidden; color: #f1f2fa; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.recent-open small { color: var(--muted); font-size: 12px; }
+.recent-move { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 10px; border: 0; border-radius: 8px; background: #8f82ff26; color: #e2deff; font-size: 12.5px; font-weight: 600; }
+.recent-move:hover:not(:disabled) { background: #8f82ff40; }
+.recent-move:disabled { opacity: .55; }
+@media (max-width: 820px) { .recent-item { width: 210px; } }

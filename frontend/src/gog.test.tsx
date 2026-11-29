@@ -109,7 +109,7 @@ describe('GOG sync page', () => {
 });
 
 describe('GOG in the library', () => {
-  beforeEach(() => { window.history.replaceState({}, '', '/'); });
+  beforeEach(() => { window.history.replaceState({}, '', '/library'); });
 
   it('shows store labels and filters by GOG', async () => {
     render(<App />);

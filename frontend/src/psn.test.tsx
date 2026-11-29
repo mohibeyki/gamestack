@@ -79,7 +79,7 @@ describe('PlayStation sync', () => {
 
 describe('library store labels', () => {
   it('shows store meta and filters by PlayStation', async () => {
-    window.history.replaceState({}, '', '/');
+    window.history.replaceState({}, '', '/library');
     render(<App />);
     await screen.findByRole('button', { name: 'Hades' });
     expect(screen.getByText('Steam + PS · 2020')).toBeTruthy();
@@ -93,7 +93,7 @@ describe('library store labels', () => {
   });
 
   it('falls back to the PlayStation artwork and badges platinum and PS Plus', async () => {
-    window.history.replaceState({}, '', '/');
+    window.history.replaceState({}, '', '/library');
     const { container } = render(<App />);
     await screen.findByRole('button', { name: 'Returnal' });
     expect(container.querySelector('img[src="https://image.api.playstation.com/art.png"]')).toBeTruthy();
@@ -102,7 +102,7 @@ describe('library store labels', () => {
   });
 
   it('shows PlayStation details in the game detail', async () => {
-    window.history.replaceState({}, '', '/');
+    window.history.replaceState({}, '', '/library');
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Returnal' }));
     const row = document.querySelector('.store-row') as HTMLElement;
@@ -114,7 +114,7 @@ describe('library store labels', () => {
 });
 
 describe('PlayStation reconnect notice', () => {
-  beforeEach(() => window.history.replaceState({}, '', '/'));
+  beforeEach(() => window.history.replaceState({}, '', '/library'));
   it('appears when Sony rejected the sign-in, and can be dismissed', async () => {
     psn = { configured: true, online_id: 'sam_ps', expires_at: null, needs_reconnect: true };
     render(<App />);

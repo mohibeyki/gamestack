@@ -15,7 +15,7 @@ let steamSettings: unknown[];
 let wishlistOn: boolean;
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/');
+  window.history.replaceState({}, '', '/library');
   runList = [];
   steamSettings = [];
   wishlistOn = true;

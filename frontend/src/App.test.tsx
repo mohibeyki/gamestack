@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 
 const board = { columns: [{
@@ -12,7 +12,7 @@ const board = { columns: [{
 }, { id: 2, name: 'Wishlist', position: 2048, cards: [] }] };
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/');
+  window.history.replaceState({}, '', '/library');
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const responses: Record<string, unknown> = {
       '/api/v1/board': board,
@@ -51,6 +51,20 @@ describe('Gamestack workspace', () => {
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Cyberpunk 2077' }));
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeTruthy();
+  });
+
+  it('lists Home first in the navigation, opens on it, and keeps the Library at /library', async () => {
+    window.history.replaceState({}, '', '/');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Now playing' })).toBeTruthy();
+    const links = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link');
+    expect(links.map(link => link.textContent)).toEqual(['Home', 'Library', 'Upcoming', 'Stats', 'Achievements', 'Progress', 'Sync']);
+    expect(links[0].getAttribute('aria-current')).toBe('page');
+    fireEvent.click(links[1]);
+    expect(await screen.findByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/library');
+    expect(screen.getByRole('link', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('heading', { name: 'Library' })).toBeTruthy();
   });
 
   it('filters by search text, updates tab counts, and restores the grid when cleared', async () => {

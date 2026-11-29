@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Award, BarChart3, Medal, Cable, CalendarClock, Gamepad2, Library } from 'lucide-react';
+import { Award, BarChart3, Medal, Cable, CalendarClock, Gamepad2, House, Library } from 'lucide-react';
 import { api } from './api';
 import { AccountBadge, AuthGate } from './auth';
 import './style.css';
@@ -8,6 +8,7 @@ import { useLoad } from './hooks';
 import { Loading, Notice } from './ui';
 import { GameDetail } from './game';
 import AchievementsPage from './achievements';
+import HomePage from './home';
 import LibraryPage from './library';
 import StatsPage from './stats';
 import ReviewPage from './review';
@@ -23,7 +24,8 @@ function Navigation() {
   return <header className="app-header">
     <Link to="/" className="brand"><span className="brand-mark"><Gamepad2 size={20} /></span><span className="brand-name">gamestack</span></Link>
     <nav aria-label="Main navigation">
-      <Link className={location === '/' ? 'active' : ''} aria-current={location === '/' ? 'page' : undefined} to="/"><Library size={18} /><span className="nav-label">Library</span></Link>
+      <Link className={location === '/' ? 'active' : ''} aria-current={location === '/' ? 'page' : undefined} to="/"><House size={18} /><span className="nav-label">Home</span></Link>
+      <Link className={location.startsWith('/library') ? 'active' : ''} aria-current={location.startsWith('/library') ? 'page' : undefined} to="/library"><Library size={18} /><span className="nav-label">Library</span></Link>
       <Link className={location.startsWith('/upcoming') ? 'active' : ''} aria-current={location.startsWith('/upcoming') ? 'page' : undefined} to="/upcoming">
         <CalendarClock size={18} /><span className="nav-label">Upcoming</span></Link>
       <Link className={location.startsWith('/stats') ? 'active' : ''} aria-current={location.startsWith('/stats') ? 'page' : undefined} to="/stats">
@@ -40,14 +42,14 @@ function Navigation() {
 }
 
 function NotFound() { return <main className="page"><div className="library-empty"><Gamepad2 size={34} aria-hidden="true" /><h2>Page not found</h2>
-  <p>This page doesn't exist. Your games are all still in the library.</p><Link className="button button-primary" to="/">Back to library</Link></div></main>; }
+  <p>This page doesn't exist. Your games are all still in the library.</p><Link className="button button-primary" to="/library">Back to library</Link></div></main>; }
 
 export default function App() {
   return <AuthGate><Workspace /></AuthGate>;
 }
 
 function Workspace() {
-  return <BrowserRouter><SyncActivityProvider><Navigation /><MilestoneToast /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} />
+  return <BrowserRouter><SyncActivityProvider><Navigation /><MilestoneToast /><Routes><Route path="/" element={<HomePage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} />
     <Route path="/stats" element={<StatsPage />} /><Route path="/stats/review" element={<ReviewPage />} /><Route path="/stats/review/:year" element={<ReviewPage />} />
     <Route path="/achievements" element={<AchievementsPage />} /><Route path="/progress" element={<ProgressPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/account" element={<AccountPage />} /><Route path="/invite/:token" element={<Navigate to="/" replace />} /><Route path="/games/:id" element={<DetailRoute />} />
     <Route path="*" element={<NotFound />} /></Routes></SyncActivityProvider></BrowserRouter>;

@@ -16,7 +16,7 @@ let calls: { url: string; init?: RequestInit }[];
 let syncingReplies: string[][];
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/');
+  window.history.replaceState({}, '', '/library');
   window.localStorage.clear();
   calls = [];
   syncingReplies = [];
@@ -318,16 +318,18 @@ describe('Keyboard, picking and undo', () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it('lists the most recently played games first for the Continue playing strip', async () => {
+  it('lists the most recently played games first, optionally only those within some days', async () => {
     const entries = [
       { card: card(1, 'Old', { stores: played('2024-01-01T00:00:00Z') }), column: columns[0] },
       { card: card(2, 'Never'), column: columns[0] },
       { card: card(3, 'New', { stores: played('2026-01-01T00:00:00Z') }), column: columns[0] },
     ];
     expect(recentlyPlayed(entries).map(entry => entry.card.game.name)).toEqual(['New', 'Old']);
+    expect(recentlyPlayed(entries, 8, 14, Date.parse('2026-01-10T00:00:00Z')).map(entry => entry.card.game.name)).toEqual(['New']);
     columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Fresh', { stores: played('2026-01-01T00:00:00Z') })] }];
     render(<App />);
-    expect(await screen.findByRole('region', { name: 'Continue playing' })).toBeTruthy();
+    await screen.findByRole('button', { name: 'Fresh' });
+    expect(screen.queryByRole('region', { name: 'Continue playing' })).toBeNull(); // moved to Home as "Recently played"
   });
 });
 

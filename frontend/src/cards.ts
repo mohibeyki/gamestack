@@ -27,6 +27,8 @@ export const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boo
 
 // The status the backend calls the Wishlist: matched by name, ignoring case.
 export const isWishlist = (columnName: string) => columnName.toLowerCase() === 'wishlist';
+// The status the owner reads as "I am playing this now": "Playing" (also "Now playing" / "Currently playing"), ignoring case.
+export const isPlaying = (columnName: string) => /^(now |currently )?playing$/i.test(columnName.trim());
 export type Entry = { card: Card; column: Column };
 const REAUTH_DAYS = 7;
 
@@ -105,9 +107,10 @@ export function pickCandidates(columns: Column[]): { cards: Card[]; source: stri
   const pool = fromPlaylist ? playlist : named('owned')?.cards ?? [];
   return { cards: pool.filter(card => !isCompleted(card) && card.target !== 'endless'), source: fromPlaylist ? 'Playlist' : 'Owned games' };
 }
-// Games played most recently first, for the "Continue playing" strip.
-export function recentlyPlayed(entries: Entry[], limit = 8): Entry[] {
-  return entries.filter(entry => lastPlayed(entry.card) > 0).sort((a, b) => lastPlayed(b.card) - lastPlayed(a.card)).slice(0, limit);
+// Games played most recently first (optionally only those played within `withinDays`), for the Home strip.
+export function recentlyPlayed(entries: Entry[], limit = 8, withinDays?: number, now = Date.now()): Entry[] {
+  const since = withinDays == null ? 0 : now - withinDays * 86400000;
+  return entries.filter(entry => lastPlayed(entry.card) > Math.max(0, since)).sort((a, b) => lastPlayed(b.card) - lastPlayed(a.card)).slice(0, limit);
 }
 export function remembered(key: string): string | null {
   try { return window.localStorage.getItem(`gamestack.${key}`); } catch { return null; }

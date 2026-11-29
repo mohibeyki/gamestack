@@ -57,7 +57,7 @@ describe('Targets', () => {
   });
 
   it('marks a library tile that has a target, and only that one', async () => {
-    window.history.replaceState({}, '', '/');
+    window.history.replaceState({}, '', '/library');
     target = 'beat';
     const { unmount } = render(<App />);
     expect(await screen.findByRole('img', { name: 'Target: Beat it' })).toBeTruthy();
@@ -82,7 +82,7 @@ describe('Targets', () => {
   });
 
   it('shows an infinity mark instead of the target icon on an endless tile', async () => {
-    window.history.replaceState({}, '', '/');
+    window.history.replaceState({}, '', '/library');
     target = 'endless';
     render(<App />);
     const mark = await screen.findByRole('img', { name: 'Target: Endless' });

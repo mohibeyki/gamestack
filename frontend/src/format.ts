@@ -19,3 +19,14 @@ export function daysUntil(expiresAt: string | null | undefined, now = Date.now()
 // Browser prefs that belong to one library are keyed by the signed-in user, so people sharing a browser don't share them.
 // Without accounts (no user) the plain key is kept, so the owner's local prefs carry on.
 export const userKey = (key: string, userId?: number | null) => (userId == null ? key : `${key}.u${userId}`);
+
+// "today", "yesterday", "3 days ago", "2 weeks ago", "5 months ago" for a time in the past (milliseconds since the epoch).
+export function timeAgo(time: number, now = Date.now()): string {
+  const days = Math.floor((now - time) / 86400000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  if (days < 730) return `${Math.floor(days / 30)} months ago`;
+  return `${Math.floor(days / 365)} years ago`;
+}

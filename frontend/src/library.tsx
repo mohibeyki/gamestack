@@ -3,7 +3,7 @@ import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, Tou
 import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
-import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
+import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { useAuth } from './auth';
 import { errorText, STORE_NAME, userKey } from './format';
 import { useLoad } from './hooks';
@@ -11,7 +11,7 @@ import { useSyncActivity } from './syncactivity';
 import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
 import { AddGameModal, GameDetail } from './game';
 import { PickModal } from './library/PickModal';
-import { GridSkeleton, RecentStrip } from './library/RecentStrip';
+import { GridSkeleton } from './library/RecentStrip';
 import { StatusManager } from './library/StatusManager';
 import { Tile } from './library/Tile';
 import { Notice } from './ui';
@@ -147,7 +147,6 @@ export default function LibraryPage() {
   const visible = list.slice(0, shown);
   const selectedCount = entries.reduce((n, entry) => n + (selected.has(entry.card.id) ? 1 : 0), 0);
   const pick = useMemo(() => pickCandidates(columns), [columns]);
-  const recent = useMemo(() => recentlyPlayed(entries), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId)?.card ?? null;
 
   const selectTab = (id: string) => { setTab(id); remember(userKey('tab', userId), id); setShown(PAGE_SIZE); setMenuFor(null); };
@@ -285,7 +284,6 @@ export default function LibraryPage() {
   if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Library</h1>
     <p className="subheading" role="status">Loading your library…</p></div></div><GridSkeleton /></main>;
   const total = entries.length;
-  const showRecent = activeTab === ALL && !filtering && !compact;
   const left = list.length - visible.length;
   const heading = activeColumn?.name ?? 'All games';
   return <main className="page library-page">
@@ -335,7 +333,6 @@ export default function LibraryPage() {
         <span>{item.text} <Link to="/sync">Reconnect</Link></span></Notice>)}
       {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
 
-      {showRecent && <RecentStrip entries={recent} onOpen={card => setDetailId(card.id)} />}
       <div className={`tile-grid ${compact ? 'is-compact' : ''}`} aria-label={heading}>
         {visible.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} compact={compact}
           menuOpen={menuFor === entry.card.id} selecting={selecting} selected={selected.has(entry.card.id)} onOpen={event => clickTile(entry, event)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}

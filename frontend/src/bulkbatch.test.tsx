@@ -23,7 +23,7 @@ function relocate(ids: number[], target: number, before: number | null = null) {
 const names = (columnId: number) => columns.find(c => c.id === columnId)!.cards.map(c => c.game.name);
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/');
+  window.history.replaceState({}, '', '/library');
   window.localStorage.clear();
   calls = [];
   columns = [

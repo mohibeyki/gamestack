@@ -22,7 +22,7 @@ const names = (columnId: number) => columns.find(c => c.id === columnId)!.cards.
 const tile = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/');
+  window.history.replaceState({}, '', '/library');
   window.localStorage.clear();
   calls = [];
   failBulk = false;
