@@ -147,6 +147,10 @@
 .tile-fold svg { position: absolute; top: 5px; right: 5px; }
 .is-compact .tile-fold { width: 32px; height: 32px; }
 .is-compact .tile-fold svg { top: 4px; right: 4px; width: 10px; height: 10px; }
+/* Endless target: a gentle teal wash over the cover and a teal target badge. */
+.tile.is-endless .tile-open img { filter: saturate(.85); }
+.tile.is-endless .tile-open::after { content: ''; position: absolute; inset: 0; background: var(--endless); mix-blend-mode: soft-light; opacity: .5; pointer-events: none; }
+.tile.is-endless .tile-badge.is-target { color: var(--endless); border-color: color-mix(in srgb, var(--endless) 55%, transparent); }
 /* Platinum or 100%: a cool silver tint on the cover, a faint sheen and a trophy emblem; the ring itself only changes colour. */
 .tile.is-platinum .tile-open img { filter: saturate(.7) brightness(1.04); }
 .tile.is-platinum .tile-open::after { content: ''; position: absolute; inset: 0; background: var(--platinum); mix-blend-mode: soft-light; opacity: .55; pointer-events: none; }

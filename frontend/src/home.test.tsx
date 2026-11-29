@@ -107,6 +107,32 @@ describe('Home', () => {
     expect(screen.queryByLabelText('Now playing', { selector: '.tile-grid' })).toBeNull();
   });
 
+  it('puts endless games in their own Endless section, ordered the same way, with the is-endless class and a count', async () => {
+    columns[1].cards.push(card(30, 'Endless Recent', 1, { target: 'endless' }));
+    columns[2].cards.push(card(31, 'Endless Pinned Old', 30, { target: 'endless' }), card(32, 'Endless Newest', 0.2, { target: 'endless' }));
+    columns[1].cards.push(card(33, 'Endless Ancient', 60, { target: 'endless' }));
+    const grid = await home();
+    const endless = screen.getByLabelText('Endless', { selector: '.tile-grid' });
+    expect(screen.getByRole('heading', { name: 'Endless', level: 2 })).toBeTruthy();
+    expect(names(endless)).toEqual(['Endless Newest', 'Endless Recent', 'Endless Pinned Old']);
+    expect(names(grid)).toEqual(['Newest Game', 'Done Lately', 'Recent Owned', 'Halfway', 'Older Game', 'Just Inside', 'Stale Pinned', 'Never Played']);
+    expect(endless.querySelectorAll('.tile.is-endless')).toHaveLength(3);
+    expect(grid.querySelectorAll('.is-endless')).toHaveLength(0);
+    expect(screen.getByText('8 games · 3 endless')).toBeTruthy();
+  });
+
+  it('hides the Endless section when there are no endless games and the main section when only endless games exist', async () => {
+    await home();
+    expect(screen.queryByRole('heading', { name: 'Endless' })).toBeNull();
+    cleanup();
+    columns = [{ id: 2, name: 'Playing', position: 2, cards: [card(40, 'Only Endless', 1, { target: 'endless' })] }];
+    render(<App />);
+    expect(await screen.findByLabelText('Endless', { selector: '.tile-grid' })).toBeTruthy();
+    expect(screen.queryByLabelText('Now playing', { selector: '.tile-grid' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Nothing is being played right now' })).toBeNull();
+    expect(screen.getByText('0 games · 1 endless')).toBeTruthy();
+  });
+
   it('formats how long ago a game was played', () => {
     const now = Date.parse('2026-06-30T12:00:00Z');
     expect([0, 1, 2, 20, 90, 800].map(days => timeAgo(now - days * DAY, now))).toEqual(['today', 'yesterday', '2 days ago', '2 weeks ago', '3 months ago', '2 years ago']);

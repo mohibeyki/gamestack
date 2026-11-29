@@ -123,6 +123,11 @@ export function nowPlaying(entries: Entry[], now = Date.now()): (Entry & { pinne
   rows.sort((a, b) => Number(b.recent) - Number(a.recent) || lastPlayed(b.card) - lastPlayed(a.card) || b.card.id - a.card.id);
   return rows.map(({ recent: _recent, ...row }) => row);
 }
+// Splits Home's list: games with an endless target (Dota 2, Factorio...) go to their own section, same order in each.
+export function splitEndless<T extends Entry>(rows: T[]): { main: T[]; endless: T[] } {
+  const isEndless = (row: T) => row.card.target === 'endless';
+  return { main: rows.filter(row => !isEndless(row)), endless: rows.filter(isEndless) };
+}
 export function remembered(key: string): string | null {
   try { return window.localStorage.getItem(`gamestack.${key}`); } catch { return null; }
 }

@@ -25,7 +25,7 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
   const hue = hueOf(card.game.name);
   const year = card.game.release_date?.slice(0, 4);
   const beat = timeToBeatText(card.game);
-  return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''} ${selected ? 'is-selected' : ''} ${platinum ? 'is-platinum' : ''} ${selecting ? 'is-selecting' : ''}`}>
+  return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''} ${selected ? 'is-selected' : ''} ${platinum ? 'is-platinum' : ''} ${card.target === 'endless' ? 'is-endless' : ''} ${selecting ? 'is-selecting' : ''}`}>
     <div className="tile-art" style={{ '--hue': hue } as CSSProperties}>
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-describedby={`tile-info-${card.id}`} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}

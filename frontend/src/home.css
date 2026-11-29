@@ -2,3 +2,7 @@
 .tile-last { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .tile-last > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .tile-pin { display: inline-flex; flex: none; align-items: center; gap: 3px; color: #c9c2ff; font-size: 11px; opacity: .85; }
+
+.home-section + .home-section { margin-top: 40px; }
+.home-section-head h2 { margin: 0; font-size: 17px; }
+.home-section-head .subheading { margin: 4px 0 16px; font-size: 13px; }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
 import { api, Board, Card, Column } from './api';
-import { Entry, nowPlaying } from './cards';
+import { Entry, nowPlaying, splitEndless } from './cards';
 import { errorText } from './format';
 import { GameDetail } from './game';
 import { GridSkeleton } from './library/GridSkeleton';
@@ -36,7 +36,7 @@ export default function HomePage() {
 
   const columns = useMemo(() => [...(board?.columns ?? [])].sort((a, b) => a.position - b.position), [board]);
   const entries = useMemo(() => columns.flatMap(column => column.cards.map(card => ({ card, column }))), [columns]);
-  const playing = useMemo(() => nowPlaying(entries), [entries]);
+  const { main: playing, endless } = useMemo(() => splitEndless(nowPlaying(entries)), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId) ?? null;
 
   async function moveCard(card: Card, target: Column) {
@@ -47,18 +47,20 @@ export default function HomePage() {
   }
   const open = (entry: Entry) => setDetailId(entry.card.id);
 
+  const tile = (entry: Entry & { pinned: boolean }) => <Tile key={entry.card.id} entry={entry} columns={columns} compact={false} showLastPlayed pinned={entry.pinned} selecting={false} selected={false}
+    menuOpen={menuFor === entry.card.id} onOpen={() => open(entry)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />;
+
   if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Now playing</h1>
     <p className="subheading" role="status">Loading your games…</p></div></div><GridSkeleton /></main>;
   return <main className="page library-page">
     <div className="library-head"><div><h1>Now playing</h1>
-      <p className="subheading">{playing.length === 0 ? 'Nothing right now' : `${playing.length} ${playing.length === 1 ? 'game' : 'games'}`}</p></div></div>
+      <p className="subheading">{playing.length + endless.length === 0 ? 'Nothing right now' : `${playing.length} ${playing.length === 1 ? 'game' : 'games'}${endless.length > 0 ? ` · ${endless.length} endless` : ''}`}</p></div></div>
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
 
-    {playing.length > 0 && <div className="tile-grid" aria-label="Now playing">
-      {playing.map(entry => <Tile key={entry.card.id} entry={entry} columns={columns} compact={false} showLastPlayed pinned={entry.pinned} selecting={false} selected={false}
-        menuOpen={menuFor === entry.card.id} onOpen={() => open(entry)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} />)}
-    </div>}
-    {playing.length === 0 && !error && <div className="library-empty"><Gamepad2 size={24} /><h2>Nothing is being played right now</h2>
+    {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}
+    {endless.length > 0 && <section className="home-section"><div className="home-section-head"><h2>Endless</h2><p className="subheading">Games you keep coming back to</p></div>
+      <div className="tile-grid" aria-label="Endless">{endless.map(tile)}</div></section>}
+    {playing.length === 0 && endless.length === 0 && !error && <div className="library-empty"><Gamepad2 size={24} /><h2>Nothing is being played right now</h2>
       <p>Games you play show up here for two weeks, and so do the ones you move to Playing. Nothing has been played lately.</p>
       <Link className="button button-primary" to="/library">Browse your library</Link></div>}
 
