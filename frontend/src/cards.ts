@@ -1,4 +1,4 @@
-import { Card, Column, IntegrationStatuses } from './api';
+import { Card, Column, IntegrationStatuses, SteamSource } from './api';
 import { coverUrl, daysUntil } from './format';
 import { beatHours, isShort, SHORT_HOURS } from './timetobeat';
 
@@ -16,7 +16,7 @@ export const SORTS: { key: SortKey; label: string }[] = [
 ];
 export const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boolean }[] = [
   { key: 'short', label: `Short (< ${SHORT_HOURS} h)`, test: card => isShort(card.game) }, // unknown time to beat is not short
-  { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 }, // unknown playtime is not unplayed
+  { key: 'unplayed', label: 'Unplayed', test: card => hoursPlayed(card) === 0 && !playtimeUnknown(card) }, // unknown playtime is not unplayed
   { key: 'steam', label: 'Steam', test: card => card.stores.some(store => store.platform === 'Steam') },
   { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
   { key: 'gog', label: 'GOG', test: card => card.stores.some(store => store.platform === 'GOG') },
@@ -68,6 +68,18 @@ export function hoursPlayed(card: Card): number | null {
   const known = card.stores.map(item => item.playtime_forever).filter((minutes): minutes is number => minutes != null);
   return known.length ? known.reduce((sum, minutes) => sum + minutes, 0) / 60 : null;
 }
+// Whether a store entry shows the game was played: an earned achievement or trophy, or a last-played date.
+export function showsPlay(item: SteamSource): boolean {
+  return (item.trophy_progress ?? 0) > 0 || !!item.platinum || (item.achievements_earned ?? 0) > 0 || !!item.last_trophy_at || !!item.last_played_at;
+}
+// Sony's played-games list leaves out games last played long ago, so a game with progress can report no playtime:
+// that is unknown, not "unplayed". True when playtime is 0 or missing and the stores show the game was played.
+export function playtimeUnknown(card: Pick<Card, 'stores'> & Partial<Pick<Card, 'platinum' | 'achievement_percent'>>): boolean {
+  if (card.stores.some(item => (item.playtime_forever ?? 0) > 0)) return false;
+  return card.stores.some(showsPlay) || !!card.platinum || (card.achievement_percent ?? 0) > 0;
+}
+export const PLAYTIME_UNKNOWN = 'Playtime unknown';
+export const PLAYTIME_UNKNOWN_HINT = "Sony's played list leaves out games last played long ago, so the hours are missing";
 export function lastPlayed(card: Card): number {
   return Math.max(0, ...card.stores.map(item => (item.last_played_at ? Date.parse(item.last_played_at) || 0 : 0)));
 }

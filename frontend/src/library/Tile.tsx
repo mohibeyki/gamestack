@@ -2,7 +2,7 @@ import { CSSProperties, MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { Bookmark, Check, Clock3, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
-import { coverOf, Entry, formatHours, hoursPlayed, hueOf, isWishlist, lastPlayed, psnStores, storeLabel } from '../cards';
+import { coverOf, Entry, formatHours, hoursPlayed, hueOf, isWishlist, lastPlayed, PLAYTIME_UNKNOWN, PLAYTIME_UNKNOWN_HINT, playtimeUnknown, psnStores, storeLabel } from '../cards';
 import { timeAgo } from '../format';
 import { TARGET_LABEL } from '../completion';
 import { timeToBeatText } from '../timetobeat';
@@ -17,6 +17,7 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
   const { card, column } = entry;
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: `card-${card.id}`, disabled: selecting });
   const hours = hoursPlayed(card);
+  const unknown = playtimeUnknown(card);
   const cover = coverOf(card);
   const platinum = card.platinum === true;
   const wishlist = isWishlist(column.name);
@@ -54,9 +55,9 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
       <div className="tile-name" title={card.game.name}>{card.game.name}</div>
       {!compact && <div className="tile-meta">
         <span>{percent != null ? <><Trophy size={11} aria-label="Achievement progress" />{percent}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>
-        <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours == null ? '—' : hours > 0 ? `${formatHours(hours)} played` : 'Unplayed'}</span>
+        <span className={hours === 0 && !unknown ? 'is-unplayed' : ''} title={unknown ? PLAYTIME_UNKNOWN_HINT : undefined}><Clock3 size={11} aria-hidden="true" />{hours != null && hours > 0 ? `${formatHours(hours)} played` : unknown ? PLAYTIME_UNKNOWN : hours == null ? '—' : 'Unplayed'}</span>
       </div>}
-      {!compact && showLastPlayed && <div className="tile-last"><span>{lastPlayed(card) > 0 ? `Played ${timeAgo(lastPlayed(card))}` : hours ? '' : 'Not played yet'}</span>
+      {!compact && showLastPlayed && <div className="tile-last"><span>{lastPlayed(card) > 0 ? `Played ${timeAgo(lastPlayed(card))}` : hours || unknown ? '' : 'Not played yet'}</span>
         {pinned && <span className="tile-pin" title="In your Playing status"><Pin size={11} aria-hidden="true" />Pinned</span>}</div>}
       {!compact && beat && <div className="tile-beat" title="IGDB time to beat">{beat}</div>}
       {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>

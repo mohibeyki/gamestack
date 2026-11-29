@@ -6,7 +6,7 @@ import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
 import { coverUrl } from './format';
 import { useAction } from './hooks';
-import { hoursPlayed } from './cards';
+import { hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, showsPlay } from './cards';
 import { TARGET_LABEL } from './completion';
 import { Modal } from './modal';
 import { Notice } from './ui';
@@ -21,7 +21,7 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
   const minutes = item.playtime_forever ?? 0;
   const psn = item.platform === 'PlayStation';
   const gog = item.platform === 'GOG';
-  const facts = [psn && item.platforms?.length ? item.platforms.join(', ') : '', minutes > 0 ? `${(minutes / 60).toFixed(1)} h played` : item.playtime_forever === 0 ? 'Not played yet' : ''].filter(Boolean);
+  const facts = [psn && item.platforms?.length ? item.platforms.join(', ') : '', minutes > 0 ? `${(minutes / 60).toFixed(1)} h played` : item.playtime_forever === 0 || item.playtime_forever == null ? (showsPlay(item) ? PLAYTIME_UNKNOWN : item.playtime_forever === 0 ? 'Not played yet' : '') : ''].filter(Boolean);
   return <div className="store-row">
     <div className="store-row-main"><strong>{item.platform}</strong>{item.title && item.title !== gameName && <small>as “{item.title}”</small>}<span>{facts.join(' · ')}</span></div>
     {psn && <div className="store-tags">
@@ -57,7 +57,7 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
   const beat = timeToBeatText(card.game);
   const facts = [
     card.game.release_date?.slice(0, 4),
-    hours != null ? (hours > 0 ? `${hours < 10 ? hours.toFixed(1) : Math.round(hours)} h played` : 'Not played yet') : '',
+    hours != null && hours > 0 ? `${hours < 10 ? hours.toFixed(1) : Math.round(hours)} h played` : playtimeUnknown(card) ? PLAYTIME_UNKNOWN : hours === 0 ? 'Not played yet' : '',
     card.game.aggregated_rating != null ? `IGDB ${Math.round(card.game.aggregated_rating)}/100` : '',
   ].filter(Boolean);
   const stores = [...new Set(card.stores.map(item => item.platform))];

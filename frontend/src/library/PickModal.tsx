@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Dices, Gamepad2, X } from 'lucide-react';
 import { Card } from '../api';
-import { coverOf, formatHours, hoursPlayed, storeLabel } from '../cards';
+import { coverOf, formatHours, hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, storeLabel } from '../cards';
 import { Modal } from '../modal';
 import { isShort, SHORT_HOURS, timeToBeatText } from '../timetobeat';
 
@@ -29,7 +29,7 @@ export function PickModal({ candidates, source, onClose, onOpen }: { candidates:
     {card ? <div className="pick-card">
       {cover ? <img className="cover" src={cover} alt="" /> : <div className="cover cover-placeholder"><Gamepad2 /></div>}
       <div><strong>{card.game.name}</strong><span>
-        {[card.game.release_date?.slice(0, 4), storeLabel(card), hours ? `${formatHours(hours)} played` : hours === 0 ? 'Unplayed' : ''].filter(Boolean).join(' · ')}{timeToBeatText(card.game) && <small className="pick-beat">Time to beat: {timeToBeatText(card.game)}
+        {[card.game.release_date?.slice(0, 4), storeLabel(card), hours ? `${formatHours(hours)} played` : playtimeUnknown(card!) ? PLAYTIME_UNKNOWN : hours === 0 ? 'Unplayed' : ''].filter(Boolean).join(' · ')}{timeToBeatText(card.game) && <small className="pick-beat">Time to beat: {timeToBeatText(card.game)}
           </small>}</span></div>
     </div> : <p className="muted pick-empty">No short games here yet. Time to beat comes from IGDB and fills in over time.</p>}
     <div className="modal-actions">
