@@ -15,3 +15,7 @@ export function daysUntil(expiresAt: string | null | undefined, now = Date.now()
   const days = Math.ceil((Date.parse(expiresAt) - now) / 86400000);
   return Number.isNaN(days) ? null : days;
 }
+
+// Browser prefs that belong to one library are keyed by the signed-in user, so people sharing a browser don't share them.
+// Without accounts (no user) the plain key is kept, so the owner's local prefs carry on.
+export const userKey = (key: string, userId?: number | null) => (userId == null ? key : `${key}.u${userId}`);

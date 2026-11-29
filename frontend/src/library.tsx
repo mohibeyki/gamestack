@@ -4,7 +4,8 @@ import { CheckSquare, ChevronDown, Dices, Gamepad2, LoaderCircle, MoveRight, Plu
 import { Link } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
 import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, recentlyPlayed, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
-import { errorText, STORE_NAME } from './format';
+import { useAuth } from './auth';
+import { errorText, STORE_NAME, userKey } from './format';
 import { useLoad } from './hooks';
 import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
 import { AddGameModal, GameDetail } from './game';
@@ -26,15 +27,16 @@ function StatusTab({ id, label, count, active, onSelect }: { id: string; label: 
 
 
 export default function LibraryPage() {
+  const userId = useAuth().session?.user?.id;
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<string>(() => remembered('tab') ?? ALL);
+  const [tab, setTab] = useState<string>(() => remembered(userKey('tab', userId)) ?? ALL);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>(() => (SORTS.some(item => item.key === remembered('sort')) ? remembered('sort') as SortKey : DEFAULT_SORT));
   const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
   const [compact, setCompact] = useState(() => remembered('density') === 'compact');
-  const [showWishlist, setShowWishlist] = useState(() => remembered('wishlist') !== 'hidden');
+  const [showWishlist, setShowWishlist] = useState(() => remembered(userKey('wishlist', userId)) !== 'hidden');
   const [shown, setShown] = useState(PAGE_SIZE);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -145,7 +147,7 @@ export default function LibraryPage() {
   const recent = useMemo(() => recentlyPlayed(entries), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId)?.card ?? null;
 
-  const selectTab = (id: string) => { setTab(id); remember('tab', id); setShown(PAGE_SIZE); setMenuFor(null); };
+  const selectTab = (id: string) => { setTab(id); remember(userKey('tab', userId), id); setShown(PAGE_SIZE); setMenuFor(null); };
   const toggleFilter = (key: FilterKey) => { setFilters(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); setShown(PAGE_SIZE); };
 
   // Moves a card to the end of `target`. Undo puts it back where it was, before the card that followed it.
@@ -313,7 +315,7 @@ export default function LibraryPage() {
           onClick={() => selecting ? endSelecting() : setSelecting(true)} title="Select several games to move together (or Shift/Cmd-click covers)"><CheckSquare size={15} 
           aria-hidden="true" /> Select</button>
         {hasWishlist && activeTab === ALL && <label className="switch-row">
-          <input type="checkbox" role="switch" checked={showWishlist} onChange={event => { setShowWishlist(event.target.checked); remember('wishlist', event.target.checked ? 'shown' : 'hidden'); setShown(PAGE_SIZE); }} /> Show wishlist</label>}
+          <input type="checkbox" role="switch" checked={showWishlist} onChange={event => { setShowWishlist(event.target.checked); remember(userKey('wishlist', userId), event.target.checked ? 'shown' : 'hidden'); setShown(PAGE_SIZE); }} /> Show wishlist</label>}
         <div className="segmented" role="group" aria-label="Cover size">
           <button aria-pressed={!compact} onClick={() => { setCompact(false); remember('density', 'comfortable'); }}>Large</button>
           <button aria-pressed={compact} onClick={() => { setCompact(true); remember('density', 'compact'); }}>Compact</button>

@@ -1,3 +1,4 @@
+import { userKey } from './format';
 import { Badge, CardTarget, GoalProgress, Milestone } from './api';
 
 // Tier names climb bronze to diamond; the number of tiers a badge has decides how far up it goes (a single tier is gold).
@@ -56,20 +57,20 @@ export function hoursText(hours: number): string {
 
 // Milestones are remembered in this browser, as the keys of the ones already seen.
 export const milestoneKey = (m: Milestone) => `${m.badge_id}:${m.tier}`;
-const MILESTONES_KEY = 'gamestack.milestones';
+const milestonesKey = (userId?: number | null) => `gamestack.${userKey('milestones', userId)}`;
 
-function seenMilestones(): string[] | null {
+function seenMilestones(userId?: number | null): string[] | null {
   try {
-    const raw = window.localStorage.getItem(MILESTONES_KEY);
+    const raw = window.localStorage.getItem(milestonesKey(userId));
     const value = raw ? JSON.parse(raw) : null;
     return Array.isArray(value) ? value : null;
   } catch { return null; }
 }
 
 // Milestones not seen before. The first ever load (nothing stored) reports none and just records what exists.
-export function takeNewMilestones(milestones: Milestone[]): Milestone[] {
-  const seen = seenMilestones();
-  try { window.localStorage.setItem(MILESTONES_KEY, JSON.stringify(milestones.map(milestoneKey))); } catch { /* storage blocked */ }
+export function takeNewMilestones(milestones: Milestone[], userId?: number | null): Milestone[] {
+  const seen = seenMilestones(userId);
+  try { window.localStorage.setItem(milestonesKey(userId), JSON.stringify(milestones.map(milestoneKey))); } catch { /* storage blocked */ }
   if (seen == null) return [];
   return milestones.filter(m => !seen.includes(milestoneKey(m)));
 }
