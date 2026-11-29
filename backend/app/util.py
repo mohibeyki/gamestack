@@ -77,6 +77,22 @@ def https_url(url: Any) -> str | None:
     return url if image_host_allowed(host.lower()) else None
 
 
+# Steam achievement icons: the API still hands out the legacy path, which the CDNs no longer serve.
+_STEAM_LEGACY_IMAGE = re.compile(
+    r"^(?:https?:)?//[a-z0-9.-]+\.(?:steamstatic\.com|akamaihd\.net)/steamcommunity/public/images/apps/(\d+/[^/?#]+)$",
+    re.IGNORECASE,
+)
+STEAM_IMAGE_BASE = "https://shared.fastly.steamstatic.com/community_assets/images/apps/"
+
+
+def steam_image_url(url: Any) -> Any:
+    """A Steam community image URL (`https://<steam cdn host>/steamcommunity/public/images/apps/<appid>/<file>`)
+    on the path the CDN serves today; any other value comes back unchanged."""
+    if isinstance(url, str) and (match := _STEAM_LEGACY_IMAGE.match(url.strip())):
+        return STEAM_IMAGE_BASE + match.group(1)
+    return url
+
+
 def parse_time(value: Any) -> datetime | None:
     """A stored ISO 8601 timestamp (a trailing Z is fine) as an aware datetime; None when empty or unreadable."""
     if not value:

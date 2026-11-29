@@ -24,11 +24,17 @@ from .models import (
     iso_utc,
     utcnow,
 )
-from .util import https_url
+from .util import https_url, steam_image_url
 
 HIDDEN_NAME = "Hidden achievement"
 TROPHY_TYPES = ("platinum", "gold", "silver", "bronze")
 MAX_RECENT = 200
+
+
+def icon_url(url: Any) -> str | None:
+    """An achievement icon URL to store or serve: Steam's legacy image path moved to the current one, then the
+    image host check."""
+    return https_url(steam_image_url(url))
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -60,8 +66,8 @@ def replace_achievements(
         row.item_key = item_key
         row.name = (str(item.get("name") or key))[:500]
         row.description = item.get("description") or None
-        row.icon_url = https_url(item.get("icon_url"))
-        row.icon_locked_url = https_url(item.get("icon_locked_url"))
+        row.icon_url = icon_url(item.get("icon_url"))
+        row.icon_locked_url = icon_url(item.get("icon_locked_url"))
         row.hidden = bool(item.get("hidden"))
         row.earned = bool(item.get("earned"))
         row.earned_at = item.get("earned_at") if row.earned else None
@@ -113,8 +119,8 @@ def achievement_out(row: Achievement, *, reveal: bool = False) -> dict[str, Any]
         "id": row.achievement_id,
         "name": HIDDEN_NAME if masked else row.name,
         "description": None if masked else row.description,
-        "icon_url": None if masked else https_url(row.icon_url),
-        "icon_locked_url": None if masked else https_url(row.icon_locked_url),
+        "icon_url": None if masked else icon_url(row.icon_url),
+        "icon_locked_url": None if masked else icon_url(row.icon_locked_url),
         "hidden": bool(row.hidden),
         "earned": bool(row.earned),
         "earned_at": iso_utc(row.earned_at),
@@ -268,7 +274,7 @@ def _unlock_out(row: Achievement, game: Any) -> dict[str, Any]:
         "id": row.achievement_id,
         "name": row.name,
         "description": row.description,
-        "icon_url": https_url(row.icon_url),
+        "icon_url": icon_url(row.icon_url),
         "trophy_type": row.trophy_type,
         "earned_at": iso_utc(row.earned_at),
         "rarity": row.rarity,

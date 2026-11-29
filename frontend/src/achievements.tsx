@@ -26,9 +26,21 @@ export function dateText(value: string | null, timeZone?: string): string {
   return value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone }) : '';
 }
 
+// The API serves Steam icons on the CDN's current path; the legacy URL (what the Steam Web API returns) is tried once when it fails.
+const STEAM_ICON_PATH = /^https:\/\/[^/]+\/community_assets\/images\/apps\//;
+export function legacyIconUrl(src: string): string | null {
+  return STEAM_ICON_PATH.test(src) ? src.replace(STEAM_ICON_PATH, 'https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/') : null;
+}
+
+function IconImage({ src }: { src: string }) {
+  const [shown, setShown] = useState<string | null>(src);
+  const fail = () => setShown(current => current === src ? legacyIconUrl(src) : null);
+  return shown ? <img className="ach-icon" src={shown} alt="" loading="lazy" referrerPolicy="no-referrer" onError={fail} /> : <span className="ach-icon" aria-hidden="true" />;
+}
+
 export function AchievementIcon({ item }: { item: Pick<Achievement, 'icon_url' | 'icon_locked_url' | 'earned'> }) {
   const src = item.earned ? item.icon_url : item.icon_locked_url ?? item.icon_url;
-  return src ? <img className="ach-icon" src={src} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="ach-icon" aria-hidden="true" />;
+  return src ? <IconImage key={src} src={src} /> : <span className="ach-icon" aria-hidden="true" />;
 }
 
 export function UnlockRow({ unlock, showGame = true }: { unlock: Unlock; showGame?: boolean }) {

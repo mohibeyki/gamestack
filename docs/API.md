@@ -239,8 +239,8 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
           "id": "ACH_FIRST_ESCAPE",
           "name": "Escaped!",
           "description": "Escape from the Underworld.",
-          "icon_url": "https://cdn.steamstatic.com/steamcommunity/public/images/apps/1145360/abc.jpg",
-          "icon_locked_url": "https://cdn.steamstatic.com/steamcommunity/public/images/apps/1145360/def.jpg",
+          "icon_url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/1145360/abc.jpg",
+          "icon_locked_url": "https://shared.fastly.steamstatic.com/community_assets/images/apps/1145360/def.jpg",
           "hidden": false,
           "earned": true,
           "earned_at": "2026-03-01T12:00:00+00:00",
@@ -257,7 +257,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 - One entry per list of achievements: a Steam app, or a PlayStation trophy list (`game_key` is the `NPWR…` id, so a game with PS4 and PS5 versions has two entries). `item_key` is the Steam app id or PlayStation title key of the library item.
 - `completion` is `"complete"`, `"platinum"`, `"mastered"` or `null` (see "Completion"); `complete` wins over `platinum`.
 - `achievements` are sorted earned first (newest unlock first), then locked by `rarity` descending (most common first, unknown last).
-- PlayStation entries have `trophy_type` (`bronze`, `silver`, `gold`, `platinum`), `group` (`default` or a DLC group id) and `summary.by_type`: `{"platinum": {"earned", "total"}, "gold": ..., "silver": ..., "bronze": ...}`. Steam entries have `icon_locked_url` (a grey icon); PlayStation uses `icon_url` for both states.
+- PlayStation entries have `trophy_type` (`bronze`, `silver`, `gold`, `platinum`), `group` (`default` or a DLC group id) and `summary.by_type`: `{"platinum": {"earned", "total"}, "gold": ..., "silver": ..., "bronze": ...}`. Steam entries have `icon_locked_url` (a grey icon); PlayStation uses `icon_url` for both states. Steam icon URLs are always served on `https://shared.fastly.steamstatic.com/community_assets/images/apps/<appid>/<file>`: Steam's API still returns the legacy `.../steamcommunity/public/images/apps/...` path, which no longer loads, so the server rewrites it when storing and again when serving (the web app falls back to the legacy URL once if an icon fails).
 
 - `groups` is `[]` for Steam. A PlayStation entry has one object per trophy group, `"default"` (the base game) first, then the DLC packs in id order: `{"id": "001", "name": "Extra Pack", "icon_url": "https://..." | null, "earned": 3, "total": 12, "complete": false}`. `name` is Sony's group name, read whenever the list's trophies are (re)synced; when it is unavailable it is `"Base game"` for `default` and `"DLC 1"`, `"DLC 2"`, ... for the packs. `icon_url` goes through the same host check as other icons. Each achievement's `group` matches a group `id`.
 

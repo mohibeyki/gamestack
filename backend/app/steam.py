@@ -30,7 +30,7 @@ from .models import (
     utcnow,
 )
 from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job, unmatched_games
-from .util import from_timestamp
+from .util import from_timestamp, steam_image_url
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +140,8 @@ def fetch_schema(creds: dict[str, str], app_id: str) -> list[dict[str, Any]]:
             "api_name": str(item["name"]),
             "name": str(item.get("displayName") or item["name"]),
             "description": str(item.get("description") or "") or None,
-            "icon_url": item.get("icon") or None,
-            "icon_locked_url": item.get("icongray") or None,
+            "icon_url": steam_image_url(item.get("icon") or None),
+            "icon_locked_url": steam_image_url(item.get("icongray") or None),
             "hidden": bool(item.get("hidden")),
             "percent": percents.get(str(item["name"])),
         }

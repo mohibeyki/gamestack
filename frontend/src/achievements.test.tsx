@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
-import { AchievementIcon, dayLabel, groupUnlocks } from './achievements';
+import { AchievementIcon, dayLabel, groupUnlocks, legacyIconUrl } from './achievements';
 import type { Achievement, GameAchievements, Unlock } from './api';
 
 const ach = (id: string, name: string, extra: Partial<Achievement> = {}): Achievement => ({
@@ -198,6 +198,24 @@ describe('Achievements page', () => {
     const { container } = render(<AchievementIcon item={{ icon_url: null, icon_locked_url: null, earned: false }} />);
     expect(container.querySelector('img')).toBeNull();
     expect(container.querySelector('span.ach-icon')).toBeTruthy();
+  });
+
+  it('tries the legacy Steam icon URL once when the icon fails, then shows the placeholder', () => {
+    const current = 'https://shared.fastly.steamstatic.com/community_assets/images/apps/4348910/abc.jpg';
+    const { container } = render(<AchievementIcon item={{ icon_url: current, icon_locked_url: null, earned: true }} />);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(current);
+    fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/4348910/abc.jpg');
+    fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('span.ach-icon')).toBeTruthy();
+  });
+
+  it('shows the placeholder at once when an icon without a legacy form fails', () => {
+    const { container } = render(<AchievementIcon item={{ icon_url: 'https://psnobj.prod.dl.playstation.net/t.png', icon_locked_url: null, earned: true }} />);
+    fireEvent.error(container.querySelector('img')!);
+    expect(container.querySelector('img')).toBeNull();
+    expect(legacyIconUrl('https://cdn.steamstatic.com/a.jpg')).toBeNull();
   });
 
   it('explains an empty feed', async () => {
