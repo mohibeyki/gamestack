@@ -9,13 +9,11 @@ from app.models import Achievement, BoardCard, BoardColumn, IGDBGame, Profile, P
 from tests.helpers import add_game, new_profile, trophies, utc
 
 
-def on_board(factory, pid, igdb_id, name=None, **card):
-    """A game on the profile's first status, with optional card fields (finish_date, created_at, ...)."""
+def on_board(factory, pid, igdb_id, name=None, status="Owned", **card):
+    """A game on the profile's Owned status (or `status`), with optional card fields (finish_date, created_at, ...)."""
     add_game(factory, igdb_id, name)
     with factory() as db:
-        column = db.scalars(
-            select(BoardColumn).where(BoardColumn.profile_id == pid).order_by(BoardColumn.position)
-        ).first()
+        column = db.scalars(select(BoardColumn).where(BoardColumn.profile_id == pid, BoardColumn.name == status)).one()
         db.add(BoardCard(profile_id=pid, igdb_id=igdb_id, column_id=column.id, position=1024 * igdb_id, **card))
         db.commit()
 
@@ -385,3 +383,17 @@ def test_goals_are_in_the_export_(client):
     assert exported["goals"] == {"finished_per_year": 5, "platinums_per_year": None}
     for path in ("/completion", "/goals", "/badges"):
         assert client.get(f"/api/v1{path}").status_code == 200
+
+
+def test_backlog_counts_leave_out_the_statuses_stats_leaves_out(client, factory):
+    pid, headers = new_profile(client)
+    on_board(factory, pid, 1, created_at=utc(2026, 1, 5))
+    for i, status in enumerate(["Wishlist", "Gave up", "Not gonna bother", "Finished", "Completed"], 2):
+        on_board(factory, pid, i, status=status, created_at=utc(2026, 1, 5))
+    on_board(factory, pid, 10, status="Playlist", created_at=utc(2026, 1, 5))
+    on_board(factory, pid, 11, status="Wishlist", created_at=utc(2026, 1, 5), target="endless")
+    assert client.get("/api/v1/completion", headers=headers).json()["pace"]["backlog"] == 2
+    with factory() as db:
+        assert progress.burndown(db, pid, today=date(2026, 3, 1))[-1]["backlog"] == 2
+        # the same helper decides the Stats hours: both open games have no estimate here
+        assert client.get("/api/v1/stats", headers=headers).json()["backlog"]["unknown"] == 2

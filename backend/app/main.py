@@ -1075,10 +1075,8 @@ def match_store_item(
     return {"matched": True, "game": _game_summary(game)}
 
 
-# Statuses that count as "finished" even without a finish date, matched case-insensitively.
-FINISHED_STATUSES = {"finished", "completed"}
-# Statuses whose games are not part of the backlog: done with, one way or another, or only wished for.
-CLOSED_STATUSES = FINISHED_STATUSES | {"gave up", "not gonna bother", "wishlist"}
+# Which columns count as finished or closed (and the backlog definition) lives in progress.py, shared with Progress.
+FINISHED_STATUSES = progress_data.FINISHED_STATUSES
 
 
 @app.get("/api/v1/stats")
@@ -1123,8 +1121,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             top.append((total, card.game.name, card, image))
         if card.finish_date or column_names.get(card.column_id) in FINISHED_STATUSES:
             finished += 1
-        open_game = not card.finish_date and column_names.get(card.column_id) not in CLOSED_STATUSES
-        if open_game and card.target != progress_data.ENDLESS:  # no ending, so no backlog hours
+        if progress_data.in_backlog(card.finish_date, card.target, card.column_id, column_names):  # endless: no ending
             estimate = beat_seconds(card.game)
             if estimate:
                 backlog_seconds += estimate

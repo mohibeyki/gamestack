@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app import progress
-from app.models import BoardCard, BoardColumn, IGDBGame, SteamLibraryItem
+from app.models import BoardCard, IGDBGame, SteamLibraryItem
 from tests.helpers import new_profile, record
 from tests.test_completion import on_board, steam_list, utc
 
@@ -200,11 +200,6 @@ def test_endless_games_are_out_of_every_backlog_figure_but_keep_achievements(cli
     with factory() as db:
         assert [r["igdb_id"] for r in progress.gone_cold(db, pid, NOW)] == [1]
         assert progress.burndown(db, pid, today=date(2026, 3, 1))[-1]["backlog"] == 1
-    with factory() as db:  # the first status is the Wishlist, which Stats leaves out anyway
-        owned = db.scalar(select(BoardColumn.id).where(BoardColumn.profile_id == pid, BoardColumn.name == "Owned"))
-        for card in db.scalars(select(BoardCard).where(BoardCard.profile_id == pid)):
-            card.column_id = owned
-        db.commit()
     assert client.get("/api/v1/stats", headers=headers).json()["backlog"] == {"hours": 10.0, "games": 1, "unknown": 0}
     # judged by the current target, with no history: back to "beat" and it returns everywhere
     set_target(client, headers, card_id(factory, 2), "beat")
