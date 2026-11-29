@@ -15,6 +15,7 @@ from app.models import (
     PSNLibraryItem,
     SteamAppSchema,
     SteamLibraryItem,
+    TrophyGroup,
     utcnow,
 )
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync, trophy
@@ -211,7 +212,11 @@ def trophy_state(*earned):
 
 
 def trophy_calls(fake):
-    return [c for c in fake.calls if "/npCommunicationIds/" in c[1]]
+    return [c for c in fake.calls if "/npCommunicationIds/" in c[1] and not c[1].endswith("/trophyGroups")]
+
+
+def group_calls(fake):
+    return [c for c in fake.calls if c[1].endswith("/trophyGroups")]
 
 
 def psn_setup(client, factory, fake, monkeypatch, progress=40):
@@ -263,6 +268,83 @@ def test_unchanged_trophy_lists_are_not_fetched_again(client, factory, fake, mon
     psn_run_sync(client, factory, h)
     assert len(trophy_calls(fake)) == 4
     assert rows(factory, pid, "psn")["1"].earned
+
+
+PACK = {
+    "trophyGroupId": "001",
+    "trophyGroupName": "Extra Pack",
+    "trophyGroupIconUrl": "http://psnobj.prod.dl.playstation.net/p.png",
+}
+BASE = {"trophyGroupId": "default", "trophyGroupName": "Main Game"}
+
+
+def stored_groups(factory):
+    with factory() as db:
+        return {(g.group_id): (g.name, g.icon_url) for g in db.scalars(select(TrophyGroup))}
+
+
+def test_trophy_group_names_are_fetched_and_stored_with_the_list(client, factory, fake, monkeypatch):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.trophy_groups = {"NPWR1_00": [BASE, PACK]}
+    psn_run_sync(client, factory, h)
+    assert stored_groups(factory) == {
+        "default": ("Main Game", None),
+        "001": ("Extra Pack", "https://psnobj.prod.dl.playstation.net/p.png"),
+    }
+    [call] = group_calls(fake)
+    assert call[2]["params"]["npServiceName"] == "trophy2"
+    [store] = client.get("/api/v1/games/700/achievements", headers=h).json()["stores"]
+    assert store["groups"] == [
+        {"id": "default", "name": "Main Game", "icon_url": None, "earned": 1, "total": 2, "complete": False},
+        {"id": "001", "name": "Extra Pack", "icon_url": "https://psnobj.prod.dl.playstation.net/p.png", "earned": 1, "total": 1, "complete": True},
+    ]  # fmt: skip
+
+
+def test_trophy_group_names_are_only_fetched_when_a_list_is_read_again(client, factory, fake, monkeypatch):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.trophy_groups = {"NPWR1_00": [BASE, PACK]}
+    psn_run_sync(client, factory, h)
+    psn_run_sync(client, factory, h)
+    assert len(group_calls(fake)) == 1
+    fake.trophy_groups = {"NPWR1_00": [BASE, {**PACK, "trophyGroupName": "Renamed"}]}
+    fake.trophies = [trophy("NPWR1_00", "Game One", platform="PS5", progress=70, last="2024-07-01T00:00:00Z")]
+    psn_run_sync(client, factory, h)
+    assert len(group_calls(fake)) == 2 and stored_groups(factory)["001"][0] == "Renamed"
+
+
+def test_a_failing_groups_request_does_not_fail_the_sync_and_groups_get_generic_names(
+    client, factory, fake, monkeypatch
+):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.trophy_groups_status = 404
+    status, summary, error = psn_run_sync(client, factory, h)
+    assert status == "completed", error
+    assert summary["achievements_checked"] == 1 and not summary.get("achievements_failed")
+    assert stored_groups(factory) == {} and set(rows(factory, pid, "psn")) == {"0", "1", "2"}
+    [store] = client.get("/api/v1/games/700/achievements", headers=h).json()["stores"]
+    assert [(g["id"], g["name"], g["earned"], g["total"], g["complete"]) for g in store["groups"]] == [
+        ("default", "Base game", 1, 2, False),
+        ("001", "DLC 1", 1, 1, True),
+    ]
+
+
+def test_a_failed_refetch_keeps_the_names_already_stored(client, factory, fake, monkeypatch):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    fake.trophy_groups = {"NPWR1_00": [BASE, PACK]}
+    psn_run_sync(client, factory, h)
+    fake.trophy_groups_status = 500
+    monkeypatch.setattr(psn, "_sleep", lambda s: None)
+    fake.trophies = [trophy("NPWR1_00", "Game One", platform="PS5", progress=70, last="2024-07-01T00:00:00Z")]
+    psn_run_sync(client, factory, h)
+    assert stored_groups(factory)["001"][0] == "Extra Pack"
+
+
+def test_steam_lists_have_no_groups(client, factory):
+    pid, h = new_profile(client)
+    seed_library(factory, pid)
+    put(factory, pid, [ach("a", "One")])
+    [store] = client.get("/api/v1/games/500/achievements", headers=h).json()["stores"]
+    assert store["groups"] == []
 
 
 def clear_psn_backoff(factory, pid):

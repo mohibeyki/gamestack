@@ -232,6 +232,7 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
       "title": "Hades",
       "summary": {"total": 49, "earned": 20, "locked": 29, "percent": 40},
       "completion": null,
+      "groups": [],
       "achievements": [
         {
           "id": "ACH_FIRST_ESCAPE",
@@ -256,6 +257,8 @@ Query: `reveal=1` shows the real name and description of hidden achievements tha
 - `completion` is `"complete"`, `"platinum"`, `"mastered"` or `null` (see "Completion"); `complete` wins over `platinum`.
 - `achievements` are sorted earned first (newest unlock first), then locked by `rarity` descending (most common first, unknown last).
 - PlayStation entries have `trophy_type` (`bronze`, `silver`, `gold`, `platinum`), `group` (`default` or a DLC group id) and `summary.by_type`: `{"platinum": {"earned", "total"}, "gold": ..., "silver": ..., "bronze": ...}`. Steam entries have `icon_locked_url` (a grey icon); PlayStation uses `icon_url` for both states.
+
+- `groups` is `[]` for Steam. A PlayStation entry has one object per trophy group, `"default"` (the base game) first, then the DLC packs in id order: `{"id": "001", "name": "Extra Pack", "icon_url": "https://..." | null, "earned": 3, "total": 12, "complete": false}`. `name` is Sony's group name, read whenever the list's trophies are (re)synced; when it is unavailable it is `"Base game"` for `default` and `"DLC 1"`, `"DLC 2"`, ... for the packs. `icon_url` goes through the same host check as other icons. Each achievement's `group` matches a group `id`.
 
 ### `GET /achievements/recent?limit=50`
 

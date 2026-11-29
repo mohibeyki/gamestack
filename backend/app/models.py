@@ -359,6 +359,20 @@ class Achievement(Base):
     group_id: Mapped[str | None] = mapped_column(String(20))  # PlayStation trophy group ("default" or a DLC pack)
 
 
+class TrophyGroup(Base):
+    """The name and icon Sony gives one trophy group (the base game's "default" or a DLC pack) of a trophy list.
+
+    Not per profile: a list's groups are the same for everyone. Rewritten whenever the list's trophies are read.
+    """
+
+    __tablename__ = "trophy_groups"
+
+    np_communication_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    group_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(500))
+    icon_url: Mapped[str | None] = mapped_column(String(1000))
+
+
 class PlaytimeSnapshot(Base):
     """A store item's cumulative playtime as seen by a sync, written only when it differs from the item's previous
     snapshot (the first one per item is a baseline). Stores report totals only; activity is derived from the

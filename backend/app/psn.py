@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import activity
-from .achievements import replace_achievements
+from .achievements import replace_achievements, replace_trophy_groups
 from .board import ensure_card, link_item
 from .config import get_settings
 from .igdb import (
@@ -722,6 +722,24 @@ def fetch_trophy_list(token: str, np_id: str, service: str) -> list[dict[str, An
     return out
 
 
+def fetch_trophy_groups(token: str, np_id: str, service: str) -> list[dict[str, Any]]:
+    """The trophy groups of one list (the base game "default" and each DLC pack) with their names. Raises PSNError."""
+    url = f"{get_settings().psn_api_url}/api/trophy/v1/npCommunicationIds/{quote(np_id, safe='')}/trophyGroups"
+    body = _get_json(url, token, {"npServiceName": service}, "trophy groups")
+    listed = body.get("trophyGroups") if isinstance(body, dict) else None
+    if not isinstance(listed, list):
+        raise PSNError("PlayStation returned no trophy groups")
+    return [
+        {
+            "group_id": str(group.get("trophyGroupId") or "default")[:20],
+            "name": str(group.get("trophyGroupName") or "").strip() or None,
+            "icon_url": group.get("trophyGroupIconUrl"),
+        }
+        for group in listed
+        if isinstance(group, dict)
+    ]
+
+
 # A trophy list that failed is left alone for this long.
 TROPHY_RETRY = timedelta(days=1)
 
@@ -782,6 +800,12 @@ def _sync_trophy_details(
             continue
         failures = 0
         replace_achievements(db, profile_id, "psn", key, np_id, items)
+        try:  # names are a nicety: without them groups show as "DLC 1", "DLC 2"; what was stored stays
+            groups = fetch_trophy_groups(token, np_id, trophy_service(title.get("trophyTitlePlatform")))
+        except PSNError as exc:
+            logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
+        else:
+            replace_trophy_groups(db, np_id, groups)
         # A list can move between items (a new title link, a renamed game): the rows follow it, and the item
         # it left no longer claims it. Rows of lists this item no longer has are dropped.
         current = {str(t.get("npCommunicationId") or "").strip() for t in merged[key]["trophies"]}

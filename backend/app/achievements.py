@@ -12,7 +12,17 @@ from typing import Any
 from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.orm import Session
 
-from .models import Achievement, IGDBGame, PSNLibraryItem, SteamLibraryItem, aware, dismissed_igdb_ids, iso_utc, utcnow
+from .models import (
+    Achievement,
+    IGDBGame,
+    PSNLibraryItem,
+    SteamLibraryItem,
+    TrophyGroup,
+    aware,
+    dismissed_igdb_ids,
+    iso_utc,
+    utcnow,
+)
 from .util import https_url
 
 HIDDEN_NAME = "Hidden achievement"
@@ -60,6 +70,26 @@ def replace_achievements(
     for key, row in existing.items():
         if key not in seen:
             db.delete(row)
+    db.flush()
+
+
+def replace_trophy_groups(db: Session, np_id: str, groups: list[dict[str, Any]]) -> None:
+    """Make the stored group names of one trophy list match `groups` (dicts with group_id, name, icon_url)."""
+    db.execute(delete(TrophyGroup).where(TrophyGroup.np_communication_id == np_id))
+    seen: set[str] = set()
+    for group in groups:
+        group_id = str(group["group_id"])[:20]
+        if group_id in seen:
+            continue
+        seen.add(group_id)
+        db.add(
+            TrophyGroup(
+                np_communication_id=np_id,
+                group_id=group_id,
+                name=(group.get("name") or None) and str(group["name"])[:500],
+                icon_url=https_url(group.get("icon_url")),
+            )
+        )
     db.flush()
 
 
@@ -120,6 +150,34 @@ def summary_of(rows: list[Achievement]) -> dict[str, Any]:
     return out
 
 
+def groups_of(db: Session, np_id: str, rows: list[Achievement]) -> list[dict[str, Any]]:
+    """The trophy groups of one list with their progress: "default" first, then the DLC packs in id order.
+
+    A group without a stored name is "Base game" or "DLC n" (n counting the packs, from 1).
+    """
+    stored = {g.group_id: g for g in db.scalars(select(TrophyGroup).where(TrophyGroup.np_communication_id == np_id))}
+    ids = sorted({row.group_id or "default" for row in rows}, key=lambda g: (g != "default", g))
+    out = []
+    pack = 0
+    for group_id in ids:
+        if group_id != "default":
+            pack += 1
+        known = stored.get(group_id)
+        members = [r for r in rows if (r.group_id or "default") == group_id]
+        earned = sum(1 for r in members if r.earned)
+        out.append(
+            {
+                "id": group_id,
+                "name": (known and known.name) or ("Base game" if group_id == "default" else f"DLC {pack}"),
+                "icon_url": https_url(known.icon_url) if known else None,
+                "earned": earned,
+                "total": len(members),
+                "complete": earned == len(members),
+            }
+        )
+    return out
+
+
 def status_of(store: str, total: int, earned: int, platinum_earned: bool) -> str | None:
     """ "complete", "platinum", "mastered" or None for one list; `complete` wins over `platinum`."""
     if store == "psn" and platinum_earned:
@@ -161,6 +219,7 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
                 "title": items[(store, item_key)],
                 "summary": summary,
                 "completion": status_of(store, summary["total"], summary["earned"], platinum),
+                "groups": groups_of(db, game_key, rows) if store == "psn" else [],
                 "achievements": [achievement_out(row, reveal=reveal) for row in rows],
             }
         )

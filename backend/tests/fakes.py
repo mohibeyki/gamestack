@@ -103,6 +103,8 @@ class FakePSN:
         self.links: dict[str, list[str]] = {}
         # npCommunicationId -> (trophy definitions, the account's earned state); unknown lists are empty.
         self.trophy_lists: dict[str, tuple[list[dict], list[dict]]] = {}
+        self.trophy_groups: dict[str, list[dict]] = {}  # npCommunicationId -> trophyGroups of the groups endpoint
+        self.trophy_groups_status = 200
         self.trophy_list_fails: set[str] = set()  # lists answering 404 while the others work
         self.statuses: list[int] = []  # forced statuses for the next gamelist calls (rate-limit tests)
 
@@ -147,6 +149,10 @@ class FakePSN:
             return httpx.Response(200, json={"data": {"purchasedTitlesRetrieve": {"games": page}}}, request=req)
         if "/npCommunicationIds/" in url:
             np_id = url.split("/npCommunicationIds/")[1].split("/")[0]
+            if url.endswith("/trophyGroups"):
+                if self.trophy_groups_status != 200:
+                    return httpx.Response(self.trophy_groups_status, request=req)
+                return httpx.Response(200, json={"trophyGroups": self.trophy_groups.get(np_id, [])}, request=req)
             if np_id in self.trophy_list_fails:
                 return httpx.Response(404, request=req)
             defined, earned = self.trophy_lists.get(np_id, ([], []))

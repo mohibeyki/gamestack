@@ -200,7 +200,7 @@ def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
     assert accounts.down_revision == "0019_card_target"
     ids = [rev.revision for rev in script.walk_revisions()]
     assert not [i for i in ids if i.startswith(("0020", "0021"))]
-    assert script.get_current_head() == "0026_psn_accounts"
+    assert script.get_current_head() == "0027_trophy_groups"
 
 
 def test_accounts_migration_from_0019_keeps_profiles_and_their_data(tmp_path):
@@ -357,3 +357,15 @@ def test_new_libraries_start_with_a_playing_status_after_owned(client):
     board = client.get("/api/v1/board").json()
     names = [c["name"] for c in sorted(board["columns"], key=lambda c: c["position"])]
     assert names == ["Wishlist", "Owned", "Playing", "Playlist", "Finished", "Completed", "Gave up", "Not gonna bother"]
+
+
+def test_trophy_groups_migration_creates_the_table_and_downgrades(tmp_path):
+    db_file = tmp_path / "groups.db"
+    alembic(db_file, "upgrade", "0026_psn_accounts")
+    alembic(db_file, "upgrade", "0027_trophy_groups")
+    with sqlite3.connect(db_file) as con:
+        con.execute("INSERT INTO trophy_groups VALUES ('NPWR1_00', '001', 'Extra Pack', NULL)")
+        assert con.execute("SELECT name FROM trophy_groups").fetchall() == [("Extra Pack",)]
+    alembic(db_file, "downgrade", "0026_psn_accounts")
+    with sqlite3.connect(db_file) as con:
+        assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'trophy_groups'").fetchall()
