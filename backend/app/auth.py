@@ -40,7 +40,7 @@ from . import invites, ratelimit, steam_login
 from .board import create_profile
 from .config import Settings, get_settings
 from .database import get_db
-from .integrations import connect_linked_steam, credentials_for, gog_status, psn_status
+from .integrations import connect_linked_steam, credentials_for, gog_status, nintendo_status, psn_status
 from .models import (
     Achievement,
     AuthSession,
@@ -50,6 +50,7 @@ from .models import (
     DismissedGame,
     GogAccount,
     IntegrationCredential,
+    NintendoAccount,
     PlaytimeSnapshot,
     Profile,
     PsnAccount,
@@ -84,7 +85,7 @@ ACCOUNT_PROVIDERS = {
 PROVIDERS = tuple(ACCOUNT_PROVIDERS)
 # Linked accounts that are not sign-in methods: they are never accepted in GAMESTACK_ADMINS or `claim`, never counted
 # by the "last sign-in method" rule, and shown under /api/auth/me `user.connections` instead of `user.providers`.
-CONNECTION_MODELS = (PsnAccount, GogAccount)
+CONNECTION_MODELS = (PsnAccount, GogAccount, NintendoAccount)
 _AVATAR = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -764,7 +765,8 @@ def linked_providers(db: Session, user: User) -> dict:
 def connections(db: Session, user: User) -> dict:
     """The user's non-sign-in connections, each None or its details:
     "psn": {online_id, avatar_url, linked_at, expires_at, needs_reconnect}
-    "gog": {username, linked_at, needs_reconnect}.
+    "gog": {username, linked_at, needs_reconnect}
+    "nintendo": {nickname, linked_at, needs_reconnect}.
     The stored sign-in decides whether a store is connected (a connection made before accounts were linked has no
     link row yet); the link adds the avatar and when it was linked."""
     profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user.id))
@@ -772,7 +774,9 @@ def connections(db: Session, user: User) -> dict:
     gog_link = db.scalar(select(GogAccount).where(GogAccount.user_id == user.id))
     psn_creds = credentials_for(db, profile_id, "psn") if profile_id is not None else {}
     gog_creds = credentials_for(db, profile_id, "gog") if profile_id is not None else {}
-    result: dict = {"psn": None, "gog": None}
+    nintendo_link = db.scalar(select(NintendoAccount).where(NintendoAccount.user_id == user.id))
+    nintendo_creds = credentials_for(db, profile_id, "nintendo") if profile_id is not None else {}
+    result: dict = {"psn": None, "gog": None, "nintendo": None}
     if psn_creds.get("refresh_token"):
         status = psn_status(psn_creds)
         result["psn"] = {
@@ -787,6 +791,13 @@ def connections(db: Session, user: User) -> dict:
         result["gog"] = {
             "username": status["username"] or (gog_link.username if gog_link else None) or None,
             "linked_at": iso_utc(gog_link.linked_at) if gog_link else None,
+            "needs_reconnect": status["needs_reconnect"],
+        }
+    if nintendo_creds.get("session_token"):
+        status = nintendo_status(nintendo_creds)
+        result["nintendo"] = {
+            "nickname": status["nickname"] or (nintendo_link.nickname if nintendo_link else None) or None,
+            "linked_at": iso_utc(nintendo_link.linked_at) if nintendo_link else None,
             "needs_reconnect": status["needs_reconnect"],
         }
     return result

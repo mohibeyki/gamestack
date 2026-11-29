@@ -37,7 +37,7 @@ def client(factory, monkeypatch, started):
     get_settings.cache_clear()
 
 
-def connect(factory, profile_id, *, steam=True, igdb=True, gog=False):
+def connect(factory, profile_id, *, steam=True, igdb=True, gog=False, nintendo=None):
     with factory() as db:
         if igdb:
             save_credentials(db, profile_id, "igdb", {"client_id": "id", "client_secret": "secret"})
@@ -45,6 +45,8 @@ def connect(factory, profile_id, *, steam=True, igdb=True, gog=False):
             save_credentials(db, profile_id, "steam", {"api_key": "key", "steam_id": "7" * 17})
         if gog:
             save_credentials(db, profile_id, "gog", {"refresh_token": "r", "access_token": "a"})
+        if nintendo is not None:
+            save_credentials(db, profile_id, "nintendo", {"session_token": "s", **nintendo})
 
 
 def new_profile(client, factory, **kw):
@@ -75,12 +77,21 @@ def runs(factory, pid):
         return db.scalars(select(SyncRun).where(SyncRun.profile_id == pid).order_by(SyncRun.id)).all()
 
 
-@pytest.mark.parametrize(("store", "creds"), [("steam", {}), ("gog", {"steam": False, "gog": True})])
+@pytest.mark.parametrize(
+    ("store", "creds"),
+    [("steam", {}), ("gog", {"steam": False, "gog": True}), ("nintendo", {"steam": False, "nintendo": {}})],
+)
 def test_opening_the_app_starts_a_first_sync_when_none_exists(client, factory, started, store, creds):
     pid, h = new_profile(client, factory, **creds)
     assert client.get("/api/v1/board", headers=h).status_code == 200
     assert [(r.platform, r.status) for r in runs(factory, pid)] == [(store, "queued")]
     assert started == [runs(factory, pid)[0].id]
+
+
+def test_a_nintendo_connection_that_needs_reconnecting_is_skipped(client, factory, started):
+    pid, h = new_profile(client, factory, steam=False, nintendo={"needs_reconnect": True})
+    client.get("/api/v1/board", headers=h)
+    assert started == [] and runs(factory, pid) == []
 
 
 @pytest.mark.parametrize("status", ["completed", "failed"])

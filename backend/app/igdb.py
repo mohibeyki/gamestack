@@ -161,6 +161,7 @@ def test_connection(db: Session, profile_id: int) -> int:
 
 # IGDB platform ids for PlayStation consoles.
 PLATFORM_IDS = {"PS3": 9, "Vita": 46, "PS4": 48, "PS5": 167}
+SWITCH_PLATFORM_IDS = [130, 508]  # Nintendo Switch, Nintendo Switch 2
 
 
 def search_games(

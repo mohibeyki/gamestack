@@ -23,6 +23,7 @@ from .models import (
     GameRelationship,
     GOGLibraryItem,
     IGDBGame,
+    NintendoLibraryItem,
     Profile,
     PSNLibraryItem,
     SteamLibraryItem,
@@ -111,7 +112,21 @@ def _gog_out(item: GOGLibraryItem, _achievements: list[dict[str, Any]]) -> dict[
 
 
 # How each store appears in a game of the export: its key in the JSON and how an item is written.
-_EXPORTED = {"steam": ("steam", _steam_out), "psn": ("playstation", _psn_out), "gog": ("gog", _gog_out)}
+def _nintendo_out(item: NintendoLibraryItem, _achievements: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "title_id": item.title_id,
+        "title": item.source_title,
+        "playtime_minutes": item.playtime_forever,
+        "last_played_at": _iso(item.last_played_at),
+    }
+
+
+_EXPORTED = {
+    "steam": ("steam", _steam_out),
+    "psn": ("playstation", _psn_out),
+    "gog": ("gog", _gog_out),
+    "nintendo": ("nintendo", _nintendo_out),
+}
 
 
 def build_export(db: Session, profile: Profile) -> dict[str, Any]:

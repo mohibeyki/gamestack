@@ -11,7 +11,7 @@ from .models import IntegrationCredential, Profile, utcnow
 from .security import decrypt_secret, encrypt_secret
 from .util import parse_time
 
-PLATFORMS = {"igdb", "steam", "psn", "gog"}
+PLATFORMS = {"igdb", "steam", "psn", "gog", "nintendo"}
 
 # The GOG Galaxy client's own OAuth client id: a public value shared by every open-source GOG client.
 GOG_CLIENT_ID = "46899977096215655"
@@ -56,8 +56,8 @@ def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, st
             # A per-profile choice, on unless switched off.
             "import_wishlist": stored.get("import_wishlist", True) is not False,
         }
-    if platform in ("psn", "gog"):
-        # Personal, so never read from the environment. Holds tokens only, never the NPSSO or GOG code.
+    if platform in ("psn", "gog", "nintendo"):
+        # Personal, so never read from the environment. Holds tokens only, never the NPSSO, GOG code or login link.
         return stored
     raise ValueError("Unknown integration")
 
@@ -115,6 +115,17 @@ def gog_status(creds: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def nintendo_status(creds: dict[str, Any]) -> dict[str, Any]:
+    """The session token lasts about two years and carries no expiry here: it works until Nintendo rejects it."""
+    has_token = bool(creds.get("session_token"))
+    needs_reconnect = has_token and bool(creds.get("needs_reconnect"))
+    return {
+        "configured": has_token and not needs_reconnect,
+        "nickname": creds.get("nickname") or None,
+        "needs_reconnect": needs_reconnect,
+    }
+
+
 def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any], commit: bool = True) -> None:
     if platform not in PLATFORMS:
         raise ValueError("Unknown integration")
@@ -141,6 +152,7 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
     return {
         "psn": psn_status(credentials_for(db, profile_id, "psn")),
         "gog": {**gog_status(credentials_for(db, profile_id, "gog")), "login_url": gog_login_url()},
+        "nintendo": nintendo_status(credentials_for(db, profile_id, "nintendo")),
         "igdb": {
             "configured": bool(igdb.get("client_id") and igdb.get("client_secret")),
             "shared": bool(settings.igdb_client_id and settings.igdb_client_secret),

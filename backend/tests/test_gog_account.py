@@ -34,7 +34,7 @@ def gog_connection(client):
 
 
 def test_connecting_links_the_account_and_me_lists_it(alice, factory, fake):
-    assert alice.get("/api/auth/me").json()["user"]["connections"] == {"psn": None, "gog": None}
+    assert alice.get("/api/auth/me").json()["user"]["connections"] == {"psn": None, "gog": None, "nintendo": None}
     assert connect(alice).json() == {"configured": True, "username": "galaxy_fan"}
     (link,) = links(factory)
     assert (link.gog_user_id, link.username) == (LOGIN_TOKEN, "galaxy_fan")

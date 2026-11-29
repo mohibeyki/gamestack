@@ -23,7 +23,7 @@ from . import achievements as achievement_data
 from . import activity as activity_data
 from . import badges as badge_data
 from . import completion as completion_data
-from . import gog, psn, ratelimit
+from . import gog, nintendo, psn, ratelimit
 from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
@@ -80,6 +80,7 @@ from .schemas import (
     IGDBCredentials,
     ItemClassification,
     ManualMatch,
+    NintendoLink,
     PSNCredentials,
     SteamCredentials,
     SteamSettings,
@@ -229,7 +230,7 @@ def _game_summary(game: IGDBGame) -> dict[str, Any]:
 def _stores_by_game(
     db: Session, profile_id: int, igdb_ids: Collection[int] | None = None
 ) -> dict[int, list[dict[str, Any]]]:
-    """Every matched Steam, PlayStation and GOG item of the profile, grouped by IGDB id (one query per table).
+    """Every matched Steam, PlayStation, GOG and Nintendo item of the profile, grouped by IGDB id (one query per table).
     `igdb_ids` limits it to those games; raw_data is only loaded where it is used (PlayStation ownership)."""
     stores: dict[int, list[dict[str, Any]]] = {}
     if igdb_ids is not None and not igdb_ids:
@@ -977,6 +978,28 @@ def disconnect_gog(profile: Profile = Depends(active_profile), db: Session = Dep
     gog.disconnect(db, profile.id)
 
 
+@app.get("/api/v1/integrations/nintendo/login", dependencies=[Depends(ratelimit.STORE_ACTION)])
+def nintendo_login(profile: Profile = Depends(active_profile)):
+    return {"login_url": nintendo.start_login(profile.id)}
+
+
+@app.put("/api/v1/integrations/nintendo", dependencies=[Depends(ratelimit.STORE_ACTION)])
+def set_nintendo_link(payload: NintendoLink, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    try:
+        return nintendo.connect(db, profile.id, payload.link)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except nintendo.NintendoLinkConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except nintendo.NintendoError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.delete("/api/v1/integrations/nintendo", status_code=204)
+def disconnect_nintendo(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    nintendo.disconnect(db, profile.id)
+
+
 # ---------------------------------------------------------------------------------------------------
 # sync
 
@@ -1180,6 +1203,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "total_minutes": sum(minutes.values()),
             "steam_minutes": minutes["Steam"],
             "playstation_minutes": minutes["PlayStation"],
+            "nintendo_minutes": minutes["Nintendo"],
             "played_games": played,
         },
         # Games per store (a game owned on two stores counts for both); GOG has no playtime.
@@ -1187,6 +1211,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "steam": store_games["Steam"],
             "playstation": store_games["PlayStation"],
             "gog": store_games["GOG"],
+            "nintendo": store_games["Nintendo"],
         },
         "finished_count": finished,
         # Estimated hours to beat every game outside the finished/closed statuses (see CLOSED_STATUSES) that has

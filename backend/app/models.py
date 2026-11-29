@@ -91,6 +91,19 @@ class GogAccount(Base):
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class NintendoAccount(Base):
+    """A Nintendo Account (its id) connected to a user. Not a sign-in method: it is only recorded so that one Nintendo
+    account belongs to one Gamestack account. Removed when Nintendo is disconnected."""
+
+    __tablename__ = "nintendo_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    nintendo_account_id: Mapped[str] = mapped_column(String(64), unique=True)
+    nickname: Mapped[str] = mapped_column(String(100))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SteamAccount(Base):
     """A Steam identity (SteamID64, proven by Steam's OpenID sign-in) linked to a user."""
 
@@ -339,6 +352,28 @@ class GOGLibraryItem(Base):
     app_type: Mapped[str] = mapped_column(String(30), default="game", index=True)
     igdb_id: Mapped[int | None] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="SET NULL"), index=True)
     match_method: Mapped[str | None] = mapped_column(String(30))
+    image_url: Mapped[str | None] = mapped_column(String(1000))
+    raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class NintendoLibraryItem(Base):
+    """One row per Nintendo Switch title that has playtime. raw_data["days"] holds the minutes per day; the playtime
+    is their sum, so it never shrinks when Nintendo's 12-month window moves on."""
+
+    __tablename__ = "nintendo_library_items"
+
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    title_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_title: Mapped[str] = mapped_column(String(500), index=True)  # the title id until a name is known
+    app_type: Mapped[str] = mapped_column(String(30), default="game", index=True)
+    igdb_id: Mapped[int | None] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="SET NULL"), index=True)
+    match_method: Mapped[str | None] = mapped_column(String(30))
+    playtime_forever: Mapped[int | None] = mapped_column(Integer)
+    first_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     image_url: Mapped[str | None] = mapped_column(String(1000))
     raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

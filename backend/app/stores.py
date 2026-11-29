@@ -9,8 +9,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from . import gog, psn, steam
-from .models import GOGLibraryItem, PSNLibraryItem, SteamLibraryItem, iso_utc
+from . import gog, nintendo, psn, steam
+from .models import GOGLibraryItem, NintendoLibraryItem, PSNLibraryItem, SteamLibraryItem, iso_utc
 from .runs import unmatched_games
 from .util import https_url, split_list
 
@@ -180,6 +180,37 @@ def _gog_board_out(item: GOGLibraryItem, *, detailed: bool = False) -> dict[str,
     }
 
 
+# ---------------------------------------------------------------------------------------------------
+# Nintendo
+
+
+def _nintendo_item_out(row: NintendoLibraryItem) -> dict[str, Any]:
+    return {
+        "title_id": row.title_id,
+        "title": row.source_title,
+        "app_type": row.app_type,
+        "igdb_id": row.igdb_id,
+        "playtime_forever": row.playtime_forever,
+        "first_played_at": iso_utc(row.first_played_at),
+        "last_played_at": iso_utc(row.last_played_at),
+        "image_url": https_url(row.image_url),
+    }
+
+
+def _nintendo_board_out(item: NintendoLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
+    return {
+        "platform": "Nintendo",
+        "app_id": item.title_id,
+        "title": item.source_title,
+        "playtime_forever": item.playtime_forever,
+        "last_played_at": iso_utc(item.last_played_at),
+        "image_url": https_url(item.image_url),
+        "trophy_progress": None,
+        "platinum": False,
+        "perfect": False,
+    }
+
+
 # In the order the stores are listed in the UI.
 STORES = (
     Store(
@@ -218,6 +249,18 @@ STORES = (
         _gog_item_out,
         _gog_board_out,
         "Connect GOG in the Sync tab before syncing",
+    ),
+    Store(
+        "nintendo",
+        "Nintendo",
+        NintendoLibraryItem,
+        "title_id",
+        nintendo.run_sync,
+        lambda: unmatched_games(NintendoLibraryItem),
+        _nintendo_item_out,
+        _nintendo_item_out,
+        _nintendo_board_out,
+        "Connect Nintendo in the Sync tab before syncing",
     ),
 )
 STORES_BY_NAME = {store.name: store for store in STORES}

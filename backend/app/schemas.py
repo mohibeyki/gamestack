@@ -92,6 +92,10 @@ class PSNCredentials(BaseModel):
     npsso: str = Field(max_length=4000)
 
 
+class NintendoLink(BaseModel):
+    link: str = Field(max_length=4000)
+
+
 class GOGCredentials(BaseModel):
     code: str = Field(max_length=4000)
 
