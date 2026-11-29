@@ -131,3 +131,10 @@ def test_login_request_has_a_matching_challenge():
     url, verifier = nintendo.login_request()
     assert nintendo.REDIRECT_URI.replace("://", "%3A%2F%2F") in url
     assert "session_token_code_challenge_method=S256" in url and verifier not in url
+
+
+def test_no_linked_console_is_explained(monkeypatch, capsys):
+    router = nintendo_router(monkeypatch)
+    router.routes[2] = ("GET", "fetchOwnedDevices", ({"detail": "not found"}, 404))
+    assert nintendo_probe.main([]) == 1
+    assert "Parental Controls app; pair one there first" in capsys.readouterr().out

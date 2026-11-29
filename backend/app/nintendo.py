@@ -141,8 +141,16 @@ def api_get(id_token: str, path: str, **params: Any) -> Any:
     )
 
 
+NO_CONSOLE = "no Switch is linked to this account in the Nintendo Switch Parental Controls app; pair one there first"
+
+
 def fetch_device_ids(id_token: str) -> list[str]:
-    body = api_get(id_token, "/v2/actions/user/fetchOwnedDevices")
+    try:
+        body = api_get(id_token, "/v2/actions/user/fetchOwnedDevices")
+    except NintendoError as exc:
+        if "HTTP 404" in str(exc):
+            raise NintendoError(NO_CONSOLE) from exc
+        raise
     return [str(d["deviceId"]) for d in (body.get("ownedDevices") or []) if isinstance(d, dict) and d.get("deviceId")]
 
 
