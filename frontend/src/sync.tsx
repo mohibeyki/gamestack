@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { api, downloadExport, GameSummary, IntegrationStatuses, Store, STORES, SyncRun } from './api';
 import { errorText, expiryHint, STORE_NAME } from './format';
@@ -10,17 +11,17 @@ import { GogModal, NintendoModal, PsnModal } from './psnmodal';
 import { progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
-type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog' | 'nintendo';
+// The per-user stores. Xbox joins this list (and STORES) when its sync exists.
+type IntegrationName = 'steam' | 'psn' | 'gog' | 'nintendo';
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
 // What to do first when nothing can sync yet, or null when at least one store is connected.
 function setupHint(statuses: IntegrationStatuses): string | null {
-  if (!statuses.igdb.configured) return 'Connect IGDB first: it is how synced games are matched to your library.';
   const { steam, psn, gog, nintendo } = statuses;
   if (steam.configured || psn?.configured || gog?.configured || nintendo?.configured) return null;
   const expired = psn?.needs_reconnect ? 'PlayStation' : gog?.needs_reconnect ? 'GOG' : nintendo?.needs_reconnect ? 'Nintendo' : null;
   if (expired) return `Your ${expired} sign-in has expired. Reconnect it to sync again.`;
-  return 'Connect Steam, PlayStation, GOG or Nintendo to start syncing.';
+  return 'Link Steam on the Account page, or connect PlayStation, GOG or Nintendo, to start syncing.';
 }
 
 export default function SyncPage() {
@@ -91,7 +92,9 @@ export default function SyncPage() {
     try { await api.setSteamSettings({ import_wishlist: on }); setStatuses(current => current && { ...current, steam: { ...current.steam, import_wishlist: on } }); }
     catch (e) { setError(errorText(e, 'Could not save the setting')); }
   }
-  const igdbReady = !!statuses?.igdb.configured;
+  const { session } = useAuth();
+  const igdbService = statuses?.service?.igdb;
+  const igdbReady = igdbService?.configured !== false;
   const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured, nintendo: igdbReady && !!statuses?.nintendo?.configured };
   const total = counts.steam + counts.psn + counts.gog + counts.nintendo;
   const hint = statuses && setupHint(statuses);
@@ -106,12 +109,11 @@ export default function SyncPage() {
       <StatTile label="Needs a match" value={statuses ? String(unmatched.length) : '—'} note="Ready for your review" />
       <StatTile label="Recent syncs" value={statuses ? String(runs.length) : '—'} note="Recorded sync attempts" />
     </div>
-    <div className="section-title"><div><h2>Your integrations</h2><p>A game catalog and your stores, connected.</p></div></div>
+    {igdbService && !igdbService.configured && igdbService.message && <Notice kind="info">{igdbService.message}</Notice>}
+    <div className="section-title"><div><h2>Your stores</h2><p>Each store is connected for you alone. Signing in syncs them in the background.</p></div></div>
     <section className="integration-grid">
-      <IntegrationCard kind="igdb" logo="IG" title="IGDB" description="Canonical game catalog, title search, and metadata." connected={!!statuses?.igdb.configured} 
-        onConfigure={() => setModal('igdb')} />
-      <IntegrationCard kind="steam" logo="S" title="Steam" description="Owned games, playtime, and last-played data." connected={!!statuses?.steam.configured} 
-        hint={statuses?.steam.steam_id_hint ? `SteamID ${statuses.steam.steam_id_hint}` : undefined} onConfigure={() => setModal('steam')} />
+      <SteamCard statuses={statuses} accounts={session?.auth === 'accounts'} linkedName={session?.user?.providers?.steam?.name} ready={ready.steam}
+        busy={starting === 'steam' || watching.steam != null} onSync={() => void startSync('steam')} onConfigure={() => setModal('steam')} />
       <IntegrationCard kind="psn" logo="PS" title="PlayStation" description="Owned and played games, playtime and trophies, PS3 to PS5 (unofficial API)." 
         connected={!!statuses?.psn?.configured} needsReconnect={!!statuses?.psn?.needs_reconnect} 
         hint={statuses?.psn?.online_id ? `Signed in as ${statuses.psn.online_id}` : undefined} 
@@ -172,67 +174,53 @@ function SyncPanel({ store, count, busy, stage, ready, onSync, wishlist }: { sto
 
 type IntegrationCardProps = {
   kind: IntegrationName; logo: string; title: string; description: string; connected: boolean;
-  needsReconnect?: boolean; hint?: string; warning?: string; onConfigure: () => void;
+  needsReconnect?: boolean; hint?: string; warning?: string; onConfigure?: () => void; action?: ReactNode;
 };
 
-function IntegrationCard({ kind, logo, title, description, connected, needsReconnect, hint, warning, onConfigure }: IntegrationCardProps) {
+function IntegrationCard({ kind, logo, title, description, connected, needsReconnect, hint, warning, onConfigure, action }: IntegrationCardProps) {
   return <article className="integration-card"><div className={`integration-logo ${kind}`}>{logo}</div><div className="integration-body">
     <div className="integration-heading"><h2>{title}</h2><span className={`connection-state ${connected && !needsReconnect ? 'is-connected' : ''}`}><i />
     {needsReconnect ? 'Sign-in expired — reconnect' : connected ? 'Connected' : 'Not connected'}</span></div><p>{description}</p>{hint && <small>{hint}
-    </small>}{warning && <small className="inline-error">{warning}</small>}</div><button className="button button-secondary" onClick={onConfigure}>
-    <Settings2 size={15} /> {needsReconnect ? 'Reconnect' : 'Configure'}</button></article>;
+    </small>}{warning && <small className="inline-error">{warning}</small>}</div>{onConfigure && <button className="button button-secondary" onClick={onConfigure}>
+    <Settings2 size={15} /> {needsReconnect ? 'Reconnect' : 'Configure'}</button>}{action}</article>;
+}
+
+// The Steam account is the one linked at sign-in; the Web API key is the server's. Only without sign-in is a SteamID typed in.
+function SteamCard({ statuses, accounts, linkedName, ready, busy, onSync, onConfigure }: { statuses: IntegrationStatuses | null; accounts: boolean; linkedName?: string; ready: boolean; busy: boolean; onSync: () => void; onConfigure: () => void }) {
+  const keyService = statuses?.service?.steam;
+  const base = { kind: 'steam' as const, logo: 'S', title: 'Steam', description: 'Owned games, playtime, and last-played data.' };
+  if (keyService && !keyService.configured) return <IntegrationCard {...base} connected={false} warning={keyService.message ?? undefined} />;
+  if (!accounts) return <IntegrationCard {...base} connected={!!statuses?.steam.configured} hint={statuses?.steam.steam_id_hint ? `SteamID ${statuses.steam.steam_id_hint}` : undefined} onConfigure={onConfigure} />;
+  if (statuses?.steam.linked) return <IntegrationCard {...base} connected={!!statuses.steam.configured} hint={`Linked as ${linkedName ?? 'your Steam account'}`}
+    action={<button className="button button-secondary" onClick={onSync} disabled={busy || !ready}><RefreshCw size={15} /> Sync now</button>} />;
+  return <IntegrationCard {...base} connected={false} hint="Link Steam on the Account page"
+    action={<Link className="button button-secondary" to="/account">Link Steam</Link>} />;
 }
 
 function IntegrationModal({ name, statuses, onClose, onSaved }: { name: IntegrationName; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
   if (name === 'psn') return <PsnModal configured={!!statuses?.psn?.configured} onClose={onClose} onSaved={onSaved} />;
   if (name === 'nintendo') return <NintendoModal configured={!!statuses?.nintendo?.configured} onClose={onClose} onSaved={onSaved} />;
   if (name === 'gog') return <GogModal configured={!!statuses?.gog?.configured} loginUrl={statuses?.gog?.login_url} onClose={onClose} onSaved={onSaved} />;
-  return <CredentialsModal name={name} statuses={statuses} onClose={onClose} onSaved={onSaved} />;
+  return <SteamIdModal configured={!!statuses?.steam.configured} onClose={onClose} onSaved={onSaved} />;
 }
 
-function CredentialsModal({ name, statuses, onClose, onSaved }: { name: 'steam' | 'igdb'; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
-  const [clientId, setClientId] = useState('');
-  const [clientSecret, setClientSecret] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const linkedSteamId = useAuth().session?.user?.providers.steam?.id ?? '';
-  const configured = !!statuses?.[name].configured;
-  // A Steam account linked for sign-in is offered here, so only the Web API key is left to enter.
-  const [steamId, setSteamId] = useState(name === 'steam' && !configured ? linkedSteamId : '');
-  const [message, setMessage] = useState('');
+function SteamIdModal({ configured, onClose, onSaved }: { configured: boolean; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
+  const [steamId, setSteamId] = useState('');
   const { busy, error, run } = useAction();
-  const sharedKey = !!statuses?.steam.shared_key;
   function saveAndTest() {
-    setMessage('');
     void run(async () => {
-      let successMessage: string;
-      if (name === 'igdb') {
-        if ((!clientId.trim() || !clientSecret) && !configured) throw new Error('Enter both Twitch Client ID and Client Secret.');
-        if (clientId.trim() || clientSecret) await api.saveIGDB(clientId.trim() || undefined, clientSecret || undefined);
-        const result = await api.testIGDB();
-        successMessage = `Connected to IGDB${result.sample_result_count ? ' · search succeeded' : ''}.`;
-      } else {
-        if (!configured && !/^\d{17}$/.test(steamId.trim())) throw new Error('Enter your 17-digit SteamID64.');
-        if (!configured && !sharedKey && !apiKey.trim()) throw new Error('Enter your Steam API key and 17-digit SteamID64.');
-        if (apiKey.trim() || steamId.trim()) await api.saveSteam(apiKey.trim() || undefined, steamId.trim() || undefined);
-        const result = await api.testSteam();
-        successMessage = `Connected as ${result.persona_name}.`;
-      }
-      setMessage(successMessage);
-      await onSaved(successMessage);
+      if (!configured && !/^\d{17}$/.test(steamId.trim())) throw new Error('Enter your 17-digit SteamID64.');
+      if (steamId.trim()) await api.saveSteam(steamId.trim());
+      const result = await api.testSteam();
+      await onSaved(`Connected as ${result.persona_name}.`);
     }, 'Could not save or test the connection');
   }
-  return <Modal label={`Connect ${name === 'igdb' ? 'IGDB' : 'Steam'}`} className="credentials-modal" onClose={onClose}>
-    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect {name === 'igdb' ? 'IGDB' : 'Steam'}</h2>
-    <p className="modal-intro">Credentials are encrypted in the server database and never sent back to the browser. They are used only by the backend.</p>
-    {name === 'igdb' ? <><label className="field-label">Twitch Client ID<input autoComplete="off" value={clientId} onChange={e => setClientId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : ''} />
-      </label><label className="field-label">Twitch Client Secret<input type="password" autoComplete="new-password" value={clientSecret} onChange={e => setClientSecret(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : ''} />
-      </label><p className="help-text">IGDB credentials are created in the Twitch developer console.</p></> : <>
-      <label className="field-label">SteamID64<input autoComplete="off" inputMode="numeric" value={steamId} onChange={e => setSteamId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : '17-digit SteamID64'} />
-      </label><label className="field-label">Steam Web API key{sharedKey ? ' (optional)' : ''}
-      <input type="password" autoComplete="new-password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : sharedKey ? 'This server already provides one' : ''} />
-      </label>{steamId && steamId === linkedSteamId && !configured && <p className="help-text">Filled in from the Steam account you sign in with.</p>}
-      <p className="help-text">Your Steam game details must be visible to the Steam Web API.</p></>}
-    {error && <Notice kind="error">{error}</Notice>}{message && <Notice kind="success">{message}</Notice>}
+  return <Modal label="Connect Steam" className="credentials-modal" onClose={onClose}>
+    <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect Steam</h2>
+    <p className="modal-intro">This server has no sign-in, so enter your SteamID yourself. The Steam Web API key is set on the server.</p>
+    <label className="field-label">SteamID64<input autoComplete="off" inputMode="numeric" value={steamId} onChange={e => setSteamId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : '17-digit SteamID64'} />
+    </label><p className="help-text">Your Steam game details must be visible to the Steam Web API.</p>
+    {error && <Notice kind="error">{error}</Notice>}
     <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button>
       <button className="button button-primary" disabled={busy} onClick={saveAndTest}>{busy ? 'Saving & testing…' : 'Save & test connection'}</button></div>
   </Modal>;

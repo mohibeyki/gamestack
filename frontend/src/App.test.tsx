@@ -97,7 +97,7 @@ describe('Gamestack workspace', () => {
     expect(await screen.findByRole('heading', { name: 'Connections' })).toBeTruthy();
     await waitFor(() => expect(screen.getByLabelText('Sync overview').textContent).toContain('Library entries1'));
     expect(screen.getByRole('link', { name: 'Sync' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getAllByText('Connected')).toHaveLength(2);
+    expect(screen.getAllByText('Connected')).toHaveLength(1);
     fireEvent.click(screen.getByRole('link', { name: 'Library' }));
     expect(await screen.findByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();
   });

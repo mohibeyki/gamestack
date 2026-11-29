@@ -83,7 +83,7 @@ describe('GOG sync page', () => {
     gog = { configured: false, username: null, login_url: LOGIN_URL };
     render(<App />);
     await screen.findByText('Mystery Game');
-    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[3]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[2]);
     // The link comes from the server (so GOG_AUTH_URL overrides apply), not from a copy in the bundle.
     expect((await screen.findByRole('link', { name: 'the GOG sign-in page' })).getAttribute('href')).toBe(LOGIN_URL);
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
@@ -95,7 +95,7 @@ describe('GOG sync page', () => {
     expect(JSON.parse(calls.find(c => c.method === 'PUT')?.body ?? '{}')).toEqual({ code: url });
 
     gog = { configured: true, username: 'galaxy_fan' };
-    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[3]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[2]);
     fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
     await waitFor(() => expect(screen.getByText('GOG disconnected.')).toBeTruthy());
     expect(calls.some(c => c.method === 'DELETE' && c.url === '/api/v1/integrations/gog')).toBe(true);

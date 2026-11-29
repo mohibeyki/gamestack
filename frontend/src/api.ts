@@ -52,7 +52,9 @@ export type Board = { columns: Column[]; hidden?: (Card & { column_id: number })
 export type SkippedSource = { source: string; error: string };
 export type SyncProgress = { stage: string | null; done: number | null; total: number | null };
 export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; note?: string; [key: string]: number | string | SkippedSource[] | undefined }; error_message?: string | null };
-export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string }; nintendo?: { configured: boolean; nickname: string | null; needs_reconnect?: boolean } };
+// Server-wide setup (IGDB, the Steam key) is reported under `service`; `message` tells an admin which setting to make, or others that it is not set up.
+export type ServiceStatus = { configured: boolean; message: string | null };
+export type IntegrationStatuses = { service?: { igdb: ServiceStatus; steam: ServiceStatus }; steam: { configured: boolean; steam_id_hint?: string | null; linked?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string }; nintendo?: { configured: boolean; nickname: string | null; needs_reconnect?: boolean } };
 export type TrophyType = 'platinum' | 'gold' | 'silver' | 'bronze';
 export type Achievement = {
   id: string; name: string; description: string | null; icon_url: string | null; icon_locked_url: string | null;
@@ -282,9 +284,7 @@ export const api = {
   setGoals: (goals: GoalsUpdate) => request<Goals>('/api/v1/goals', { method: 'PUT', body: JSON.stringify(goals) }),
   badges: () => request<Badges>('/api/v1/badges'),
   integrations: () => request<IntegrationStatuses>('/api/v1/integrations'),
-  saveIGDB: (client_id?: string, client_secret?: string) => request('/api/v1/integrations/igdb', { method: 'PUT', body: JSON.stringify({ client_id, client_secret }) }),
-  testIGDB: () => request<{ connected: boolean; sample_result_count: number }>('/api/v1/integrations/igdb/test', { method: 'POST' }),
-  saveSteam: (api_key?: string, steam_id?: string) => request('/api/v1/integrations/steam', { method: 'PUT', body: JSON.stringify({ api_key, steam_id }) }),
+  saveSteam: (steam_id: string) => request('/api/v1/integrations/steam', { method: 'PUT', body: JSON.stringify({ steam_id }) }),
   setSteamSettings: (settings: { import_wishlist?: boolean }) => request<{ import_wishlist: boolean }>('/api/v1/integrations/steam/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   testSteam: () => request<{ connected: boolean; persona_name: string }>('/api/v1/integrations/steam/test', { method: 'POST' }),
   startSync: (store: Store) => request<{ id: number; status: string }>(`/api/v1/sync/${store}`, { method: 'POST' }),

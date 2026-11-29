@@ -378,7 +378,7 @@ export default function LibraryPage() {
         <button className="button button-secondary" onClick={() => { setQuery(''); setFilters(new Set()); }}>Clear search and filters</button></div>
       : inHidden ? <div className="library-empty"><EyeOff size={24} /><h2>No hidden games</h2><p>Hide a game from its Move menu to keep it out of your lists and stats.</p></div>
       : <div className="library-empty"><Gamepad2 size={24} /><h2>{total === 0 ? 'Your library is ready' : `Nothing in ${heading} yet`}</h2><p>
-        {total === 0 ? 'Search IGDB to add a game, or connect Steam in the Sync tab to bring in your library.' : 'Add a game here, or use Move on any cover to put it in this status.'}
+        {total === 0 ? 'Search IGDB to add a game, or connect a store on the Sync page to bring in your library.' : 'Add a game here, or use Move on any cover to put it in this status.'}
           </p><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add a game</button></div>)}
     {left > 0 && <div className="load-more"><button className="button button-secondary" onClick={() => setShown(count => count + PAGE_SIZE)}>Show {Math.min(left, PAGE_SIZE)} more</button></div>}
 

@@ -70,7 +70,7 @@ describe('PlayStation sync', () => {
     psn = { configured: false, online_id: null, expires_at: null };
     render(<App />);
     await screen.findByText('Astro Bot');
-    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[2]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[1]);
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
     fireEvent.change(screen.getByLabelText('NPSSO code'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
