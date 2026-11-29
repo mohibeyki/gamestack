@@ -175,6 +175,17 @@ Nothing is stored; the code is used once to read your data.
 """
 
 
+def profile_fields(token: str) -> str:
+    """Which profile fields the account link needs came back. The values are account identifiers: never printed."""
+    profile = psn._fetch_profile(token)
+    if not profile:
+        raise psn.PSNError("the profile request failed")
+    missing = [name for name in ("online_id", "account_id") if not profile.get(name)]
+    if missing:
+        raise psn.PSNError(f"missing {', '.join(missing)}: linking PlayStation to an account would fail")
+    return "online id and account id found (not shown)" + ("" if profile.get("avatar_url") else ", avatar missing")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--save", type=Path, help="write anonymised response samples to this folder")
@@ -200,12 +211,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     token = tokens["access_token"]
     redactor.add(token, tokens.get("refresh_token"))
-    step(
-        report,  # the id itself is an account identifier: report only whether it was found
-        "read the online id",
-        lambda: "found (not shown)" if psn._fetch_online_id(token) else "(none)",
-        lambda r: r,
-    )
+    profile = step(report, "read the profile (online id, account id, avatar)", lambda: profile_fields(token), str)
+    if profile and "avatar missing" in profile:
+        report.warn("profile avatar", detail="none on an allowed image host; the Account page shows an initial")
     step(report, 
         "refresh the sign-in",
         lambda: psn._token_request(

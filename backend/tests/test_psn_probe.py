@@ -70,7 +70,9 @@ def test_the_online_id_is_never_printed(monkeypatch, capsys):
 
     monkeypatch.setenv("PSN_NPSSO", "a" * 64)
     monkeypatch.setattr(psn, "_exchange_npsso", lambda npsso: {"access_token": "tok", "refresh_token": "ref"})
-    monkeypatch.setattr(psn, "_fetch_online_id", lambda token: "SecretOnlineId")
+    monkeypatch.setattr(
+        psn, "_fetch_profile", lambda token: {"online_id": "SecretOnlineId", "account_id": "998877", "avatar_url": None}
+    )
     monkeypatch.setattr(psn, "_token_request", lambda data: {"expires_in": 600})
 
     def stop(*a, **k):
@@ -79,7 +81,23 @@ def test_the_online_id_is_never_printed(monkeypatch, capsys):
     monkeypatch.setattr(psn, "fetch_played", stop)
     psn_probe.main([])
     out = capsys.readouterr().out
-    assert "read the online id" in out and "SecretOnlineId" not in out
+    assert "PASS  read the profile" in out and "SecretOnlineId" not in out and "998877" not in out
+    assert "WARN  profile avatar" in out
+
+
+def test_the_probe_fails_when_the_account_id_is_missing(monkeypatch, capsys):
+    from app import psn
+
+    monkeypatch.setenv("PSN_NPSSO", "a" * 64)
+    monkeypatch.setattr(psn, "_exchange_npsso", lambda npsso: {"access_token": "tok", "refresh_token": "ref"})
+    monkeypatch.setattr(
+        psn, "_fetch_profile", lambda token: {"online_id": "Someone", "account_id": None, "avatar_url": None}
+    )
+    monkeypatch.setattr(psn, "_token_request", lambda data: {"expires_in": 600})
+    monkeypatch.setattr(psn, "fetch_played", lambda *a, **k: (_ for _ in ()).throw(psn.PSNError("stop here")))
+    psn_probe.main([])
+    out = capsys.readouterr().out
+    assert "FAIL  read the profile" in out and "missing account_id" in out and "Someone" not in out
 
 
 def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake_psn, monkeypatch, capsys, tmp_path):
