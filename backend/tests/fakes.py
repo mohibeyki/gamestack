@@ -283,6 +283,8 @@ class FakeGOG:
         self.reported_total: int | None = None
         self.token_n = 0
         self.token_error = "invalid_grant"
+        self.user_id: str | None = LOGIN_TOKEN
+        self.username = "galaxy_fan"
 
     def __call__(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -295,18 +297,16 @@ class FakeGOG:
                 status = self.refresh_status if grant == "refresh_token" else 400
                 return httpx.Response(status, json={"error": self.token_error}, request=req)
             self.token_n += 1
-            return httpx.Response(
-                200,
-                json={
-                    "access_token": f"access-{self.token_n}",
-                    "expires_in": 3600,
-                    "refresh_token": f"refresh-{self.token_n}",
-                    "user_id": LOGIN_TOKEN,
-                },
-                request=req,
-            )
+            body = {
+                "access_token": f"access-{self.token_n}",
+                "expires_in": 3600,
+                "refresh_token": f"refresh-{self.token_n}",
+            }
+            if self.user_id:
+                body["user_id"] = self.user_id
+            return httpx.Response(200, json=body, request=req)
         if url.endswith("/userData.json"):
-            return httpx.Response(200, json={"username": "galaxy_fan", "email": "me@example.com"}, request=req)
+            return httpx.Response(200, json={"username": self.username, "email": "me@example.com"}, request=req)
         if url.endswith("/account/getFilteredProducts"):
             if self.library_status != 200:
                 return httpx.Response(self.library_status, request=req)

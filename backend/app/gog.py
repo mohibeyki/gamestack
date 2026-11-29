@@ -17,7 +17,8 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .board import ensure_card, link_item
@@ -27,9 +28,18 @@ from .igdb import (
     IGDBError,
     games_for_store_ids,
 )
-from .integrations import GOG_CLIENT_ID, credentials_for, gog_redirect_uri, gog_status, save_credentials
+from .integrations import (
+    GOG_CLIENT_ID,
+    credentials_for,
+    delete_credentials,
+    gog_redirect_uri,
+    gog_status,
+    link_connection,
+    profile_user_id,
+    save_credentials,
+)
 from .matching import match_by_title
-from .models import GOGLibraryItem, IGDBGame, utcnow
+from .models import GogAccount, GOGLibraryItem, IGDBGame, utcnow
 from .oauth import access_token, refresh_name
 from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job, unmatched_games
 from .util import https_url
@@ -41,11 +51,16 @@ logger = logging.getLogger(__name__)
 CLIENT_ID = GOG_CLIENT_ID
 CLIENT_SECRET = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9"
 MAX_PAGES = 100
+ALREADY_LINKED = "This GOG account is already connected to another Gamestack account"
 EXPIRED = "Your GOG sign-in has expired. Reconnect GOG in the Sync tab."
 
 
 class GOGError(RuntimeError):
     """A message that is safe to show to the user."""
+
+
+class GOGLinkConflict(GOGError):
+    """The GOG account belongs to another Gamestack account."""
 
 
 class GOGAuthError(GOGError):
@@ -150,12 +165,62 @@ def _fetch_username(access_token: str) -> str | None:
     return str(username) if username else None
 
 
+def link_account(db: Session, user_id: int, gog_user_id: str, username: str | None) -> None:
+    """Point the user's single GOG link at this account (no commit). A GOG account of another user is refused."""
+    link_connection(
+        db,
+        GogAccount,
+        "gog_user_id",
+        user_id,
+        gog_user_id,
+        {"username": username or ""},
+        GOGLinkConflict(ALREADY_LINKED),
+    )
+
+
 def connect(db: Session, profile_id: int, code: str) -> dict[str, Any]:
-    """Exchange a login code for tokens and store them. The code itself is never kept."""
+    """Exchange a login code for tokens and store them, and record which GOG account it is for the profile's user.
+    The code itself is never kept. Without a user (GAMESTACK_AUTH=none) there is nothing to link."""
     payload = _token_payload(_exchange_code(code), None)
     payload["username"] = _fetch_username(payload["access_token"])
-    save_credentials(db, profile_id, "gog", payload)
+    user_id = profile_user_id(db, profile_id)
+    try:
+        if user_id is not None:
+            if not payload["user_id"]:
+                raise GOGError("Could not read your GOG account. Try again in a moment.")
+            link_account(db, user_id, payload["user_id"], payload["username"])
+        save_credentials(db, profile_id, "gog", payload, commit=False)
+        db.commit()
+    except IntegrityError as exc:  # another account linked the same GOG account in between
+        db.rollback()
+        raise GOGLinkConflict(ALREADY_LINKED) from exc
+    except Exception:
+        db.rollback()
+        raise
     return {"configured": True, "username": payload["username"]}
+
+
+def disconnect(db: Session, profile_id: int) -> None:
+    """Forget the stored sign-in and the account link together."""
+    user_id = profile_user_id(db, profile_id)
+    if user_id is not None:
+        db.execute(delete(GogAccount).where(GogAccount.user_id == user_id))
+    delete_credentials(db, profile_id, "gog", commit=False)
+    db.commit()
+
+
+def _link_known_account(db: Session, profile_id: int, creds: dict[str, Any]) -> None:
+    """A connection made before accounts were linked gets its link once a sign-in works and the id is known.
+    Best effort: a GOG account that another user holds is left alone and the sync carries on."""
+    user_id = profile_user_id(db, profile_id)
+    gog_user_id = creds.get("user_id")
+    if user_id is None or not gog_user_id or db.scalar(select(GogAccount.id).where(GogAccount.user_id == user_id)):
+        return
+    try:
+        link_account(db, user_id, gog_user_id, creds.get("username"))
+        db.commit()
+    except (GOGLinkConflict, IntegrityError):
+        db.rollback()
 
 
 def _access_token(db: Session, profile_id: int) -> str:
@@ -170,7 +235,9 @@ def _access_token(db: Session, profile_id: int) -> str:
         payload["user_id"] = payload["user_id"] or stored.get("user_id", "")
         return payload
 
-    return access_token(db, profile_id, "gog", creds, refresh, GOGAuthError)
+    token = access_token(db, profile_id, "gog", creds, refresh, GOGAuthError)
+    _link_known_account(db, profile_id, credentials_for(db, profile_id, "gog"))
+    return token
 
 
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:

@@ -46,7 +46,6 @@ from .igdb import IGDBError, add_game_by_id, search_games
 from .igdb import test_connection as test_igdb_connection
 from .integrations import (
     credentials_for,
-    delete_credentials,
     integration_status,
     merge_credentials,
     save_credentials,
@@ -957,6 +956,8 @@ def set_gog_credentials(
         raise HTTPException(400, str(exc)) from exc
     try:
         return gog.connect(db, profile.id, code)
+    except gog.GOGLinkConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except gog.GOGError as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -973,7 +974,7 @@ def test_gog(profile: Profile = Depends(active_profile), db: Session = Depends(g
 
 @app.delete("/api/v1/integrations/gog", status_code=204)
 def disconnect_gog(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    delete_credentials(db, profile.id, "gog")
+    gog.disconnect(db, profile.id)
 
 
 # ---------------------------------------------------------------------------------------------------

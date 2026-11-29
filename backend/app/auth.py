@@ -40,7 +40,7 @@ from . import invites, ratelimit, steam_login
 from .board import create_profile
 from .config import Settings, get_settings
 from .database import get_db
-from .integrations import connect_linked_steam, credentials_for, psn_status
+from .integrations import connect_linked_steam, credentials_for, gog_status, psn_status
 from .models import (
     Achievement,
     AuthSession,
@@ -48,6 +48,7 @@ from .models import (
     BoardColumn,
     DiscordAccount,
     DismissedGame,
+    GogAccount,
     IntegrationCredential,
     PlaytimeSnapshot,
     Profile,
@@ -83,7 +84,7 @@ ACCOUNT_PROVIDERS = {
 PROVIDERS = tuple(ACCOUNT_PROVIDERS)
 # Linked accounts that are not sign-in methods: they are never accepted in GAMESTACK_ADMINS or `claim`, never counted
 # by the "last sign-in method" rule, and shown under /api/auth/me `user.connections` instead of `user.providers`.
-CONNECTION_MODELS = (PsnAccount,)
+CONNECTION_MODELS = (PsnAccount, GogAccount)
 _AVATAR = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
@@ -761,25 +762,34 @@ def linked_providers(db: Session, user: User) -> dict:
 
 
 def connections(db: Session, user: User) -> dict:
-    """The user's non-sign-in connections: {"psn": {online_id, avatar_url, linked_at, expires_at, needs_reconnect}
-    or None}.
-    The stored sign-in decides whether PlayStation is connected (a connection made before accounts were linked
-    has no link row yet); the link adds the avatar and when it was linked."""
-    link = db.scalar(select(PsnAccount).where(PsnAccount.user_id == user.id))
+    """The user's non-sign-in connections, each None or its details:
+    "psn": {online_id, avatar_url, linked_at, expires_at, needs_reconnect}
+    "gog": {username, linked_at, needs_reconnect}.
+    The stored sign-in decides whether a store is connected (a connection made before accounts were linked has no
+    link row yet); the link adds the avatar and when it was linked."""
     profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user.id))
-    creds = credentials_for(db, profile_id, "psn") if profile_id is not None else {}
-    if not creds.get("refresh_token"):
-        return {"psn": None}
-    status = psn_status(creds)
-    return {
-        "psn": {
-            "online_id": status["online_id"] or (link.online_id if link else None) or None,
-            "avatar_url": link.avatar_url if link else None,
-            "linked_at": iso_utc(link.linked_at) if link else None,
+    psn_link = db.scalar(select(PsnAccount).where(PsnAccount.user_id == user.id))
+    gog_link = db.scalar(select(GogAccount).where(GogAccount.user_id == user.id))
+    psn_creds = credentials_for(db, profile_id, "psn") if profile_id is not None else {}
+    gog_creds = credentials_for(db, profile_id, "gog") if profile_id is not None else {}
+    result: dict = {"psn": None, "gog": None}
+    if psn_creds.get("refresh_token"):
+        status = psn_status(psn_creds)
+        result["psn"] = {
+            "online_id": status["online_id"] or (psn_link.online_id if psn_link else None) or None,
+            "avatar_url": psn_link.avatar_url if psn_link else None,
+            "linked_at": iso_utc(psn_link.linked_at) if psn_link else None,
             "expires_at": status["expires_at"],
             "needs_reconnect": status["needs_reconnect"],
         }
-    }
+    if gog_creds.get("refresh_token"):
+        status = gog_status(gog_creds)
+        result["gog"] = {
+            "username": status["username"] or (gog_link.username if gog_link else None) or None,
+            "linked_at": iso_utc(gog_link.linked_at) if gog_link else None,
+            "needs_reconnect": status["needs_reconnect"],
+        }
+    return result
 
 
 class DisplayName(BaseModel):

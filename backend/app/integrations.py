@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import IntegrationCredential, Profile
+from .models import IntegrationCredential, Profile, utcnow
 from .security import decrypt_secret, encrypt_secret
 from .util import parse_time
 
@@ -152,3 +152,27 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
             "import_wishlist": steam["import_wishlist"],
         },
     }
+
+
+def link_connection(
+    db: Session, model: Any, key_column: str, user_id: int, key: str, fields: dict[str, Any], taken: Exception
+) -> None:
+    """Point the user's single link row of `model` at the external account `key` (no commit).
+    Raises `taken` when another user has that account."""
+    owner = db.scalar(select(model.user_id).where(getattr(model, key_column) == key))
+    if owner is not None and owner != user_id:
+        raise taken
+    row = db.scalar(select(model).where(model.user_id == user_id))
+    if row is None:
+        row = model(user_id=user_id, **{key_column: key})
+        db.add(row)
+    elif getattr(row, key_column) != key:
+        setattr(row, key_column, key)
+        row.linked_at = utcnow()
+    for name, value in fields.items():
+        setattr(row, name, value)
+    db.flush()
+
+
+def profile_user_id(db: Session, profile_id: int) -> int | None:
+    return db.scalar(select(Profile.user_id).where(Profile.id == profile_id))

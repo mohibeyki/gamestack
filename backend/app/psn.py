@@ -30,9 +30,16 @@ from .igdb import (
     IGDBError,
     games_for_store_ids,
 )
-from .integrations import credentials_for, delete_credentials, psn_status, save_credentials
+from .integrations import (
+    credentials_for,
+    delete_credentials,
+    link_connection,
+    profile_user_id,
+    psn_status,
+    save_credentials,
+)
 from .matching import clean_title, match_by_title, normalized_title
-from .models import Achievement, IGDBGame, Profile, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
+from .models import Achievement, IGDBGame, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
 from .oauth import access_token, refresh_name
 from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job
 from .util import https_url, parse_time, split_list
@@ -208,7 +215,7 @@ def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
     payload = _token_payload(body, None)
     profile = _fetch_profile(payload["access_token"])
     payload["online_id"] = profile["online_id"] if profile else None
-    user_id = db.scalar(select(Profile.user_id).where(Profile.id == profile_id))
+    user_id = profile_user_id(db, profile_id)
     try:
         if user_id is not None:
             if not profile or not profile["account_id"]:
@@ -227,24 +234,15 @@ def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
 
 def link_account(db: Session, user_id: int, profile: dict[str, str | None]) -> None:
     """Point the user's single PSN link at this account (no commit). A PSN account of another user is refused."""
-    account_id = str(profile["account_id"])
-    owner = db.scalar(select(PsnAccount.user_id).where(PsnAccount.psn_account_id == account_id))
-    if owner is not None and owner != user_id:
-        raise PSNLinkConflict(ALREADY_LINKED)
-    row = db.scalar(select(PsnAccount).where(PsnAccount.user_id == user_id))
-    if row is None:
-        row = PsnAccount(user_id=user_id, psn_account_id=account_id)
-        db.add(row)
-    elif row.psn_account_id != account_id:
-        row.psn_account_id, row.linked_at = account_id, utcnow()
-    row.online_id = profile["online_id"] or ""
-    row.avatar_url = profile["avatar_url"]
-    db.flush()
+    fields = {"online_id": profile["online_id"] or "", "avatar_url": profile["avatar_url"]}
+    link_connection(
+        db, PsnAccount, "psn_account_id", user_id, str(profile["account_id"]), fields, PSNLinkConflict(ALREADY_LINKED)
+    )
 
 
 def disconnect(db: Session, profile_id: int) -> None:
     """Forget the stored sign-in and the account link together."""
-    user_id = db.scalar(select(Profile.user_id).where(Profile.id == profile_id))
+    user_id = profile_user_id(db, profile_id)
     if user_id is not None:
         db.execute(delete(PsnAccount).where(PsnAccount.user_id == user_id))
     delete_credentials(db, profile_id, "psn", commit=False)

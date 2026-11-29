@@ -78,6 +78,19 @@ class PsnAccount(Base):
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class GogAccount(Base):
+    """A GOG account (GOG's user id) connected to a user. Not a sign-in method: it is only recorded so that one GOG
+    account belongs to one Gamestack account. Removed when GOG is disconnected."""
+
+    __tablename__ = "gog_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    gog_user_id: Mapped[str] = mapped_column(String(32), unique=True)
+    username: Mapped[str] = mapped_column(String(100))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SteamAccount(Base):
     """A Steam identity (SteamID64, proven by Steam's OpenID sign-in) linked to a user."""
 

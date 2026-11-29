@@ -32,7 +32,7 @@ def links(factory):
 
 
 def test_connecting_links_the_account_with_its_avatar(alice, factory, fake):
-    assert alice.get("/api/auth/me").json()["user"]["connections"] == {"psn": None}
+    assert alice.get("/api/auth/me").json()["user"]["connections"] == {"psn": None, "gog": None}
     assert connect(alice).json() == {"configured": True, "online_id": "PlayerOne"}
     (link,) = links(factory)
     assert (link.psn_account_id, link.online_id) == (fake.account_id, "PlayerOne")
@@ -67,7 +67,7 @@ def test_a_second_user_cannot_take_a_linked_psn_account(alice, bob, factory, fak
     with factory() as db:
         assert db.scalar(select(func.count()).select_from(IntegrationCredential).where(
             IntegrationCredential.platform == "psn")) == 1  # fmt: skip
-    assert bob.get("/api/auth/me").json()["user"]["connections"] == {"psn": None}
+    assert bob.get("/api/auth/me").json()["user"]["connections"] == {"psn": None, "gog": None}
     # Once the first user disconnects, the account is free again.
     assert alice.delete("/api/v1/integrations/psn").status_code == 204
     assert connect(bob).status_code == 200
@@ -96,7 +96,7 @@ def test_disconnect_removes_credentials_and_link(alice, factory, fake):
     assert links(factory) == []
     with factory() as db:
         assert credentials_for(db, pid, "psn") == {}
-    assert alice.get("/api/auth/me").json()["user"]["connections"] == {"psn": None}
+    assert alice.get("/api/auth/me").json()["user"]["connections"] == {"psn": None, "gog": None}
 
 
 def test_a_profile_read_failure_stores_nothing_for_an_account(alice, factory, fake):
