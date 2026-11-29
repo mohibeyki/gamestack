@@ -33,9 +33,9 @@ export function AccountSection({ available }: { available: SignInProvider[] }) {
           </div>
           {found
             ? <button className="button button-secondary" disabled={busy || count < 2} title={count < 2 ? 'This is your only sign-in method' : undefined}
-                onClick={() => void run(async () => { await api.unlinkProvider(provider); await refresh(); }, `Could not unlink ${name}`)}><Unlink size={15} aria-hidden="true" /> Unlink<span className="sr-only"> {name}</span></button>
+                onClick={() => void run(async () => { await api.unlinkProvider(provider); await refresh(); }, `Could not unlink ${name}`)}><Unlink size={15} aria-hidden="true" /> Unlink <span className="sr-only">{name}</span></button>
             : available.includes(provider)
-              ? <a className="button button-primary" href={`/api/auth/${provider}/login?link=1`}><ProviderIcon provider={provider} size={16} /> Link<span className="sr-only"> {name}</span></a>
+              ? <a className="button button-primary" href={`/api/auth/${provider}/login?link=1`}><ProviderIcon provider={provider} size={16} /> Link <span className="sr-only">{name}</span></a>
               : <small>Not available on this server</small>}
         </li>;
       })}
