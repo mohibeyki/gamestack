@@ -26,7 +26,7 @@ docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptog
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret (set `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` in `.env`, or per account on the Sync page). Back up the database together with `.env` (`just backup-docker`). To update: `git pull && docker compose up --build -d`.
+Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret, and Steam sync a Steam Web API key: set `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` and `STEAM_API_KEY` in `.env` once for the whole server. Back up the database together with `.env` (`just backup-docker`). To update: `git pull && docker compose up --build -d`.
 
 ## Local development
 
