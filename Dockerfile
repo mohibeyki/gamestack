@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build the React app --------------------------------------------------------------------
-FROM node:24.22-alpine AS frontend-build
+FROM node:26.13-alpine AS frontend-build
 WORKDIR /src/frontend
-RUN corepack enable
+# Node 25+ no longer ships corepack; keep this version in step with "packageManager" in frontend/package.json.
+RUN npm install -g pnpm@12.6.0
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
