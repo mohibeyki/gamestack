@@ -218,7 +218,7 @@ def _game_summary(game: IGDBGame) -> dict[str, Any]:
         "igdb_id": game.igdb_id,
         "name": game.name,
         "slug": game.slug,
-        "cover_url": game.cover_url,
+        "cover_url": https_url(game.cover_url),
         "aggregated_rating": game.aggregated_rating,
         "release_date": game.release_date.isoformat() if game.release_date else None,
         "time_to_beat": _time_to_beat(game),
@@ -1172,7 +1172,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             {
                 "igdb_id": card.igdb_id,
                 "name": name,
-                "cover_url": card.game.cover_url or image,
+                "cover_url": https_url(card.game.cover_url) or image,
                 "minutes": total,
             }
             for total, name, card, image in top[:10]

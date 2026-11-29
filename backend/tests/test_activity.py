@@ -113,7 +113,7 @@ def test_activity_counts_positive_deltas_on_the_later_snapshot_day(client, facto
     assert [d["minutes"] for d in body["by_day"]] == [0, 60, 0, 0, 0, 0, 30]
     assert body["total_minutes"] == 90
     assert body["games"] == [
-        {"igdb_id": 1, "title": "Alpha", "cover_url": "//c/1.jpg", "minutes": 90,
+        {"igdb_id": 1, "title": "Alpha", "cover_url": "https://images.igdb.com/1.jpg", "minutes": 90,
          "last_active": "2026-11-24T01:00:00+00:00"}
     ]  # fmt: skip
 

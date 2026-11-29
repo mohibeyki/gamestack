@@ -91,7 +91,7 @@ def test_json_export_content_and_download_headers(client, session_factory):
     assert [g["title"] for g in doc["games"]] == ["Alpha", "Gamma", "Beta"]  # status order, then position
     alpha = doc["games"][0]
     assert alpha["igdb_id"] == 1 and alpha["status"] == "Backlog" and alpha["rating"] == 4
-    assert alpha["cover_url"] == "//cover/1" and alpha["added"]
+    assert alpha["cover_url"] == "https://images.igdb.com/1" and alpha["added"]
     assert alpha["steam"] == [
         {
             "app_id": "620",

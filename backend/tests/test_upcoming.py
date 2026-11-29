@@ -97,7 +97,7 @@ def test_card_and_cover_and_platform_fields(client, session_factory):
             date(2027, 2, 14),
             entries=[entry((2027, 2, 14))],
             platforms=[{"name": "PC (Microsoft Windows)", "abbreviation": "PC"}, {"name": "Nintendo Switch"}, {}],
-            cover="https://img/x.jpg",
+            cover="https://images.igdb.com/x.jpg",
         )
         card = add_card(db, user.id, wishlist, 1)
         db.commit()
@@ -106,7 +106,7 @@ def test_card_and_cover_and_platform_fields(client, session_factory):
     assert game == {
         "igdb_id": 1,
         "title": "Hollow Knight: Silksong",
-        "cover_url": "https://img/x.jpg",
+        "cover_url": "https://images.igdb.com/x.jpg",
         "release_date": "2027-02-14",
         "date_precision": "day",
         "date_label": "Feb 14, 2027",

@@ -34,7 +34,7 @@ from .matching import clean_title, match_by_title, normalized_title
 from .models import Achievement, IGDBGame, PSNLibraryItem, utcnow
 from .oauth import access_token, refresh_name
 from .runs import count_rows, remove_absent, run_job
-from .util import clip, parse_time, split_list
+from .util import https_url, parse_time, split_list
 
 logger = logging.getLogger(__name__)
 
@@ -860,7 +860,7 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
             row.platinum = summary["platinum"]
             row.last_trophy_at = summary["last"]
         raw["title_ids"] = sorted(entry["title_ids"] | set(raw.get("title_ids") or []))
-        row.image_url = clip(entry["image_url"] or row.image_url, 1000)
+        row.image_url = https_url(entry["image_url"]) or row.image_url
         row.raw_data = raw
         row.last_seen_at = now
         stored.append(row)

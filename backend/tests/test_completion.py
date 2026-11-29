@@ -65,7 +65,7 @@ def test_steam_at_100_percent_is_mastered_and_dated_by_the_last_unlock(client, f
     assert completion_of(client, headers, 1) == ["mastered"]
     case = client.get("/api/v1/completion", headers=headers).json()
     assert case["trophy_case"] == [
-        {"igdb_id": 1, "game_name": "Hades", "cover_url": "//c/1.jpg", "store": "steam", "game_key": "10",
+        {"igdb_id": 1, "game_name": "Hades", "cover_url": "https://images.igdb.com/1.jpg", "store": "steam", "game_key": "10",
          "kind": "mastered", "earned_at": "2026-02-01T12:00:00+00:00", "total": 2, "rarest_rarity": 0.5}
     ]  # fmt: skip
     assert case["totals"] == {"platinum": 0, "mastered": 1, "by_year": [{"year": 2026, "count": 1}]}
@@ -155,7 +155,7 @@ def test_quick_wins_use_main_time_minus_playtime_and_skip_finished_games(client,
         db.commit()
     rows = client.get("/api/v1/completion", headers=headers).json()["quick_wins"]
     assert rows == [
-        {"igdb_id": 2, "game_name": "Long", "cover_url": "//c/2.jpg", "main_hours": 20.0, "played_hours": 1.0, "remaining_hours": 19.0},
+        {"igdb_id": 2, "game_name": "Long", "cover_url": "https://images.igdb.com/2.jpg", "main_hours": 20.0, "played_hours": 1.0, "remaining_hours": 19.0},
     ]  # fmt: skip
 
 
@@ -176,8 +176,8 @@ def test_maybe_finished_starts_at_played_equals_main_and_leaves_quick_wins(clien
     with factory() as db:
         card_ids = {c.igdb_id: c.id for c in db.scalars(select(BoardCard))}
     assert report["maybe_finished"] == [
-        {"card_id": card_ids[2], "igdb_id": 2, "game_name": "Over", "cover_url": "//c/2.jpg", "main_hours": 10.0, "played_hours": 20.0},
-        {"card_id": card_ids[1], "igdb_id": 1, "game_name": "Exact", "cover_url": "//c/1.jpg", "main_hours": 10.0, "played_hours": 10.0},
+        {"card_id": card_ids[2], "igdb_id": 2, "game_name": "Over", "cover_url": "https://images.igdb.com/2.jpg", "main_hours": 10.0, "played_hours": 20.0},
+        {"card_id": card_ids[1], "igdb_id": 1, "game_name": "Exact", "cover_url": "https://images.igdb.com/1.jpg", "main_hours": 10.0, "played_hours": 10.0},
     ]  # fmt: skip
     assert [r["igdb_id"] for r in report["quick_wins"]] == [3]
 

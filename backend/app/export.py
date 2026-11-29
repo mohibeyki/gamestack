@@ -29,7 +29,7 @@ from .models import (
     iso_utc,
 )
 from .stores import STORES
-from .util import split_list
+from .util import https_url, split_list
 
 EXPORT_FORMAT = "gamestack-export"
 EXPORT_VERSION = 1
@@ -74,7 +74,7 @@ def _game_fields(game: IGDBGame) -> dict[str, Any]:
     return {
         "title": game.name,
         "release_date": _iso(game.release_date),
-        "cover_url": game.cover_url,
+        "cover_url": https_url(game.cover_url),
         "slug": game.slug,
     }
 

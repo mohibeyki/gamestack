@@ -60,7 +60,7 @@ def test_finished_games_months_and_genres(client, factory):
     body = get(client, h)
     assert [g["title"] for g in body["finished"]["games"]] == ["Beta", "Alpha"]
     assert body["finished"]["games"][1] == {
-        "igdb_id": 1, "title": "Alpha", "cover_url": "//c/1.jpg", "finish_date": "2026-03-05", "user_rating": 5,
+        "igdb_id": 1, "title": "Alpha", "cover_url": "https://images.igdb.com/1.jpg", "finish_date": "2026-03-05", "user_rating": 5,
     }  # fmt: skip
     assert [m["finished"] for m in body["by_month"]] == [0, 0, 2] + [0] * 9
     assert body["by_month"][2]["month"] == "2026-03"

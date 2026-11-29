@@ -55,7 +55,7 @@ def make_profile(db, statuses=("Backlog", "Finished")):
 
 def add_card(db, profile, column, igdb_id, name, **fields):
     if not db.get(IGDBGame, igdb_id):
-        db.add(IGDBGame(igdb_id=igdb_id, name=name, slug=name.lower(), raw_data={}, cover_url=f"//cover/{igdb_id}"))
+        db.add(IGDBGame(igdb_id=igdb_id, name=name, slug=name.lower(), raw_data={}, cover_url=f"//images.igdb.com/{igdb_id}"))
         db.flush()
     db.add(BoardCard(profile_id=profile.id, igdb_id=igdb_id, column_id=column.id, position=1024, **fields))
 
@@ -103,7 +103,7 @@ def record(factory, pid, items, when, store="steam"):
 
 def game(factory, igdb_id, name=None):
     with factory() as db:
-        db.add(IGDBGame(igdb_id=igdb_id, name=name or f"Game {igdb_id}", cover_url=f"//c/{igdb_id}.jpg", raw_data={}))
+        db.add(IGDBGame(igdb_id=igdb_id, name=name or f"Game {igdb_id}", cover_url=f"//images.igdb.com/{igdb_id}.jpg", raw_data={}))
         db.commit()
 
 
@@ -123,7 +123,7 @@ def add_game(factory, igdb_id, name=None, genres=()):
             IGDBGame(
                 igdb_id=igdb_id,
                 name=name or f"Game {igdb_id}",
-                cover_url=f"//c/{igdb_id}.jpg",
+                cover_url=f"//images.igdb.com/{igdb_id}.jpg",
                 raw_data={"genres": [{"id": i, "name": g} for i, g in enumerate(genres)]},
             )
         )
@@ -158,7 +158,7 @@ def seed_library(factory, pid, igdb_id=500, *, steam_app="10"):
     """A matched Steam item with achievements, for read-only API tests."""
     with factory() as db:
         if not db.get(IGDBGame, igdb_id):
-            db.add(IGDBGame(igdb_id=igdb_id, name=f"Game {igdb_id}", cover_url="//c/t_thumb/x.jpg", raw_data={}))
+            db.add(IGDBGame(igdb_id=igdb_id, name=f"Game {igdb_id}", cover_url="//images.igdb.com/t_thumb/x.jpg", raw_data={}))
         db.add(SteamLibraryItem(profile_id=pid, app_id=steam_app, source_title="Hades", igdb_id=igdb_id, raw_data={}))
         db.commit()
 

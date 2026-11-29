@@ -31,6 +31,7 @@ from .models import (
     iso_utc,
     utcnow,
 )
+from .util import https_url
 
 DEFAULT_DAYS = 90
 MAX_DAYS = 366
@@ -199,7 +200,7 @@ def activity(db: Session, profile_id: int, days: int = DEFAULT_DAYS, now: dateti
         {
             "igdb_id": igdb_id,
             "title": games[igdb_id].name if igdb_id in games else str(igdb_id),
-            "cover_url": games[igdb_id].cover_url if igdb_id in games else None,
+            "cover_url": https_url(games[igdb_id].cover_url if igdb_id in games else None),
             "minutes": minutes,
             "last_active": iso_utc(last_active[igdb_id]),
         }

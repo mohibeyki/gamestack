@@ -177,7 +177,7 @@ def title(
         "playDuration": duration,
         "firstPlayedDateTime": first,
         "lastPlayedDateTime": last,
-        "imageUrl": f"https://img/{tid}.png",
+        "imageUrl": f"https://images.igdb.com/{tid}.png",
         "concept": {"id": concept, "name": name} if concept else None,
     }
 

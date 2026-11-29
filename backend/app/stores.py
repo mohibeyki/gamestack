@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from . import gog, psn, steam
 from .models import GOGLibraryItem, PSNLibraryItem, SteamLibraryItem, iso_utc
 from .runs import unmatched_games
-from .util import split_list
+from .util import https_url, split_list
 
 
 @dataclass(frozen=True)
@@ -105,7 +105,7 @@ def _psn_board_out(item: PSNLibraryItem, *, detailed: bool = False) -> dict[str,
         "playtime_forever": item.playtime_forever,
         "last_played_at": iso_utc(item.last_played_at),
         "platforms": split_list(item.platforms),
-        "image_url": item.image_url,
+        "image_url": https_url(item.image_url),
         "trophy_progress": item.trophy_progress,
         "platinum": bool(item.platinum),
         "perfect": psn.is_perfect(item.platinum, item.trophy_progress),
@@ -127,7 +127,7 @@ def _psn_item_out(row: PSNLibraryItem) -> dict[str, Any]:
         "sources": _psn_sources(row),
         "owned": _psn_owned(row),
         "ps_plus": bool(row.ps_plus),
-        "image_url": row.image_url,
+        "image_url": https_url(row.image_url),
         "trophy_progress": row.trophy_progress,
         "platinum": bool(row.platinum),
     }
@@ -161,7 +161,7 @@ def _gog_item_out(row: GOGLibraryItem) -> dict[str, Any]:
         "title": row.source_title,
         "app_type": row.app_type,
         "igdb_id": row.igdb_id,
-        "image_url": row.image_url,
+        "image_url": https_url(row.image_url),
     }
 
 
@@ -173,7 +173,7 @@ def _gog_board_out(item: GOGLibraryItem, *, detailed: bool = False) -> dict[str,
         "title": item.source_title,
         "playtime_forever": None,
         "last_played_at": None,
-        "image_url": item.image_url,
+        "image_url": https_url(item.image_url),
         "trophy_progress": None,
         "platinum": False,
         "perfect": False,

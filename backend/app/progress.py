@@ -19,6 +19,7 @@ from .activity import gains
 from .completion import list_summaries, percent_of, platinum_dates
 from .models import Achievement, BoardCard, IGDBGame, Profile, aware, iso_utc, utcnow
 from .stores import STORES
+from .util import https_url
 
 LIMIT = 20
 MAYBE_FINISHED_LIMIT = 10
@@ -46,7 +47,7 @@ def _game_fields(game: IGDBGame | None, igdb_id: int) -> dict[str, Any]:
     return {
         "igdb_id": igdb_id,
         "game_name": game.name if game else str(igdb_id),
-        "cover_url": game.cover_url if game else None,
+        "cover_url": https_url(game.cover_url if game else None),
     }
 
 
@@ -169,7 +170,7 @@ def quick_wins(unfinished: list[tuple[BoardCard, float, float]]) -> list[dict[st
             {
                 "igdb_id": card.igdb_id,
                 "game_name": card.game.name,
-                "cover_url": card.game.cover_url,
+                "cover_url": https_url(card.game.cover_url),
                 "main_hours": round(main_hours, 1),
                 "played_hours": round(played_hours, 1),
                 "remaining_hours": remaining,
@@ -188,7 +189,7 @@ def maybe_finished(unfinished: list[tuple[BoardCard, float, float]]) -> list[dic
             "card_id": card.id,
             "igdb_id": card.igdb_id,
             "game_name": card.game.name,
-            "cover_url": card.game.cover_url,
+            "cover_url": https_url(card.game.cover_url),
             "main_hours": round(main_hours, 1),
             "played_hours": round(played_hours, 1),
         }
@@ -225,7 +226,7 @@ def targets(cards: list[BoardCard], played: dict[int, int], summaries: list[dict
             {
                 "igdb_id": card.igdb_id,
                 "game_name": card.game.name,
-                "cover_url": card.game.cover_url,
+                "cover_url": https_url(card.game.cover_url),
                 "target": card.target,
                 "met": met,
                 "progress": progress,
@@ -283,7 +284,7 @@ def gone_cold(
                 {
                     "igdb_id": card.igdb_id,
                     "game_name": card.game.name,
-                    "cover_url": card.game.cover_url,
+                    "cover_url": https_url(card.game.cover_url),
                     "played_hours": round(minutes / 60, 1),
                     "last_played": iso_utc(when),
                     "days_ago": days,

@@ -50,7 +50,7 @@ def test_stats_are_computed_per_game_across_stores(client, session_factory):
                     source_title="Alpha",
                     igdb_id=1,
                     playtime_forever=30,
-                    image_url="https://psn/alpha.png",
+                    image_url="https://image.api.playstation.com/alpha.png",
                 ),
                 PSNLibraryItem(
                     profile_id=profile.id,
@@ -99,13 +99,13 @@ def test_top_played_is_limited_to_ten_and_falls_back_to_psn_art(client, session_
         db.get(IGDBGame, 12).cover_url = None
         db.add(
             PSNLibraryItem(
-                profile_id=profile.id, title_id="p", source_title="x", igdb_id=12, image_url="https://psn/12.png"
+                profile_id=profile.id, title_id="p", source_title="x", igdb_id=12, image_url="https://image.api.playstation.com/12.png"
             )
         )
         db.commit()
     top = client.get("/api/v1/stats").json()["top_played"]
     assert len(top) == 10
-    assert top[0]["name"] == "Game 12" and top[0]["cover_url"] == "https://psn/12.png"
+    assert top[0]["name"] == "Game 12" and top[0]["cover_url"] == "https://image.api.playstation.com/12.png"
     assert top[-1]["name"] == "Game 03"
 
 

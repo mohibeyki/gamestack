@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, defer, joinedload
 from . import activity
 from .achievements import _unlock_out, library_achievements
 from .models import Achievement, BoardCard, IGDBGame, PlaytimeSnapshot, aware, dismissed_igdb_ids, iso_utc, utcnow
+from .util import https_url
 
 MIN_YEAR, MAX_YEAR = 1970, 2100
 ADDED_LISTED = 48  # the count is exact; only this many covers are listed
@@ -32,7 +33,7 @@ def _game(game: IGDBGame | None, igdb_id: int) -> dict[str, Any]:
     return {
         "igdb_id": igdb_id,
         "title": game.name if game else str(igdb_id),
-        "cover_url": game.cover_url if game else None,
+        "cover_url": https_url(game.cover_url if game else None),
     }
 
 

@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from .models import BoardCard, BoardColumn, IGDBGame, utcnow
-from .util import from_timestamp
+from .util import from_timestamp, https_url
 
 RECENT_DAYS = 30  # games released within this many days still show, so a launch does not vanish on its day
 TBD_FORMAT = 7
@@ -135,7 +135,7 @@ def upcoming(db: Session, profile_id: int, on: date | None = None) -> dict[str, 
             {
                 "igdb_id": game.igdb_id,
                 "title": game.name,
-                "cover_url": game.cover_url,
+                "cover_url": https_url(game.cover_url),
                 "release_date": when.isoformat(),
                 "date_precision": precision,
                 "date_label": _label(when, precision, quarter),

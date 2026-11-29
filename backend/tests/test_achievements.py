@@ -363,7 +363,7 @@ def test_recent_unlocks_are_newest_first_limited_and_profile_scoped(client, fact
         factory,
         me,
         [
-            ach("a", "Early", earned=True, at=t(1), rarity=5, icon_url="https://x/a.jpg"),
+            ach("a", "Early", earned=True, at=t(1), rarity=5, icon_url="https://cdn.steamstatic.com/a.jpg"),
             ach("b", "Late", earned=True, at=t(9), rarity=1),
             ach("c", "Locked"),
         ],
@@ -440,8 +440,8 @@ def test_hidden_locked_achievements_do_not_leak_their_icons(client, factory):
         factory,
         pid,
         [
-            ach("e", "Secret", hidden=True, icon_url="https://x/e.jpg", icon_locked_url="https://x/e_gray.jpg"),
-            ach("f", "Done", hidden=True, earned=True, at=t(2), icon_url="https://x/f.jpg", icon_locked_url="https://x/f_gray.jpg"),
+            ach("e", "Secret", hidden=True, icon_url="https://cdn.steamstatic.com/e.jpg", icon_locked_url="https://cdn.steamstatic.com/e_gray.jpg"),
+            ach("f", "Done", hidden=True, earned=True, at=t(2), icon_url="https://cdn.steamstatic.com/f.jpg", icon_locked_url="https://cdn.steamstatic.com/f_gray.jpg"),
         ],
     )  # fmt: skip
     got = {
@@ -452,9 +452,9 @@ def test_hidden_locked_achievements_do_not_leak_their_icons(client, factory):
         and got["e"]["icon_url"] is None
         and got["e"]["icon_locked_url"] is None
     )
-    assert got["f"]["icon_url"] == "https://x/f.jpg"
+    assert got["f"]["icon_url"] == "https://cdn.steamstatic.com/f.jpg"
     shown = client.get("/api/v1/games/500/achievements?reveal=1", headers=h).json()["stores"][0]["achievements"]
-    assert {a["id"]: a for a in shown}["e"]["icon_url"] == "https://x/e.jpg"
+    assert {a["id"]: a for a in shown}["e"]["icon_url"] == "https://cdn.steamstatic.com/e.jpg"
 
 
 def test_failing_schemas_are_retried_after_a_day_and_do_not_block_the_others(client, factory, steam_fake, monkeypatch):

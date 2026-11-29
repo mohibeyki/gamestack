@@ -74,7 +74,7 @@ def test_beat_target_progress_is_capped_until_the_game_is_finished(client, facto
     # unmet first by progress (capped at 99, unknown last), then the met one
     assert got == [(2, False, 99), (1, False, 50), (4, False, None), (3, True, 100)]
     assert rows[0] == {
-        "igdb_id": 2, "game_name": "G2", "cover_url": "//c/2.jpg", "target": "beat", "met": False, "progress": 99,
+        "igdb_id": 2, "game_name": "G2", "cover_url": "https://images.igdb.com/2.jpg", "target": "beat", "met": False, "progress": 99,
     }  # fmt: skip
 
 
@@ -161,7 +161,7 @@ def test_gone_cold_is_sorted_by_hours_limited_to_ten_and_shaped(client, factory)
     rows = cold(factory, pid)
     assert [r["igdb_id"] for r in rows] == list(range(12, 2, -1))
     assert rows[-1] == {
-        "igdb_id": 3, "game_name": "G3", "cover_url": "//c/3.jpg", "played_hours": 2.5,
+        "igdb_id": 3, "game_name": "G3", "cover_url": "https://images.igdb.com/3.jpg", "played_hours": 2.5,
         "last_played": "2026-10-10T14:00:00+00:00", "days_ago": 45,
     }  # fmt: skip
     # served by the API as well (real clock: these are far in the past)
