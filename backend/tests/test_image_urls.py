@@ -9,7 +9,7 @@ from app.util import https_url
 from tests.helpers import add_card, make_profile
 
 GOOD = "https://images.igdb.com/ok.jpg"
-BAD = ("http://images.igdb.com/plain.jpg", "https://evil.example/x.png", "https://images.igdb.com.evil.example/x.jpg")
+BAD = ("http://evil.example/plain.jpg", "ftp://images.igdb.com/x.jpg", "https://evil.example/x.png", "https://images.igdb.com.evil.example/x.jpg")
 
 
 def urls(node, found=None):
@@ -95,4 +95,5 @@ def test_real_provider_hosts_are_allowed():
     ):
         assert https_url(url) == url
     assert https_url("//images.igdb.com/a.jpg") == "https://images.igdb.com/a.jpg"
-    assert https_url("http://images.igdb.com/a.jpg") is None
+    assert https_url("http://images.igdb.com/a.jpg") == "https://images.igdb.com/a.jpg"  # older data said http
+    assert https_url("HTTP://steamcdn-a.akamaihd.net/i.jpg") == "https://steamcdn-a.akamaihd.net/i.jpg"

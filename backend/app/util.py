@@ -60,11 +60,13 @@ def image_host_allowed(host: str) -> bool:
 
 
 def https_url(url: Any) -> str | None:
-    """A cover URL to store: https on one of IMAGE_HOSTS, else None. IGDB and GOG list some as `//host/path`."""
+    """An image URL to store or serve: https on one of IMAGE_HOSTS, else None. `//host/path` and http are upgraded."""
     if not isinstance(url, str):
         return None
     if url.startswith("//"):
         url = "https:" + url
+    elif url[:7].lower() == "http://":
+        url = "https://" + url[7:]  # every allowed host serves https; older store data may still say http
     try:
         parts = urlsplit(url)
         host, port = parts.hostname, parts.port

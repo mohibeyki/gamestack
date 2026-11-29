@@ -51,9 +51,10 @@ def test_cover_urls_only_from_known_image_hosts():
         "https://shared.akamaihd.net/a/b.jpg",
         "https://cdn.discordapp.com/avatars/1/2.png",
         "https://IMAGES.IGDB.COM/a.jpg",
+        "http://images.igdb.com/a.jpg",  # upgraded to https
     ]
     bad = [
-        "http://images.igdb.com/a.jpg",
+        "http://evil.example/a.jpg",
         "https://evil.example/a.jpg",
         "https://images.igdb.com.evil.example/a.jpg",
         "https://evilgog.com/a.jpg",
