@@ -307,7 +307,7 @@ describe('connected accounts', () => {
     routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null } }) };
     fireEvent.click(button);
     expect(await screen.findByText('PlayStation disconnected.')).toBeTruthy();
-    await waitFor(() => expect(screen.getAllByText('Not connected')).toHaveLength(2));
+    await waitFor(() => expect(screen.getAllByText('Not connected')).toHaveLength(3));
     expect(confirm).toHaveBeenCalledTimes(2);
     confirm.mockRestore();
   });
