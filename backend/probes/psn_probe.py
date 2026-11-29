@@ -168,6 +168,13 @@ def _trace_requests() -> None:
     psn._request = traced
 
 
+NPSSO_STEPS = """To get an NPSSO code:
+  1. Sign in at https://www.playstation.com/ (any page, so the browser holds your PlayStation sign-in).
+  2. Open https://ca.account.sony.com/api/v1/ssocookie and copy the "npsso" value (the whole page text works too).
+Nothing is stored; the code is used once to read your data.
+"""
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--save", type=Path, help="write anonymised response samples to this folder")
@@ -176,7 +183,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.verbose:
         _trace_requests()
 
-    raw = os.environ.get("PSN_NPSSO") or getpass.getpass("NPSSO (hidden): ")
+    raw = os.environ.get("PSN_NPSSO")
+    if not raw:
+        print(NPSSO_STEPS, flush=True)
+        raw = getpass.getpass("NPSSO (hidden): ")
     try:
         npsso = psn.parse_npsso(raw)
     except ValueError as exc:
