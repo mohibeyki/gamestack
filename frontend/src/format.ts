@@ -16,6 +16,13 @@ export function daysUntil(expiresAt: string | null | undefined, now = Date.now()
   return Number.isNaN(days) ? null : days;
 }
 
+// A PlayStation sign-in worth a note: it has expired or expires within two weeks; null otherwise.
+export function expiryHint(expiresAt?: string | null): string | null {
+  const days = daysUntil(expiresAt);
+  if (days == null || days > 14) return null;
+  return days <= 0 ? 'Sign-in has expired' : `Sign-in expires in ${days} day${days === 1 ? '' : 's'}`;
+}
+
 // Browser prefs that belong to one library are keyed by the signed-in user, so people sharing a browser don't share them.
 // Without accounts (no user) the plain key is kept, so the owner's local prefs carry on.
 export const userKey = (key: string, userId?: number | null) => (userId == null ? key : `${key}.u${userId}`);

@@ -20,3 +20,9 @@
 .danger-zone h2 { color: #f2a6a6; }
 .button-danger { background: #c0392b; color: #fff; }
 .button-danger:hover:not(:disabled) { filter: brightness(1.1); }
+
+.provider-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.provider-hint { color: #e8cf94; }
+.provider-row.is-warning { border-color: #f0c46030; background: #f0c46010; }
+.provider-row.is-warning .provider-who small { color: #e8cf94; }
+@media (max-width: 520px) { .provider-row { flex-wrap: wrap; } .provider-actions { justify-content: flex-start; } }

@@ -15,11 +15,13 @@ function card(id: number, name: string, playedDaysAgo: number | null, extra: Par
 
 let columns: Column[];
 let calls: { url: string; init?: RequestInit }[];
+let psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean };
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
   calls = [];
+  psn = { configured: true, online_id: 'sam_ps', expires_at: new Date(Date.now() + 40 * DAY).toISOString() };
   columns = [
     { id: 0, name: 'Wishlist', position: 0, cards: [card(20, 'Wished And Played', 2)] },
     { id: 1, name: 'Owned', position: 1, cards: [card(1, 'Recent Owned', 3), card(2, 'Ancient Owned', 40), card(3, 'Unplayed Owned', null), card(8, 'Just Inside', 13.9), card(9, 'Just Outside', 14.1)] },
@@ -30,6 +32,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns, syncing: [] }), { status: 200 });
+    if (url === '/api/v1/integrations') return new Response(JSON.stringify({ igdb: { configured: true }, steam: { configured: false }, psn }), { status: 200 });
     return new Response('{}', { status: 200 });
   }));
 });
@@ -143,5 +146,38 @@ describe('Home', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Library', level: 1 })).toBeTruthy();
     expect(await screen.findByRole('tab', { name: /^All/ })).toBeTruthy();
+  });
+});
+
+describe('PlayStation notice', () => {
+  beforeEach(() => window.sessionStorage.clear());
+  afterEach(() => window.sessionStorage.clear());
+
+  it('is hidden while the sign-in is healthy or was never connected', async () => {
+    await home();
+    expect(screen.queryByRole('link', { name: 'Reconnect' })).toBeNull();
+    cleanup();
+    psn = { configured: false, online_id: null, expires_at: null, needs_reconnect: false };
+    await home();
+    expect(screen.queryByRole('link', { name: 'Reconnect' })).toBeNull();
+  });
+
+  it('shows when the sign-in expires within a week, links to the Account page, and stays dismissed for the session', async () => {
+    psn = { configured: true, online_id: 'sam_ps', expires_at: new Date(Date.now() + 3 * DAY).toISOString() };
+    await home();
+    expect(await screen.findByText(/Your PlayStation sign-in expires in 3 days/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Reconnect' }).getAttribute('href')).toBe('/account');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss PlayStation notice' }));
+    expect(screen.queryByRole('link', { name: 'Reconnect' })).toBeNull();
+    cleanup();
+    await home();
+    await waitFor(() => expect(calls.filter(c => c.url === '/api/v1/integrations').length).toBe(2));
+    expect(screen.queryByRole('link', { name: 'Reconnect' })).toBeNull();
+  });
+
+  it('shows when the sign-in has expired', async () => {
+    psn = { configured: false, online_id: 'sam_ps', expires_at: null, needs_reconnect: true };
+    await home();
+    expect(await screen.findByText(/Your PlayStation sign-in has expired/)).toBeTruthy();
   });
 });

@@ -2,14 +2,28 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
 import { api, Board, Card, Column } from './api';
-import { Entry, nowPlaying, splitEndless } from './cards';
+import { Entry, nowPlaying, reconnectNotice, splitEndless } from './cards';
 import { errorText } from './format';
 import { GameDetail } from './game';
 import { GridSkeleton } from './library/GridSkeleton';
 import { Tile } from './library/Tile';
+import { useLoad } from './hooks';
 import { Notice } from './ui';
 import './library.css';
 import './home.css';
+
+const PSN_NOTICE_KEY = 'gamestack.homePsnNoticeDismissed';
+const psnNoticeDismissed = () => { try { return window.sessionStorage.getItem(PSN_NOTICE_KEY) === '1'; } catch { return false; } };
+
+/** A quiet nudge when the PlayStation sign-in has expired or runs out within a week. Dismissed for the browser session. */
+function PsnNotice() {
+  const { data } = useLoad(() => api.integrations(), [], '');
+  const [dismissed, setDismissed] = useState(psnNoticeDismissed);
+  const text = reconnectNotice(data?.psn);
+  if (!text || dismissed) return null;
+  const dismiss = () => { setDismissed(true); try { window.sessionStorage.setItem(PSN_NOTICE_KEY, '1'); } catch { /* the notice just comes back next time */ } };
+  return <Notice kind="warning" role="status" dismissLabel="Dismiss PlayStation notice" onDismiss={dismiss}><span>{text} <Link to="/account">Reconnect</Link></span></Notice>;
+}
 
 export default function HomePage() {
   const [board, setBoard] = useState<Board | null>(null);
@@ -55,6 +69,7 @@ export default function HomePage() {
   return <main className="page library-page">
     <div className="library-head"><div><h1>Now playing</h1>
       <p className="subheading">{[playing.length > 0 && `${playing.length} ${playing.length === 1 ? 'game' : 'games'}`, endless.length > 0 && `${endless.length} endless`].filter(Boolean).join(' · ') || 'Nothing right now'}</p></div></div>
+    <PsnNotice />
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
 
     {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}

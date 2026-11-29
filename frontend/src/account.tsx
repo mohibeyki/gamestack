@@ -1,7 +1,9 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Copy, Trash2, Unlink } from 'lucide-react';
+import { Check, Copy, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { api, CreatedInvite, Invite, SignInProvider } from './api';
+import { expiryHint } from './format';
+import { PsnModal } from './psnmodal';
 import { PROVIDER_NAME, useAuth } from './auth';
 import { PROVIDER_ICONS, ProviderIcon } from './providerIcons';
 import './account.css';
@@ -40,6 +42,53 @@ export function AccountSection({ available }: { available: SignInProvider[] }) {
         </li>;
       })}
     </ul>
+  </section>;
+}
+
+/** Services connected to sync games (not sign-in methods). Also shown without accounts: connecting works there too. */
+export function ConnectedAccounts() {
+  const { session, refresh } = useAuth();
+  const [version, setVersion] = useState(0);
+  const { data, error: loadError } = useLoad(() => api.integrations(), [version], 'Could not load your connections');
+  const [modal, setModal] = useState(false);
+  const [notice, setNotice] = useState('');
+  const { busy, error, run } = useAction();
+  const hasUser = !!session?.user;
+  const link = session?.user?.connections?.psn ?? null;
+  const psn = data?.psn;
+  const needsReconnect = !!psn?.needs_reconnect;
+  const connected = !!psn?.configured || needsReconnect;
+  const onlineId = psn?.online_id ?? link?.online_id ?? null;
+  const hint = psn?.configured ? expiryHint(psn.expires_at) : null;
+  async function saved(message: string) { setModal(false); setNotice(message); setVersion(v => v + 1); await refresh(); }
+  function disconnect() {
+    if (!window.confirm('Disconnect PlayStation? Your synced games stay in your library, but PlayStation will stop syncing until you connect again.')) return;
+    void run(async () => { await api.disconnectPSN(); await saved('PlayStation disconnected.'); }, 'Could not disconnect PlayStation');
+  }
+  return <section className="account-section" aria-labelledby="connected-accounts">
+    <h2 id="connected-accounts">Connected accounts</h2>
+    <p className="help-text">Used to sync your games. These can’t be used to sign in.</p>
+    {notice && <Notice kind="success" role="status" onDismiss={() => setNotice('')}>{notice}</Notice>}
+    {(error || loadError) && <Notice kind="error">{error || loadError}</Notice>}
+    <ul className="provider-list">
+      <li className={`provider-row ${needsReconnect ? 'is-warning' : ''}`}>
+        <div className="provider-who">
+          {link?.avatar_url ? <img className="account-avatar" src={link.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-avatar account-initial" aria-hidden="true"><ProviderIcon provider="playstation" /></span>}
+          <div><strong>PlayStation</strong>
+            <small>{!data ? 'Checking…' : needsReconnect ? 'Sign-in expired. Reconnect to keep syncing.' : connected ? `${hasUser ? 'Linked as' : 'Connected as'} ${onlineId ?? 'your PlayStation account'}${link?.linked_at && hasUser ? ` · linked ${when(link.linked_at)}` : ''}` : 'Not connected'}</small>
+            {hint && <small className="provider-hint">{hint}</small>}</div>
+        </div>
+        <div className="provider-actions">
+          {data && (connected
+            ? <>
+                <button className="button button-secondary" disabled={busy} onClick={() => setModal(true)}><RefreshCw size={15} aria-hidden="true" /> Reconnect <span className="sr-only">PlayStation</span></button>
+                <button className="button button-secondary" disabled={busy} onClick={disconnect}><Unlink size={15} aria-hidden="true" /> Disconnect <span className="sr-only">PlayStation</span></button>
+              </>
+            : <button className="button button-primary" onClick={() => setModal(true)}><ProviderIcon provider="playstation" size={16} /> Connect <span className="sr-only">PlayStation</span></button>)}
+        </div>
+      </li>
+    </ul>
+    {modal && <PsnModal configured={connected} onClose={() => setModal(false)} onSaved={saved} />}
   </section>;
 }
 
@@ -123,13 +172,14 @@ export default function AccountPage() {
   const { session, flash, clearFlash } = useAuth();
   const { data } = useLoad(() => api.authProviders(), [], 'Could not load the sign-in methods');
   const user = session?.user;
-  if (!user) return <main className="page"><h1>Account</h1><Notice kind="info">Sign-in is off (local mode). This server has a single library and no account to manage.</Notice></main>;
+  if (!user) return <main className="page account-page"><h1>Account</h1><Notice kind="info">Sign-in is off (local mode). This server has a single library and no account to manage.</Notice><ConnectedAccounts /></main>;
   return <main className="page account-page">
     <h1>Account</h1>
     {user.is_admin && <p className="help-text">You are an admin.</p>}
     {flash && <Notice kind={flash.kind} onDismiss={clearFlash}>{flash.text}</Notice>}
     <DisplayName key={user.display_name} current={user.display_name} />
     <AccountSection available={data?.providers ?? []} />
+    <ConnectedAccounts />
     {user.is_admin && session.signup === 'invite' && <InvitesPanel />}
     <DeleteAccount name={user.display_name} />
   </main>;

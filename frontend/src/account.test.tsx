@@ -17,6 +17,11 @@ const me = (user: object = {}, top: object = {}) => ({
   ...top,
 });
 const linkedBoth = { discord: { id: '1', name: 'alice', avatar_url: null, linked_at: '2026-01-01T00:00:00+00:00' }, steam: { id: '76561198000000001', name: 'Gaby', avatar_url: null, linked_at: '2026-02-01T00:00:00+00:00' } };
+const DAY = 86400000;
+const NPSSO = 'a'.repeat(64);
+const integrations = (psn: object = { configured: false, online_id: null, expires_at: null, needs_reconnect: false }) => ({ igdb: { configured: true }, steam: { configured: false }, psn });
+const psnLink = { online_id: 'sam_ps', avatar_url: 'https://image.api.playstation.com/avatar.png', linked_at: '2026-03-01T00:00:00+00:00', expires_at: null, needs_reconnect: false };
+const connectedStatus = (days = 40) => ({ configured: true, online_id: 'sam_ps', expires_at: new Date(Date.now() + days * DAY).toISOString(), needs_reconnect: false });
 const invite = (over: object = {}) => ({ id: 1, status: 'pending', created_by: 'Alice', created_at: '2026-11-01T00:00:00+00:00', expires_at: '2026-11-08T00:00:00+00:00', used_by: null, used_at: null, ...over });
 
 beforeEach(() => {
@@ -27,6 +32,7 @@ beforeEach(() => {
   routes = {
     'GET /api/auth/me': { status: 200, body: me() },
     'GET /api/auth/providers': { status: 200, body: { auth: 'accounts', signup: 'invite', providers: ['discord', 'steam'] } },
+    'GET /api/v1/integrations': { status: 200, body: integrations() },
   };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -213,10 +219,95 @@ describe('delete account', () => {
 });
 
 describe('local mode', () => {
-  it('shows a note instead of account controls', async () => {
+  it('shows a note instead of account controls, but still lets PlayStation connect', async () => {
     routes['GET /api/auth/me'] = { status: 200, body: { auth: 'none', user: null } };
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(connectedStatus()) };
     renderPage();
     expect(await screen.findByText(/Sign-in is off \(local mode\)/)).toBeTruthy();
     expect(screen.queryByText('Delete account')).toBeNull();
+    expect(await screen.findByText('Connected as sam_ps')).toBeTruthy();
+    expect(screen.queryByText(/Linked as/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Reconnect/ })).toBeTruthy();
+  });
+});
+
+describe('connected accounts', () => {
+  const connectRoutes = () => {
+    routes['PUT /api/v1/integrations/psn'] = { status: 200, body: { configured: true, online_id: 'sam_ps' } };
+    routes['POST /api/v1/integrations/psn/test'] = { status: 200, body: { connected: true, online_id: 'sam_ps' } };
+  };
+
+  it('offers Connect when PlayStation is not connected, with the sign-in caveat', async () => {
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Connected accounts' })).toBeTruthy();
+    expect(screen.getByText('Used to sync your games. These can’t be used to sign in.')).toBeTruthy();
+    expect(await screen.findByText('Not connected')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Connect\s+PlayStation/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Disconnect/ })).toBeNull();
+  });
+
+  it('shows the linked account with its avatar, an expiry hint, Reconnect and Disconnect', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: psnLink } }) };
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(connectedStatus(3)) };
+    const { container } = renderPage();
+    expect(await screen.findByText(/Linked as sam_ps/)).toBeTruthy();
+    expect(screen.getByText('Sign-in expires in 3 days')).toBeTruthy();
+    expect(container.querySelector('img.account-avatar[src="https://image.api.playstation.com/avatar.png"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reconnect\s+PlayStation/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Disconnect\s+PlayStation/ })).toBeTruthy();
+  });
+
+  it('shows a warning with Reconnect when the sign-in expired', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: { ...psnLink, needs_reconnect: true } } }) };
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations({ configured: false, online_id: 'sam_ps', expires_at: null, needs_reconnect: true }) };
+    const { container } = renderPage();
+    expect(await screen.findByText(/Sign-in expired/)).toBeTruthy();
+    expect(container.querySelector('.provider-row.is-warning')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reconnect\s+PlayStation/ })).toBeTruthy();
+  });
+
+  it('connects through the guided modal and shows the result', async () => {
+    connectRoutes();
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Connect\s+PlayStation/ }));
+    expect(screen.getByRole('heading', { name: 'Connect PlayStation' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'ca.account.sony.com/api/v1/ssocookie' })).toBeTruthy();
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(connectedStatus()) };
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: psnLink } }) };
+    fireEvent.change(screen.getByLabelText('NPSSO code'), { target: { value: NPSSO } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
+    expect(await screen.findByText('Connected to PlayStation as sam_ps.')).toBeTruthy();
+    expect(await screen.findByText(/Linked as sam_ps/)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Connect PlayStation' })).toBeNull();
+    expect(JSON.parse(calls.find(c => c.method === 'PUT')?.body ?? '{}')).toEqual({ npsso: NPSSO });
+  });
+
+  it('shows the 409 message in the modal and stays open', async () => {
+    const taken = 'This PlayStation account is already connected to another Gamestack account';
+    routes['PUT /api/v1/integrations/psn'] = { status: 409, body: { detail: taken } };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Connect\s+PlayStation/ }));
+    fireEvent.change(screen.getByLabelText('NPSSO code'), { target: { value: NPSSO } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
+    expect(await screen.findByText(taken)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Connect PlayStation' })).toBeTruthy();
+  });
+
+  it('disconnects after a confirmation, and not when it is declined', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: psnLink } }) };
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(connectedStatus()) };
+    routes['DELETE /api/v1/integrations/psn'] = { status: 204 };
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    renderPage();
+    const button = await screen.findByRole('button', { name: /Disconnect\s+PlayStation/ });
+    fireEvent.click(button);
+    expect(calls.some(c => c.method === 'DELETE')).toBe(false);
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations() };
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null } }) };
+    fireEvent.click(button);
+    expect(await screen.findByText('PlayStation disconnected.')).toBeTruthy();
+    expect(await screen.findByText('Not connected')).toBeTruthy();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
   });
 });
