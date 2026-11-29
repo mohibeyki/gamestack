@@ -197,7 +197,7 @@ function StoreCard({ store, state, identity, warning, noConfigure, count, unmatc
     <div className="integration-body"><p>{STORE_BLURB[store]}</p>
       {identity && <small>{identity}</small>}{warning && <small className="inline-error">{warning}</small>}
       {connected && <>
-        <small className="sync-last">{failed ? 'Last sync failed' : lastRun ? `Synced ${syncedAgo(Date.parse(lastRun.finished_at ?? lastRun.started_at))}` : 'Not synced yet'}{count ? ` · ${count} ${count === 1 ? 'title' : 'titles'} imported` : ''}</small>
+        <small className="sync-last">{failed ? 'Last sync failed' : lastRun ? `Synced ${syncedAgo(Date.parse(lastRun.finished_at ?? lastRun.started_at))}` : 'Not synced yet'}{count ? ` · ${count} in your library` : ''}</small>
         {stage && <small className="sync-stage" role="status">{progressText(stage).replace(`${name}: `, '')}</small>}
         {lastRun?.error_message && <small className="inline-error">{lastRun.error_message}</small>}
         {lastRun && !failed && <RunNotes run={lastRun} store={store} />}

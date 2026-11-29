@@ -39,7 +39,7 @@ describe('Nintendo on the Sync page', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Nintendo' })).toBeTruthy();
     expect(await screen.findByText('Signed in as Mohi')).toBeTruthy();
-    expect(screen.getByText(/Synced .* · 2 titles imported/)).toBeTruthy();
+    expect(screen.getByText(/Synced .* · 2 in your library/)).toBeTruthy();
     expect(screen.getByText('Nintendo sync #5')).toBeTruthy();
     expect(screen.getAllByText(NOTE)).toHaveLength(2);
     expect(await screen.findByText(/Nintendo title 0100AAAA00000000 · 1\.5h/)).toBeTruthy();

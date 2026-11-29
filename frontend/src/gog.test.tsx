@@ -54,7 +54,7 @@ describe('GOG sync page', () => {
     expect(await screen.findByText('Signed in as galaxy_fan')).toBeTruthy();
     expect(screen.getByText('GOG sync #3')).toBeTruthy();
     expect(screen.getByText(/6 entries · 1 already linked · 2 ID matches · 1 title matches · 1 unmatched · 0 removed · 1 non-games ignored/)).toBeTruthy();
-    expect(screen.getByText(/Synced .* · 2 titles imported/)).toBeTruthy();
+    expect(screen.getByText(/Synced .* · 2 in your library/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /needs? a match/ })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'GOG' }).closest('article')!.querySelector('svg.provider-icon')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: /Sync now/ })).toHaveLength(1);
