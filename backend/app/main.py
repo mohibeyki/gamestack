@@ -894,6 +894,8 @@ def set_psn_credentials(
         raise HTTPException(400, str(exc)) from exc
     try:
         return psn.connect(db, profile.id, npsso)
+    except psn.PSNLinkConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except psn.PSNError as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -910,7 +912,7 @@ def test_psn(profile: Profile = Depends(active_profile), db: Session = Depends(g
 
 @app.delete("/api/v1/integrations/psn", status_code=204)
 def disconnect_psn(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    delete_credentials(db, profile.id, "psn")
+    psn.disconnect(db, profile.id)
 
 
 @app.put("/api/v1/integrations/gog", dependencies=[Depends(ratelimit.STORE_ACTION)])

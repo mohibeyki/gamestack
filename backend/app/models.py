@@ -63,6 +63,20 @@ class DiscordAccount(Base):
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class PsnAccount(Base):
+    """A PlayStation Network account (Sony's accountId) connected to a user. Not a sign-in method: it is only
+    recorded so that one PSN account belongs to one Gamestack account. Removed when PlayStation is disconnected."""
+
+    __tablename__ = "psn_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    psn_account_id: Mapped[str] = mapped_column(String(32), unique=True)
+    online_id: Mapped[str] = mapped_column(String(100))
+    avatar_url: Mapped[str | None] = mapped_column(String(500))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SteamAccount(Base):
     """A Steam identity (SteamID64, proven by Steam's OpenID sign-in) linked to a user."""
 

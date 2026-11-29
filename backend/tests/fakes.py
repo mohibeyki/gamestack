@@ -91,6 +91,9 @@ class FakePSN:
         self.total: int | None = None
         self.page_size = 200
         self.reject_npsso = False
+        self.account_id: str | None = "1111111111111111111"
+        self.online_id = "PlayerOne"
+        self.avatar = "https://image.api.playstation.com/avatar/xl.png"
         self.refresh_status = 200
         self.token_n = 0
         self.purchased: list[dict] = []
@@ -125,7 +128,16 @@ class FakePSN:
                 request=req,
             )
         if "profile2" in url:
-            return httpx.Response(200, json={"profile": {"onlineId": "PlayerOne"}}, request=req)
+            profile = {
+                "onlineId": self.online_id,
+                "avatarUrls": [
+                    {"size": "s", "avatarUrl": "https://image.api.playstation.com/avatar/s.png"},
+                    {"size": "xl", "avatarUrl": self.avatar},
+                ],
+            }
+            if self.account_id:
+                profile["accountId"] = self.account_id
+            return httpx.Response(200, json={"profile": profile}, request=req)
         if url.endswith("/graphql/v1/op"):
             if self.purchased_status != 200:
                 return httpx.Response(self.purchased_status, request=req)

@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
 from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import activity
@@ -29,9 +30,9 @@ from .igdb import (
     IGDBError,
     games_for_store_ids,
 )
-from .integrations import credentials_for, psn_status, save_credentials
+from .integrations import credentials_for, delete_credentials, psn_status, save_credentials
 from .matching import clean_title, match_by_title, normalized_title
-from .models import Achievement, IGDBGame, PSNLibraryItem, utcnow
+from .models import Achievement, IGDBGame, Profile, PsnAccount, PSNLibraryItem, utcnow
 from .oauth import access_token, refresh_name
 from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job
 from .util import https_url, parse_time, split_list
@@ -46,11 +47,16 @@ CATEGORIES = "ps4_game,ps5_native_game"
 PAGE_SIZE = 200
 MAX_PAGES = 100
 PLATFORM_BY_CATEGORY = {"ps4_game": "PS4", "ps5_native_game": "PS5"}
+ALREADY_LINKED = "This PlayStation account is already connected to another Gamestack account"
 EXPIRED = "Your PlayStation sign-in has expired. Reconnect PlayStation in the Sync tab."
 
 
 class PSNError(RuntimeError):
     """A message that is safe to show to the user."""
+
+
+class PSNLinkConflict(PSNError):
+    """The PlayStation account belongs to another Gamestack account."""
 
 
 class PSNAuthError(PSNError):
@@ -164,30 +170,85 @@ def _exchange_npsso(npsso: str) -> dict[str, Any]:
         raise rejected from exc
 
 
-def _fetch_online_id(access_token: str) -> str | None:
-    """Best effort: the library sync does not need it, so any failure just means no name is shown."""
+def _fetch_profile(access_token: str) -> dict[str, str | None] | None:
+    """Best effort: {online_id, account_id, avatar_url} of the signed-in account from one profile call, or None."""
     try:
         response = _request(
             "GET",
             f"{get_settings().psn_profile_url}/userProfile/v1/users/me/profile2",
-            params={"fields": "onlineId"},
+            params={"fields": "onlineId,accountId,avatarUrls"},
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if response.status_code != 200:
             return None
-        online_id = (response.json().get("profile") or {}).get("onlineId")
+        profile = response.json().get("profile") or {}
+        online_id, account_id = profile.get("onlineId"), profile.get("accountId")
+        avatars = [a for a in profile.get("avatarUrls") or [] if isinstance(a, dict)]
     except (PSNError, ValueError, AttributeError):
         return None
-    return str(online_id) if online_id else None
+    # Prefer the largest picture; https_url drops anything that is not on an allowed image host.
+    avatars.sort(key=lambda a: {"xl": 0, "l": 1, "m": 2, "s": 3}.get(a.get("size"), 9))
+    avatar = next((url for url in (https_url(a.get("avatarUrl")) for a in avatars) if url), None)
+    return {
+        "online_id": str(online_id) if online_id else None,
+        "account_id": str(account_id) if account_id else None,
+        "avatar_url": avatar,
+    }
+
+
+def _fetch_online_id(access_token: str) -> str | None:
+    profile = _fetch_profile(access_token)
+    return profile["online_id"] if profile else None
 
 
 def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
-    """Exchange an NPSSO for tokens and store them. The NPSSO itself is never kept."""
+    """Exchange an NPSSO for tokens and store them, and record which PSN account it is for the profile's user.
+    The NPSSO itself is never kept. Without a user (GAMESTACK_AUTH=none) there is nothing to link."""
     body = _exchange_npsso(npsso)
     payload = _token_payload(body, None)
-    payload["online_id"] = _fetch_online_id(payload["access_token"])
-    save_credentials(db, profile_id, "psn", payload)
+    profile = _fetch_profile(payload["access_token"])
+    payload["online_id"] = profile["online_id"] if profile else None
+    user_id = db.scalar(select(Profile.user_id).where(Profile.id == profile_id))
+    try:
+        if user_id is not None:
+            if not profile or not profile["account_id"]:
+                raise PSNError("Could not read your PlayStation profile. Try again in a moment.")
+            link_account(db, user_id, profile)
+        save_credentials(db, profile_id, "psn", payload, commit=False)
+        db.commit()
+    except IntegrityError as exc:  # another account linked the same PSN account in between
+        db.rollback()
+        raise PSNLinkConflict(ALREADY_LINKED) from exc
+    except Exception:
+        db.rollback()
+        raise
     return {"configured": True, "online_id": payload["online_id"]}
+
+
+def link_account(db: Session, user_id: int, profile: dict[str, str | None]) -> None:
+    """Point the user's single PSN link at this account (no commit). A PSN account of another user is refused."""
+    account_id = str(profile["account_id"])
+    owner = db.scalar(select(PsnAccount.user_id).where(PsnAccount.psn_account_id == account_id))
+    if owner is not None and owner != user_id:
+        raise PSNLinkConflict(ALREADY_LINKED)
+    row = db.scalar(select(PsnAccount).where(PsnAccount.user_id == user_id))
+    if row is None:
+        row = PsnAccount(user_id=user_id, psn_account_id=account_id)
+        db.add(row)
+    elif row.psn_account_id != account_id:
+        row.psn_account_id, row.linked_at = account_id, utcnow()
+    row.online_id = profile["online_id"] or ""
+    row.avatar_url = profile["avatar_url"]
+    db.flush()
+
+
+def disconnect(db: Session, profile_id: int) -> None:
+    """Forget the stored sign-in and the account link together."""
+    user_id = db.scalar(select(Profile.user_id).where(Profile.id == profile_id))
+    if user_id is not None:
+        db.execute(delete(PsnAccount).where(PsnAccount.user_id == user_id))
+    delete_credentials(db, profile_id, "psn", commit=False)
+    db.commit()
 
 
 def _access_token(db: Session, profile_id: int) -> str:

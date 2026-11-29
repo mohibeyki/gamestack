@@ -76,11 +76,12 @@ def connect_linked_steam(db: Session, user_id: int, steam_id: str) -> bool:
     return True
 
 
-def delete_credentials(db: Session, profile_id: int, platform: str) -> None:
+def delete_credentials(db: Session, profile_id: int, platform: str, commit: bool = True) -> None:
     row = db.get(IntegrationCredential, (profile_id, platform))
     if row:
         db.delete(row)
-        db.commit()
+        if commit:
+            db.commit()
 
 
 def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
@@ -114,7 +115,9 @@ def gog_status(creds: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any]) -> None:
+def save_credentials(
+    db: Session, profile_id: int, platform: str, values: dict[str, Any], commit: bool = True
+) -> None:
     if platform not in PLATFORMS:
         raise ValueError("Unknown integration")
     row = db.get(IntegrationCredential, (profile_id, platform))
@@ -123,7 +126,8 @@ def save_credentials(db: Session, profile_id: int, platform: str, values: dict[s
         row.encrypted_payload = payload
     else:
         db.add(IntegrationCredential(profile_id=profile_id, platform=platform, encrypted_payload=payload))
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def merge_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any]) -> None:
