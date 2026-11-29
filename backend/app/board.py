@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .models import BoardCard, BoardColumn, DismissedGame, GameRelationship, IGDBGame, Profile
 
-DEFAULT_COLUMNS = ["Wishlist", "Owned", "Playlist", "Finished", "Completed", "Gave up", "Not gonna bother"]
+DEFAULT_COLUMNS = ["Wishlist", "Owned", "Playing", "Playlist", "Finished", "Completed", "Gave up", "Not gonna bother"]
 # IGDB categories 1, 2 and 4 describe DLC / expansion content.
 DLC_CATEGORIES = {1, 2, 4}
 

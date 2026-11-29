@@ -200,7 +200,7 @@ def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
     assert accounts.down_revision == "0019_card_target"
     ids = [rev.revision for rev in script.walk_revisions()]
     assert not [i for i in ids if i.startswith(("0020", "0021"))]
-    assert script.get_current_head() == "0024_sync_progress"
+    assert script.get_current_head() == "0025_playing_status"
 
 
 def test_accounts_migration_from_0019_keeps_profiles_and_their_data(tmp_path):
@@ -227,7 +227,7 @@ def test_accounts_migration_from_0019_keeps_profiles_and_their_data(tmp_path):
     alembic(db_file, "upgrade", "head")
     with sqlite3.connect(db_file) as con:
         assert con.execute("SELECT id, user_id FROM profiles ORDER BY id").fetchall() == [(1, None), (2, None)]
-        assert con.execute("SELECT profile_id FROM board_columns").fetchall() == [(1,)]
+        assert con.execute("SELECT profile_id FROM board_columns WHERE name != 'Playing'").fetchall() == [(1,)]
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert {row[2] for row in con.execute("PRAGMA foreign_key_list(board_columns)")} == {"profiles"}
         assert {row[1] for row in con.execute("PRAGMA table_info(profiles)")} == {
@@ -260,7 +260,7 @@ def test_a_database_at_the_old_head_keeps_its_users_and_loses_only_the_names(tmp
         assert con.execute("SELECT id, user_id FROM profiles ORDER BY id").fetchall() == [(1, 1), (2, None), (3, None)]
         assert con.execute("SELECT display_name FROM users ORDER BY id").fetchall() == [("alice",), ("bob",)]
         assert con.execute("SELECT user_id, token_hash FROM sessions").fetchall() == [(1, "h")]
-        assert con.execute("SELECT profile_id FROM board_columns").fetchall() == [(1,)]
+        assert con.execute("SELECT profile_id FROM board_columns WHERE name != 'Playing'").fetchall() == [(1,)]
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         with pytest.raises(sqlite3.IntegrityError):  # one profile per user from now on
             con.execute("INSERT INTO profiles (user_id, created_at) VALUES (1, '2026')")
@@ -285,3 +285,75 @@ def test_one_profile_per_account_refuses_to_upgrade_when_a_user_has_several(tmp_
     alembic(db_file, "upgrade", "head")  # after the owner reassigns two of them it goes through
     with sqlite3.connect(db_file) as con:
         assert con.execute("SELECT id, user_id FROM profiles ORDER BY id").fetchall() == [(1, 1), (2, None), (3, None)]
+
+
+def _boards_at_0024(tmp_path, boards):
+    """A database at 0024 with one profile per entry of `boards` (a list of (name, position) lists); returns its file."""
+    db_file = tmp_path / "playing.db"
+    alembic(db_file, "upgrade", "0024_sync_progress")
+    with sqlite3.connect(db_file) as con:
+        for index, columns in enumerate(boards, 1):
+            con.execute("INSERT INTO profiles (id, created_at) VALUES (?, '2026-01-01')", (index,))
+            for name, position in columns:
+                con.execute(
+                    "INSERT INTO board_columns (profile_id, name, position, created_at) VALUES (?,?,?,'2026-01-01')",
+                    (index, name, position),
+                )
+    return db_file
+
+
+def _names(db_file, profile_id):
+    with sqlite3.connect(db_file) as con:
+        return con.execute(
+            "SELECT name, position FROM board_columns WHERE profile_id=? ORDER BY position", (profile_id,)
+        ).fetchall()
+
+
+OLD_BOARD = [("Wishlist", 1024), ("Owned", 2048), ("Playlist", 3072), ("Finished", 4096)]
+
+
+def test_playing_status_is_added_once_after_owned_and_later_positions_shift(tmp_path):
+    db_file = _boards_at_0024(tmp_path, [OLD_BOARD])
+    alembic(db_file, "upgrade", "head")
+    assert _names(db_file, 1) == [
+        ("Wishlist", 1024), ("Owned", 2048), ("Playing", 3072), ("Playlist", 4096), ("Finished", 5120),
+    ]  # fmt: skip
+
+
+def test_playing_status_leaves_boards_that_already_have_one_alone_in_any_case(tmp_path):
+    custom = [("Owned", 1024), (" playing ", 2048), ("Finished", 3072)]
+    db_file = _boards_at_0024(tmp_path, [custom, OLD_BOARD])
+    alembic(db_file, "upgrade", "head")
+    assert _names(db_file, 1) == custom
+    assert [n for n, _ in _names(db_file, 2)].count("Playing") == 1
+
+
+def test_playing_status_goes_last_on_a_board_without_owned_and_is_idempotent(tmp_path):
+    db_file = _boards_at_0024(tmp_path, [[("Backlog", 1024), ("Done", 2048)]])
+    alembic(db_file, "upgrade", "head")
+    assert _names(db_file, 1) == [("Backlog", 1024), ("Done", 2048), ("Playing", 3072)]
+    alembic(db_file, "downgrade", "0024_sync_progress")
+    alembic(db_file, "upgrade", "head")
+    assert [n for n, _ in _names(db_file, 1)].count("Playing") == 1
+
+
+def test_playing_status_downgrade_removes_it_only_when_empty(tmp_path):
+    db_file = _boards_at_0024(tmp_path, [OLD_BOARD, OLD_BOARD])
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        playing = con.execute("SELECT id FROM board_columns WHERE profile_id=2 AND name='Playing'").fetchone()[0]
+        con.execute("INSERT INTO igdb_games (igdb_id,name,raw_data,fetched_at) VALUES (5,'G','{}','2026-01-01')")
+        con.execute(
+            "INSERT INTO board_cards (profile_id,igdb_id,column_id,position,notes,created_at,updated_at)"
+            " VALUES (2,5,?,1024,'','2026-01-01','2026-01-01')",
+            (playing,),
+        )
+    alembic(db_file, "downgrade", "0024_sync_progress")
+    assert [n for n, _ in _names(db_file, 1)] == ["Wishlist", "Owned", "Playlist", "Finished"]
+    assert "Playing" in [n for n, _ in _names(db_file, 2)]  # holds a game: kept, never deleted
+
+
+def test_new_libraries_start_with_a_playing_status_after_owned(client):
+    board = client.get("/api/v1/board").json()
+    names = [c["name"] for c in sorted(board["columns"], key=lambda c: c["position"])]
+    assert names == ["Wishlist", "Owned", "Playing", "Playlist", "Finished", "Completed", "Gave up", "Not gonna bother"]
