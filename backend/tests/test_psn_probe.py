@@ -65,6 +65,32 @@ def test_other_service_name_is_reported_as_failure(monkeypatch, capsys):
     assert report.counts["FAIL"] == 1 and "only npServiceName=trophy works" in out
 
 
+def groups_router(monkeypatch, answer):
+    r = Router(monkeypatch)
+    r.on("GET", "/trophyGroups", lambda kw: answer(kw["params"]["npServiceName"]))
+    return r
+
+
+def test_trophy_groups_pass_with_the_field_names(monkeypatch, capsys):
+    group = {"trophyGroupId": "default", "trophyGroupName": "Base", "trophyGroupIconUrl": "u", "definedTrophies": {}}
+    groups_router(monkeypatch, lambda service: {"trophyGroups": [group]})
+    report = Checklist("PlayStation probe", Redactor())
+    psn_probe.check_trophy_groups(report, TOKEN, [title("NPWR1", "PS5"), title("NPWR2", "PS4")])
+    out = capsys.readouterr().out
+    assert report.counts["FAIL"] == 0 and report.counts["PASS"] == 4
+    assert "trophy groups (definitions), PS5: 1 group(s)" in out
+    assert "fields definedTrophies, trophyGroupIconUrl, trophyGroupId, trophyGroupName" in out
+
+
+def test_trophy_groups_fail_without_a_group_list(monkeypatch, capsys):
+    groups_router(monkeypatch, lambda service: httpx.Response(404, json={}))
+    report = Checklist("PlayStation probe", Redactor())
+    psn_probe.check_trophy_groups(report, TOKEN, [title("NPWR1", "PS5")])
+    out = capsys.readouterr().out
+    assert report.counts["FAIL"] == 1 and "trophy groups (definitions), PS5: HTTP 404" in out
+    assert report.counts["WARN"] == 1  # the user-progress variant is not needed by the sync
+
+
 def test_the_online_id_is_never_printed(monkeypatch, capsys):
     from app import psn
 
@@ -109,6 +135,7 @@ def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake_psn, monkey
     monkeypatch.setattr(psn, "_request", psn._request)  # --verbose wraps it; restore it for later tests
     assert psn_probe.main(["--save", str(tmp_path), "--verbose"]) == 0
     out = capsys.readouterr().out
+    assert "FAIL  trophy groups" not in out
     assert ", 0 failed." in out and "1 games after merging; 1 trophy lists attached" in out
     assert "access-" not in out and "refresh-" not in out and "b" * 64 not in out
     saved = (tmp_path / "trophies.json").read_text()
@@ -117,3 +144,16 @@ def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake_psn, monkey
     monkeypatch.setattr(psn, "_sleep", lambda s: None)
     assert psn_probe.main([]) == 1
     assert "FAIL  purchased games" in capsys.readouterr().out
+
+
+def test_the_sample_list_marks_apps_instead_of_searching_igdb_for_them(fake_psn, monkeypatch, capsys):
+    monkeypatch.setenv("PSN_NPSSO", "b" * 64)
+    fake_psn.titles = [
+        psn_title("CUSA1", "Probe Game", "ps4_game", "PT3H", concept=1),
+        psn_title("CUSA2", "Spotify", "ps4_nongame_mini_app", "PT1H", concept=2),
+    ]
+    assert psn_probe.main([]) == 0
+    out = capsys.readouterr().out
+    [spotify] = [line for line in out.splitlines() if "Spotify" in line and line.startswith("  - ")]
+    assert spotify.endswith("-> skipped: app or non-game") and "searches IGDB" not in spotify
+    assert "-> searches IGDB for" in next(line for line in out.splitlines() if "Probe Game" in line)

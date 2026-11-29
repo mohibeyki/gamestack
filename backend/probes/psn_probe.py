@@ -152,6 +152,39 @@ def check_trophy_details(report: Checklist, token: str, trophies: list[dict[str,
         report.keep(f"trophies_{kind.split()[0].lower()}", listed)
 
 
+def check_trophy_groups(report: Checklist, token: str, trophies: list[dict[str, Any]]) -> None:
+    """The trophy group endpoints (psn.fetch_trophy_groups): the names of the base game and each DLC pack."""
+    where = "psn.fetch_trophy_groups"
+    lists = pick_trophy_lists(trophies)
+    if not lists:
+        report.warn("trophy groups: no PS4/PS5 trophy list on the account to check", where)
+        return
+    base = f"{psn.get_settings().psn_api_url}/api/trophy/v1"
+    for kind, title in lists:
+        np_id = str(title["npCommunicationId"])
+        path = f"npCommunicationIds/{psn.quote(np_id, safe='')}/trophyGroups"
+        params = {"npServiceName": psn.trophy_service(title.get("trophyTitlePlatform"))}
+        for label, url in (("definitions", f"{base}/{path}"), ("user progress", f"{base}/users/me/{path}")):
+            status, body = _probe_get(token, url, params)
+            groups = body.get("trophyGroups") if isinstance(body, dict) else None
+            if status != 200 or not isinstance(groups, list):
+                # Only the definitions are needed by the sync; without them groups show as "DLC 1", "DLC 2".
+                report.add(
+                    "FAIL" if label == "definitions" else "WARN",
+                    f"trophy groups ({label}), {kind}: HTTP {status}, no trophyGroups list",
+                    where,
+                )
+                continue
+            fields = sorted({k for g in groups if isinstance(g, dict) for k in g})
+            missing = {"trophyGroupId", "trophyGroupName"} - set(fields) if groups else set()
+            report.add(
+                "WARN" if not groups else "FAIL" if missing and label == "definitions" else "PASS",
+                f"trophy groups ({label}), {kind}: {len(groups)} group(s)"
+                f"{('; missing ' + ', '.join(sorted(missing))) if missing else ''}; fields {', '.join(fields)}",
+                where,
+            )
+
+
 def _trace_requests() -> None:
     """Print method, host+path and status of every PlayStation request (no headers, bodies or tokens)."""
     original = psn._request
@@ -242,6 +275,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if trophies:
         check_trophy_details(report, token, trophies)
+        check_trophy_groups(report, token, trophies)
     for name, data in (("played", played), ("purchased", purchased), ("trophies", trophies), ("links", links)):
         report.keep(name, data)
 
@@ -254,7 +288,11 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"  - {entry['title']} [{', '.join(sorted(entry['platforms'])) or '?'}] "
             f"{'/'.join(sorted(entry['sources']))}, {entry['playtime'] // 60}h{trophy}"
-            f" -> searches IGDB for {title_variants(entry['title'])}"
+            + (
+                " -> skipped: app or non-game"
+                if psn.looks_like_non_game(entry)
+                else f" -> searches IGDB for {title_variants(entry['title'])}"
+            )
         )
     return report.finish()
 
