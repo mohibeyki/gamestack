@@ -57,7 +57,7 @@ def steam_sync(factory, pid, owned, monkeypatch, igdb=None):
     igdb = igdb or {}
     monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, len(owned)))
     monkeypatch.setattr(
-        igdb_module, "external_game_map", lambda _db, _p, ids, _source: {a: igdb[a] for a in ids if a in igdb}
+        igdb_module, "external_game_map", lambda _db, ids, _source: {a: igdb[a] for a in ids if a in igdb}
     )
     monkeypatch.setattr(
         igdb_module,
@@ -210,7 +210,7 @@ def psn_fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] |
     """Replace IGDB: title search returns `games` (name -> igdb_id) with optional alternative names, the
     PlayStation Store id lookup returns `store`, and add_game_by_id creates the row."""
 
-    def search(db, pid, t, limit=10, **kw):
+    def search(db, t, limit=10, **kw):
         if searches is not None:
             searches.append((t, kw.get("platforms")))
         return [
@@ -219,9 +219,9 @@ def psn_fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] |
         ]
 
     monkeypatch.setattr(matching, "search_games", search)
-    monkeypatch.setattr(igdb_module, "external_game_map", lambda db, pid, uids, source: dict(store or {}))
+    monkeypatch.setattr(igdb_module, "external_game_map", lambda db, uids, source: dict(store or {}))
 
-    def add(db, pid, igdb_id):
+    def add(db, igdb_id):
         game = db.get(IGDBGame, igdb_id)
         if not game:
             game = IGDBGame(igdb_id=igdb_id, name=f"G{igdb_id}", raw_data={"game_type": 0})
@@ -231,7 +231,7 @@ def psn_fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] |
 
     monkeypatch.setattr(matching, "add_game_by_id", add)
     monkeypatch.setattr(
-        igdb_module, "get_games_by_ids", lambda db, pid, ids: [{"id": i, "name": f"G{i}", "game_type": 0} for i in ids]
+        igdb_module, "get_games_by_ids", lambda db, ids: [{"id": i, "name": f"G{i}", "game_type": 0} for i in ids]
     )
     monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
 
@@ -347,12 +347,12 @@ def gog_connect(client, headers, code=CODE):
 def gog_fake_igdb(monkeypatch, games: dict[str, int], *, ids: dict[str, int] | None = None, searches=None):
     """Title search returns `games` (name -> igdb_id); the GOG id lookup returns `ids` (product id -> igdb_id)."""
 
-    def search(db, pid, t, limit=10, **kw):
+    def search(db, t, limit=10, **kw):
         if searches is not None:
             searches.append(t)
         return [{"id": i, "name": n} for n, i in games.items()]
 
-    def add(db, pid, igdb_id):
+    def add(db, igdb_id):
         game = db.get(IGDBGame, igdb_id)
         if not game:
             game = IGDBGame(igdb_id=igdb_id, name=f"G{igdb_id}", raw_data={"game_type": 0})
@@ -363,12 +363,12 @@ def gog_fake_igdb(monkeypatch, games: dict[str, int], *, ids: dict[str, int] | N
     monkeypatch.setattr(matching, "search_games", search)
     monkeypatch.setattr(matching, "add_game_by_id", add)
     monkeypatch.setattr(
-        igdb_module, "get_games_by_ids", lambda db, pid, ids: [{"id": i, "name": f"G{i}", "game_type": 0} for i in ids]
+        igdb_module, "get_games_by_ids", lambda db, ids: [{"id": i, "name": f"G{i}", "game_type": 0} for i in ids]
     )
     monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
     seen: list[tuple] = []
     monkeypatch.setattr(
-        igdb_module, "external_game_map", lambda db, pid, uids, source: seen.append((uids, source)) or dict(ids or {})
+        igdb_module, "external_game_map", lambda db, uids, source: seen.append((uids, source)) or dict(ids or {})
     )
     return seen
 
@@ -411,7 +411,7 @@ def wishlist_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_
             raise wishlist
         return wishlist
 
-    def fake_map(_db, _uid, app_ids, _source):
+    def fake_map(_db, app_ids, _source):
         calls["maps"].append(list(app_ids))
         return {app_id: (igdb_map or {})[app_id] for app_id in app_ids if app_id in (igdb_map or {})}
 
@@ -422,7 +422,7 @@ def wishlist_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_
     monkeypatch.setattr(
         igdb_module,
         "get_games_by_ids",
-        lambda _db, _uid, ids: [{"id": i, "name": (games or {}).get(i, f"Game {i}"), "game_type": 0} for i in ids],
+        lambda _db, ids: [{"id": i, "name": (games or {}).get(i, f"Game {i}"), "game_type": 0} for i in ids],
     )
     monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
     steam.run_sync(db, run.id)

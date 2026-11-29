@@ -13,8 +13,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .integrations import credentials_for
-from .models import BoardCard, GameRelationship, IGDBGame, IGDBQueryCache, utcnow
+from .models import GameRelationship, IGDBGame, IGDBQueryCache, utcnow
 from .util import from_timestamp, https_url
 
 logger = logging.getLogger(__name__)
@@ -47,17 +46,32 @@ GAME_FIELDS = (
 )
 
 
-def _token(db: Session, profile_id: int) -> tuple[str, str]:
-    cfg = credentials_for(db, profile_id, "igdb")
-    client_id, secret = cfg["client_id"], cfg["client_secret"]
-    if not client_id or not secret:
-        raise IGDBError("IGDB credentials are not configured. Add them in the Sync tab.")
+def is_configured() -> bool:
+    settings = get_settings()
+    return bool(settings.igdb_client_id and settings.igdb_client_secret)
+
+
+def _cached_token(client_id: str) -> str | None:
+    """The service-wide Twitch app token while it is still good. In memory: this app runs as one process.
+    Swap this and `_remember_token` to keep the token in the database instead."""
     with _token_lock:
         cached = _token_cache.get(client_id)
-    now = time.monotonic()
-    if cached and cached[1] > now + 60:
-        return client_id, cached[0]
+    return cached[0] if cached and cached[1] > time.monotonic() + 60 else None
+
+
+def _remember_token(client_id: str, token: str, lifetime_seconds: int) -> None:
+    with _token_lock:
+        _token_cache[client_id] = (token, time.monotonic() + max(60, lifetime_seconds))
+
+
+def _token() -> tuple[str, str]:
     settings = get_settings()
+    client_id, secret = settings.igdb_client_id, settings.igdb_client_secret
+    if not client_id or not secret:
+        raise IGDBError("IGDB is not configured on this server")
+    cached = _cached_token(client_id)
+    if cached:
+        return client_id, cached
     try:
         response = httpx.post(
             settings.twitch_token_url,
@@ -79,12 +93,11 @@ def _token(db: Session, profile_id: int) -> tuple[str, str]:
     token = body.get("access_token")
     if not token:
         raise IGDBError("Twitch authentication response did not include a token")
-    with _token_lock:
-        _token_cache[client_id] = (token, now + max(60, int(body.get("expires_in", 3600))))
+    _remember_token(client_id, token, int(body.get("expires_in", 3600)))
     return client_id, token
 
 
-def _request(db: Session, profile_id: int, query: str, endpoint: str = "games") -> list[dict[str, Any]]:
+def _request(db: Session, query: str, endpoint: str = "games") -> list[dict[str, Any]]:
     settings = get_settings()
     key = hashlib.sha256(f"{endpoint}\0{query}".encode()).hexdigest()
     cached = db.get(IGDBQueryCache, key)
@@ -92,7 +105,7 @@ def _request(db: Session, profile_id: int, query: str, endpoint: str = "games") 
         age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
         if age < settings.igdb_cache_ttl_hours * 3600:
             return cached.raw_data
-    client_id, token = _token(db, profile_id)
+    client_id, token = _token()
     last_status = None
     for attempt in range(4):
         _throttle()
@@ -149,16 +162,6 @@ def _remember(db: Session, key: str, query: str, data: list[dict[str, Any]]) -> 
         logger.info("IGDB answer was not cached (another request may have cached it first)")
 
 
-def test_connection(db: Session, profile_id: int) -> int:
-    creds = credentials_for(db, profile_id, "igdb")
-    if not creds.get("client_id") or not creds.get("client_secret"):
-        raise IGDBError("IGDB credentials are not configured")
-    with _token_lock:
-        _token_cache.pop(creds["client_id"], None)
-    _token(db, profile_id)  # Force a fresh Twitch credential validation.
-    return len(_request(db, profile_id, "fields id; where id = 1; limit 1;"))
-
-
 # IGDB platform ids for PlayStation consoles.
 PLATFORM_IDS = {"PS3": 9, "Vita": 46, "PS4": 48, "PS5": 167}
 SWITCH_PLATFORM_IDS = [130, 508]  # Nintendo Switch, Nintendo Switch 2
@@ -166,7 +169,6 @@ SWITCH_PLATFORM_IDS = [130, 508]  # Nintendo Switch, Nintendo Switch 2
 
 def search_games(
     db: Session,
-    profile_id: int,
     title: str,
     limit: int = 12,
     *,
@@ -179,10 +181,10 @@ def search_games(
     fields = GAME_FIELDS + (",alternative_names.name" if with_alternative_names else "")
     where = f" where platforms = ({','.join(str(int(p)) for p in sorted(set(platforms)))});" if platforms else ""
     query = f'search "{escaped}"; fields {fields};{where} limit {max(1, min(limit, 25))};'
-    return _request(db, profile_id, query)
+    return _request(db, query)
 
 
-def get_games_by_ids(db: Session, profile_id: int, ids: list[int]) -> list[dict[str, Any]]:
+def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
     ids = sorted(set(int(x) for x in ids if int(x) > 0))
     if not ids:
         return []
@@ -191,7 +193,7 @@ def get_games_by_ids(db: Session, profile_id: int, ids: list[int]) -> list[dict[
     for start in range(0, len(ids), 200):
         batch = ids[start : start + 200]
         query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
-        result.extend(_request(db, profile_id, query))
+        result.extend(_request(db, query))
     # Fetch related DLC/expansions in batches so their IGDB payloads and hierarchy
     # are available locally too. Do not repeatedly fetch records already stored.
     present = {int(item["id"]) for item in result if item.get("id")}
@@ -215,7 +217,7 @@ def get_games_by_ids(db: Session, profile_id: int, ids: list[int]) -> list[dict[
     for start in range(0, len(missing), 200):
         batch = missing[start : start + 200]
         query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
-        result.extend(_request(db, profile_id, query))
+        result.extend(_request(db, query))
     return result
 
 
@@ -225,7 +227,7 @@ EXTERNAL_GOG = 5
 EXTERNAL_PLAYSTATION_STORE_US = 36
 
 
-def external_game_map(db: Session, profile_id: int, uids: list[str], source: int) -> dict[str, int]:
+def external_game_map(db: Session, uids: list[str], source: int) -> dict[str, int]:
     """Store ids (uids) that IGDB maps to exactly one game, for one external source."""
     candidates: dict[str, set[int]] = {}
     # Group conditions into batches to avoid one IGDB request per title.
@@ -236,7 +238,7 @@ def external_game_map(db: Session, profile_id: int, uids: list[str], source: int
             f"fields uid,game,external_game_source; where uid = ({escaped}) & external_game_source = {int(source)};"
             " limit 500;"
         )
-        for external in _request(db, profile_id, query, endpoint="external_games"):
+        for external in _request(db, query, endpoint="external_games"):
             uid, game = external.get("uid"), external.get("game")
             if uid is not None and game:
                 candidates.setdefault(str(uid), set()).add(int(game))
@@ -244,16 +246,16 @@ def external_game_map(db: Session, profile_id: int, uids: list[str], source: int
     return {uid: next(iter(ids)) for uid, ids in candidates.items() if len(ids) == 1}
 
 
-def games_for_store_ids(db: Session, profile_id: int, uids: list[str], source: int) -> dict[str, IGDBGame]:
+def games_for_store_ids(db: Session, uids: list[str], source: int) -> dict[str, IGDBGame]:
     """The IGDB games that IGDB maps one-to-one to these store ids (one external source), saved to the catalog.
 
     One lookup of the ids and one fetch of the games, however many ids there are. Raises IGDBError."""
-    mapping = external_game_map(db, profile_id, uids, source) if uids else {}
+    mapping = external_game_map(db, uids, source) if uids else {}
     ids = sorted(set(mapping.values()))
-    records = get_games_by_ids(db, profile_id, ids) if ids else []
+    records = get_games_by_ids(db, ids) if ids else []
     saved = {game.igdb_id: game for game in upsert_igdb_games(db, records)} if records else {}
     if saved:
-        refresh_time_to_beat(db, profile_id, list(saved))
+        refresh_time_to_beat(db, list(saved))
     return {uid: saved[igdb_id] for uid, igdb_id in mapping.items() if igdb_id in saved}
 
 
@@ -346,17 +348,17 @@ def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBG
     return saved
 
 
-def add_game_by_id(db: Session, profile_id: int, igdb_id: int) -> IGDBGame:
+def add_game_by_id(db: Session, igdb_id: int) -> IGDBGame:
     existing = db.get(IGDBGame, igdb_id)
     if existing:
         return existing
-    records = get_games_by_ids(db, profile_id, [igdb_id])
+    records = get_games_by_ids(db, [igdb_id])
     if records:
         upsert_igdb_games(db, records)
     game = db.get(IGDBGame, igdb_id)
     if not game:
         raise IGDBError(f"No IGDB game found with ID {igdb_id}")
-    refresh_time_to_beat(db, profile_id, [igdb_id])
+    refresh_time_to_beat(db, [igdb_id])
     return game
 
 
@@ -377,7 +379,7 @@ def _seconds(value: Any) -> int | None:
     return number if number > 0 else None
 
 
-def fetch_time_to_beat(db: Session, profile_id: int, ids: list[int]) -> int:
+def fetch_time_to_beat(db: Session, ids: list[int]) -> int:
     """Ask IGDB for the time to beat of stored games (batched by id) and save it. Returns how many have a figure.
 
     Every asked game gets `ttb_checked_at`, also those IGDB knows nothing about. Raises IGDBError when IGDB cannot
@@ -391,7 +393,7 @@ def fetch_time_to_beat(db: Session, profile_id: int, ids: list[int]) -> int:
             f"fields game_id,hastily,normally,completely,count; where game_id = ({','.join(map(str, batch))});"
             " limit 500;"
         )
-        records = _request(db, profile_id, query, endpoint=TTB_ENDPOINT)
+        records = _request(db, query, endpoint=TTB_ENDPOINT)
         by_game: dict[int, dict[str, Any]] = {}
         for record in records:
             try:
@@ -416,10 +418,10 @@ def fetch_time_to_beat(db: Session, profile_id: int, ids: list[int]) -> int:
     return found
 
 
-def refresh_time_to_beat(db: Session, profile_id: int, ids: list[int]) -> None:
+def refresh_time_to_beat(db: Session, ids: list[int]) -> None:
     """fetch_time_to_beat for code that must not fail because of it (syncs, adding a game)."""
     try:
-        fetch_time_to_beat(db, profile_id, ids)
+        fetch_time_to_beat(db, ids)
     except Exception:  # IGDBError, or a database hiccup: the lazy backfill will try again later
         db.rollback()
 
@@ -439,17 +441,16 @@ def _ttb_due_clause(now: datetime):
     )
 
 
-def backfill_time_to_beat(db: Session, profile_id: int, limit: int = 100) -> int:
-    """Look up time to beat for at most `limit` of the profile's games never asked about, or due again.
+def backfill_time_to_beat(db: Session, limit: int = 100) -> int:
+    """Look up time to beat for at most `limit` stored games never asked about, or due again.
 
     Never-asked games come first, then the longest overdue. The due test runs in SQL before the limit, so games that
     are not due can never crowd out ones that are. One IGDB request per 200 games, so a call is cheap and bounded.
     """
     due = db.scalars(
         select(IGDBGame.igdb_id)
-        .join(BoardCard, BoardCard.igdb_id == IGDBGame.igdb_id)
-        .where(BoardCard.profile_id == profile_id, _ttb_due_clause(utcnow()))
+        .where(_ttb_due_clause(utcnow()))
         .order_by(IGDBGame.ttb_checked_at.is_not(None), IGDBGame.ttb_checked_at, IGDBGame.igdb_id)
         .limit(limit)
     ).all()
-    return fetch_time_to_beat(db, profile_id, due) if due else 0
+    return fetch_time_to_beat(db, due) if due else 0

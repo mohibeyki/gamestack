@@ -46,17 +46,17 @@ def title_variants(title: str) -> list[str]:
     return variants
 
 
-def match_exact_title(db: Session, profile_id: int, title: str) -> IGDBGame | None:
+def match_exact_title(db: Session, title: str) -> IGDBGame | None:
     """The single IGDB game whose normalized name equals the title's, or None when there are none or several."""
     if not title:
         return None
-    results = search_games(db, profile_id, title, limit=10)
+    results = search_games(db, title, limit=10)
     wanted = normalized_title(title)
     exact = [item for item in results if item.get("id") and normalized_title(str(item.get("name", ""))) == wanted]
     unique = {int(item["id"]): item for item in exact}
     if len(unique) != 1:
         return None
-    return add_game_by_id(db, profile_id, next(iter(unique)))
+    return add_game_by_id(db, next(iter(unique)))
 
 
 def _names(record: dict[str, Any]) -> set[str]:
@@ -67,9 +67,7 @@ def _names(record: dict[str, Any]) -> set[str]:
     return names - {""}
 
 
-def match_by_title(
-    db: Session, profile_id: int, title: str, platforms: list[int] | None = None
-) -> tuple[IGDBGame | None, str]:
+def match_by_title(db: Session, title: str, platforms: list[int] | None = None) -> tuple[IGDBGame | None, str]:
     """(game, method) for the title and then for the title without an edition suffix; only a single exact hit counts.
 
     With `platforms` (IGDB platform ids), a search limited to them that also looks at alternative names comes first
@@ -79,28 +77,22 @@ def match_by_title(
         if not wanted:
             continue
         if platforms:
-            results = search_games(db, profile_id, variant, limit=10, platforms=platforms, with_alternative_names=True)
+            results = search_games(db, variant, limit=10, platforms=platforms, with_alternative_names=True)
             hits = {int(r["id"]) for r in results if r.get("id") and wanted in _names(r)}
             if len(hits) == 1:
-                return add_game_by_id(db, profile_id, next(iter(hits))), "platform_search"
-        game = match_exact_title(db, profile_id, variant)
+                return add_game_by_id(db, next(iter(hits))), "platform_search"
+        game = match_exact_title(db, variant)
         if game:
             return game, "exact_title"
     return None, ""
 
 
-def suggestions(
-    db: Session, profile_id: int, title: str, platforms: list[int] | None = None, limit: int = 6
-) -> list[dict[str, Any]]:
+def suggestions(db: Session, title: str, platforms: list[int] | None = None, limit: int = 6) -> list[dict[str, Any]]:
     """IGDB candidates for manual matching, exact name matches first. Not saved to the catalog."""
     variant = title_variants(title)[0]
-    results = (
-        search_games(db, profile_id, variant, limit=12, platforms=platforms, with_alternative_names=True)
-        if platforms
-        else []
-    )
+    results = search_games(db, variant, limit=12, platforms=platforms, with_alternative_names=True) if platforms else []
     if not results:
-        results = search_games(db, profile_id, variant, limit=12, with_alternative_names=True)
+        results = search_games(db, variant, limit=12, with_alternative_names=True)
     wanted = normalized_title(variant)
     results = sorted(results, key=lambda r: wanted not in _names(r))
     out: list[dict[str, Any]] = []

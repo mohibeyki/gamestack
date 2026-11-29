@@ -23,7 +23,7 @@ def setup(session_factory, monkeypatch, tmp_path):
         db.commit()
     calls = []
 
-    def fake_records(db, profile_id, ids):
+    def fake_records(db, ids):
         calls.extend(ids)
         return [{"id": i, "name": f"Game {i}", "slug": f"game-{i}", "game_type": 0} for i in ids if i != 9]
 
@@ -140,7 +140,7 @@ def test_a_failed_row_does_not_hide_a_later_duplicate(setup, tmp_path, monkeypat
     factory, _, _ = setup
     attempts = []
 
-    def flaky(db, profile_id, igdb_id):
+    def flaky(db, igdb_id):
         attempts.append(igdb_id)
         if len(attempts) == 1:
             raise igdb.IGDBError("IGDB is down")

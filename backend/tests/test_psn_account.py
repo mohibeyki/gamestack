@@ -173,6 +173,8 @@ def test_auto_sync_skips_an_expired_playstation_connection(factory, monkeypatch)
     queued = []
     monkeypatch.setattr(main, "_run_sync_task", queued.append)
     monkeypatch.setenv("AUTO_SYNC_HOURS", "24")
+    monkeypatch.setenv("IGDB_CLIENT_ID", "id")
+    monkeypatch.setenv("IGDB_CLIENT_SECRET", "secret")
     get_settings.cache_clear()
     main._auto_sync_checked.clear()
 
@@ -190,7 +192,6 @@ def test_auto_sync_skips_an_expired_playstation_connection(factory, monkeypatch)
     with factory() as db:
         pid = create_profile(db, None).id
         db.commit()
-        save_credentials(db, pid, "igdb", {"client_id": "id", "client_secret": "secret"})
         save_credentials(db, pid, "psn", {**live, "needs_reconnect": True})
     try:
         with TestClient(main.app, base_url="http://localhost") as c:

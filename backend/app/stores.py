@@ -223,7 +223,7 @@ STORES = (
         _steam_item_out,
         _steam_unmatched_out,
         _steam_board_out,
-        "Configure Steam in the Sync tab before syncing",
+        "Link Steam on the Account page before syncing",
     ),
     Store(
         "psn",

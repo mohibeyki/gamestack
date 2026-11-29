@@ -1050,7 +1050,7 @@ def _match_rows(
     product_ids = sorted({pid for row in pending for pid in (row.raw_data or {}).get("product_ids") or []})
     games: dict[str, IGDBGame] = {}
     try:
-        games = games_for_store_ids(db, profile_id, product_ids, EXTERNAL_PLAYSTATION_STORE_US)
+        games = games_for_store_ids(db, product_ids, EXTERNAL_PLAYSTATION_STORE_US)
     except IGDBError:
         counts["igdb_lookup_errors"] += 1
     for row in pending:
@@ -1070,7 +1070,7 @@ def _match_rows(
         if row.igdb_id is not None:
             continue
         try:
-            game, method = match_by_title(db, profile_id, row.source_title, igdb_platforms(row))
+            game, method = match_by_title(db, row.source_title, igdb_platforms(row))
         except IGDBError:
             counts["igdb_lookup_errors"] += 1
             continue

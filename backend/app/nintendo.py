@@ -477,7 +477,7 @@ def _match_rows(db: Session, profile_id: int, rows: list[NintendoLibraryItem], c
     for number, row in enumerate(pending):
         progress_step(number)
         try:
-            game, method = match_by_title(db, profile_id, row.source_title, SWITCH_PLATFORM_IDS)
+            game, method = match_by_title(db, row.source_title, SWITCH_PLATFORM_IDS)
         except IGDBError:
             counts["igdb_lookup_errors"] += 1
             continue

@@ -33,15 +33,13 @@ def columns(client):
 
 def test_missing_encryption_key_is_a_clear_error_not_a_500(client, settings_env):
     settings_env(app_encryption_key="")
-    response = client.put(
-        "/api/v1/integrations/steam", json={"api_key": "k", "steam_id": "76561198000000000"}, headers=H
-    )
+    response = client.put("/api/v1/integrations/steam", json={"steam_id": "76561198000000000"}, headers=H)
     assert response.status_code == 503
     assert "APP_ENCRYPTION_KEY" in response.json()["detail"]
 
 
 def test_key_mismatch_is_reported_clearly(client, settings_env):
-    saved = client.put("/api/v1/integrations/steam", json={"api_key": "k", "steam_id": "76561198000000000"}, headers=H)
+    saved = client.put("/api/v1/integrations/steam", json={"steam_id": "76561198000000000"}, headers=H)
     assert saved.status_code == 200
     from cryptography.fernet import Fernet
 
@@ -59,7 +57,7 @@ def test_api_docs_are_not_exposed_by_default(client):
 def test_add_game_and_manual_match_use_the_right_columns(client, factory, monkeypatch):
     ids = columns(client)
 
-    def fake_add(db, user_id, igdb_id):
+    def fake_add(db, igdb_id):
         game = db.get(IGDBGame, igdb_id)
         if not game:
             game = IGDBGame(igdb_id=igdb_id, name=f"Game {igdb_id}", raw_data={"game_type": 1 if igdb_id == 9 else 0})

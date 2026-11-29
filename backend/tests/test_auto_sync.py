@@ -23,6 +23,9 @@ def started(monkeypatch):
 @pytest.fixture
 def client(factory, monkeypatch, started):
     monkeypatch.setenv("AUTO_SYNC_HOURS", "24")
+    monkeypatch.setenv("IGDB_CLIENT_ID", "id")
+    monkeypatch.setenv("IGDB_CLIENT_SECRET", "secret")
+    monkeypatch.setenv("STEAM_API_KEY", "key")
     get_settings.cache_clear()
     main._auto_sync_checked.clear()
 
@@ -37,12 +40,10 @@ def client(factory, monkeypatch, started):
     get_settings.cache_clear()
 
 
-def connect(factory, profile_id, *, steam=True, igdb=True, gog=False, nintendo=None):
+def connect(factory, profile_id, *, steam=True, gog=False, nintendo=None):
     with factory() as db:
-        if igdb:
-            save_credentials(db, profile_id, "igdb", {"client_id": "id", "client_secret": "secret"})
         if steam:
-            save_credentials(db, profile_id, "steam", {"api_key": "key", "steam_id": "7" * 17})
+            save_credentials(db, profile_id, "steam", {"steam_id": "7" * 17})
         if gog:
             save_credentials(db, profile_id, "gog", {"refresh_token": "r", "access_token": "a"})
         if nintendo is not None:
@@ -111,11 +112,23 @@ def test_a_sync_older_than_a_day_is_refreshed(client, factory, started, status):
     assert len(started) == 1
 
 
-def test_nothing_starts_without_a_connected_store_or_igdb(client, factory, started):
+def test_nothing_starts_without_a_connected_store(client, factory, started):
     _, h = new_profile(client, factory, steam=False)
     client.get("/api/v1/board", headers=h)
-    _, h2 = new_profile(client, factory, igdb=False)
-    client.get("/api/v1/board", headers=h2)
+    assert started == []
+
+
+def test_nothing_starts_while_the_server_has_no_igdb_credentials(client, factory, started, settings_env):
+    settings_env(igdb_client_id="", igdb_client_secret="")
+    _, h = new_profile(client, factory)
+    client.get("/api/v1/board", headers=h)
+    assert started == []
+
+
+def test_nothing_starts_for_steam_while_the_server_has_no_steam_key(client, factory, started, settings_env):
+    settings_env(steam_api_key="")
+    _, h = new_profile(client, factory)
+    client.get("/api/v1/board", headers=h)
     assert started == []
 
 

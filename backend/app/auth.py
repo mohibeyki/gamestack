@@ -35,12 +35,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.background import BackgroundTask
 
 from . import invites, ratelimit, steam_login
 from .board import create_profile
 from .config import Settings, get_settings
 from .database import get_db
-from .integrations import connect_linked_steam, credentials_for, gog_status, nintendo_status, psn_status
+from .integrations import credentials_for, gog_status, nintendo_status, psn_status
 from .models import (
     Achievement,
     AuthSession,
@@ -665,6 +666,10 @@ def add_account(db: Session, user_id: int, ident: Identity) -> None:
     db.add(row)
 
 
+def after_sign_in(user_id: int) -> None:
+    """What to do in the background once a user has signed in; main.py sets it to the store sync check."""
+
+
 def _complete(request: Request, db: Session, ident: Identity, pending: Pending) -> RedirectResponse:
     """The provider vouched for this identity. Link it to the signed-in user, or sign in (creating the account if
     sign-up is open or an invite says so)."""
@@ -683,8 +688,6 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         else:
             _fill_account(account, ident)
         db.commit()
-        if ident.provider == "steam":
-            connect_linked_steam(db, current.id, ident.id)
         response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
         _clear_flow_cookies(response)
         return response
@@ -719,8 +722,6 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
     user.last_login_at = now
     db.flush()
     db.commit()
-    if ident.provider == "steam":
-        connect_linked_steam(db, user.id, ident.id)
 
     old = request.cookies.get(SESSION_COOKIE)
     if old:
@@ -729,6 +730,8 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
     response = RedirectResponse("/", status_code=302)
     _clear_flow_cookies(response)
     _set_session_cookie(response, token)
+    user_id = user.id
+    response.background = BackgroundTask(lambda: after_sign_in(user_id))
     return response
 
 

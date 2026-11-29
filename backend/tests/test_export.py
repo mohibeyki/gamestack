@@ -186,7 +186,7 @@ def test_csv_round_trips_into_import_csv_with_formula_like_statuses_guarded(
     monkeypatch.setattr(
         igdb,
         "get_games_by_ids",
-        lambda db, profile_id, ids: [{"id": i, "name": f"Game {i}", "slug": f"g{i}", "game_type": 0} for i in ids],
+        lambda db, ids: [{"id": i, "name": f"Game {i}", "slug": f"g{i}", "game_type": 0} for i in ids],
     )
     with session_factory() as db:
         profile = db.get(Profile, empty_id)

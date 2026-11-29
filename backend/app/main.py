@@ -21,9 +21,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import achievements as achievement_data
 from . import activity as activity_data
+from . import auth as auth_module
 from . import badges as badge_data
 from . import completion as completion_data
-from . import gog, nintendo, psn, ratelimit
+from . import gog, igdb, nintendo, psn, ratelimit
 from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
@@ -43,12 +44,10 @@ from .config import get_settings
 from .database import SessionLocal, get_db
 from .export import build_export, export_csv, filename_for
 from .igdb import IGDBError, add_game_by_id, search_games
-from .igdb import test_connection as test_igdb_connection
 from .integrations import (
     credentials_for,
     integration_status,
     merge_credentials,
-    save_credentials,
 )
 from .matching import suggestions
 from .models import (
@@ -77,7 +76,6 @@ from .schemas import (
     ColumnUpdate,
     GoalsUpdate,
     GOGCredentials,
-    IGDBCredentials,
     ItemClassification,
     ManualMatch,
     NintendoLink,
@@ -86,6 +84,7 @@ from .schemas import (
     SteamSettings,
 )
 from .security import CredentialError, validate_key
+from .service import igdb_unavailable_message, service_status
 from .steam import SteamError
 from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
@@ -371,19 +370,25 @@ def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
 
 
 def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> list[str]:
+    """queue_due_syncs, looked at no more than once per AUTO_SYNC_CHECK_EVERY seconds for a profile."""
+    if get_settings().auto_sync_hours <= 0 or not _throttle(_auto_sync_checked, profile.id, AUTO_SYNC_CHECK_EVERY):
+        return []
+    return queue_due_syncs(background_tasks, profile, db)
+
+
+def queue_due_syncs(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> list[str]:
     """Queue a sync for each connected store whose last sync started more than AUTO_SYNC_HOURS ago.
 
-    Failed runs count too, so a broken connection is retried once a day rather than on every request.
-    Returns the platforms that were queued. Never raises: this must not break the request it rides on.
+    Failed runs count too, so a broken connection is retried once a day rather than on every request. A store that
+    needs reconnecting is not "configured", so it is skipped. Returns the platforms that were queued. Never raises:
+    this must not break the request it rides on.
     """
     hours = get_settings().auto_sync_hours
-    if hours <= 0 or not _throttle(_auto_sync_checked, profile.id, AUTO_SYNC_CHECK_EVERY):
-        return []
     queued: list[str] = []
+    if hours <= 0 or not igdb.is_configured():  # without IGDB every sync would fail at the matching step
+        return queued
     try:
         status = integration_status(db, profile.id)
-        if not status["igdb"]["configured"]:
-            return []  # without IGDB every sync would fail at the matching step
         cutoff = utcnow() - timedelta(hours=hours)
         for store in STORES:
             if not status[store.name]["configured"]:
@@ -404,6 +409,22 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
         db.rollback()
         logger.error("Automatic sync check failed for profile %s\n%s", profile.id, format_exception_scrubbed())
     return queued
+
+
+def sync_after_sign_in(user_id: int) -> None:
+    """Runs in the background after a sign-in: the same overdue-store check as automatic sync, then the queued syncs
+    one after the other (as automatic sync runs them)."""
+    with SessionLocal() as db:
+        profile = db.scalar(select(Profile).where(Profile.user_id == user_id))
+        if profile is None:
+            return
+        queued = BackgroundTasks()
+        queue_due_syncs(queued, profile, db)
+    for task in queued.tasks:
+        task.func(*task.args, **task.kwargs)
+
+
+auth_module.after_sign_in = sync_after_sign_in
 
 
 def active_profile(
@@ -696,8 +717,11 @@ def igdb_search(
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
+    unavailable = igdb_unavailable_message(db, profile)
+    if unavailable:
+        raise HTTPException(503, unavailable)
     try:
-        records = search_games(db, profile.id, q.strip())
+        records = search_games(db, q.strip())
     except IGDBError as exc:
         raise HTTPException(502, str(exc)) from exc
     output = []
@@ -721,7 +745,7 @@ def igdb_search(
 @app.post("/api/v1/games", status_code=201, dependencies=[Depends(ratelimit.IGDB)])
 def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     try:
-        game = add_game_by_id(db, profile.id, payload.igdb_id)
+        game = add_game_by_id(db, payload.igdb_id)
     except IGDBError as exc:
         raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
     if payload.column_id is not None:
@@ -844,58 +868,25 @@ def recent_achievements(
 
 
 # ---------------------------------------------------------------------------------------------------
-# integrations (credentials are per profile; instance-wide ones from the environment are the fallback)
+# integrations (store connections are per profile; IGDB and the Steam key are server-wide, set in the environment)
 
 
 @app.get("/api/v1/integrations")
 def get_integrations(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     # Presence and masked ids only; a secret is never returned.
-    return integration_status(db, profile.id)
-
-
-@app.put("/api/v1/integrations/igdb", dependencies=[Depends(ratelimit.STORE_ACTION)])
-def set_igdb_credentials(
-    payload: IGDBCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
-):
-    existing = credentials_for(db, profile.id, "igdb")
-    client_id = (payload.client_id or "").strip() or existing.get("client_id", "")
-    client_secret = payload.client_secret or existing.get("client_secret", "")
-    if not client_id or not client_secret:
-        raise HTTPException(400, "Enter both Twitch Client ID and Client Secret")
-    save_credentials(db, profile.id, "igdb", {"client_id": client_id, "client_secret": client_secret})
-    return {"configured": True}
-
-
-@app.post("/api/v1/integrations/igdb/test", dependencies=[Depends(ratelimit.STORE_ACTION)])
-def test_igdb(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    try:
-        count = test_igdb_connection(db, profile.id)
-    except IGDBError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    return {"connected": True, "sample_result_count": count}
+    return {**integration_status(db, profile.id), "service": service_status(db, profile)}
 
 
 @app.put("/api/v1/integrations/steam", dependencies=[Depends(ratelimit.STORE_ACTION)])
-def set_steam_credentials(
-    payload: SteamCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
-):
-    existing = credentials_for(db, profile.id, "steam")
-    api_key = payload.api_key or existing.get("api_key", "")
-    steam_id = (payload.steam_id or "").strip() or existing.get("steam_id", "")
-    if not api_key or not steam_id:
-        raise HTTPException(400, "Enter a SteamID64 (and a Steam API key, unless this server provides one)")
-    if not steam_id.isdigit() or len(steam_id) != 17:
-        raise HTTPException(400, "SteamID64 must be a 17-digit number")
-    # Store only what the profile typed, so a server-provided key is not copied into their row.
-    stored: dict[str, Any] = {"steam_id": steam_id}
-    if not existing["import_wishlist"]:
-        stored["import_wishlist"] = False
-    if payload.api_key:
-        stored["api_key"] = payload.api_key
-    elif existing.get("api_key") and existing["api_key"] != get_settings().steam_api_key:
-        stored["api_key"] = existing["api_key"]
-    save_credentials(db, profile.id, "steam", stored)
-    return {"configured": True, "steam_id_hint": "••••" + steam_id[-4:]}
+def set_steam_id(payload: SteamCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Only for GAMESTACK_AUTH=none, where no sign-in can link a Steam account: type the SteamID64 here."""
+    if profile.user_id is not None:
+        raise HTTPException(409, "Link Steam on the Account page")
+    steam_id = (payload.steam_id or "").strip()
+    if not steam_id:
+        raise HTTPException(400, "Enter a SteamID64")
+    merge_credentials(db, profile.id, "steam", {"steam_id": steam_id})
+    return {"configured": bool(get_settings().steam_api_key), "steam_id_hint": "••••" + steam_id[-4:]}
 
 
 @app.put("/api/v1/integrations/steam/settings")
@@ -1094,7 +1085,7 @@ def store_unmatched(store: str, profile: Profile = Depends(active_profile), db: 
 def psn_candidates(title_id: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     row = _item_or_404(db, profile, STORES_BY_NAME["psn"], title_id)
     try:
-        return {"candidates": suggestions(db, profile.id, row.source_title, psn.igdb_platforms(row))}
+        return {"candidates": suggestions(db, row.source_title, psn.igdb_platforms(row))}
     except IGDBError as exc:
         raise HTTPException(502, str(exc)) from exc
 
@@ -1124,7 +1115,7 @@ def match_store_item(
 ):
     row = _item_or_404(db, profile, _store_or_404(store), key)
     try:
-        game = add_game_by_id(db, profile.id, payload.igdb_id)
+        game = add_game_by_id(db, payload.igdb_id)
     except IGDBError as exc:
         raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
     link_item(db, row, game, "manual")

@@ -244,9 +244,10 @@ def test_import_wishlist_setting_defaults_on_and_can_be_switched_off(client):
     assert client.put("/api/v1/integrations/steam/settings", json={}).json() == {"import_wishlist": False}
 
 
-def test_saving_steam_credentials_keeps_the_wishlist_setting(client):
+def test_saving_steam_credentials_keeps_the_wishlist_setting(client, settings_env):
+    settings_env(steam_api_key="k")
     client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False})
-    saved = client.put("/api/v1/integrations/steam", json={"api_key": "k", "steam_id": "76561198000000000"})
+    saved = client.put("/api/v1/integrations/steam", json={"steam_id": "76561198000000000"})
     assert saved.status_code == 200
     status = client.get("/api/v1/integrations").json()["steam"]
     assert status["import_wishlist"] is False and status["configured"] is True

@@ -312,7 +312,7 @@ def test_classify_and_match(client, factory, fake, monkeypatch):
         db.add(PSNLibraryItem(profile_id=pid, title_id="concept:42", source_title="Mystery", raw_data={}))
         db.commit()
     psn_fake_igdb(monkeypatch, {})
-    monkeypatch.setattr(main, "add_game_by_id", lambda db, p, i: _make_game(db, i))
+    monkeypatch.setattr(main, "add_game_by_id", lambda db, i: _make_game(db, i))
 
     def encoded(path):
         return f"/api/v1/sync/psn/items/{path}"

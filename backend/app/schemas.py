@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ColumnCreate(BaseModel):
@@ -64,13 +64,9 @@ class ItemClassification(BaseModel):
         return value
 
 
-class IGDBCredentials(BaseModel):
-    client_id: str | None = Field(default=None, max_length=200)
-    client_secret: str | None = Field(default=None, max_length=500)
-
-
 class SteamCredentials(BaseModel):
-    api_key: str | None = Field(default=None, max_length=200)
+    model_config = ConfigDict(extra="forbid")
+
     steam_id: str | None = Field(default=None, max_length=32)
 
     @field_validator("steam_id")

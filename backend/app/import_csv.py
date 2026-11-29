@@ -143,7 +143,7 @@ def import_rows(
             summary.added.append(label)
             continue
         try:
-            game = add_game_by_id(db, profile.id, igdb_id)
+            game = add_game_by_id(db, igdb_id)
             if is_dlc(game):
                 summary.skipped.append(f"{label}: DLC, which has no card of its own")
                 continue

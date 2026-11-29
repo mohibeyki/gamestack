@@ -335,7 +335,7 @@ def test_the_csv_export_round_trips_the_flag_through_import(client, session_fact
     monkeypatch.setattr(
         igdb,
         "get_games_by_ids",
-        lambda db, pid, ids: [{"id": i, "name": f"Game {i}", "slug": f"g{i}", "game_type": 0} for i in ids],
+        lambda db, ids: [{"id": i, "name": f"Game {i}", "slug": f"g{i}", "game_type": 0} for i in ids],
     )
     with session_factory() as db:
         profile = import_csv.find_profile(db, db.scalar(select(BoardColumn.profile_id)))

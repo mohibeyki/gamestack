@@ -1,8 +1,8 @@
 """Check the IGDB assumptions the app makes, against the real API. Nothing is stored (the query cache is bypassed).
 
-    just igdb-probe --profile ID [--gog-id 1495134320] [--save DIR] [--verbose]
+    just igdb-probe [--gog-id 1495134320] [--save DIR] [--verbose]
 
-Uses the profile's IGDB credentials (or the instance ones from the environment) to get a Twitch token held in
+Uses the server's IGDB_CLIENT_ID and IGDB_CLIENT_SECRET to get a Twitch token held in
 memory only. Credentials and tokens are never printed. Exit code 1 on any FAIL.
 """
 
@@ -18,7 +18,7 @@ from typing import Any
 from app import igdb, upcoming
 from app.config import get_settings
 
-from .common import Checklist, Redactor, http, json_of, profile_credentials, shape
+from .common import Checklist, Redactor, http, json_of, shape
 
 GAMES = ("The Witcher 3: Wild Hunt", "Elden Ring", "Hades", "Celeste")
 WITCHER_GOG_ID = "1495134320"  # The Witcher 3: Wild Hunt - Game of the Year Edition
@@ -213,21 +213,16 @@ def run(client: Client, gog_id: str, save: Path | None, redactor: Redactor) -> i
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--profile", type=int, required=True, help="profile whose IGDB credentials to use")
     parser.add_argument(
         "--gog-id", default=WITCHER_GOG_ID, help=f"GOG product id to look up (default {WITCHER_GOG_ID})"
     )
     parser.add_argument("--save", type=Path, help="write responses to this folder")
     parser.add_argument("--verbose", action="store_true", help="print each request's endpoint and HTTP status")
     args = parser.parse_args(argv)
-    try:
-        creds = profile_credentials(args.profile, "igdb")
-    except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 2
-    client_id, secret = creds.get("client_id", ""), creds.get("client_secret", "")
+    settings = get_settings()
+    client_id, secret = settings.igdb_client_id, settings.igdb_client_secret
     if not client_id or not secret:
-        print("Error: this profile has no IGDB credentials (and none in the environment)", file=sys.stderr)
+        print("Error: set IGDB_CLIENT_ID and IGDB_CLIENT_SECRET in the environment", file=sys.stderr)
         return 2
     redactor = Redactor(client_id, secret)
     response = http(

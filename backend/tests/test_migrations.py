@@ -1,5 +1,6 @@
 """Migrations: the upgraded schema equals the models, every downgrade runs, and the data migrations keep data."""
 
+import json
 import sqlite3
 
 import pytest
@@ -200,7 +201,7 @@ def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
     assert accounts.down_revision == "0019_card_target"
     ids = [rev.revision for rev in script.walk_revisions()]
     assert not [i for i in ids if i.startswith(("0020", "0021"))]
-    assert script.get_current_head() == "0031_nintendo"
+    assert script.get_current_head() == "0032_service_credentials"
 
 
 def test_accounts_migration_from_0019_keeps_profiles_and_their_data(tmp_path):
@@ -393,3 +394,42 @@ def test_hidden_cards_migration_adds_the_flag_off_for_existing_cards_and_downgra
     with sqlite3.connect(db_file) as con:
         assert "hidden" not in [r[1] for r in con.execute("PRAGMA table_info(board_cards)")]
         assert con.execute("SELECT igdb_id FROM board_cards").fetchall() == [(7,)]
+
+
+def test_the_service_credentials_migration_drops_igdb_rows_and_steam_api_keys(tmp_path):
+    from app.security import decrypt_secret, encrypt_secret
+
+    db_file = tmp_path / "service.db"
+    alembic(db_file, "upgrade", "0031_nintendo")
+    steam = encrypt_secret('{"api_key": "mine", "steam_id": "76561198000000000", "import_wishlist": false}')
+    gog = encrypt_secret('{"refresh_token": "r"}')
+    with sqlite3.connect(db_file) as con:
+        for profile in (1, 2):
+            con.execute(f"INSERT INTO profiles (id,created_at) VALUES ({profile},'2026-01-01')")
+        rows = [
+            (1, "igdb", encrypt_secret('{"client_id": "i", "client_secret": "s"}')),
+            (1, "steam", steam),
+            (1, "gog", gog),
+            (2, "steam", "not-readable-with-this-key"),
+        ]
+        for profile, platform, payload in rows:
+            con.execute(
+                "INSERT INTO integration_credentials (profile_id,platform,encrypted_payload,updated_at)"
+                " VALUES (?,?,?,'2026-01-01')",
+                (profile, platform, payload),
+            )
+    alembic(db_file, "upgrade", "head")
+    with sqlite3.connect(db_file) as con:
+        stored = {
+            (p, pl): payload
+            for p, pl, payload in con.execute(
+                "SELECT profile_id, platform, encrypted_payload FROM integration_credentials"
+            )
+        }
+    assert set(stored) == {(1, "steam"), (1, "gog"), (2, "steam")}
+    assert json.loads(decrypt_secret(stored[(1, "steam")])) == {
+        "steam_id": "76561198000000000",
+        "import_wishlist": False,
+    }
+    assert stored[(1, "gog")] == gog
+    assert stored[(2, "steam")] == "not-readable-with-this-key"

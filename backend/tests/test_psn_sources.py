@@ -165,7 +165,7 @@ def test_ambiguous_titles_stay_unmatched_and_suggestions_rank_exact_first(client
     monkeypatch.setattr(
         matching,
         "search_games",
-        lambda db, pid, t, limit=10, **kw: [
+        lambda db, t, limit=10, **kw: [
             {"id": 5, "name": "Doom Eternal", "cover": {"url": "//images.igdb.com/x/t_thumb/a.jpg"}},
             {"id": 1, "name": "DOOM", "first_release_date": 1463097600},
         ],

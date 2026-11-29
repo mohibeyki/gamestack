@@ -103,7 +103,7 @@ def run_job(
     try:
         extra = work(profile_id, counts, skipped)
         progress_stage("Looking up time to beat")
-        _backfill_time_to_beat(db, profile_id, counts)
+        _backfill_time_to_beat(db, counts)
         run = db.get(SyncRun, run_id)
         run.status = "completed"
         run.summary = {**counts, **extra, "skipped_sources": skipped}
@@ -128,14 +128,15 @@ def run_job(
         _progress.reset(token)
 
 
-def _backfill_time_to_beat(db: Session, profile_id: int, counts: dict[str, Any]) -> None:
-    """After a successful sync, look up the time to beat of the profile's due games. IGDB errors are only counted."""
+def _backfill_time_to_beat(db: Session, counts: dict[str, Any]) -> None:
+    """After a successful sync, look up the time to beat of the stored games that are due (a service-wide job, not per
+    profile). IGDB errors are only counted."""
     try:
-        igdb.backfill_time_to_beat(db, profile_id, TTB_BACKFILL_LIMIT)
+        igdb.backfill_time_to_beat(db, TTB_BACKFILL_LIMIT)
     except Exception as exc:
         db.rollback()
         counts["time_to_beat_errors"] = counts.get("time_to_beat_errors", 0) + 1
-        logger.warning("Time-to-beat backfill after the sync of profile %s skipped: %s", profile_id, exc)
+        logger.warning("Time-to-beat backfill after a sync skipped: %s", exc)
 
 
 def unmatched_games(model: Any) -> Any:

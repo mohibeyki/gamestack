@@ -344,7 +344,7 @@ def _match_rows(
     # 1. GOG product ids that IGDB knows.
     games: dict[str, IGDBGame] = {}
     try:
-        games = games_for_store_ids(db, profile_id, [row.product_id for row in pending], EXTERNAL_GOG)
+        games = games_for_store_ids(db, [row.product_id for row in pending], EXTERNAL_GOG)
     except IGDBError:
         counts["igdb_lookup_errors"] += 1
     for row in pending:
@@ -361,7 +361,7 @@ def _match_rows(
         if row.igdb_id is not None:
             continue
         try:
-            game, _method = match_by_title(db, profile_id, row.source_title)
+            game, _method = match_by_title(db, row.source_title)
         except IGDBError:
             counts["igdb_lookup_errors"] += 1
             continue

@@ -81,7 +81,7 @@ def test_adding_again_clears_the_dismissal_and_restores_personal_fields(client, 
     with session_factory() as db:
         assert db.scalar(select(DismissedGame.added_at)).replace(tzinfo=timezone.utc) == original
 
-    def fake_add(db, profile_id, igdb_id):
+    def fake_add(db, igdb_id):
         return db.get(IGDBGame, igdb_id)
 
     import app.main as main

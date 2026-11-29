@@ -7,11 +7,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .models import IntegrationCredential, Profile, utcnow
+from .models import IntegrationCredential, Profile, SteamAccount, utcnow
 from .security import decrypt_secret, encrypt_secret
 from .util import parse_time
 
-PLATFORMS = {"igdb", "steam", "psn", "gog", "nintendo"}
+PLATFORMS = {"steam", "psn", "gog", "nintendo"}
 
 # The GOG Galaxy client's own OAuth client id: a public value shared by every open-source GOG client.
 GOG_CLIENT_ID = "46899977096215655"
@@ -36,23 +36,27 @@ def _stored(db: Session, profile_id: int, platform: str) -> dict[str, str]:
     return json.loads(decrypt_secret(row.encrypted_payload)) if row else {}
 
 
-def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, str]:
-    """A profile's own credentials, falling back to the instance-wide ones from the environment.
+def linked_steam_id(db: Session, profile_id: int) -> str | None:
+    return db.scalar(
+        select(SteamAccount.steam_id)
+        .join(Profile, Profile.user_id == SteamAccount.user_id)
+        .where(Profile.id == profile_id)
+    )
 
-    The IGDB app credentials and the Steam Web API key can be shared by every profile. A SteamID is
-    personal, so it is only ever stored per profile.
+
+def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, str]:
+    """A profile's own store credentials.
+
+    Steam's Web API key is a server setting (STEAM_API_KEY), never stored per profile. The profile's Steam account
+    is the one linked to its user; only a profile without a user (GAMESTACK_AUTH=none) keeps a typed-in SteamID.
     """
-    settings = get_settings()
     stored = _stored(db, profile_id, platform)
-    if platform == "igdb":
-        return {
-            "client_id": stored.get("client_id") or settings.igdb_client_id,
-            "client_secret": stored.get("client_secret") or settings.igdb_client_secret,
-        }
     if platform == "steam":
+        user_id = profile_user_id(db, profile_id)
+        steam_id = linked_steam_id(db, profile_id) if user_id is not None else stored.get("steam_id")
         return {
-            "api_key": stored.get("api_key") or settings.steam_api_key,
-            "steam_id": stored.get("steam_id", ""),
+            "api_key": get_settings().steam_api_key,
+            "steam_id": steam_id or "",
             # A per-profile choice, on unless switched off.
             "import_wishlist": stored.get("import_wishlist", True) is not False,
         }
@@ -60,20 +64,6 @@ def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, st
         # Personal, so never read from the environment. Holds tokens only, never the NPSSO, GOG code or login link.
         return stored
     raise ValueError("Unknown integration")
-
-
-def connect_linked_steam(db: Session, user_id: int, steam_id: str) -> bool:
-    """A Steam identity was linked or used to sign in: give the user's profile that SteamID, unless it already has
-    a Steam connection (never overwritten). The Steam Web API needs a key too, so this only completes the
-    connection when the server has a shared key (STEAM_API_KEY); otherwise the Sync tab offers the linked SteamID
-    in its connect form and the user adds their own key."""
-    if not get_settings().steam_api_key:
-        return False
-    profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user_id))
-    if profile_id is None or _stored(db, profile_id, "steam").get("steam_id"):
-        return False
-    merge_credentials(db, profile_id, "steam", {"steam_id": steam_id})
-    return True
 
 
 def delete_credentials(db: Session, profile_id: int, platform: str, commit: bool = True) -> None:
@@ -145,22 +135,16 @@ def merge_credentials(db: Session, profile_id: int, platform: str, values: dict[
 
 
 def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]]:
-    settings = get_settings()
-    igdb = credentials_for(db, profile_id, "igdb")
     steam = credentials_for(db, profile_id, "steam")
-    steam_id = steam.get("steam_id", "")
+    steam_id = steam["steam_id"]
     return {
         "psn": psn_status(credentials_for(db, profile_id, "psn")),
         "gog": {**gog_status(credentials_for(db, profile_id, "gog")), "login_url": gog_login_url()},
         "nintendo": nintendo_status(credentials_for(db, profile_id, "nintendo")),
-        "igdb": {
-            "configured": bool(igdb.get("client_id") and igdb.get("client_secret")),
-            "shared": bool(settings.igdb_client_id and settings.igdb_client_secret),
-        },
         "steam": {
-            "configured": bool(steam.get("api_key") and steam_id),
+            "configured": bool(steam["api_key"] and steam_id),
             "steam_id_hint": ("••••" + steam_id[-4:]) if steam_id else None,
-            "shared_key": bool(settings.steam_api_key),
+            "linked": linked_steam_id(db, profile_id) is not None,
             "import_wishlist": steam["import_wishlist"],
         },
     }

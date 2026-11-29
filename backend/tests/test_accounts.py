@@ -8,7 +8,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app import auth, ratelimit, steam_login
+from app import auth, main, ratelimit, steam_login
 from app.claim import ClaimError, claim
 from app.claim import main as claim_main
 from app.config import Settings
@@ -389,7 +389,7 @@ def steam_creds(factory, client):
         return credentials_for(db, profile_of(factory, client), "steam")
 
 
-def test_steam_sign_in_connects_the_first_profile_when_the_server_has_a_steam_key(
+def test_the_linked_steam_account_and_the_server_key_make_the_steam_connection(
     steam, make_client, factory, settings_env
 ):
     settings_env(steam_api_key="server-key")
@@ -397,34 +397,44 @@ def test_steam_sign_in_connects_the_first_profile_when_the_server_has_a_steam_ke
     sign_in_steam(client, steam)
     creds = steam_creds(factory, client)
     assert creds["steam_id"] == STEAM_A and creds["api_key"] == "server-key"
-    status = client.get("/api/v1/integrations").json()
-    assert status["steam"]["configured"] is True
+    status = client.get("/api/v1/integrations").json()["steam"]
+    assert status["configured"] is True and status["linked"] is True
 
 
-def test_linking_steam_connects_a_profile_that_has_no_steam_connection(alice, steam, factory, settings_env):
+def test_linking_steam_is_all_the_user_does(alice, steam, factory, settings_env):
     settings_env(steam_api_key="server-key")
     assert steam_creds(factory, alice)["steam_id"] == ""
     link_steam(alice, steam, STEAM_B)
     assert steam_creds(factory, alice)["steam_id"] == STEAM_B
 
 
-def test_an_existing_steam_connection_is_never_overwritten(alice, steam, factory, settings_env):
+def test_a_stored_steam_id_and_key_are_ignored_in_accounts_mode(alice, steam, factory, settings_env):
     settings_env(steam_api_key="server-key")
     with factory() as db:
         save_credentials(db, profile_of(factory, alice), "steam", {"steam_id": STEAM_C, "api_key": "my-own-key"})
     link_steam(alice, steam, STEAM_B)
-    assert sign_in_steam(alice, steam, STEAM_B).headers["location"] == "/"
     creds = steam_creds(factory, alice)
-    assert (creds["steam_id"], creds["api_key"]) == (STEAM_C, "my-own-key")
+    assert (creds["steam_id"], creds["api_key"]) == (STEAM_B, "server-key")
 
 
-def test_without_a_server_key_nothing_is_stored_and_the_steam_id_is_exposed_for_the_connect_form(alice, steam, factory):
+def test_the_steam_id_cannot_be_typed_in_accounts_mode(alice):
+    response = alice.put("/api/v1/integrations/steam", json={"steam_id": STEAM_C})
+    assert response.status_code == 409 and "Account page" in response.json()["detail"]
+
+
+def test_unlinking_steam_disconnects_it(alice, steam, factory, settings_env):
+    settings_env(steam_api_key="server-key")
     link_steam(alice, steam, STEAM_B)
-    assert steam_creds(factory, alice)["steam_id"] == ""
+    assert alice.delete("/api/auth/steam").status_code == 204
+    assert alice.get("/api/v1/integrations").json()["steam"]["configured"] is False
+
+
+def test_without_a_server_key_steam_is_linked_but_not_configured(alice, steam, factory):
+    link_steam(alice, steam, STEAM_B)
     assert alice.get("/api/auth/me").json()["user"]["providers"]["steam"]["id"] == STEAM_B
-
-
-# --- who can sign up, who is admin ---------------------------------------------------------------
+    status = alice.get("/api/v1/integrations").json()
+    assert status["steam"]["linked"] is True and status["steam"]["configured"] is False
+    assert status["service"]["steam"]["configured"] is False
 
 
 def test_open_sign_up_creates_accounts_with_either_provider(discord, steam, make_client, factory):
@@ -779,3 +789,80 @@ def test_every_account_has_a_linked_provider(discord, steam, make_client, factor
         for user in db.scalars(select(User)):
             linked = [p for p, v in auth.linked_providers(db, user).items() if v is not None]
             assert linked, user.display_name
+
+
+# --- sync on sign-in ---------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def started(factory, monkeypatch, settings_env):
+    """Automatic syncing on, the server set up for IGDB and Steam; queued runs are recorded instead of run."""
+    settings_env(auto_sync_hours="24", igdb_client_id="id", igdb_client_secret="secret", steam_api_key="server-key")
+    queued: list[int] = []
+    monkeypatch.setattr(main, "SessionLocal", factory)
+    monkeypatch.setattr(main, "_run_sync_task", queued.append)
+    return queued
+
+
+def connect_gog(factory, client, **extra):
+    with factory() as db:
+        save_credentials(db, profile_of(factory, client), "gog", {"refresh_token": "r", **extra})
+
+
+def run_platforms(factory):
+    from app.models import SyncRun
+
+    with factory() as db:
+        return [(run.platform, run.status) for run in db.scalars(select(SyncRun).order_by(SyncRun.id))]
+
+
+def test_signing_in_with_discord_syncs_the_connected_stores_in_the_background(
+    alice, discord, make_client, factory, started
+):
+    connect_gog(factory, alice)
+    assert sign_in(make_client(), discord).headers["location"] == "/"
+    assert run_platforms(factory) == [("gog", "queued")] and len(started) == 1
+
+
+def test_signing_in_again_soon_does_not_sync_what_was_just_synced(alice, discord, factory, started):
+    connect_gog(factory, alice)
+    sign_in(alice, discord)
+    sign_in(alice, discord)
+    assert run_platforms(factory) == [("gog", "queued")] and len(started) == 1
+
+
+def test_a_store_that_needs_reconnecting_is_not_synced_on_sign_in(alice, discord, make_client, factory, started):
+    connect_gog(factory, alice, needs_reconnect=True)
+    sign_in(make_client(), discord)
+    assert run_platforms(factory) == [] and started == []
+
+
+def test_a_new_steam_account_syncs_steam_on_its_first_sign_in(steam, make_client, factory, started):
+    assert sign_in_steam(make_client(), steam).headers["location"] == "/"
+    assert run_platforms(factory) == [("steam", "queued")] and len(started) == 1
+
+
+def test_an_existing_steam_user_syncs_every_connected_store_when_signing_in_with_steam(
+    alice, steam, make_client, factory, started
+):
+    link_steam(alice, steam, STEAM_A)
+    connect_gog(factory, alice)
+    assert sign_in_steam(make_client(), steam, STEAM_A).headers["location"] == "/"
+    assert sorted(run_platforms(factory)) == [("gog", "queued"), ("steam", "queued")]
+
+
+def test_nothing_syncs_on_sign_in_when_automatic_sync_is_off_or_igdb_is_missing(
+    alice, discord, make_client, factory, started, settings_env
+):
+    connect_gog(factory, alice)
+    settings_env(auto_sync_hours="0")
+    sign_in(make_client(), discord)
+    settings_env(auto_sync_hours="24", igdb_client_id="", igdb_client_secret="")
+    sign_in(make_client(), discord)
+    assert started == []
+
+
+def test_linking_an_account_is_not_a_sign_in_and_syncs_nothing(alice, steam, factory, started):
+    connect_gog(factory, alice)
+    link_steam(alice, steam, STEAM_B)
+    assert started == []

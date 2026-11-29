@@ -206,7 +206,7 @@ def test_unmatched_can_be_matched_manually_or_hidden(client, factory, fake, monk
     gog_fake_igdb(monkeypatch, {})
     gog_run_sync(client, factory, h)
 
-    def igdb_game(db, pid, igdb_id):
+    def igdb_game(db, igdb_id):
         game = IGDBGame(igdb_id=igdb_id, name="Obscure Game", raw_data={"game_type": 0})
         db.add(game)
         db.flush()

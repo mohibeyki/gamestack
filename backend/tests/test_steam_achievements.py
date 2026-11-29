@@ -110,7 +110,7 @@ def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
         monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, len(owned)))
         igdb = igdb or {}
         monkeypatch.setattr(
-            igdb_module, "external_game_map", lambda _db, _p, ids, _source: {a: igdb[a] for a in ids if a in igdb}
+            igdb_module, "external_game_map", lambda _db, ids, _source: {a: igdb[a] for a in ids if a in igdb}
         )
         monkeypatch.setattr(
             igdb_module,

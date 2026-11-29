@@ -365,7 +365,7 @@ def sync_wishlist(
 
     pending = sorted(app_id for app_id, row in existing.items() if row.igdb_id is None)
     if pending:
-        for app_id, game in games_for_store_ids(db, profile_id, pending, EXTERNAL_STEAM).items():
+        for app_id, game in games_for_store_ids(db, pending, EXTERNAL_STEAM).items():
             existing[app_id].igdb_id = game.igdb_id
         db.commit()
 
@@ -400,7 +400,7 @@ def sync_wishlist(
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
     creds = credentials_for(db, profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
-        raise SteamError("Steam API key and SteamID are required")
+        raise SteamError("Link Steam on the Account page first; the server also needs STEAM_API_KEY")
     body = _steam_get(
         "ISteamUser/GetPlayerSummaries/v0002/",
         {
@@ -525,7 +525,7 @@ def _sync(
 ) -> dict[str, Any]:
     creds = credentials_for(db, profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
-        raise SteamError("Steam credentials are not configured")
+        raise SteamError("Steam is not linked, or the server has no STEAM_API_KEY")
     progress_stage("Reading your library")
     apps, reported_count = _fetch_owned(creds)
     # Only reconcile deletions once the complete response has been validated.
@@ -559,7 +559,7 @@ def _sync(
     ]
     progress_stage("Matching games")
     try:
-        by_app_id = games_for_store_ids(db, profile_id, pending_ids, EXTERNAL_STEAM)
+        by_app_id = games_for_store_ids(db, pending_ids, EXTERNAL_STEAM)
     except IGDBError:
         by_app_id = {}  # the titles are tried next; the sync itself stays valid
         counts["igdb_lookup_errors"] += 1
@@ -578,7 +578,7 @@ def _sync(
         if not row or row.igdb_id or row.app_type == "other":
             continue
         try:
-            game = match_exact_title(db, profile_id, row.source_title)
+            game = match_exact_title(db, row.source_title)
         except IGDBError:
             # Keep the source row for a future retry; don't invalidate an otherwise successful Steam fetch.
             counts["igdb_lookup_errors"] += 1

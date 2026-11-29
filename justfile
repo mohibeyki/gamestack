@@ -73,7 +73,7 @@ steam-probe *args:
 gog-probe *args:
     cd backend && ../.venv/bin/python -m probes.gog_probe {{args}}
 
-# Check the IGDB assumptions (GOG ids, time to beat, release date formats): just igdb-probe --profile ID [--save DIR]
+# Check the IGDB assumptions (GOG ids, time to beat, release date formats): just igdb-probe [--save DIR]
 igdb-probe *args:
     cd backend && ../.venv/bin/python -m probes.igdb_probe {{args}}
 
