@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build the React app --------------------------------------------------------------------
-FROM node:24.22-alpine AS frontend-build
+FROM node:26.13-alpine AS frontend-build
 WORKDIR /src/frontend
 RUN corepack enable
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
