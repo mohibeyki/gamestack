@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
-import { api, downloadExport, GameSummary, IntegrationStatuses, Store, SyncRun } from './api';
+import { api, downloadExport, GameSummary, IntegrationStatuses, Store, STORES, SyncRun } from './api';
 import { errorText, expiryHint, STORE_NAME } from './format';
 import { useAuth } from './auth';
 import { Cover } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
-import { GogModal, PsnModal } from './psnmodal';
+import { GogModal, NintendoModal, PsnModal } from './psnmodal';
 import { progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
-type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
+type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog' | 'nintendo';
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
 // What to do first when nothing can sync yet, or null when at least one store is connected.
 function setupHint(statuses: IntegrationStatuses): string | null {
   if (!statuses.igdb.configured) return 'Connect IGDB first: it is how synced games are matched to your library.';
-  const { steam, psn, gog } = statuses;
-  if (steam.configured || psn?.configured || gog?.configured) return null;
-  if (psn?.needs_reconnect || gog?.needs_reconnect) return `Your ${psn?.needs_reconnect ? 'PlayStation' : 'GOG'} sign-in has expired. Reconnect it to sync again.`;
-  return 'Connect Steam, PlayStation or GOG to start syncing.';
+  const { steam, psn, gog, nintendo } = statuses;
+  if (steam.configured || psn?.configured || gog?.configured || nintendo?.configured) return null;
+  const expired = psn?.needs_reconnect ? 'PlayStation' : gog?.needs_reconnect ? 'GOG' : nintendo?.needs_reconnect ? 'Nintendo' : null;
+  if (expired) return `Your ${expired} sign-in has expired. Reconnect it to sync again.`;
+  return 'Connect Steam, PlayStation, GOG or Nintendo to start syncing.';
 }
 
 export default function SyncPage() {
@@ -27,20 +28,21 @@ export default function SyncPage() {
   const [statuses, setStatuses] = useState<IntegrationStatuses | null>(null);
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [unmatched, setUnmatched] = useState<UnmatchedItem[]>([]);
-  const [counts, setCounts] = useState<Record<Store, number>>({ steam: 0, psn: 0, gog: 0 });
+  const [counts, setCounts] = useState<Record<Store, number>>({ steam: 0, psn: 0, gog: 0, nintendo: 0 });
   const [modal, setModal] = useState<IntegrationName | null>(null);
   // The sync run being watched for each store, and the store whose sync request is on its way.
-  const [watching, setWatching] = useState<Record<Store, number | null>>({ steam: null, psn: null, gog: null });
+  const [watching, setWatching] = useState<Record<Store, number | null>>({ steam: null, psn: null, gog: null, nintendo: null });
   const [starting, setStarting] = useState<Store | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const reload = useCallback(async () => {
     try {
-      const [status, history, steamQueue, steamItems, psnQueue, psnItems, gogQueue, gogItems] = await Promise.all([
+      const [status, history, steamQueue, steamItems, psnQueue, psnItems, gogQueue, gogItems, nintendoQueue, nintendoItems] = await Promise.all([
         api.integrations(), api.syncRuns(),
         api.storeUnmatched('steam'), api.storeItems('steam'), api.storeUnmatched('psn'), api.storeItems('psn'), api.storeUnmatched('gog'), api.storeItems('gog'),
+        api.storeUnmatched('nintendo'), api.storeItems('nintendo'),
       ]);
-      setStatuses(status); setRuns(history.runs); setCounts({ steam: steamItems.items.length, psn: psnItems.items.length, gog: gogItems.items.length });
+      setStatuses(status); setRuns(history.runs); setCounts({ steam: steamItems.items.length, psn: psnItems.items.length, gog: gogItems.items.length, nintendo: nintendoItems.items.length });
       setUnmatched([
         ...steamQueue.items.map(item => ({ store: 'steam' as const, id: item.app_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever })),
         ...psnQueue.items.map(item => ({
@@ -48,9 +50,10 @@ export default function SyncPage() {
           image: item.image_url, sources: item.sources, psPlus: item.ps_plus, trophy: item.trophy_progress,
         })),
         ...gogQueue.items.map(item => ({ store: 'gog' as const, id: item.product_id, title: item.title, app_type: item.app_type, platforms: [], image: item.image_url })),
+        ...nintendoQueue.items.map(item => ({ store: 'nintendo' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url })),
       ]);
       // Pick a sync that is still running (e.g. after a page reload) back up so its result is reported.
-      for (const store of ['steam', 'psn', 'gog'] as const) {
+      for (const store of STORES) {
         const inFlight = history.runs.find(run => run.platform === store && (run.status === 'queued' || run.status === 'running'));
         if (inFlight) setWatching(current => ({ ...current, [store]: current[store] ?? inFlight.id }));
       }
@@ -61,7 +64,7 @@ export default function SyncPage() {
   useEffect(() => { if (modal) api.integrations().then(setStatuses).catch(() => undefined); }, [modal]);
   // Watch each running sync until it finishes: look straight away, then every 1.8 s.
   useEffect(() => {
-    const running = (['steam', 'psn', 'gog'] as const).flatMap(store => watching[store] == null ? [] : [{ store, id: watching[store] }]);
+    const running = STORES.flatMap(store => watching[store] == null ? [] : [{ store, id: watching[store] }]);
     if (running.length === 0) return;
     let stopped = false;
     const poll = () => running.forEach(async ({ store, id }) => {
@@ -89,8 +92,8 @@ export default function SyncPage() {
     catch (e) { setError(errorText(e, 'Could not save the setting')); }
   }
   const igdbReady = !!statuses?.igdb.configured;
-  const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured };
-  const total = counts.steam + counts.psn + counts.gog;
+  const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured, nintendo: igdbReady && !!statuses?.nintendo?.configured };
+  const total = counts.steam + counts.psn + counts.gog + counts.nintendo;
   const hint = statuses && setupHint(statuses);
   return <main className="page sync-page">
     <div className="page-title-row"><div><div className="eyebrow">EVERYTHING IN ONE PLACE</div><h1>Connections</h1>
@@ -116,8 +119,11 @@ export default function SyncPage() {
       <IntegrationCard kind="gog" logo="GOG" title="GOG" description="Owned games and titles (unofficial API; no playtime)." connected={!!statuses?.gog?.configured} 
         needsReconnect={!!statuses?.gog?.needs_reconnect} hint={statuses?.gog?.username ? `Signed in as ${statuses.gog.username}` : undefined} 
         onConfigure={() => setModal('gog')} />
+      <IntegrationCard kind="nintendo" logo="N" title="Nintendo" description="Switch playtime and last played, from the Parental Controls app (unofficial API; no owned list)." connected={!!statuses?.nintendo?.configured}
+        needsReconnect={!!statuses?.nintendo?.needs_reconnect} hint={statuses?.nintendo?.nickname ? `Signed in as ${statuses.nintendo.nickname}` : undefined}
+        onConfigure={() => setModal('nintendo')} />
     </section>
-    {(['steam', 'psn', 'gog'] as const).map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={starting === store || watching[store] != null} stage={activeRuns.find(run => run.platform === store)} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
+    {STORES.map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={starting === store || watching[store] != null} stage={activeRuns.find(run => run.platform === store)} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
     {hint && <Notice kind="info">{hint}</Notice>}
     <section className="sync-section"><div className="section-title"><div><h2>Unmatched titles</h2>
       <p>Choose an IGDB game for each title. A successful match adds it to your library.</p></div><span className="count-badge">{unmatched.length}</span></div>
@@ -157,7 +163,7 @@ function ExportSection() {
 function SyncPanel({ store, count, busy, stage, ready, onSync, wishlist }: { store: Store; count: number; busy: boolean; stage?: SyncRun; ready: boolean; onSync: () => void; wishlist?: { on: boolean; onChange: (on: boolean) => void } }) {
   const name = STORE_NAME[store];
   return <section className="sync-action-panel"><div><h2>{name} library</h2><p>
-    {count ? `${count} ${count === 1 ? 'title' : 'titles'} imported.` : `Not synced yet.`} {store === 'gog' ? 'Syncing refreshes your owned games and matches new ones to IGDB.' : 'Syncing refreshes playtime and matches new games to IGDB.'}
+    {count ? `${count} ${count === 1 ? 'title' : 'titles'} imported.` : `Not synced yet.`} {store === 'gog' ? 'Syncing refreshes your owned games and matches new ones to IGDB.' : store === 'nintendo' ? 'Syncing adds the playtime Nintendo has recorded since your console was paired and matches new games to IGDB.' : 'Syncing refreshes playtime and matches new games to IGDB.'}
       </p>{stage && <p className="sync-stage" role="status">{progressText(stage).replace(`${name}: `, '')}</p>}{wishlist && <label className="wishlist-toggle switch-row">
       <input type="checkbox" checked={wishlist.on} onChange={e => wishlist.onChange(e.target.checked)} /> Import Steam wishlist</label>}</div><button 
       className="button button-primary" onClick={onSync} disabled={busy || !ready}>{busy ? <><LoaderCircle className="spin" size={16} /> Syncing {name}…</> : <>
@@ -179,6 +185,7 @@ function IntegrationCard({ kind, logo, title, description, connected, needsRecon
 
 function IntegrationModal({ name, statuses, onClose, onSaved }: { name: IntegrationName; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
   if (name === 'psn') return <PsnModal configured={!!statuses?.psn?.configured} onClose={onClose} onSaved={onSaved} />;
+  if (name === 'nintendo') return <NintendoModal configured={!!statuses?.nintendo?.configured} onClose={onClose} onSaved={onSaved} />;
   if (name === 'gog') return <GogModal configured={!!statuses?.gog?.configured} loginUrl={statuses?.gog?.login_url} onClose={onClose} onSaved={onSaved} />;
   return <CredentialsModal name={name} statuses={statuses} onClose={onClose} onSaved={onSaved} />;
 }
@@ -254,7 +261,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
   const sourceNames: Record<string, string> = { purchased: 'Owned', played: 'Played', trophies: 'Trophies' };
   return <article ref={rowRef} className="unmatched-item"><div className="unmatched-title">
     {item.image && <img className="unmatched-thumb" src={item.image} alt="" loading="lazy" />}<div><strong>{item.title}</strong><small>
-    {item.store === 'steam' ? `Steam App ${item.id}` : item.store === 'gog' ? `GOG product ${item.id}` : item.platforms.join(' · ') || 'PlayStation'}{item.playtime ? ` · ${(item.playtime / 60).toFixed(1)}h` : ''}
+    {item.store === 'steam' ? `Steam App ${item.id}` : item.store === 'gog' ? `GOG product ${item.id}` : item.store === 'nintendo' ? `Nintendo title ${item.id}` : item.platforms.join(' · ') || 'PlayStation'}{item.playtime ? ` · ${(item.playtime / 60).toFixed(1)}h` : ''}
       </small></div><span className="unmatched-pills"><span className="pill">{STORE_NAME[item.store]}</span>{item.app_type !== 'game' && <span className="pill">
       {item.app_type === 'dlc' ? 'DLC' : item.app_type}</span>}{(item.sources ?? []).map(source => <span key={source} className="pill">{sourceNames[source] ?? source}
       </span>)}{item.psPlus && <span className="pill">PS Plus</span>}{item.trophy != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />
@@ -282,17 +289,20 @@ const SUMMARY_ROWS: Record<Store, SummaryRow[]> = {
     ['ps_plus_unplayed', 'unplayed PS Plus games skipped', false], ['other_items', 'apps and demos ignored', false]],
   gog: [['gog_items', 'entries', true], ['already_matched', 'already linked', true], ['matched_by_gog_id', 'ID matches', true], ['matched_by_title', 'title matches', true],
     ['unmatched', 'unmatched', true], ['removed', 'removed', true], ['other_items', 'non-games ignored', false]],
+  nintendo: [['nintendo_items', 'titles', true], ['already_matched', 'already linked', true], ['matched_by_platform_search', 'platform matches', false], ['matched_by_title', 'title matches', true],
+    ['unmatched', 'unmatched', true], ['unnamed', 'without a name yet', false]],
 };
 
 function SyncRunRow({ run }: { run: SyncRun }) {
   const { skipped_sources: skippedSources, ...rest } = run.summary ?? {};
   const summary = rest as Record<string, number>;
-  const store: Store = run.platform === 'gog' || run.platform === 'psn' ? run.platform : 'steam';
+  const store: Store = STORES.find(name => name === run.platform) ?? 'steam';
   const line = SUMMARY_ROWS[store].filter(([key, , always]) => always || summary[key]).map(([key, label]) => `${summary[key] ?? 0} ${label}`).join(' · ');
   return <div className="run-row"><div className={`run-status status-${run.status}`}><span />{run.status}</div><div className="run-description"><strong>
     {STORE_NAME[store]} sync #{run.id}</strong><small>{new Date(run.started_at).toLocaleString()}</small>
     {run.error_message && <small className="inline-error">{run.error_message}</small>}
     {run.status === 'completed' && <small>{line}</small>}
+    {run.status === 'completed' && run.summary.note && <small>{run.summary.note}</small>}
     {run.status === 'completed' && store === 'steam' && summary.wishlist_items !== undefined && <small>
       {summary.wishlist_items} wishlisted on Steam, {summary.wishlist_added ?? 0} added{summary.wishlist_unmatched ? ` · ${summary.wishlist_unmatched} not matched to IGDB` : ''}</small>}
     {(skippedSources ?? []).map(skipped => <small key={skipped.source} className="inline-warning">{SOURCE_LABEL[skipped.source] ?? skipped.source} unavailable: {skipped.error}</small>)}</div></div>;

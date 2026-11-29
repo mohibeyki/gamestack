@@ -15,6 +15,10 @@ const GogBadge = ({ size = 20 }: { size?: number }) => <svg className="provider-
   <rect width="24" height="24" rx="5" fill="#86328a" /><text x="12" y="15.5" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize="9.5" fontWeight="700" fill="#fff">GOG</text></svg>;
 PROVIDER_ICONS.gog = GogBadge;
 
+const NintendoBadge = ({ size = 20 }: { size?: number }) => <svg className="provider-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <rect width="24" height="24" rx="6" fill="#e60012" /><rect x="7" y="5" width="10" height="14" rx="2.5" fill="none" stroke="#fff" strokeWidth="1.6" /><circle cx="10.2" cy="9.2" r="1.3" fill="#fff" /><circle cx="13.8" cy="14.8" r="1.3" fill="#fff" /></svg>;
+PROVIDER_ICONS.nintendo = NintendoBadge;
+
 /** The provider's icon, or nothing when it has none. */
 export function ProviderIcon({ provider, size }: { provider: string; size?: number }) {
   const Icon = PROVIDER_ICONS[provider];

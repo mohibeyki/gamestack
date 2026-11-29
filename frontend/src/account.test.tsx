@@ -242,7 +242,7 @@ describe('connected accounts', () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Connected accounts' })).toBeTruthy();
     expect(screen.getByText('Used to sync your games. These can’t be used to sign in.')).toBeTruthy();
-    expect(await screen.findAllByText('Not connected')).toHaveLength(2);
+    expect(await screen.findAllByText('Not connected')).toHaveLength(3);
     expect(screen.getByRole('button', { name: /Connect\s+PlayStation/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Disconnect/ })).toBeNull();
   });
@@ -383,3 +383,70 @@ describe('connected accounts: GOG', () => {
   });
 });
 
+
+describe('connected accounts: Nintendo', () => {
+  const LOGIN = 'https://accounts.nintendo.com/connect/1.0.0/authorize?client_id=x';
+  const nintendoLink = { nickname: 'Mohi', linked_at: '2026-05-01T00:00:00+00:00', needs_reconnect: false };
+  const withNintendo = (over: object = {}) => ({ ...integrations(), nintendo: { configured: true, nickname: 'Mohi', needs_reconnect: false, ...over } });
+
+  it('shows the linked nickname with Reconnect and Disconnect', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null, gog: null, nintendo: nintendoLink } }) };
+    routes['GET /api/v1/integrations'] = { status: 200, body: withNintendo() };
+    renderPage();
+    expect(await screen.findByText(/Linked as Mohi/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reconnect\s+Nintendo/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Disconnect\s+Nintendo/ })).toBeTruthy();
+  });
+
+  it('asks to reconnect when Nintendo rejected the sign-in', async () => {
+    routes['GET /api/v1/integrations'] = { status: 200, body: withNintendo({ configured: false, needs_reconnect: true }) };
+    const { container } = renderPage();
+    expect(await screen.findByText(/Sign-in expired/)).toBeTruthy();
+    expect(container.querySelector('.provider-row.is-warning')).toBeTruthy();
+  });
+
+  it('walks through the steps, shows the pairing note, and connects with the pasted link', async () => {
+    routes['GET /api/v1/integrations/nintendo/login'] = { status: 200, body: { login_url: LOGIN } };
+    routes['PUT /api/v1/integrations/nintendo'] = { status: 200, body: { configured: true, nickname: 'Mohi' } };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Connect\s+Nintendo/ }));
+    expect((await screen.findByRole('link', { name: 'the Nintendo login page' })).getAttribute('href')).toBe(LOGIN);
+    expect(screen.getByRole('heading', { name: 'Connect Nintendo' })).toBeTruthy();
+    expect(screen.getByText('Select this account', { selector: 'strong' })).toBeTruthy();
+    expect(screen.getByText(/Nintendo Switch Parental Controls app/)).toBeTruthy();
+    expect(screen.getByText(/only records playtime from the day it was paired/)).toBeTruthy();
+    routes['GET /api/v1/integrations'] = { status: 200, body: withNintendo() };
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null, gog: null, nintendo: nintendoLink } }) };
+    const link = 'npf54789befb391a838://auth#session_token_code=abc';
+    fireEvent.change(screen.getByLabelText('Copied link'), { target: { value: link } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
+    expect(await screen.findByText('Connected to Nintendo as Mohi.')).toBeTruthy();
+    expect(JSON.parse(calls.find(c => c.method === 'PUT')?.body ?? '{}')).toEqual({ link });
+    expect(await screen.findByText(/Linked as Mohi/)).toBeTruthy();
+  });
+
+  it('shows the 409 message in the modal and stays open', async () => {
+    const taken = 'This Nintendo account is already connected to another Gamestack account';
+    routes['GET /api/v1/integrations/nintendo/login'] = { status: 200, body: { login_url: LOGIN } };
+    routes['PUT /api/v1/integrations/nintendo'] = { status: 409, body: { detail: taken } };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Connect\s+Nintendo/ }));
+    fireEvent.change(screen.getByLabelText('Copied link'), { target: { value: 'npf54789befb391a838://auth#session_token_code=abc' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
+    expect(await screen.findByText(taken)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Connect Nintendo' })).toBeTruthy();
+  });
+
+  it('disconnects after a confirmation', async () => {
+    routes['GET /api/v1/integrations'] = { status: 200, body: withNintendo() };
+    routes['DELETE /api/v1/integrations/nintendo'] = { status: 204 };
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPage();
+    const button = await screen.findByRole('button', { name: /Disconnect\s+Nintendo/ });
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations() };
+    fireEvent.click(button);
+    expect(await screen.findByText('Nintendo disconnected.')).toBeTruthy();
+    expect(calls.filter(c => c.method === 'DELETE')).toEqual([{ url: '/api/v1/integrations/nintendo', method: 'DELETE', body: undefined }]);
+    confirm.mockRestore();
+  });
+});

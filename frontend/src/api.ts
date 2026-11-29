@@ -46,13 +46,13 @@ export type Card = {
   no_achievements?: boolean;
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
-// syncing: the stores (steam, psn, gog) with a sync queued or running right now.
+// syncing: the stores (steam, psn, gog, nintendo) with a sync queued or running right now.
 // hidden: the cards the owner hid, each with the status it keeps. They are never in a column's cards.
 export type Board = { columns: Column[]; hidden?: (Card & { column_id: number })[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncProgress = { stage: string | null; done: number | null; total: number | null };
-export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
-export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string } };
+export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; note?: string; [key: string]: number | string | SkippedSource[] | undefined }; error_message?: string | null };
+export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string }; nintendo?: { configured: boolean; nickname: string | null; needs_reconnect?: boolean } };
 export type TrophyType = 'platinum' | 'gold' | 'silver' | 'bronze';
 export type Achievement = {
   id: string; name: string; description: string | null; icon_url: string | null; icon_locked_url: string | null;
@@ -68,8 +68,8 @@ export type AchievementStats = { total: number; unlocked: number; by_month: { mo
 export type Stats = {
   game_count: number;
   column_counts: { id: number; name: string; count: number }[];
-  playtime: { total_minutes: number; steam_minutes: number; playstation_minutes: number; played_games: number };
-  store_counts: { steam: number; playstation: number; gog: number };
+  playtime: { total_minutes: number; steam_minutes: number; playstation_minutes: number; nintendo_minutes?: number; played_games: number };
+  store_counts: { steam: number; playstation: number; gog: number; nintendo?: number };
   finished_count: number;
   perfect_count: number;
   // Estimated hours to beat everything not finished or closed; `unknown` games have no estimate yet.
@@ -130,8 +130,9 @@ export type Badges = { badges: Badge[]; milestones: Milestone[] };
 export type SignInProvider = 'discord' | 'steam';
 export type LinkedProvider = { id: string; name: string; avatar_url: string | null; linked_at: string };
 export type PsnConnection = { online_id: string | null; avatar_url: string | null; linked_at: string | null; expires_at: string | null; needs_reconnect: boolean };
+export type NintendoConnection = { nickname: string | null; linked_at: string | null; needs_reconnect: boolean };
 export type GogConnection = { username: string | null; linked_at: string | null; needs_reconnect: boolean };
-export type AuthUser = { id: number; display_name: string; avatar_url: string | null; is_admin: boolean; providers: Record<SignInProvider, LinkedProvider | null>; connections?: { psn: PsnConnection | null; gog?: GogConnection | null } };
+export type AuthUser = { id: number; display_name: string; avatar_url: string | null; is_admin: boolean; providers: Record<SignInProvider, LinkedProvider | null>; connections?: { psn: PsnConnection | null; gog?: GogConnection | null; nintendo?: NintendoConnection | null } };
 export type SignUpMode = 'open' | 'invite';
 export type Session = { auth: 'accounts' | 'none'; user: AuthUser | null; signup?: SignUpMode };
 export type Invite = { id: number; status: 'pending' | 'used' | 'expired'; created_by: string | null; created_at: string; expires_at: string; used_by: string | null; used_at: string | null };
@@ -139,8 +140,10 @@ export type CreatedInvite = Invite & { token: string; url: string };
 export type UnmatchedSteamItem = { app_id: string; title: string; app_type: string; playtime_forever?: number | null };
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
-export type Store = 'steam' | 'psn' | 'gog';
-export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem };
+export type NintendoItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; playtime_forever?: number | null; first_played_at?: string | null; last_played_at?: string | null; image_url?: string | null };
+export type Store = 'steam' | 'psn' | 'gog' | 'nintendo';
+export const STORES: Store[] = ['steam', 'psn', 'gog', 'nintendo'];
+export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem; nintendo: NintendoItem };
 // What the game page gets: the game, and the library card (with its status) when it is in the library.
 export type GameDetailResponse = {
   game: GameSummary;
@@ -298,4 +301,7 @@ export const api = {
   saveGOG: (code: string) => request<{ configured: boolean; username: string | null }>('/api/v1/integrations/gog', { method: 'PUT', body: JSON.stringify({ code }) }),
   testGOG: () => request<{ connected: boolean; username: string | null }>('/api/v1/integrations/gog/test', { method: 'POST' }),
   disconnectGOG: () => request<void>('/api/v1/integrations/gog', { method: 'DELETE' }),
+  nintendoLogin: () => request<{ login_url: string }>('/api/v1/integrations/nintendo/login'),
+  saveNintendo: (link: string) => request<{ configured: boolean; nickname: string | null }>('/api/v1/integrations/nintendo', { method: 'PUT', body: JSON.stringify({ link }) }),
+  disconnectNintendo: () => request<void>('/api/v1/integrations/nintendo', { method: 'DELETE' }),
 };

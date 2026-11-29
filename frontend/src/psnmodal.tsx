@@ -1,8 +1,9 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from './api';
 import { useAction } from './hooks';
 import { Modal } from './modal';
+import { errorText } from './format';
 import { Notice } from './ui';
 
 type TokenModalProps = {
@@ -11,7 +12,7 @@ type TokenModalProps = {
   onClose: () => void; onSaved: (msg: string) => Promise<void>;
 };
 
-// The sign-in dialog for stores that hand over a one-time code (PlayStation, GOG).
+// The sign-in dialog for stores that hand over a one-time code (PlayStation, GOG, Nintendo).
 export function TokenModal({ title, intro, steps, field, placeholder, empty, note, configured, save, test, disconnect, onClose, onSaved }: TokenModalProps) {
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
@@ -72,4 +73,24 @@ export function GogModal({ configured, loginUrl, onClose, onSaved }: GogModalPro
     </>}
     note="Gamestack swaps the code for a sign-in and does not keep the code itself. Only your owned games and their titles are synced. This uses GOG's unofficial Galaxy sign-in, which may stop working."
     save={api.saveGOG} test={async () => (await api.testGOG()).username} disconnect={api.disconnectGOG} onClose={onClose} onSaved={onSaved} />;
+}
+
+type NintendoModalProps = { configured: boolean; onClose: () => void; onSaved: (msg: string) => Promise<void> };
+
+/** The guided dialog for connecting or reconnecting Nintendo; used by the Sync and Account pages. The login link is
+ *  fetched when the dialog opens: the server keeps the matching verifier for the paste. */
+export function NintendoModal({ configured, onClose, onSaved }: NintendoModalProps) {
+  const [loginUrl, setLoginUrl] = useState<string | null>(null);
+  const [loginError, setLoginError] = useState('');
+  const nickname = useRef<string | null>(null);
+  useEffect(() => { api.nintendoLogin().then(result => setLoginUrl(result.login_url)).catch(e => setLoginError(errorText(e, 'Could not get the Nintendo login link'))); }, []);
+  return <TokenModal title="Nintendo" field="Copied link" placeholder="Paste the copied link (npf…://auth#session_token_code=…)" empty="Paste the copied link first." configured={configured}
+    intro="Nintendo has no public API for apps, so you sign in on Nintendo's own page and hand Gamestack the link of its Select this account button."
+    steps={<>
+      <li>Open {loginUrl ? <a href={loginUrl} target="_blank" rel="noreferrer">the Nintendo login page</a> : loginError ? 'the Nintendo login page (unavailable)' : 'the Nintendo login page (loading…)'} and sign in.</li>
+      <li>On the <strong>Select this account</strong> page, right-click the button and choose <strong>Copy link</strong>. Do not click it.</li>
+      <li>Paste the copied link below.</li>
+    </>}
+    note={`${loginError ? `${loginError}. ` : ''}The console must be paired with the Nintendo Switch Parental Controls app. Nintendo only records playtime from the day it was paired, so a new connection may show no games yet. Gamestack keeps the sign-in (not the link) encrypted, so it will not ask again. This uses an unofficial Nintendo API that may stop working.`}
+    save={async link => { nickname.current = (await api.saveNintendo(link)).nickname; }} test={async () => nickname.current} disconnect={api.disconnectNintendo} onClose={onClose} onSaved={onSaved} />;
 }

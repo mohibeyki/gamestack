@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, Copy, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { api, CreatedInvite, Invite, SignInProvider } from './api';
 import { expiryHint } from './format';
-import { GogModal, PsnModal } from './psnmodal';
+import { GogModal, NintendoModal, PsnModal } from './psnmodal';
 import { PROVIDER_NAME, useAuth } from './auth';
 import { PROVIDER_ICONS, ProviderIcon } from './providerIcons';
 import './account.css';
@@ -74,19 +74,23 @@ export function ConnectedAccounts() {
   const { session, refresh } = useAuth();
   const [version, setVersion] = useState(0);
   const { data, error: loadError } = useLoad(() => api.integrations(), [version], 'Could not load your connections');
-  const [modal, setModal] = useState<'psn' | 'gog' | null>(null);
+  const [modal, setModal] = useState<'psn' | 'gog' | 'nintendo' | null>(null);
   const [notice, setNotice] = useState('');
   const { busy, error, run } = useAction();
   const hasUser = !!session?.user;
   const linkedAs = hasUser ? 'Linked as' : 'Connected as';
   const psnLink = session?.user?.connections?.psn ?? null;
   const gogLink = session?.user?.connections?.gog ?? null;
+  const nintendoLink = session?.user?.connections?.nintendo ?? null;
   const psn = data?.psn;
   const gog = data?.gog;
+  const nintendo = data?.nintendo;
   const psnConnected = !!psn?.configured || !!psn?.needs_reconnect;
   const gogConnected = !!gog?.configured || !!gog?.needs_reconnect;
+  const nintendoConnected = !!nintendo?.configured || !!nintendo?.needs_reconnect;
   const psnName = psn?.online_id ?? psnLink?.online_id ?? null;
   const gogName = gog?.username ?? gogLink?.username ?? null;
+  const nintendoName = nintendo?.nickname ?? nintendoLink?.nickname ?? null;
   const linkedSince = (linked_at?: string | null) => (linked_at && hasUser ? ` · linked ${when(linked_at)}` : '');
   async function saved(message: string) { setModal(null); setNotice(message); setVersion(v => v + 1); await refresh(); }
   function disconnect(name: string, remove: () => Promise<unknown>) {
@@ -105,8 +109,12 @@ export function ConnectedAccounts() {
       <ConnectionRow provider="gog" name="GOG" loaded={!!data} connected={gogConnected} needsReconnect={!!gog?.needs_reconnect}
         summary={`${linkedAs} ${gogName ?? 'your GOG account'}${linkedSince(gogLink?.linked_at)}`}
         busy={busy} onConnect={() => setModal('gog')} onDisconnect={() => disconnect('GOG', api.disconnectGOG)} />
+      <ConnectionRow provider="nintendo" name="Nintendo" loaded={!!data} connected={nintendoConnected} needsReconnect={!!nintendo?.needs_reconnect}
+        summary={`${linkedAs} ${nintendoName ?? 'your Nintendo account'}${linkedSince(nintendoLink?.linked_at)}`}
+        busy={busy} onConnect={() => setModal('nintendo')} onDisconnect={() => disconnect('Nintendo', api.disconnectNintendo)} />
     </ul>
     {modal === 'psn' && <PsnModal configured={psnConnected} onClose={() => setModal(null)} onSaved={saved} />}
+    {modal === 'nintendo' && <NintendoModal configured={nintendoConnected} onClose={() => setModal(null)} onSaved={saved} />}
     {modal === 'gog' && <GogModal configured={gogConnected} loginUrl={gog?.login_url} onClose={() => setModal(null)} onSaved={saved} />}
   </section>;
 }

@@ -21,6 +21,8 @@ beforeEach(() => {
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/steam/items': { items: [{ app_id: '1091500', title: 'Cyberpunk 2077' }] },
       '/api/v1/sync/gog/unmatched': { items: [] },
+      '/api/v1/sync/nintendo/unmatched': { items: [] },
+      '/api/v1/sync/nintendo/items': { items: [] },
       '/api/v1/sync/gog/items': { items: [] },
       '/api/v1/sync/psn/unmatched': { items: [] },
       '/api/v1/sync/psn/items': { items: [] },

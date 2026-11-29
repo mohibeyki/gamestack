@@ -21,7 +21,8 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
   const minutes = item.playtime_forever ?? 0;
   const psn = item.platform === 'PlayStation';
   const gog = item.platform === 'GOG';
-  const facts = [psn && item.platforms?.length ? item.platforms.join(', ') : '', minutes > 0 ? `${(minutes / 60).toFixed(1)} h played` : item.playtime_forever === 0 || item.playtime_forever == null ? (showsPlay(item) ? PLAYTIME_UNKNOWN : item.playtime_forever === 0 ? 'Not played yet' : '') : ''].filter(Boolean);
+  const lastPlayed = item.platform === 'Nintendo' && item.last_played_at ? `last played ${new Date(item.last_played_at).toLocaleDateString()}` : '';
+  const facts = [psn && item.platforms?.length ? item.platforms.join(', ') : '', minutes > 0 ? `${(minutes / 60).toFixed(1)} h played` : item.playtime_forever === 0 || item.playtime_forever == null ? (showsPlay(item) ? PLAYTIME_UNKNOWN : item.playtime_forever === 0 ? 'Not played yet' : '') : '', lastPlayed].filter(Boolean);
   return <div className="store-row">
     <div className="store-row-main"><strong>{item.platform}</strong>{item.title && item.title !== gameName && <small>as “{item.title}”</small>}<span>{facts.join(' · ')}</span></div>
     {psn && <div className="store-tags">

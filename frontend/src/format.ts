@@ -1,4 +1,4 @@
-export const STORE_NAME: Record<string, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG' };
+export const STORE_NAME: Record<string, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG', nintendo: 'Nintendo' };
 
 // IGDB covers come as t_thumb URLs; the bigger variants are the same path with another size.
 export function coverUrl(url: string | null | undefined, size = 'cover_big'): string | undefined {
