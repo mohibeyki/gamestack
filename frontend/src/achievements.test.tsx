@@ -77,8 +77,8 @@ describe('Achievements in a game', () => {
     expect(steam.getByText('1.2%')).toBeTruthy();
     expect(steam.getByText('81%')).toBeTruthy();
     const psn = within(screen.getByRole('group', { name: 'PlayStation Hades achievements' }));
-    expect(psn.getByText('1 / 1', { selector: 'li' })).toBeTruthy();
-    expect(psn.getAllByRole('img', { name: 'Gold trophy' }).length).toBeGreaterThan(1); // summary and row
+    expect(psn.getByText('Gold 1 / 1', { selector: 'span' })).toBeTruthy();
+    expect(psn.getAllByRole('img', { name: 'Gold trophy' })).toHaveLength(1); // the row; the summary uses pips
     expect(psn.getByText('3.4%')).toBeTruthy();
   });
 
@@ -122,6 +122,60 @@ describe('Achievements in a game', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Hades' }));
     await waitFor(() => expect(requested).toContain('/api/v1/games/7/achievements'));
     expect(screen.queryByRole('heading', { name: 'Achievements' })).toBeNull();
+  });
+});
+
+const GROUPS = [
+  { id: 'default', name: 'Base game', icon_url: null, earned: 1, total: 2, complete: false },
+  { id: '001', name: 'Frozen Wastes', icon_url: null, earned: 1, total: 1, complete: true },
+  { id: '002', name: 'DLC 2', icon_url: null, earned: 0, total: 1, complete: false },
+];
+
+describe('Trophy groups', () => {
+  const grouped = (groups: typeof GROUPS) => {
+    const psn = detail.stores[1];
+    detail = { ...detail, stores: [detail.stores[0], { ...psn, groups, achievements: [
+      ach('1', 'Golden Moment', { earned: true, trophy_type: 'gold', group: 'default' }),
+      ach('0', 'Plat Trophy', { trophy_type: 'platinum', group: 'default' }),
+      ach('5', 'Ice Breaker', { earned: true, trophy_type: 'bronze', group: '001' }),
+      ach('6', 'Deep Freeze', { trophy_type: 'silver', group: '002' }),
+    ] }] };
+  };
+
+  it('groups the trophies under the base game and each DLC with their own progress', async () => {
+    grouped(GROUPS);
+    await openGame();
+    const base = within(screen.getByRole('region', { name: 'Base game trophies' }));
+    expect(base.getByText('1 / 2')).toBeTruthy();
+    expect(base.getByText('Golden Moment')).toBeTruthy();
+    expect(base.queryByText('Ice Breaker')).toBeNull();
+    const pack = within(screen.getByRole('region', { name: 'Frozen Wastes trophies' }));
+    expect(pack.getByText('Ice Breaker')).toBeTruthy();
+    expect(pack.getByText('Complete')).toBeTruthy();
+    expect(pack.getByRole('progressbar', { name: /Frozen Wastes progress/ }).getAttribute('aria-valuenow')).toBe('100');
+    const last = within(screen.getByRole('region', { name: 'DLC 2 trophies' }));
+    expect(last.getByRole('progressbar', { name: /DLC 2 progress/ }).getAttribute('aria-valuenow')).toBe('0');
+    expect(last.getByText('Deep Freeze')).toBeTruthy();
+  });
+
+  it('keeps the flat list for a single group and for Steam', async () => {
+    grouped(GROUPS.slice(0, 1));
+    await openGame();
+    expect(screen.queryByRole('region', { name: /trophies$/ })).toBeNull();
+    expect(within(screen.getByRole('group', { name: 'PlayStation Hades achievements' })).getByText('Ice Breaker')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Steam Hades achievements' })).queryByRole('region')).toBeNull();
+  });
+});
+
+describe('Trophy grade pips', () => {
+  it('shows earned and total per grade with the grade colours', async () => {
+    await openGame();
+    const types = within(screen.getByRole('list', { name: 'Trophies by type' }));
+    expect(types.getByText('Platinum 0 / 1')).toBeTruthy();
+    expect(types.getByText('Gold 1 / 1')).toBeTruthy();
+    expect(types.getByText('Bronze 0 / 0')).toBeTruthy();
+    const pips = screen.getByRole('list', { name: 'Trophies by type' }).querySelectorAll('.ach-pip');
+    expect([...pips].map(p => p.className.replace('ach-pip ', ''))).toEqual(['pip-platinum', 'pip-gold', 'pip-silver', 'pip-bronze']);
   });
 });
 

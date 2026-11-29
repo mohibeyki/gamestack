@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, Trophy } from 'lucide-react';
-import { Achievement, AchievementList, api, TrophyType, Unlock } from './api';
+import { Achievement, AchievementGroup, AchievementList, api, TrophyType, Unlock } from './api';
 import './achievements.css';
 import { coverUrl, STORE_NAME } from './format';
 import { useLoad } from './hooks';
@@ -114,6 +114,20 @@ type Filter = 'all' | 'earned' | 'locked';
 type Sort = 'default' | 'rarest' | 'name';
 const PAGE = 50;
 
+// One trophy group (the base game or a DLC pack) of a PlayStation list: its name, its own progress and its trophies.
+export function TrophyGroupBlock({ group, label, children }: { group: AchievementGroup; label: string; children: React.ReactNode }) {
+  const percent = group.total ? Math.floor(group.earned * 100 / group.total) : 0;
+  return <section className="ach-group-block" aria-label={`${group.name} trophies`}>
+    <div className="ach-head ach-group-title">
+      <h5>{group.name}</h5>
+      {group.complete && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />Complete</span>}
+      <small>{group.earned} / {group.total}</small>
+      <div className="ach-bar ach-bar-small" role="progressbar" aria-label={`${label} ${group.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ width: `${percent}%` }} /></div>
+    </div>
+    <ul className="ach-list">{children}</ul>
+  </section>;
+}
+
 function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boolean }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('default');
@@ -123,6 +137,17 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
     .filter(a => filter === 'all' || (filter === 'earned') === a.earned)
     .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'rarest' ? (a.rarity ?? 101) - (b.rarity ?? 101) : 0);
   const label = `${STORE_NAME[list.store]} ${list.title}`;
+  const groups = list.store === 'psn' ? list.groups ?? [] : [];
+  const rows = (items: Achievement[]) => items.slice(0, limit).map(a => <li key={a.id} className={`ach-item ${a.earned ? 'earned' : 'locked'}`}>
+          <AchievementIcon item={a} />
+          <div className="ach-text">
+            <strong>{a.trophy_type && <><TrophyGlyph type={a.trophy_type} />{' '}</>}{a.name}</strong>
+            {a.description && <small>{a.description}</small>}
+            {a.hidden && !a.earned && !reveal && <small>Hidden</small>}
+          </div>
+          <div className="ach-meta">{a.rarity != null && <span title="Share of players who earned it">{rarityText(a.rarity)}</span>}{a.earned ? <small>
+            {a.earned_at ? dateText(a.earned_at) : 'Earned'}</small> : <small>Locked</small>}</div>
+        </li>);
   return <div className="ach-section" role="group" aria-label={`${label} achievements`}>
     <div>
       <div className="ach-head">
@@ -133,25 +158,16 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
           <span style={{ width: `${summary.percent}%` }} /></div>
       </div>
       {summary.by_type && <ul className="ach-types" aria-label="Trophies by type">{(['platinum', 'gold', 'silver', 'bronze'] as TrophyType[]).map(type => <li key={type}>
-        <TrophyGlyph type={type} />{summary.by_type![type].earned} / {summary.by_type![type].total}</li>)}</ul>}
+        <span className={`ach-pip pip-${type}`} aria-hidden="true" /><span>{TROPHY_LABEL[type]} {summary.by_type![type].earned} / {summary.by_type![type].total}</span></li>)}</ul>}
       <div className="ach-controls">
         <label>Show <select aria-label="Filter" value={filter} onChange={e => { setFilter(e.target.value as Filter); setLimit(PAGE); }}><option value="all">All</option>
           <option value="earned">Earned</option><option value="locked">Locked</option></select></label>
         <label>Sort <select aria-label="Sort" value={sort} onChange={e => setSort(e.target.value as Sort)}><option value="default">Recent, then common</option>
           <option value="rarest">Rarest first</option><option value="name">Name</option></select></label>
       </div>
-      {shown.length === 0 ? <p className="stats-empty">Nothing here.</p> : <ul className="ach-list">
-        {shown.slice(0, limit).map(a => <li key={a.id} className={`ach-item ${a.earned ? 'earned' : 'locked'}`}>
-          <AchievementIcon item={a} />
-          <div className="ach-text">
-            <strong>{a.trophy_type && <><TrophyGlyph type={a.trophy_type} />{' '}</>}{a.name}</strong>
-            {a.description && <small>{a.description}</small>}
-            {a.hidden && !a.earned && !reveal && <small>Hidden</small>}
-          </div>
-          <div className="ach-meta">{a.rarity != null && <span title="Share of players who earned it">{rarityText(a.rarity)}</span>}{a.earned ? <small>
-            {a.earned_at ? dateText(a.earned_at) : 'Earned'}</small> : <small>Locked</small>}</div>
-        </li>)}
-      </ul>}
+      {shown.length === 0 ? <p className="stats-empty">Nothing here.</p> : groups.length > 1
+        ? groups.map(group => <TrophyGroupBlock key={group.id} group={group} label={label}>{rows(shown.filter(a => (a.group ?? 'default') === group.id))}</TrophyGroupBlock>)
+        : <ul className="ach-list">{rows(shown)}</ul>}
       {shown.length > limit && <button type="button" className="button button-secondary ach-more" onClick={() => setLimit(shown.length)}>Show all {shown.length}</button>}
     </div>
   </div>;
