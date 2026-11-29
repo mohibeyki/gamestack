@@ -1,8 +1,9 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
+import { ProviderIcon } from './providerIcons';
 import { api, downloadExport, GameSummary, IntegrationStatuses, Store, STORES, SyncRun } from './api';
-import { errorText, expiryHint, STORE_NAME } from './format';
+import { errorText, expiryHint, STORE_NAME, syncedAgo } from './format';
 import { useAuth } from './auth';
 import { Cover } from './game';
 import { useAction } from './hooks';
@@ -96,6 +97,23 @@ export default function SyncPage() {
   const igdbService = statuses?.service?.igdb;
   const igdbReady = igdbService?.configured !== false;
   const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured, nintendo: igdbReady && !!statuses?.nintendo?.configured };
+  const accounts = session?.auth === 'accounts';
+  const steamService = statuses?.service?.steam;
+  const cardState = (store: Store): CardState => {
+    if (store === 'steam') {
+      const steam = statuses?.steam;
+      if (steamService && !steamService.configured) return { state: 'unavailable', warning: steamService.message ?? undefined };
+      if (!accounts) return { state: steam?.configured ? 'connected' : 'disconnected', identity: steam?.steam_id_hint ? `SteamID ${steam.steam_id_hint}` : undefined };
+      if (steam?.linked) return { state: steam.configured ? 'connected' : 'disconnected', identity: `Linked as ${session?.user?.providers?.steam?.name ?? 'your Steam account'}`, noConfigure: true };
+      return { state: 'unlinked', identity: 'Link Steam on the Account page' };
+    }
+    const info = statuses?.[store];
+    const identity = store === 'psn' ? statuses?.psn?.online_id : store === 'gog' ? statuses?.gog?.username : statuses?.nintendo?.nickname;
+    return {
+      state: info?.needs_reconnect ? 'reconnect' : info?.configured ? 'connected' : 'disconnected', identity: identity ? `Signed in as ${identity}` : undefined,
+      warning: store === 'psn' && statuses?.psn?.configured && !statuses.psn.needs_reconnect ? expiryHint(statuses.psn.expires_at) ?? undefined : undefined,
+    };
+  };
   const total = counts.steam + counts.psn + counts.gog + counts.nintendo;
   const hint = statuses && setupHint(statuses);
   return <main className="page sync-page">
@@ -112,22 +130,13 @@ export default function SyncPage() {
     {igdbService && !igdbService.configured && igdbService.message && <Notice kind="info">{igdbService.message}</Notice>}
     <div className="section-title"><div><h2>Your stores</h2><p>Each store is connected for you alone. Signing in syncs them in the background.</p></div></div>
     <section className="integration-grid">
-      <SteamCard statuses={statuses} accounts={session?.auth === 'accounts'} linkedName={session?.user?.providers?.steam?.name} ready={ready.steam}
-        busy={starting === 'steam' || watching.steam != null} onSync={() => void startSync('steam')} onConfigure={() => setModal('steam')} />
-      <IntegrationCard kind="psn" logo="PS" title="PlayStation" description="Owned and played games, playtime and trophies, PS3 to PS5 (unofficial API)." 
-        connected={!!statuses?.psn?.configured} needsReconnect={!!statuses?.psn?.needs_reconnect} 
-        hint={statuses?.psn?.online_id ? `Signed in as ${statuses.psn.online_id}` : undefined} 
-        warning={statuses?.psn?.configured && !statuses.psn.needs_reconnect ? expiryHint(statuses.psn.expires_at) ?? undefined : undefined} onConfigure={() => setModal('psn')} />
-      <IntegrationCard kind="gog" logo="GOG" title="GOG" description="Owned games and titles (unofficial API; no playtime)." connected={!!statuses?.gog?.configured} 
-        needsReconnect={!!statuses?.gog?.needs_reconnect} hint={statuses?.gog?.username ? `Signed in as ${statuses.gog.username}` : undefined} 
-        onConfigure={() => setModal('gog')} />
-      <IntegrationCard kind="nintendo" logo="N" title="Nintendo" description="Switch playtime and last played, from the Parental Controls app (unofficial API; no owned list)." connected={!!statuses?.nintendo?.configured}
-        needsReconnect={!!statuses?.nintendo?.needs_reconnect} hint={statuses?.nintendo?.nickname ? `Signed in as ${statuses.nintendo.nickname}` : undefined}
-        onConfigure={() => setModal('nintendo')} />
+      {STORES.map(store => <StoreCard key={store} store={store} {...cardState(store)} count={counts[store]} unmatched={unmatched.filter(item => item.store === store).length}
+        lastRun={runs.find(run => run.platform === store && (run.status === 'completed' || run.status === 'failed'))} stage={activeRuns.find(run => run.platform === store)}
+        busy={starting === store || watching[store] != null} ready={ready[store]} onSync={() => void startSync(store)} onConfigure={() => setModal(store)}
+        wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
     </section>
-    {STORES.map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={starting === store || watching[store] != null} stage={activeRuns.find(run => run.platform === store)} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
     {hint && <Notice kind="info">{hint}</Notice>}
-    <section className="sync-section"><div className="section-title"><div><h2>Unmatched titles</h2>
+    <section className="sync-section" id="unmatched-titles"><div className="section-title"><div><h2>Unmatched titles</h2>
       <p>Choose an IGDB game for each title. A successful match adds it to your library.</p></div><span className="count-badge">{unmatched.length}</span></div>
       {unmatched.length ? <div className="unmatched-list">{unmatched.map(item => <UnmatchedRow key={`${item.store}:${item.id}`} item={item} onMatched={reload} />)}
         </div> : <div className="empty-state"><Check size={20} /><span>No unmatched main games or DLC.</span></div>}
@@ -162,39 +171,48 @@ function ExportSection() {
   </section>;
 }
 
-function SyncPanel({ store, count, busy, stage, ready, onSync, wishlist }: { store: Store; count: number; busy: boolean; stage?: SyncRun; ready: boolean; onSync: () => void; wishlist?: { on: boolean; onChange: (on: boolean) => void } }) {
-  const name = STORE_NAME[store];
-  return <section className="sync-action-panel"><div><h2>{name} library</h2><p>
-    {count ? `${count} ${count === 1 ? 'title' : 'titles'} imported.` : `Not synced yet.`} {store === 'gog' ? 'Syncing refreshes your owned games and matches new ones to IGDB.' : store === 'nintendo' ? 'Syncing adds the playtime Nintendo has recorded since your console was paired and matches new games to IGDB.' : 'Syncing refreshes playtime and matches new games to IGDB.'}
-      </p>{stage && <p className="sync-stage" role="status">{progressText(stage).replace(`${name}: `, '')}</p>}{wishlist && <label className="wishlist-toggle switch-row">
-      <input type="checkbox" checked={wishlist.on} onChange={e => wishlist.onChange(e.target.checked)} /> Import Steam wishlist</label>}</div><button 
-      className="button button-primary" onClick={onSync} disabled={busy || !ready}>{busy ? <><LoaderCircle className="spin" size={16} /> Syncing {name}…</> : <>
-      <RefreshCw size={16} /> Sync {name} now</>}</button></section>;
-}
-
-type IntegrationCardProps = {
-  kind: IntegrationName; logo: string; title: string; description: string; connected: boolean;
-  needsReconnect?: boolean; hint?: string; warning?: string; onConfigure?: () => void; action?: ReactNode;
+const STORE_BLURB: Record<Store, string> = {
+  steam: 'Owned games, playtime, and last-played data.',
+  psn: 'Owned and played games, playtime and trophies, PS3 to PS5 (unofficial API).',
+  gog: 'Owned games and titles (unofficial API; no playtime).',
+  nintendo: 'Switch playtime and last played, from the Parental Controls app (unofficial API; no owned list).',
 };
 
-function IntegrationCard({ kind, logo, title, description, connected, needsReconnect, hint, warning, onConfigure, action }: IntegrationCardProps) {
-  return <article className="integration-card"><div className={`integration-logo ${kind}`}>{logo}</div><div className="integration-body">
-    <div className="integration-heading"><h2>{title}</h2><span className={`connection-state ${connected && !needsReconnect ? 'is-connected' : ''}`}><i />
-    {needsReconnect ? 'Sign-in expired — reconnect' : connected ? 'Connected' : 'Not connected'}</span></div><p>{description}</p>{hint && <small>{hint}
-    </small>}{warning && <small className="inline-error">{warning}</small>}</div>{onConfigure && <button className="button button-secondary" onClick={onConfigure}>
-    <Settings2 size={15} /> {needsReconnect ? 'Reconnect' : 'Configure'}</button>}{action}</article>;
-}
+type CardState = { state: 'connected' | 'disconnected' | 'reconnect' | 'unlinked' | 'unavailable'; identity?: string; warning?: string; noConfigure?: boolean };
+type StoreCardProps = CardState & {
+  store: Store; count: number; unmatched: number; lastRun?: SyncRun; stage?: SyncRun; busy: boolean; ready: boolean;
+  onSync: () => void; onConfigure: () => void; wishlist?: { on: boolean; onChange: (on: boolean) => void };
+};
 
-// The Steam account is the one linked at sign-in; the Web API key is the server's. Only without sign-in is a SteamID typed in.
-function SteamCard({ statuses, accounts, linkedName, ready, busy, onSync, onConfigure }: { statuses: IntegrationStatuses | null; accounts: boolean; linkedName?: string; ready: boolean; busy: boolean; onSync: () => void; onConfigure: () => void }) {
-  const keyService = statuses?.service?.steam;
-  const base = { kind: 'steam' as const, logo: 'S', title: 'Steam', description: 'Owned games, playtime, and last-played data.' };
-  if (keyService && !keyService.configured) return <IntegrationCard {...base} connected={false} warning={keyService.message ?? undefined} />;
-  if (!accounts) return <IntegrationCard {...base} connected={!!statuses?.steam.configured} hint={statuses?.steam.steam_id_hint ? `SteamID ${statuses.steam.steam_id_hint}` : undefined} onConfigure={onConfigure} />;
-  if (statuses?.steam.linked) return <IntegrationCard {...base} connected={!!statuses.steam.configured} hint={`Linked as ${linkedName ?? 'your Steam account'}`}
-    action={<button className="button button-secondary" onClick={onSync} disabled={busy || !ready}><RefreshCw size={15} /> Sync now</button>} />;
-  return <IntegrationCard {...base} connected={false} hint="Link Steam on the Account page"
-    action={<Link className="button button-secondary" to="/account">Link Steam</Link>} />;
+const STATE_LABEL: Record<CardState['state'], string> = { connected: 'Connected', disconnected: 'Not connected', reconnect: 'Sign-in expired — reconnect', unlinked: 'Not connected', unavailable: 'Not set up' };
+
+// One card per store: status, last sync, store options and the one action that fits the state.
+function StoreCard({ store, state, identity, warning, noConfigure, count, unmatched, lastRun, stage, busy, ready, onSync, onConfigure, wishlist }: StoreCardProps) {
+  const name = STORE_NAME[store];
+  const connected = state === 'connected';
+  const failed = lastRun?.status === 'failed';
+  return <article className={`integration-card is-${state}`}>
+    <div className="integration-head"><span className={`integration-logo ${store}`}><ProviderIcon provider={store === 'psn' ? 'playstation' : store} size={24} /></span>
+      <div className="integration-heading"><h2>{name}</h2><span className={`connection-state ${connected ? 'is-connected' : ''}`}><i />{STATE_LABEL[state]}</span></div></div>
+    <div className="integration-body"><p>{STORE_BLURB[store]}</p>
+      {identity && <small>{identity}</small>}{warning && <small className="inline-error">{warning}</small>}
+      {connected && <>
+        <small className="sync-last">{failed ? 'Last sync failed' : lastRun ? `Synced ${syncedAgo(Date.parse(lastRun.finished_at ?? lastRun.started_at))}` : 'Not synced yet'}{count ? ` · ${count} ${count === 1 ? 'title' : 'titles'} imported` : ''}</small>
+        {stage && <small className="sync-stage" role="status">{progressText(stage).replace(`${name}: `, '')}</small>}
+        {lastRun?.error_message && <small className="inline-error">{lastRun.error_message}</small>}
+        {lastRun && !failed && <RunNotes run={lastRun} store={store} />}
+        {unmatched > 0 && <button className="link-button" onClick={() => document.getElementById('unmatched-titles')?.scrollIntoView?.({ behavior: 'smooth' })}>
+          {unmatched} {unmatched === 1 ? 'needs' : 'need'} a match</button>}
+      </>}
+      {wishlist && <label className="wishlist-toggle switch-row"><input type="checkbox" checked={wishlist.on} onChange={e => wishlist.onChange(e.target.checked)} /> Import Steam wishlist</label>}</div>
+    <div className="integration-actions">
+      {connected && <button className="button button-primary" onClick={onSync} disabled={busy || !ready}>{busy ? <><LoaderCircle className="spin" size={15} /> Syncing…</> : <><RefreshCw size={15} /> Sync now</>}
+        {' '}<span className="sr-only">{name}</span></button>}
+      {state === 'unlinked' && <Link className="button button-primary" to="/account">Link Steam</Link>}
+      {(state === 'disconnected' || state === 'reconnect' || (connected && !noConfigure)) && <button className={`button ${connected ? 'button-secondary' : 'button-primary'}`} onClick={onConfigure}>
+        <Settings2 size={15} /> {state === 'reconnect' ? 'Reconnect' : state === 'disconnected' ? 'Connect' : 'Configure'}{' '}<span className="sr-only">{name}</span></button>}
+    </div>
+  </article>;
 }
 
 function IntegrationModal({ name, statuses, onClose, onSaved }: { name: IntegrationName; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
@@ -282,16 +300,21 @@ const SUMMARY_ROWS: Record<Store, SummaryRow[]> = {
 };
 
 function SyncRunRow({ run }: { run: SyncRun }) {
-  const { skipped_sources: skippedSources, ...rest } = run.summary ?? {};
-  const summary = rest as Record<string, number>;
+  const summary = run.summary as Record<string, number>;
   const store: Store = STORES.find(name => name === run.platform) ?? 'steam';
   const line = SUMMARY_ROWS[store].filter(([key, , always]) => always || summary[key]).map(([key, label]) => `${summary[key] ?? 0} ${label}`).join(' · ');
   return <div className="run-row"><div className={`run-status status-${run.status}`}><span />{run.status}</div><div className="run-description"><strong>
     {STORE_NAME[store]} sync #{run.id}</strong><small>{new Date(run.started_at).toLocaleString()}</small>
     {run.error_message && <small className="inline-error">{run.error_message}</small>}
     {run.status === 'completed' && <small>{line}</small>}
-    {run.status === 'completed' && run.summary.note && <small>{run.summary.note}</small>}
-    {run.status === 'completed' && store === 'steam' && summary.wishlist_items !== undefined && <small>
+    {run.status === 'completed' && <RunNotes run={run} store={store} />}</div></div>;
+}
+
+function RunNotes({ run, store }: { run: SyncRun; store: Store }) {
+  const { skipped_sources: skippedSources, ...rest } = run.summary ?? {};
+  const summary = rest as Record<string, number>;
+  return <>{run.summary.note && <small>{run.summary.note}</small>}
+    {store === 'steam' && summary.wishlist_items !== undefined && <small>
       {summary.wishlist_items} wishlisted on Steam, {summary.wishlist_added ?? 0} added{summary.wishlist_unmatched ? ` · ${summary.wishlist_unmatched} not matched to IGDB` : ''}</small>}
-    {(skippedSources ?? []).map(skipped => <small key={skipped.source} className="inline-warning">{SOURCE_LABEL[skipped.source] ?? skipped.source} unavailable: {skipped.error}</small>)}</div></div>;
+    {(skippedSources ?? []).map(skipped => <small key={skipped.source} className="inline-warning">{SOURCE_LABEL[skipped.source] ?? skipped.source} unavailable: {skipped.error}</small>)}</>;
 }

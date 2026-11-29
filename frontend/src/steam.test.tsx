@@ -63,7 +63,7 @@ describe('Steam achievements', () => {
     window.history.replaceState({}, '', '/sync');
     runList = [{ id: 4, platform: 'steam', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { steam_items: 9, achievements_checked: 6, skipped_sources: [{ source: 'achievements', error: 'Steam achievement data is private; set your game details to public' }] } }];
     render(<App />);
-    expect(await screen.findByText(/Achievements unavailable: Steam achievement data is private/)).toBeTruthy();
+    expect((await screen.findAllByText(/Achievements unavailable: Steam achievement data is private/)).length).toBeGreaterThan(0);
     expect(screen.getByText(/6 games checked for achievements/)).toBeTruthy();
   });
 });
@@ -73,7 +73,7 @@ describe('Steam wishlist', () => {
     window.history.replaceState({}, '', '/sync');
     runList = [{ id: 5, platform: 'steam', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { steam_items: 9, wishlist_items: 12, wishlist_added: 7, wishlist_unmatched: 2, skipped_sources: [] } }];
     render(<App />);
-    expect(await screen.findByText(/12 wishlisted on Steam, 7 added · 2 not matched to IGDB/)).toBeTruthy();
+    expect((await screen.findAllByText(/12 wishlisted on Steam, 7 added · 2 not matched to IGDB/)).length).toBeGreaterThan(0);
   });
 
   it('turns the import on or off', async () => {

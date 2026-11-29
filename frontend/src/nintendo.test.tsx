@@ -39,18 +39,20 @@ describe('Nintendo on the Sync page', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Nintendo' })).toBeTruthy();
     expect(await screen.findByText('Signed in as Mohi')).toBeTruthy();
-    expect(screen.getByText('2 titles imported.', { exact: false })).toBeTruthy();
+    expect(screen.getByText(/Synced .* · 2 titles imported/)).toBeTruthy();
     expect(screen.getByText('Nintendo sync #5')).toBeTruthy();
-    expect(screen.getByText(NOTE)).toBeTruthy();
+    expect(screen.getAllByText(NOTE)).toHaveLength(2);
     expect(await screen.findByText(/Nintendo title 0100AAAA00000000 · 1\.5h/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Sync Nintendo now/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sync now\s+Nintendo/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1 needs a match/ })).toBeTruthy();
   });
 
   it('asks to reconnect when Nintendo rejected the sign-in', async () => {
     nintendo = { configured: false, nickname: 'Mohi', needs_reconnect: true };
     render(<App />);
     expect(await screen.findByText('Sign-in expired — reconnect')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Sync Nintendo now/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Reconnect/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Sync now/ })).toBeNull();
   });
 });
 

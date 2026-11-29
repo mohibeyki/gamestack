@@ -8,4 +8,3 @@
   .sync-bar-fill { transition: none; }
   .sync-bar-fill.is-indeterminate { width: 40%; animation: none !important; }
 }
-.sync-action-panel .sync-stage { color: var(--purple); font-weight: 550; }

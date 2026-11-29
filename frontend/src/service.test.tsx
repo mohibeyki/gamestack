@@ -49,7 +49,12 @@ describe('Sync page: server setup and per-user stores', () => {
     integrations = { service: ready, steam: { configured: true, linked: true, import_wishlist: true }, ...stores };
     renderPage();
     expect(await screen.findByText('Linked as Gaby')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Sync now/ })).toHaveLength(1);
+    expect(screen.getByLabelText('Import Steam wishlist').closest('article')).toBe(screen.getByRole('heading', { name: 'Steam' }).closest('article'));
+    expect(screen.getByText('Not synced yet')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Steam' }).closest('article')!.querySelector('svg.provider-icon')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Sync now/ }));
+    expect(await screen.findByRole('button', { name: /Syncing/ })).toHaveProperty('disabled', true);
     await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ url: '/api/v1/sync/steam', method: 'POST' })));
   });
 

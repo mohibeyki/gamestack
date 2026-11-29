@@ -54,17 +54,20 @@ describe('GOG sync page', () => {
     expect(await screen.findByText('Signed in as galaxy_fan')).toBeTruthy();
     expect(screen.getByText('GOG sync #3')).toBeTruthy();
     expect(screen.getByText(/6 entries · 1 already linked · 2 ID matches · 1 title matches · 1 unmatched · 0 removed · 1 non-games ignored/)).toBeTruthy();
-    expect(screen.getByText('2 titles imported.', { exact: false })).toBeTruthy();
+    expect(screen.getByText(/Synced .* · 2 titles imported/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /needs? a match/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'GOG' }).closest('article')!.querySelector('svg.provider-icon')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Sync now/ })).toHaveLength(1);
     expect(await screen.findByText('Mystery Game')).toBeTruthy();
     expect(screen.getByText(/GOG product 1207658924/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Sync GOG now/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sync now\s+GOG/ })).toBeTruthy();
   });
 
   it('starts a GOG sync', async () => {
     render(<App />);
     await screen.findByText('Signed in as galaxy_fan');
-    await waitFor(() => expect(screen.getByRole('button', { name: /Sync GOG now/ }).hasAttribute('disabled')).toBe(false));
-    fireEvent.click(screen.getByRole('button', { name: /Sync GOG now/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Sync now\s+GOG/ }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: /Sync now\s+GOG/ }));
     await waitFor(() => expect(calls.some(c => c.url === '/api/v1/sync/gog' && c.method === 'POST')).toBe(true));
     expect(await screen.findByText('GOG sync completed.')).toBeTruthy();
   });
@@ -83,7 +86,7 @@ describe('GOG sync page', () => {
     gog = { configured: false, username: null, login_url: LOGIN_URL };
     render(<App />);
     await screen.findByText('Mystery Game');
-    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[2]);
+    fireEvent.click(screen.getByRole('button', { name: /Connect\s+GOG/ }));
     // The link comes from the server (so GOG_AUTH_URL overrides apply), not from a copy in the bundle.
     expect((await screen.findByRole('link', { name: 'the GOG sign-in page' })).getAttribute('href')).toBe(LOGIN_URL);
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
@@ -95,7 +98,9 @@ describe('GOG sync page', () => {
     expect(JSON.parse(calls.find(c => c.method === 'PUT')?.body ?? '{}')).toEqual({ code: url });
 
     gog = { configured: true, username: 'galaxy_fan' };
-    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[2]);
+    cleanup();
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /Configure\s+GOG/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
     await waitFor(() => expect(screen.getByText('GOG disconnected.')).toBeTruthy());
     expect(calls.some(c => c.method === 'DELETE' && c.url === '/api/v1/integrations/gog')).toBe(true);
@@ -106,7 +111,7 @@ describe('GOG sync page', () => {
     render(<App />);
     expect(await screen.findByText('Sign-in expired — reconnect')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Reconnect/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Sync GOG now/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: /Sync now/ })).toBeNull();
   });
 });
 

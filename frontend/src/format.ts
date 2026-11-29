@@ -37,3 +37,12 @@ export function timeAgo(time: number, now = Date.now()): string {
   if (days < 730) return `${Math.floor(days / 30)} months ago`;
   return `${Math.floor(days / 365)} years ago`;
 }
+
+// "just now", "5 minutes ago", "2 hours ago", then the day-based wording of timeAgo.
+export function syncedAgo(time: number, now = Date.now()): string {
+  const minutes = Math.floor((now - time) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} ${hours === 1 ? 'hour' : 'hours'} ago` : timeAgo(time, now);
+}

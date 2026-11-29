@@ -63,14 +63,14 @@ describe('PlayStation sync', () => {
     expect(screen.getByText(/5 entries · 1 already linked · 2 title matches · 1 unmatched/)).toBeTruthy();
     expect(await screen.findByText('Astro Bot')).toBeTruthy();
     expect(screen.getByText(/PS5 · 1\.5h/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Sync PlayStation now/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Sync now\s+PlayStation/ })).toBeTruthy();
   });
 
   it('connects by saving then testing', async () => {
     psn = { configured: false, online_id: null, expires_at: null };
     render(<App />);
     await screen.findByText('Astro Bot');
-    fireEvent.click(screen.getAllByRole('button', { name: /Configure/ })[1]);
+    fireEvent.click(screen.getByRole('button', { name: /Connect\s+PlayStation/ }));
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
     fireEvent.change(screen.getByLabelText('NPSSO code'), { target: { value: 'abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
@@ -163,7 +163,7 @@ describe('PlayStation sync page details', () => {
   it('reports sources that were skipped in a run', async () => {
     runList = [{ id: 3, platform: 'psn', status: 'completed', started_at: '2026-11-18T10:00:00Z', summary: { psn_items: 4, matched_by_store_id: 2, trophy_titles: 3, skipped_sources: [{ source: 'purchased', error: 'Sony said no' }] } }];
     render(<App />);
-    expect(await screen.findByText('Purchased list unavailable: Sony said no')).toBeTruthy();
+    expect(await screen.findAllByText('Purchased list unavailable: Sony said no')).toHaveLength(2);
     expect(screen.getByText(/2 ID matches/)).toBeTruthy();
     expect(screen.getByText(/3 trophy titles/)).toBeTruthy();
   });
