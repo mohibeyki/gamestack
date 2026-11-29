@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, joinedload
 from .achievements import HIDDEN_NAME, sort_key
 from .activity import gains
 from .completion import list_summaries, percent_of, platinum_dates
-from .models import Achievement, BoardCard, BoardColumn, IGDBGame, Profile, aware, iso_utc, utcnow
+from .models import Achievement, BoardCard, BoardColumn, IGDBGame, Profile, aware, iso_utc, utcnow, visible_cards
 from .stores import STORES
 from .util import https_url
 
@@ -168,7 +168,7 @@ def playtime_minutes(db: Session, profile_id: int) -> dict[int, int]:
 
 
 def _board_cards(db: Session, profile_id: int) -> list[BoardCard]:
-    query = select(BoardCard).where(BoardCard.profile_id == profile_id).options(joinedload(BoardCard.game))
+    query = select(BoardCard).where(visible_cards(profile_id)).options(joinedload(BoardCard.game))
     return list(db.scalars(query))
 
 
@@ -322,7 +322,7 @@ def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, A
     """Finished in the last 365 days (finish dates up to today), per month, the backlog and months to clear it."""
     today = today or utcnow().date()
     finish = BoardCard.finish_date
-    dates = list(db.scalars(select(finish).where(BoardCard.profile_id == profile_id, finish.is_not(None))))
+    dates = list(db.scalars(select(finish).where(visible_cards(profile_id), finish.is_not(None))))
     finished = sum(1 for d in dates if today - timedelta(days=365) < d <= today)
     backlog = len(backlog_cards(_board_cards(db, profile_id), column_names(db, profile_id)))
     per_month = round(finished / 12, 1)
@@ -346,7 +346,7 @@ def burndown(db: Session, profile_id: int, today: date | None = None) -> list[di
     months.reverse()
     rows = db.execute(
         select(BoardCard.created_at, BoardCard.finish_date, BoardCard.target, BoardCard.column_id).where(
-            BoardCard.profile_id == profile_id
+            visible_cards(profile_id)
         )
     )
     names = column_names(db, profile_id)
@@ -404,7 +404,7 @@ def _goal(goal: int | None, done: int, today: date) -> dict[str, Any]:
 def goals(db: Session, profile: Profile, today: date | None = None) -> dict[str, Any]:
     today = today or utcnow().date()
     finish = BoardCard.finish_date
-    dates = db.scalars(select(finish).where(BoardCard.profile_id == profile.id, finish.is_not(None)))
+    dates = db.scalars(select(finish).where(visible_cards(profile.id), finish.is_not(None)))
     finished = sum(1 for d in dates if d.year == today.year)
     first = platinum_dates(list_summaries(db, profile.id))
     platinums = sum(1 for d in first.values() if d and d.year == today.year)

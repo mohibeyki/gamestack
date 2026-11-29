@@ -64,11 +64,13 @@ from .models import (
     aware,
     iso_utc,
     utcnow,
+    visible_cards,
 )
 from .schemas import (
     AddIGDBGame,
     CardMove,
     CardsDelete,
+    CardsHide,
     CardsMove,
     CardUpdate,
     ColumnCreate,
@@ -251,6 +253,7 @@ def _card_fields(card: BoardCard) -> dict[str, Any]:
         "user_rating": card.user_rating,
         "finish_date": card.finish_date.isoformat() if card.finish_date else None,
         "target": card.target,
+        "hidden": card.hidden,
     }
 
 
@@ -276,7 +279,7 @@ def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dic
         else {}
     )
     lists: dict[int, list[dict[str, Any]]] = {}
-    for summary in completion_data.list_summaries(db, profile_id, card_game_ids):
+    for summary in completion_data.list_summaries(db, profile_id, card_game_ids, include_hidden=True):
         lists.setdefault(summary["igdb_id"], []).append(summary)
     out: list[dict[str, Any] | None] = []
     for card in cards:
@@ -438,14 +441,21 @@ def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(
         .order_by(BoardCard.column_id, BoardCard.position, BoardCard.id)
     ).all()
     cards_by_column: dict[int, list[dict[str, Any]]] = {column.id: [] for column in columns}
+    hidden: list[dict[str, Any]] = []
     for card, out in zip(cards, _cards_out(db, profile.id, cards)):
-        if out:
+        if not out:
+            continue
+        if card.hidden:  # kept apart, so nothing that reads the columns can see a hidden game
+            hidden.append({**out, "column_id": card.column_id})
+        else:
             cards_by_column.setdefault(card.column_id, []).append(out)
     return {
         "columns": [
             {"id": c.id, "name": c.name, "position": c.position, "cards": cards_by_column.get(c.id, [])}
             for c in columns
         ],
+        # Hidden games (each with the column_id of the status it keeps), for the Library's Hidden tab only.
+        "hidden": hidden,
         # Stores syncing right now (including ones this very request queued), so the UI can say so
         # without racing a separate sync-runs request.
         "syncing": _syncing_platforms(db, profile.id),
@@ -638,6 +648,21 @@ def delete_card(card_id: int, profile: Profile = Depends(active_profile), db: Se
     card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
     _remove_cards(db, profile.id, [card])
     return Response(status_code=204)
+
+
+@app.post("/api/v1/cards/hidden")
+def set_cards_hidden(payload: CardsHide, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Hide or unhide several cards. A hidden card keeps its status and position. All of them change or none does."""
+    ids = payload.card_ids
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "card_ids must not repeat a card")
+    cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
+    if len(cards) != len(ids):  # another profile's card looks like a missing one
+        raise HTTPException(404, "Card not found")
+    for card in cards:
+        card.hidden = payload.hidden
+    db.commit()
+    return {"ok": True, "hidden": payload.hidden, "card_ids": ids}
 
 
 @app.patch("/api/v1/cards/{card_id}")
@@ -1095,7 +1120,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
     ).all()
     cards = db.scalars(
         select(BoardCard)
-        .where(BoardCard.profile_id == profile.id)
+        .where(visible_cards(profile.id))
         .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
     ).all()
     stores_by_game = _stores_by_game(db, profile.id)

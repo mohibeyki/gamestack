@@ -87,6 +87,8 @@ def ensure_card(
     An existing card is never moved, so syncs cannot reset a user's placement or personal fields. The one
     exception is promote_wishlist (set when a store reports the game as owned): a card sitting in the
     status named "Wishlist" moves to the end of default_column; a card anywhere else stays put.
+    A hidden card is returned as it is: it stays hidden and keeps its status (no sync unhides or promotes it,
+    and no second card is made, since a profile has one card per game).
 
     A game the profile removed from its library (a DismissedGame row) is not re-added by a sync: this returns
     None. Callers acting on the user's own request pass explicit=True, which creates the card, restores its
@@ -97,7 +99,7 @@ def ensure_card(
         return None
     card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile_id, BoardCard.igdb_id == game.igdb_id))
     if card:
-        if promote_wishlist:
+        if promote_wishlist and not card.hidden:  # a hidden card keeps its status, so unhiding restores it exactly
             current = db.get(BoardColumn, card.column_id)
             if current is not None and current.name.casefold() == "wishlist":
                 target = _placement_column(db, profile_id, default_column)

@@ -44,14 +44,15 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | Method and path | Purpose |
 | --- | --- |
 | `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No session needed. |
-| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "syncing": ["steam", ...]}`. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`, see "Targets"), `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
+| `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "hidden": [Card], "syncing": ["steam", ...]}`. `hidden` holds the cards the owner hid (see "Hiding games"), each with the `column_id` of the status it keeps; the `cards` of the columns never include them. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`, see "Targets"), `hidden` (boolean), `game`, `stores` (one entry per Steam, PlayStation or GOG item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any) and `dlc`. May queue a time-to-beat lookup (see below). |
 | `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
 | `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the library exactly once (`400` otherwise): `{"ok": true}`. |
 | `DELETE /columns/{id}` | `204`; `409` when it is the last status or still has cards. |
-| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"`, `"endless"` or null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target"}`. |
+| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"`, `"endless"` or null), "hidden"? (boolean, never null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target", "hidden"}`. |
 | `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?}` returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
 | `POST /cards/move` | Move several cards to one status at once (see "Moving several cards"). |
+| `POST /cards/hidden` | Hide or unhide several cards at once (see "Hiding games"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
 | `GET /igdb/search?q=` | `q` is 1 to 200 characters. `{"results": [{"igdb_id", "name", "slug", "cover_url", "aggregated_rating"}]}`; `502` when IGDB fails or is not configured. |
 | `POST /games` | `{"igdb_id", "column_id"?}` fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "is_dlc"}`. DLC gets no card of its own (`card_id` is `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
@@ -134,7 +135,7 @@ Playtime is summed across stores per game (GOG has none). `store_counts` counts 
 
 ## Export
 
-`GET /export.json` and `GET /export.csv` answer with `Content-Disposition: attachment; filename="gamestack-<display name>-<date>.<ext>"` (just `gamestack-<date>.<ext>` without sign-in or a usable name) and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`), `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. It also has `"goals": {"finished_per_year", "platinums_per_year"}` (integers or `null`). The CSV has one row per game (it does not carry `target`) with the columns `igdb_id, title, status, position, rating, finish_date, notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back. No tokens, keys or account ids are included, and removed games are left out.
+`GET /export.json` and `GET /export.csv` answer with `Content-Disposition: attachment; filename="gamestack-<display name>-<date>.<ext>"` (just `gamestack-<date>.<ext>` without sign-in or a usable name) and `Cache-Control: no-store`. The JSON is `{"format": "gamestack-export", "version": 1, "exported_at", "statuses": [{"name", "position"}], "games": [...]}`; each game has the IGDB fields (title, release date, cover, ...), `status`, `position`, `rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`), `hidden` (boolean; hidden games are exported, it is your data), `notes`, `added`, `steam`, `playstation`, `gog` (arrays of store items) and `dlc`. It also has `"goals": {"finished_per_year", "platinums_per_year"}` (integers or `null`). The CSV has one row per game (it does not carry `target`) with the columns `igdb_id, title, status, position, rating, finish_date, hidden (`true` or empty), notes, added, release_date, steam_app_id, steam_playtime_minutes, steam_achievements_earned, steam_achievements_total, psn_platforms, psn_playtime_minutes, psn_trophy_progress, psn_platinum, psn_plus, gog_product_id`; text starting with `=`, `+`, `-` or `@` is prefixed with `'` so spreadsheets do not run it. `just import-csv` reads it back (a `hidden` of `true` hides the added game). No tokens, keys or account ids are included, and removed games are left out.
 
 ## Time to beat
 
@@ -478,3 +479,27 @@ What removal means:
 - The game is recorded as **dismissed** for the library, with the card's rating, notes, finish date and the date it was first added. Store syncs (Steam, PlayStation, GOG), the Steam wishlist import and re-matching never create a card for a dismissed game. Their store items stay, so playtime, trophies and achievements are kept and re-adding the game restores them, but a removed game is **hidden everywhere games are listed or counted**: the board, stats (including the `achievements` block), export, year in review (top played, perfect games, rarest unlock, unlock counts, playtime totals, the list of years), upcoming releases, `GET /achievements/recent` and `GET /activity` (its `games` list and its `total_minutes` / `by_day`; playtime of store items that match no game still counts). `GET /games/{igdb_id}`, `GET /games/{igdb_id}/achievements` and `GET /games/{igdb_id}/activity` still work for it (`"card": null`).
 - Adding the game again on purpose clears the dismissal: `POST /games`, a CSV import, or matching a store item to it by hand (`.../match`). The new card gets the rating, notes, finish date and added date it had when it was removed.
 - There is no undo call. To undo, `POST /games` with the old `igdb_id` and the old `column_id`, then `PATCH /cards/{id}/move` with the new card id and `before_card_id` as for a bulk move. The web app does this.
+
+## Hiding games
+
+A card can be hidden: it keeps its status and position (unhiding puts it back exactly where it was) but leaves every list, count and statistic. Hiding is not removing: nothing is forgotten, and store syncs keep updating the game's store items.
+
+### `PATCH /cards/{id}`
+
+`{"hidden": true}` hides the game and `{"hidden": false}` brings it back; the answer has `"hidden"` like the other card fields. `null` is `422`.
+
+### `POST /cards/hidden`
+
+```json
+{"card_ids": [12, 7, 31], "hidden": true}
+```
+
+Hides (or, with `false`, unhides) several cards. `200` with `{"ok": true, "hidden": true, "card_ids": [12, 7, 31]}`, all or nothing: a missing card or another account's card is `404` and nothing changes. `card_ids` has 1 to 500 distinct ids (`422` when empty or too long, `400` when an id repeats).
+
+What hidden means:
+
+- `GET /board` returns hidden cards only in its top-level `hidden` array (each with `column_id`), never in a column's `cards`, so everything built from the columns leaves them out.
+- Left out everywhere else games are listed or counted: `GET /stats` (counts, playtime, store counts, ratings, backlog, top played and the `achievements` block), `GET /completion` (trophy case, almost there, quick wins, maybe finished, targets, gone cold, pace, burndown), `GET /goals`, `GET /badges` and its milestones, `GET /achievements/recent`, `GET /upcoming`, `GET /activity` (its `games`, `total_minutes` and `by_day`), `GET /review/{year}` and its list of years.
+- Still available for a hidden game: `GET /games/{igdb_id}` (its `card` has `"hidden": true`), `GET /games/{igdb_id}/achievements` and `GET /games/{igdb_id}/activity`, and the export (`hidden` field and CSV column).
+- Store syncs (Steam, PlayStation, GOG) and the Steam wishlist never unhide a card, never move it (a hidden card in Wishlist is not promoted to Owned when a store reports the game as owned) and never create a second card for the game, since a library has one card per game. Moving a hidden card yourself, or editing its rating, notes and target, works as usual.
+- Removing a hidden game from the library forgets the hidden flag like its status; adding it again makes a normal visible card.

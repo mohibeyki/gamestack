@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .achievements import library_achievements
 from .completion import earliest, list_summaries, platinum_dates
-from .models import BoardCard, aware, iso_utc
+from .models import BoardCard, aware, iso_utc, visible_cards
 
 MILESTONE_LIMIT = 30
 
@@ -84,9 +84,7 @@ def _by_events(spec: tuple, events: list[datetime | None]) -> dict[str, Any]:
 
 
 def badges(db: Session, profile_id: int) -> dict[str, Any]:
-    cards = db.execute(
-        select(BoardCard.finish_date, BoardCard.created_at).where(BoardCard.profile_id == profile_id)
-    ).all()
+    cards = db.execute(select(BoardCard.finish_date, BoardCard.created_at).where(visible_cards(profile_id))).all()
     finish_dates = [f for f, _ in cards if f]
     base = library_achievements(profile_id).subquery()
     unlocks = db.execute(select(base.c.earned_at, base.c.rarity).where(base.c.earned.is_(True))).all()

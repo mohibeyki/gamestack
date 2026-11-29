@@ -27,7 +27,7 @@ from .models import (
     PSNLibraryItem,
     SteamLibraryItem,
     aware,
-    dismissed_igdb_ids,
+    excluded_igdb_ids,
     iso_utc,
     utcnow,
 )
@@ -141,8 +141,8 @@ def _increases(rows: list[PlaytimeSnapshot], previous: dict[tuple[str, str], int
             yield row, row.playtime_minutes - base
 
 
-def _dismissed(db: Session, profile_id: int) -> set[int]:
-    return set(db.scalars(dismissed_igdb_ids(profile_id)))
+def _excluded(db: Session, profile_id: int) -> set[int]:
+    return set(db.scalars(excluded_igdb_ids(profile_id)))
 
 
 def window_start(days: int, now: datetime) -> datetime:
@@ -154,7 +154,7 @@ def window_start(days: int, now: datetime) -> datetime:
 def gains(db: Session, profile_id: int, start: datetime, end: datetime | None = None, now: datetime | None = None):
     """(snapshot, minutes gained, igdb_id or None) for every increase captured from `start` (until `end`, when given,
     exclusive) and not after `now`, oldest first. Increases are measured against each item's high-water mark before
-    `start`. Games the profile removed from its library are left out."""
+    `start`. Games the profile removed from its library or hid are left out."""
     now = aware(now or utcnow())
     query = select(PlaytimeSnapshot).where(
         PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.captured_at >= start
@@ -164,13 +164,13 @@ def gains(db: Session, profile_id: int, start: datetime, end: datetime | None = 
     rows = db.scalars(query.order_by(PlaytimeSnapshot.captured_at, PlaytimeSnapshot.id)).all()
     previous = _high_water(db, profile_id, start)
     game_ids = _game_ids(db, profile_id)
-    hidden = _dismissed(db, profile_id)
+    excluded = _excluded(db, profile_id)
     return [
         (row, gained, igdb_id)
         for row, gained in _increases(rows, previous)
         if aware(row.captured_at) <= now
         for igdb_id in [game_ids.get((row.store, row.item_key), row.igdb_id)]
-        if igdb_id not in hidden
+        if igdb_id not in excluded
     ]
 
 

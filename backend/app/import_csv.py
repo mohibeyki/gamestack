@@ -7,6 +7,8 @@ the profile needs IGDB credentials). Games already in the profile's library are 
 rows without an igdb_id are skipped, so running it twice adds nothing the second time. --dry-run reports
 what would happen without writing or contacting IGDB.
 
+A `hidden` column (true) hides the added game, as in an export.
+
 Without --status, each row goes to the status named in its `status` column (as in a Gamestack CSV export);
 an unknown or empty status is an error reported before anything is added.
 """
@@ -145,7 +147,9 @@ def import_rows(
             if is_dlc(game):
                 summary.skipped.append(f"{label}: DLC, which has no card of its own")
                 continue
-            ensure_card(db, profile.id, game, target.id, explicit=True)
+            card = ensure_card(db, profile.id, game, target.id, explicit=True)
+            if card is not None and (row.get("hidden") or "").strip().casefold() in ("true", "1", "yes"):
+                card.hidden = True  # as written by the export
             db.commit()
             seen.add(igdb_id)  # only after it worked, so a duplicate row can still retry a failed one
         except IGDBError as exc:

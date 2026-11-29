@@ -30,11 +30,17 @@ class CardsDelete(BaseModel):
     card_ids: list[int] = Field(min_length=1, max_length=500)
 
 
+class CardsHide(BaseModel):
+    card_ids: list[int] = Field(min_length=1, max_length=500)
+    hidden: bool
+
+
 class CardUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=20000)
     user_rating: int | None = Field(default=None, ge=1, le=5)
     finish_date: date | None = None
     target: Literal["beat", "complete", "endless"] | None = None
+    hidden: bool = False  # not nullable: send true to hide the game, false to bring it back
 
 
 class AddIGDBGame(BaseModel):

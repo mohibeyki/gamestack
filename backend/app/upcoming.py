@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from .models import BoardCard, BoardColumn, IGDBGame, utcnow
+from .models import BoardCard, BoardColumn, IGDBGame, utcnow, visible_cards
 from .util import from_timestamp, https_url
 
 RECENT_DAYS = 30  # games released within this many days still show, so a launch does not vanish on its day
@@ -117,7 +117,7 @@ def upcoming(db: Session, profile_id: int, on: date | None = None) -> dict[str, 
         select(BoardCard, BoardColumn)
         .join(BoardColumn, BoardColumn.id == BoardCard.column_id)
         .join(IGDBGame, IGDBGame.igdb_id == BoardCard.igdb_id)
-        .where(BoardCard.profile_id == profile_id, IGDBGame.release_date >= cutoff)
+        .where(visible_cards(profile_id), IGDBGame.release_date >= cutoff)
         .options(joinedload(BoardCard.game))
     ).all()
     groups: dict[str, dict[str, Any]] = {}

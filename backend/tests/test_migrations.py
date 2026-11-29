@@ -200,7 +200,7 @@ def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
     assert accounts.down_revision == "0019_card_target"
     ids = [rev.revision for rev in script.walk_revisions()]
     assert not [i for i in ids if i.startswith(("0020", "0021"))]
-    assert script.get_current_head() == "0027_trophy_groups"
+    assert script.get_current_head() == "0028_hidden_cards"
 
 
 def test_accounts_migration_from_0019_keeps_profiles_and_their_data(tmp_path):
@@ -369,3 +369,25 @@ def test_trophy_groups_migration_creates_the_table_and_downgrades(tmp_path):
     alembic(db_file, "downgrade", "0026_psn_accounts")
     with sqlite3.connect(db_file) as con:
         assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'trophy_groups'").fetchall()
+
+
+def test_hidden_cards_migration_adds_the_flag_off_for_existing_cards_and_downgrades(tmp_path):
+    db_file = tmp_path / "hidden.db"
+    alembic(db_file, "upgrade", "0027_trophy_groups")
+    with sqlite3.connect(db_file) as con:
+        con.execute("INSERT INTO profiles (id, created_at) VALUES (1, '2026-01-01')")
+        con.execute("INSERT INTO igdb_games (igdb_id, name, raw_data, fetched_at) VALUES (7, 'Old', '{}', '2026-01-01')")
+        con.execute(
+            "INSERT INTO board_columns (id, profile_id, name, position, created_at) VALUES (1, 1, 'Owned', 1, '2026-01-01')"
+        )
+        con.execute(
+            "INSERT INTO board_cards (profile_id, igdb_id, column_id, position, notes, created_at, updated_at) VALUES (1, 7, 1, 1, '', '2026-01-01', '2026-01-01')"
+        )
+    alembic(db_file, "upgrade", "0028_hidden_cards")
+    with sqlite3.connect(db_file) as con:
+        assert con.execute("SELECT hidden FROM board_cards").fetchall() == [(0,)]
+        con.execute("UPDATE board_cards SET hidden = 1")
+    alembic(db_file, "downgrade", "0027_trophy_groups")
+    with sqlite3.connect(db_file) as con:
+        assert "hidden" not in [r[1] for r in con.execute("PRAGMA table_info(board_cards)")]
+        assert con.execute("SELECT igdb_id FROM board_cards").fetchall() == [(7,)]

@@ -17,7 +17,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from .achievements import library_achievements, status_of
-from .models import BoardCard, aware
+from .models import BoardCard, aware, visible_cards
 
 
 def kind_of(status: str | None) -> str | None:
@@ -29,14 +29,18 @@ def percent_of(summary: dict[str, Any]) -> int:
     return summary["earned"] * 100 // summary["total"] if summary["total"] else 0
 
 
-def list_summaries(db: Session, profile_id: int, igdb_ids: set[int] | None = None) -> list[dict[str, Any]]:
+def list_summaries(
+    db: Session, profile_id: int, igdb_ids: set[int] | None = None, include_hidden: bool = False
+) -> list[dict[str, Any]]:
     """One row per achievement list of a game on the profile's board, from one grouped query.
 
     Keys: igdb_id, store, game_key, total, earned, status, kind, earned_at (the platinum trophy's date, or the
     latest unlock; None when unknown) and rarest_rarity (the platinum trophy's rarity on PlayStation, else the
     lowest rarity of the list). `igdb_ids` narrows it to those games.
+    Hidden games are left out unless `include_hidden` (the Library's Hidden tab).
     """
-    base = library_achievements(profile_id).subquery()
+    base = library_achievements(profile_id, include_hidden).subquery()
+    cards = BoardCard.profile_id == profile_id if include_hidden else visible_cards(profile_id)
     platinum = (base.c.trophy_type == "platinum") & base.c.earned.is_(True)
     query = (
         select(
@@ -51,7 +55,7 @@ def list_summaries(db: Session, profile_id: int, igdb_ids: set[int] | None = Non
             func.min(case((base.c.trophy_type == "platinum", base.c.rarity))).label("platinum_rarity"),
             func.min(base.c.rarity).label("lowest_rarity"),
         )
-        .where(base.c.igdb_id.in_(select(BoardCard.igdb_id).where(BoardCard.profile_id == profile_id)))
+        .where(base.c.igdb_id.in_(select(BoardCard.igdb_id).where(cards)))
         .group_by(base.c.igdb_id, base.c.store, base.c.game_key)
         .order_by(base.c.igdb_id, base.c.store, base.c.game_key)
     )

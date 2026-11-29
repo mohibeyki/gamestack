@@ -16,7 +16,17 @@ from sqlalchemy.orm import Session, defer, joinedload
 
 from . import activity
 from .achievements import _unlock_out, library_achievements
-from .models import Achievement, BoardCard, IGDBGame, PlaytimeSnapshot, aware, dismissed_igdb_ids, iso_utc, utcnow
+from .models import (
+    Achievement,
+    BoardCard,
+    IGDBGame,
+    PlaytimeSnapshot,
+    aware,
+    excluded_igdb_ids,
+    iso_utc,
+    utcnow,
+    visible_cards,
+)
 from .util import https_url
 
 MIN_YEAR, MAX_YEAR = 1970, 2100
@@ -56,7 +66,7 @@ def _years(db: Session, column, query=None, *where) -> set[int]:
 
 def years_with_data(db: Session, profile_id: int) -> list[int]:
     """Years (ascending) with a finish date, an unlock, an added game or a playtime snapshot."""
-    cards = BoardCard.profile_id == profile_id
+    cards = visible_cards(profile_id)
     years = _years(db, BoardCard.finish_date, None, cards)
     years |= _years(db, BoardCard.created_at, None, cards)
     years |= _years(db, Achievement.earned_at, library_achievements(profile_id), Achievement.earned.is_(True))
@@ -65,7 +75,7 @@ def years_with_data(db: Session, profile_id: int) -> list[int]:
         PlaytimeSnapshot.captured_at,
         None,
         PlaytimeSnapshot.profile_id == profile_id,
-        or_(PlaytimeSnapshot.igdb_id.is_(None), PlaytimeSnapshot.igdb_id.not_in(dismissed_igdb_ids(profile_id))),
+        or_(PlaytimeSnapshot.igdb_id.is_(None), PlaytimeSnapshot.igdb_id.not_in(excluded_igdb_ids(profile_id))),
     )
     return sorted(y for y in years if MIN_YEAR <= y <= MAX_YEAR)
 
@@ -116,7 +126,7 @@ def review(db: Session, profile_id: int, year: int, now: datetime | None = None)
 
     cards = db.scalars(
         select(BoardCard)
-        .where(BoardCard.profile_id == profile_id)
+        .where(visible_cards(profile_id))
         .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
     ).all()
     finished_cards = sorted(

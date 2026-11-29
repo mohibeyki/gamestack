@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
     false,
     select,
 )
@@ -192,6 +193,9 @@ class BoardCard(Base):
     user_rating: Mapped[int | None] = mapped_column(Integer)
     finish_date: Mapped[date | None] = mapped_column(Date)
     target: Mapped[str | None] = mapped_column(String(10))  # "beat", "complete" or "endless"
+    # A hidden game keeps its status but is left out of every list, count and statistic except the Library's
+    # Hidden tab and the game's own page (see `visible_cards` and `excluded_igdb_ids`).
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -220,9 +224,22 @@ class DismissedGame(Base):
 
 
 def dismissed_igdb_ids(profile_id: int):
-    """A select of the igdb ids the profile removed from its library, for `not_in` filters. Lists of games
-    (achievements, activity, year in review) use it so a removed game is hidden everywhere."""
+    """A select of the igdb ids the profile removed from its library, for `not_in` filters."""
     return select(DismissedGame.igdb_id).where(DismissedGame.profile_id == profile_id)
+
+
+def visible_cards(profile_id: int):
+    """The where clause for the profile's cards that are not hidden: every list, count and statistic of cards uses
+    it instead of a bare `BoardCard.profile_id == ...` (only the Library's Hidden tab and exports want them all)."""
+    return and_(BoardCard.profile_id == profile_id, BoardCard.hidden.is_(False))
+
+
+def excluded_igdb_ids(profile_id: int):
+    """A select of the igdb ids that are out of the profile's lists: games it removed from its library and games
+    it hid. Lists of games without a card of their own (achievements, activity, year in review) use it with
+    `not_in`, so a removed or hidden game shows up nowhere."""
+    hidden = select(BoardCard.igdb_id).where(BoardCard.profile_id == profile_id, BoardCard.hidden.is_(True))
+    return dismissed_igdb_ids(profile_id).union(hidden)
 
 
 class SteamLibraryItem(Base):

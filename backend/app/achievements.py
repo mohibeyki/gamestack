@@ -20,6 +20,7 @@ from .models import (
     TrophyGroup,
     aware,
     dismissed_igdb_ids,
+    excluded_igdb_ids,
     iso_utc,
     utcnow,
 )
@@ -226,9 +227,9 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
     return {"igdb_id": igdb_id, "stores": stores}
 
 
-def library_achievements(profile_id: int):
+def library_achievements(profile_id: int, include_hidden: bool = False):
     """(Achievement, igdb_id) for achievements of store items matched to a game in the library, a select to
-    extend. Games the profile removed from its library are left out."""
+    extend. Games the profile removed from its library, and hidden ones unless `include_hidden`, are left out."""
     steam, psn = SteamLibraryItem, PSNLibraryItem
     matched = func.coalesce(steam.igdb_id, psn.igdb_id)
     return (
@@ -252,7 +253,7 @@ def library_achievements(profile_id: int):
         .where(
             Achievement.profile_id == profile_id,
             matched.is_not(None),
-            matched.not_in(dismissed_igdb_ids(profile_id)),
+            matched.not_in(dismissed_igdb_ids(profile_id) if include_hidden else excluded_igdb_ids(profile_id)),
         )
     )
 
