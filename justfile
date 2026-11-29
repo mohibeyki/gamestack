@@ -80,7 +80,7 @@ import-csv *args:
 # Run checks without starting dev servers or contacting providers.
 check:
     .venv/bin/python -m unittest discover -s scripts/tests
-    cd backend && ../.venv/bin/ruff check . && ../.venv/bin/python -m pytest -q
+    cd backend && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check . && ../.venv/bin/python -m pytest -q
     cd frontend && corepack pnpm test && corepack pnpm build
 
 # Build the iOS/iPadOS/Mac app for the simulator (needs Xcode).

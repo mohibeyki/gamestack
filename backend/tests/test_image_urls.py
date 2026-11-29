@@ -9,7 +9,12 @@ from app.util import https_url
 from tests.helpers import add_card, make_profile
 
 GOOD = "https://images.igdb.com/ok.jpg"
-BAD = ("http://evil.example/plain.jpg", "ftp://images.igdb.com/x.jpg", "https://evil.example/x.png", "https://images.igdb.com.evil.example/x.jpg")
+BAD = (
+    "http://evil.example/plain.jpg",
+    "ftp://images.igdb.com/x.jpg",
+    "https://evil.example/x.png",
+    "https://images.igdb.com.evil.example/x.jpg",
+)
 
 
 def urls(node, found=None):
@@ -32,15 +37,27 @@ def seed(db, cover, image, icon):
     add_card(db, profile, backlog, 1, "Alpha", finish_date=None)
     db.get(IGDBGame, 1).cover_url = cover
     db.add(SteamLibraryItem(profile_id=profile.id, app_id="10", source_title="Alpha", igdb_id=1, playtime_forever=60))
-    db.add(PSNLibraryItem(profile_id=profile.id, title_id="p1", source_title="Alpha", igdb_id=1, playtime_forever=30, image_url=image))
+    db.add(
+        PSNLibraryItem(
+            profile_id=profile.id, title_id="p1", source_title="Alpha", igdb_id=1, playtime_forever=30, image_url=image
+        )
+    )
     db.add(GOGLibraryItem(profile_id=profile.id, product_id="g1", source_title="Alpha", igdb_id=1, image_url=image))
     db.add(PSNLibraryItem(profile_id=profile.id, title_id="p2", source_title="Loose", image_url=image))
     db.add(GOGLibraryItem(profile_id=profile.id, product_id="g2", source_title="Loose", image_url=image))
     when = datetime(2026, 3, 1, 12, tzinfo=timezone.utc)
     db.add(
         Achievement(
-            profile_id=profile.id, store="steam", item_key="10", game_key="10", achievement_id="a", name="A",
-            earned=True, earned_at=when, icon_url=icon, icon_locked_url=icon,
+            profile_id=profile.id,
+            store="steam",
+            item_key="10",
+            game_key="10",
+            achievement_id="a",
+            name="A",
+            earned=True,
+            earned_at=when,
+            icon_url=icon,
+            icon_locked_url=icon,
         )  # fmt: skip
     )
     db.commit()

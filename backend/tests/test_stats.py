@@ -99,7 +99,11 @@ def test_top_played_is_limited_to_ten_and_falls_back_to_psn_art(client, session_
         db.get(IGDBGame, 12).cover_url = None
         db.add(
             PSNLibraryItem(
-                profile_id=profile.id, title_id="p", source_title="x", igdb_id=12, image_url="https://image.api.playstation.com/12.png"
+                profile_id=profile.id,
+                title_id="p",
+                source_title="x",
+                igdb_id=12,
+                image_url="https://image.api.playstation.com/12.png",
             )
         )
         db.commit()

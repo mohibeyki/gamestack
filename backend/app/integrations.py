@@ -115,9 +115,7 @@ def gog_status(creds: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def save_credentials(
-    db: Session, profile_id: int, platform: str, values: dict[str, Any], commit: bool = True
-) -> None:
+def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any], commit: bool = True) -> None:
     if platform not in PLATFORMS:
         raise ValueError("Unknown integration")
     row = db.get(IntegrationCredential, (profile_id, platform))

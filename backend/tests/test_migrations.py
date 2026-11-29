@@ -376,7 +376,9 @@ def test_hidden_cards_migration_adds_the_flag_off_for_existing_cards_and_downgra
     alembic(db_file, "upgrade", "0027_trophy_groups")
     with sqlite3.connect(db_file) as con:
         con.execute("INSERT INTO profiles (id, created_at) VALUES (1, '2026-01-01')")
-        con.execute("INSERT INTO igdb_games (igdb_id, name, raw_data, fetched_at) VALUES (7, 'Old', '{}', '2026-01-01')")
+        con.execute(
+            "INSERT INTO igdb_games (igdb_id, name, raw_data, fetched_at) VALUES (7, 'Old', '{}', '2026-01-01')"
+        )
         con.execute(
             "INSERT INTO board_columns (id, profile_id, name, position, created_at) VALUES (1, 1, 'Owned', 1, '2026-01-01')"
         )
