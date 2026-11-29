@@ -108,9 +108,20 @@ export function pickCandidates(columns: Column[]): { cards: Card[]; source: stri
   return { cards: pool.filter(card => !isCompleted(card) && card.target !== 'endless'), source: fromPlaylist ? 'Playlist' : 'Owned games' };
 }
 // Games played most recently first (optionally only those played within `withinDays`), for the Home strip.
-export function recentlyPlayed(entries: Entry[], limit = 8, withinDays?: number, now = Date.now()): Entry[] {
-  const since = withinDays == null ? 0 : now - withinDays * 86400000;
-  return entries.filter(entry => lastPlayed(entry.card) > Math.max(0, since)).sort((a, b) => lastPlayed(b.card) - lastPlayed(a.card)).slice(0, limit);
+// Home's "Now playing" window: a game played within this many days shows there without being moved.
+export const NOW_PLAYING_DAYS = 14;
+// What Home shows: every card in the Playing status (manual) plus every card outside Wishlist played within the window
+// (dynamic), each once. Games played in the window come first, newest play first; the rest (manual only) follow by
+// their latest play, then the most recently added (highest id). Nothing here moves a card.
+export function nowPlaying(entries: Entry[], now = Date.now()): (Entry & { pinned: boolean })[] {
+  const since = now - NOW_PLAYING_DAYS * 86400000;
+  const rows = entries.flatMap(entry => {
+    const pinned = isPlaying(entry.column.name);
+    const recent = lastPlayed(entry.card) >= since && lastPlayed(entry.card) > 0 && !isWishlist(entry.column.name);
+    return pinned || recent ? [{ ...entry, pinned, recent }] : [];
+  });
+  rows.sort((a, b) => Number(b.recent) - Number(a.recent) || lastPlayed(b.card) - lastPlayed(a.card) || b.card.id - a.card.id);
+  return rows.map(({ recent: _recent, ...row }) => row);
 }
 export function remembered(key: string): string | null {
   try { return window.localStorage.getItem(`gamestack.${key}`); } catch { return null; }

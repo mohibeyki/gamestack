@@ -4,6 +4,8 @@
 
 Everything on the `next-round` branch since `main`. Run `just migrate` (Docker does it on start) before using it: new migrations are included (see Migrations below).
 
+- **Home (Now playing)** is the landing page (`/`, Library at `/library`): the games in the new **Playing** status plus everything played in the last 14 days (not Wishlist), without ever moving a card. Migration `0025` adds a Playing status after Owned to every library without one; its downgrade removes only empty Playing statuses.
+
 ### Accounts: Discord and Steam sign-in, one library per account (action needed when upgrading)
 
 The API had no authentication: anyone who could reach the port could use every library, including its saved PlayStation, Steam and GOG connections. It now requires a sign-in, with accounts of their own and Discord and Steam as linked sign-in methods. Each account has exactly one library; profiles as a user-facing concept (the picker, names, the `X-Gamestack-Profile` header and the `/profiles` routes) are gone.

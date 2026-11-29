@@ -21,8 +21,10 @@ beforeEach(() => {
   window.localStorage.clear();
   calls = [];
   columns = [
-    { id: 1, name: 'Owned', position: 1, cards: [card(1, 'Recent Owned', 3), card(2, 'Ancient Owned', 40), card(3, 'Unplayed Owned', null)] },
-    { id: 2, name: 'Playing', position: 2, cards: [card(4, 'Older Game', 10), card(5, 'Newest Game', 2, { platinum: true }), card(6, 'Halfway', 5, { achievement_percent: 50 })] },
+    { id: 0, name: 'Wishlist', position: 0, cards: [card(20, 'Wished And Played', 2)] },
+    { id: 1, name: 'Owned', position: 1, cards: [card(1, 'Recent Owned', 3), card(2, 'Ancient Owned', 40), card(3, 'Unplayed Owned', null), card(8, 'Just Inside', 13.9), card(9, 'Just Outside', 14.1)] },
+    { id: 2, name: 'Playing', position: 2, cards: [card(4, 'Older Game', 10), card(5, 'Newest Game', 0.5, { platinum: true }), card(6, 'Halfway', 5, { achievement_percent: 50 }),
+      card(10, 'Never Played', null), card(11, 'Stale Pinned', 30)] },
     { id: 3, name: 'Finished', position: 3, cards: [card(7, 'Done Lately', 1)] },
   ];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -33,42 +35,70 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
+const names = (grid: HTMLElement) => within(grid).getAllByRole('article').map(tile => tile.querySelector('.tile-name')?.textContent);
+const home = async () => { render(<App />); return screen.findByLabelText('Now playing', { selector: '.tile-grid' }); };
+
 describe('Home', () => {
-  it('shows only the Playing cards, most recently played first, with the count and last played', async () => {
-    render(<App />);
+  it('shows the union of the Playing status and games played in 14 days, once each, newest play first, then the rest of Playing', async () => {
+    const grid = await home();
     expect(await screen.findByRole('heading', { name: 'Now playing', level: 1 })).toBeTruthy();
-    const grid = await screen.findByLabelText('Now playing', { selector: '.tile-grid' });
-    const names = within(grid).getAllByRole('article').map(tile => tile.querySelector('.tile-name')?.textContent);
-    expect(names).toEqual(['Newest Game', 'Halfway', 'Older Game']);
-    expect(screen.getByText('3 games in progress')).toBeTruthy();
-    expect(within(grid).getByText('Played 2 days ago')).toBeTruthy();
-    expect(within(grid).getAllByText('2.0h played')).toHaveLength(3);
+    expect(names(grid)).toEqual(['Newest Game', 'Done Lately', 'Recent Owned', 'Halfway', 'Older Game', 'Just Inside', 'Stale Pinned', 'Never Played']);
+    expect(new Set(names(grid)).size).toBe(8); // Halfway, Older Game and Newest Game are in Playing and recent: shown once
+    expect(screen.getByText('8 games')).toBeTruthy();
+  });
+
+  it('includes a game played 13.9 days ago and leaves out one played 14.1 days ago, in any status but Wishlist', async () => {
+    const list = names(await home());
+    expect(list).toContain('Just Inside');
+    expect(list).toContain('Done Lately'); // Finished still counts
+    expect(list).not.toContain('Just Outside');
+    expect(list).not.toContain('Ancient Owned');
+    expect(list).not.toContain('Unplayed Owned');
+  });
+
+  it('leaves a recently played Wishlist game out of the dynamic part', async () => {
+    expect(names(await home())).not.toContain('Wished And Played');
+  });
+
+  it('shows manual Playing cards even when never played or not played lately', async () => {
+    const grid = await home();
+    expect(within(grid).getByText('Not played yet')).toBeTruthy();
+    expect(names(grid).slice(-2)).toEqual(['Stale Pinned', 'Never Played']);
+  });
+
+  it('marks only the cards in Playing as Pinned and shows when each was last played', async () => {
+    const grid = await home();
+    const tile = (name: string) => within(grid).getAllByRole('article').find(item => item.querySelector('.tile-name')?.textContent === name)!;
+    for (const name of ['Newest Game', 'Halfway', 'Older Game', 'Stale Pinned', 'Never Played']) expect(within(tile(name)).getByText('Pinned')).toBeTruthy();
+    for (const name of ['Recent Owned', 'Done Lately', 'Just Inside']) expect(within(tile(name)).queryByText('Pinned')).toBeNull();
+    expect(within(tile('Recent Owned')).getByText('Played 3 days ago')).toBeTruthy();
+    expect(within(grid).getAllByText('Pinned')).toHaveLength(5);
     expect(within(grid).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50');
     expect(within(grid).getByRole('img', { name: 'Platinum or 100% complete' })).toBeTruthy();
   });
 
-  it('shows a friendly empty state with a link to the Library when nothing is Playing', async () => {
-    columns = columns.map(column => column.name === 'Playing' ? { ...column, cards: [] } : column);
-    render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Nothing is in progress' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Browse your library' }).getAttribute('href')).toBe('/library');
-    expect(screen.getByRole('region', { name: 'Recently played' })).toBeTruthy(); // the strip stays
+  it('has no Recently played strip and never calls the move API on load', async () => {
+    await home();
+    expect(screen.queryByRole('region', { name: 'Recently played' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Move to Playing/ })).toBeNull();
+    expect(calls.map(call => call.url).filter(url => url.includes('/move'))).toEqual([]);
+    expect(calls.every(call => (call.init?.method ?? 'GET') === 'GET')).toBe(true);
   });
 
-  it('lists recently played games outside Playing, leaving out Playing and old or never played ones', async () => {
-    render(<App />);
-    const strip = await screen.findByRole('region', { name: 'Recently played' });
-    const names = within(strip).getAllByRole('listitem').map(item => item.querySelector('b')?.textContent);
-    expect(names).toEqual(['Done Lately', 'Recent Owned']);
-  });
-
-  it('moves a recently played game to Playing with the existing move call', async () => {
-    render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Move to Playing: Recent Owned' }));
+  it('moves a game with the tile Move menu, the only way a card changes status', async () => {
+    const grid = await home();
+    fireEvent.click(within(grid).getByRole('button', { name: 'Move Recent Owned' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Playing' }));
     await waitFor(() => expect(calls.some(call => call.url === '/api/v1/cards/1/move')).toBe(true));
-    const move = calls.find(call => call.url === '/api/v1/cards/1/move')!;
-    expect(move.init?.method).toBe('PATCH');
-    expect(JSON.parse(String(move.init?.body))).toEqual({ target_column_id: 2, before_card_id: null });
+    expect(JSON.parse(String(calls.find(call => call.url === '/api/v1/cards/1/move')!.init?.body))).toEqual({ target_column_id: 2, before_card_id: null });
+  });
+
+  it('shows a friendly empty state with a link to the Library when nothing was played lately and Playing is empty', async () => {
+    columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(2, 'Ancient Owned', 40)] }, { id: 2, name: 'Playing', position: 2, cards: [] }];
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Nothing is being played right now' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Browse your library' }).getAttribute('href')).toBe('/library');
+    expect(screen.queryByLabelText('Now playing', { selector: '.tile-grid' })).toBeNull();
   });
 
   it('formats how long ago a game was played', () => {

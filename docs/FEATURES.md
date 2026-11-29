@@ -2,10 +2,14 @@
 
 The full feature reference. For setup see the [README](../README.md); for the HTTP API see [API.md](API.md).
 
+## Home
+
+**Now playing** is the page you open on (`/`; the Library is at `/library`). One grid shows every game in the **Playing** status (shown with a small "Pinned" label, whatever its last play) plus every game played in the last 14 days, in any status except Wishlist (Finished and Completed included), once each. Games played lately come first, newest play first; the ones only in Playing follow, by latest play, then the most recently added. Home only shows: nothing moves a card on its own. Use a tile's Move button to put a game into or out of Playing. With nothing in either group it offers a "Browse your library" button. Playing is an ordinary open status that counts in the backlog like Owned; existing libraries get it after Owned (migration `0025`) unless they already have a status of that name.
+
 ## Library
 
 - A cover grid with one tab per status plus All. Each tab shows its count, and search and filters update the counts so you can see where a match lives.
-- Statuses start as Wishlist, Owned, Playlist, Finished, Completed, Gave up and Not gonna bother. The settings button beside the tabs renames, reorders, adds and deletes (empty) statuses.
+- Statuses start as Wishlist, Owned, Playing, Playlist, Finished, Completed, Gave up and Not gonna bother. The settings button beside the tabs renames, reorders, adds and deletes (empty) statuses.
 - Search by title; filter by Short (< 10 h to beat), Unplayed, Steam, PlayStation, GOG, Platinum / 100%, Rated or Has DLC; sort by your order, title, most or recently played, newest release, your rating or shortest to beat; switch between large and compact covers. Long lists load 60 games at a time. Your tab, sort and cover size are remembered per browser. **Pick for me** suggests a game from the current view (with a **Short games only** option), and `/` focuses the search box.
 - Move a game with the Move button on its cover, or drag it onto a status tab.
 - Move several games at once: **Select** (or Cmd/Ctrl-click a cover) turns on select mode, where a click toggles a cover and Shift-click selects a range. The selection bar shows the count, **Move to...** picks a status (the games go to its end in library order, in one request), **Clear** empties the selection and **Done** (or Escape) leaves select mode. An Undo toast puts every game back in its old status and place.

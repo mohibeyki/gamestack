@@ -11,7 +11,7 @@ import { useSyncActivity } from './syncactivity';
 import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
 import { AddGameModal, GameDetail } from './game';
 import { PickModal } from './library/PickModal';
-import { GridSkeleton } from './library/RecentStrip';
+import { GridSkeleton } from './library/GridSkeleton';
 import { StatusManager } from './library/StatusManager';
 import { Tile } from './library/Tile';
 import { Notice } from './ui';
