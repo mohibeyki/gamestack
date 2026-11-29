@@ -17,7 +17,8 @@ import httpx
 PRIVATE_KEYS = {
     "accountid", "onlineid", "npid", "accountuuid", "steamid", "steam_id", "user_id", "userid", "username",
     "avatar", "avatarfull", "personaname", "profileurl", "access_token", "refresh_token", "session_id",
-    "client_secret", "key", "email", "galaxyuserid", "galaxy_user_id",
+    "client_secret", "key", "email", "galaxyuserid", "galaxy_user_id", "deviceid", "playerid", "nickname",
+    "nintendoaccountid", "nsaid",
 }  # fmt: skip
 
 

@@ -61,6 +61,10 @@ frontend:
 psn-probe *args:
     cd backend && ../.venv/bin/python -m probes.psn_probe {{args}}
 
+# Check Nintendo Switch play history with a Nintendo Account link (nothing is stored). Add --print-session-token to reuse the login.
+nintendo-probe *args:
+    cd backend && ../.venv/bin/python -m probes.nintendo_probe {{args}}
+
 # Check the Steam Web API shapes against a real account: just steam-probe --profile ID [--app APPID ...] [--save DIR] [--verbose]
 steam-probe *args:
     cd backend && ../.venv/bin/python -m probes.steam_probe {{args}}
