@@ -6,6 +6,7 @@ import { useAuth } from './auth';
 import { Cover } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
+import { progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
 type IntegrationName = 'steam' | 'igdb' | 'psn' | 'gog';
@@ -27,6 +28,7 @@ function setupHint(statuses: IntegrationStatuses): string | null {
 }
 
 export default function SyncPage() {
+  const { running: activeRuns, check: checkSyncs } = useSyncActivity();
   const [statuses, setStatuses] = useState<IntegrationStatuses | null>(null);
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [unmatched, setUnmatched] = useState<UnmatchedItem[]>([]);
@@ -82,7 +84,7 @@ export default function SyncPage() {
   }, [watching, reload]);
   async function startSync(store: Store) {
     setStarting(store); setError(''); setNotice('');
-    try { const run = await api.startSync(store); setWatching(current => ({ ...current, [store]: run.id })); }
+    try { const run = await api.startSync(store); setWatching(current => ({ ...current, [store]: run.id })); checkSyncs(); }
     catch (e) { setError(errorText(e, 'Could not start sync')); }
     finally { setStarting(null); }
   }
@@ -120,7 +122,7 @@ export default function SyncPage() {
         needsReconnect={!!statuses?.gog?.needs_reconnect} hint={statuses?.gog?.username ? `Signed in as ${statuses.gog.username}` : undefined} 
         onConfigure={() => setModal('gog')} />
     </section>
-    {(['steam', 'psn', 'gog'] as const).map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={starting === store || watching[store] != null} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
+    {(['steam', 'psn', 'gog'] as const).map(store => <SyncPanel key={store} store={store} count={counts[store]} busy={starting === store || watching[store] != null} stage={activeRuns.find(run => run.platform === store)} ready={ready[store]} onSync={() => void startSync(store)} wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
     {hint && <Notice kind="info">{hint}</Notice>}
     <section className="sync-section"><div className="section-title"><div><h2>Unmatched titles</h2>
       <p>Choose an IGDB game for each title. A successful match adds it to your library.</p></div><span className="count-badge">{unmatched.length}</span></div>
@@ -157,11 +159,11 @@ function ExportSection() {
   </section>;
 }
 
-function SyncPanel({ store, count, busy, ready, onSync, wishlist }: { store: Store; count: number; busy: boolean; ready: boolean; onSync: () => void; wishlist?: { on: boolean; onChange: (on: boolean) => void } }) {
+function SyncPanel({ store, count, busy, stage, ready, onSync, wishlist }: { store: Store; count: number; busy: boolean; stage?: SyncRun; ready: boolean; onSync: () => void; wishlist?: { on: boolean; onChange: (on: boolean) => void } }) {
   const name = STORE_NAME[store];
   return <section className="sync-action-panel"><div><h2>{name} library</h2><p>
     {count ? `${count} ${count === 1 ? 'title' : 'titles'} imported.` : `Not synced yet.`} {store === 'gog' ? 'Syncing refreshes your owned games and matches new ones to IGDB.' : 'Syncing refreshes playtime and matches new games to IGDB.'}
-      </p>{wishlist && <label className="wishlist-toggle switch-row">
+      </p>{stage && <p className="sync-stage" role="status">{progressText(stage).replace(`${name}: `, '')}</p>}{wishlist && <label className="wishlist-toggle switch-row">
       <input type="checkbox" checked={wishlist.on} onChange={e => wishlist.onChange(e.target.checked)} /> Import Steam wishlist</label>}</div><button 
       className="button button-primary" onClick={onSync} disabled={busy || !ready}>{busy ? <><LoaderCircle className="spin" size={16} /> Syncing {name}…</> : <>
       <RefreshCw size={16} /> Sync {name} now</>}</button></section>;

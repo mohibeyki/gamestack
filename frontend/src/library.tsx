@@ -7,6 +7,7 @@ import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist
 import { useAuth } from './auth';
 import { errorText, STORE_NAME, userKey } from './format';
 import { useLoad } from './hooks';
+import { useSyncActivity } from './syncactivity';
 import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
 import { AddGameModal, GameDetail } from './game';
 import { PickModal } from './library/PickModal';
@@ -68,6 +69,8 @@ export default function LibraryPage() {
   // the reload that reports none left already carries the new playtime and games.
   const syncingStores = board?.syncing ?? [];
   const isSyncing = syncingStores.length > 0;
+  const { check: checkSyncs } = useSyncActivity();
+  useEffect(() => { if (isSyncing) checkSyncs(); }, [isSyncing, checkSyncs]); // so the top bar shows a sync the server just started
   useEffect(() => {
     if (!isSyncing) return;
     const timer = window.setInterval(() => void refresh(), SYNC_POLL_MS);

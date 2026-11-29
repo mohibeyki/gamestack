@@ -58,3 +58,66 @@ def test_a_run_that_already_failed_does_not_start(factory):
     run_id = make_run(factory, status="failed")
     with factory() as db:
         assert runs.claim_run(db, run_id) is None
+
+
+# --- progress ---------------------------------------------------------------------------------------------------
+
+
+class Clock:
+    now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def progress_of(factory, run_id):
+    with factory() as db:
+        run = db.get(SyncRun, run_id)
+        return run.progress_stage, run.progress_done, run.progress_total
+
+
+def test_progress_writes_a_stage_at_once_and_counts_at_most_once_a_second(factory):
+    run_id = make_run(factory, status="running")
+    clock = Clock()
+    with factory() as db:
+        progress = runs.Progress(db, run_id, clock)
+        progress.stage("Reading trophy lists", 100)
+        assert progress_of(factory, run_id) == ("Reading trophy lists", 0, 100)
+        progress.step(1)  # too soon after the stage write
+        clock.now = 0.5
+        progress.step(2)
+        assert progress_of(factory, run_id) == ("Reading trophy lists", 0, 100)
+        clock.now = 1.0
+        progress.step(3)
+        assert progress_of(factory, run_id) == ("Reading trophy lists", 3, 100)
+        clock.now = 1.9
+        progress.step(9)
+        assert progress_of(factory, run_id)[1] == 3
+        clock.now = 2.1
+        progress.step(10)
+        assert progress_of(factory, run_id)[1] == 10
+        progress.stage("Matching games")  # a stage without a countable total
+        assert progress_of(factory, run_id) == ("Matching games", None, None)
+
+
+def test_a_running_sync_shows_its_progress_through_the_api(client, factory):
+    run_id = make_run(factory, status="queued")
+    seen = []
+
+    def work(profile_id, counts, skipped):
+        runs.progress_stage("Reading trophy lists", 4)
+        seen.append(client.get(f"/api/v1/sync/runs/{run_id}").json())
+        return {}
+
+    with factory() as db:
+        runs.run_job(db, run_id, (), {}, work)
+        runs.progress_stage("outside a run")  # no sync in this context: ignored
+    assert seen[0]["status"] == "running"
+    assert seen[0]["progress"] == {"stage": "Reading trophy lists", "done": 0, "total": 4}
+    listed = client.get("/api/v1/sync/runs").json()["runs"]
+    assert listed[0]["status"] == "completed" and "progress" in listed[0]
+
+
+def test_a_queued_run_has_empty_progress(client, factory):
+    run_id = make_run(factory)
+    assert client.get(f"/api/v1/sync/runs/{run_id}").json()["progress"] == {"stage": None, "done": None, "total": None}

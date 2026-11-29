@@ -328,6 +328,7 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
         "finished_at": iso_utc(run.finished_at),
         "summary": run.summary or {},
         "error_message": run.error_message,
+        "progress": {"stage": run.progress_stage, "done": run.progress_done, "total": run.progress_total},
     }
 
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Iterable
+from contextvars import ContextVar
 from typing import Any
 
 from sqlalchemy import and_, func, select, update
@@ -17,6 +19,50 @@ from .util import format_exception_scrubbed, scrub_secrets
 logger = logging.getLogger(__name__)
 
 TTB_BACKFILL_LIMIT = 500  # games per sync; IGDB answers 200 per request
+PROGRESS_INTERVAL = 1.0  # seconds between two progress writes of the same stage
+
+
+class Progress:
+    """Reports what a running sync is doing on its SyncRun row.
+
+    A new stage is written at once; counts within a stage are written at most once per `PROGRESS_INTERVAL`.
+    Each write commits, so call it only where the sync has just committed its own work. A failed write is ignored:
+    progress is a nicety and must never fail a sync.
+    """
+
+    def __init__(self, db: Session, run_id: int, clock: Callable[[], float] = time.monotonic) -> None:
+        self.db, self.run_id, self.clock = db, run_id, clock
+        self._last = float("-inf")
+
+    def stage(self, label: str, total: int | None = None) -> None:
+        self._write(progress_stage=label, progress_done=0 if total is not None else None, progress_total=total)
+
+    def step(self, done: int) -> None:
+        if self.clock() - self._last >= PROGRESS_INTERVAL:
+            self._write(progress_done=done)
+
+    def _write(self, **values: Any) -> None:
+        self._last = self.clock()
+        try:
+            self.db.execute(update(SyncRun).where(SyncRun.id == self.run_id).values(**values))
+            self.db.commit()
+        except Exception:
+            logger.debug("Progress write for run %s skipped", self.run_id, exc_info=True)
+
+
+_progress: ContextVar[Progress | None] = ContextVar("sync_progress", default=None)
+
+
+def progress_stage(label: str, total: int | None = None) -> None:
+    """Start a stage of the sync being run by `run_job` (nothing happens outside one)."""
+    if reporter := _progress.get():
+        reporter.stage(label, total)
+
+
+def progress_step(done: int) -> None:
+    """`done` items of the current stage are finished."""
+    if reporter := _progress.get():
+        reporter.step(done)
 
 
 def claim_run(db: Session, run_id: int) -> SyncRun | None:
@@ -53,8 +99,10 @@ def run_job(
     platform, profile_id = run.platform, run.profile_id
     counts: dict[str, Any] = dict(defaults)
     skipped: list[dict[str, str]] = []
+    token = _progress.set(Progress(db, run_id))
     try:
         extra = work(profile_id, counts, skipped)
+        progress_stage("Looking up time to beat")
         _backfill_time_to_beat(db, profile_id, counts)
         run = db.get(SyncRun, run_id)
         run.status = "completed"
@@ -76,6 +124,8 @@ def run_job(
             run.summary = {**counts, "skipped_sources": skipped}
             run.finished_at = utcnow()
             db.commit()
+    finally:
+        _progress.reset(token)
 
 
 def _backfill_time_to_beat(db: Session, profile_id: int, counts: dict[str, Any]) -> None:

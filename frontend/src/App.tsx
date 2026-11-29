@@ -16,6 +16,7 @@ import SyncPage from './sync';
 import AccountPage from './account';
 import ProgressPage from './progress';
 import { MilestoneToast } from './milestones';
+import { SyncActivityProvider } from './syncactivity';
 
 function Navigation() {
   const location = useLocation().pathname;
@@ -46,10 +47,10 @@ export default function App() {
 }
 
 function Workspace() {
-  return <BrowserRouter><Navigation /><MilestoneToast /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} />
+  return <BrowserRouter><SyncActivityProvider><Navigation /><MilestoneToast /><Routes><Route path="/" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} />
     <Route path="/stats" element={<StatsPage />} /><Route path="/stats/review" element={<ReviewPage />} /><Route path="/stats/review/:year" element={<ReviewPage />} />
     <Route path="/achievements" element={<AchievementsPage />} /><Route path="/progress" element={<ProgressPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/account" element={<AccountPage />} /><Route path="/invite/:token" element={<Navigate to="/" replace />} /><Route path="/games/:id" element={<DetailRoute />} />
-    <Route path="*" element={<NotFound />} /></Routes></BrowserRouter>;
+    <Route path="*" element={<NotFound />} /></Routes></SyncActivityProvider></BrowserRouter>;
 }
 
 function DetailRoute() {

@@ -33,7 +33,7 @@ from .integrations import credentials_for, psn_status, save_credentials
 from .matching import clean_title, match_by_title, normalized_title
 from .models import Achievement, IGDBGame, PSNLibraryItem, utcnow
 from .oauth import access_token, refresh_name
-from .runs import count_rows, remove_absent, run_job
+from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job
 from .util import https_url, parse_time, split_list
 
 logger = logging.getLogger(__name__)
@@ -698,7 +698,10 @@ def _sync_trophy_details(
                 todo.append((key, np_id, title, trophy_marker(title)))
     todo.sort(key=lambda t: str(t[2].get("lastUpdatedDateTime") or ""), reverse=True)
     failures = 0
-    for key, np_id, title, marker in todo[:ACHIEVEMENT_LIST_LIMIT]:
+    batch = todo[:ACHIEVEMENT_LIST_LIMIT]
+    progress_stage("Reading trophy lists", len(batch))
+    for number, (key, np_id, title, marker) in enumerate(batch):
+        progress_step(number)
         try:
             items = fetch_trophy_list(token, np_id, trophy_service(title.get("trophyTitlePlatform")))
         except PSNError as exc:
@@ -898,6 +901,7 @@ def _match_rows(
 ) -> None:
     pending = [row for row in rows if row.igdb_id is None and row.app_type != "other" and not unplayed_ps_plus(row)]
     counts["ps_plus_unplayed"] = sum(1 for row in rows if row.igdb_id is None and unplayed_ps_plus(row))
+    progress_stage("Matching games")
     # 1. PlayStation Store product ids that IGDB knows.
     product_ids = sorted({pid for row in pending for pid in (row.raw_data or {}).get("product_ids") or []})
     games: dict[str, IGDBGame] = {}
@@ -916,7 +920,9 @@ def _match_rows(
             counts["matched_by_store_id"] += 1
             db.commit()
     # 2. Titles.
-    for row in pending:
+    progress_stage("Matching titles", len(pending))
+    for number, row in enumerate(pending):
+        progress_step(number)
         if row.igdb_id is not None:
             continue
         try:
@@ -981,6 +987,7 @@ def _sync(
             logger.warning("PSN %s list skipped: %s", source, exc)
             return []
 
+    progress_stage("Reading your library")
     played = optional("played", lambda: fetch_played(token))
     purchased = optional("purchased", lambda: fetch_purchased(token))
     trophies = optional("trophies", lambda: fetch_trophy_titles(token))

@@ -200,7 +200,7 @@ def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
     assert accounts.down_revision == "0019_card_target"
     ids = [rev.revision for rev in script.walk_revisions()]
     assert not [i for i in ids if i.startswith(("0020", "0021"))]
-    assert script.get_current_head() == "0023_one_profile_per_account"
+    assert script.get_current_head() == "0024_sync_progress"
 
 
 def test_accounts_migration_from_0019_keeps_profiles_and_their_data(tmp_path):

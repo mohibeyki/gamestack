@@ -29,7 +29,7 @@ from .models import (
     SteamWishlistItem,
     utcnow,
 )
-from .runs import count_rows, remove_absent, run_job, unmatched_games
+from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job, unmatched_games
 from .util import from_timestamp
 
 logger = logging.getLogger(__name__)
@@ -252,7 +252,9 @@ def _sync_achievements(
     fetched: set[str] = set()  # apps whose definitions were requested during this sync
     streak: list[tuple[SteamLibraryItem, int | None]] = []  # consecutive failures, with the marker to restore
 
-    for row in rows:
+    progress_stage("Reading achievements", len(rows))
+    for number, row in enumerate(rows, 1):
+        progress_step(number - 1)
         # Without definitions to show (and none to be fetched now) the player's list would be fetched for nothing;
         # the game stays queued for a sync where its definitions can be fetched.
         cached = db.get(SteamAppSchema, row.app_id, populate_existing=True)
@@ -517,6 +519,7 @@ def _sync(
     creds = credentials_for(db, profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
         raise SteamError("Steam credentials are not configured")
+    progress_stage("Reading your library")
     apps, reported_count = _fetch_owned(creds)
     # Only reconcile deletions once the complete response has been validated.
     current = _store_source_rows(db, profile_id, apps)
@@ -547,6 +550,7 @@ def _sync(
         and existing_rows[app_id].igdb_id is None
         and existing_rows[app_id].app_type != "other"
     ]
+    progress_stage("Matching games")
     try:
         by_app_id = games_for_store_ids(db, profile_id, pending_ids, EXTERNAL_STEAM)
     except IGDBError:
@@ -560,7 +564,9 @@ def _sync(
     db.commit()
 
     # Exact normalized-title matching is conservative; ambiguous results remain for manual review.
-    for app_id in pending_ids:
+    progress_stage("Matching titles", len(pending_ids))
+    for number, app_id in enumerate(pending_ids):
+        progress_step(number)
         row = existing_rows.get(app_id)
         if not row or row.igdb_id or row.app_type == "other":
             continue
@@ -585,6 +591,7 @@ def _sync(
     counts["unmatched"] = count_rows(db, SteamLibraryItem, profile_id, unmatched_games(SteamLibraryItem))
     counts["other_items"] = count_rows(db, SteamLibraryItem, profile_id, SteamLibraryItem.app_type == "other")
     if creds.get("import_wishlist", True):
+        progress_stage("Reading your wishlist")
         try:
             sync_wishlist(db, profile_id, creds, set(current), counts, skipped)
         except (SteamError, IGDBError) as exc:

@@ -46,7 +46,8 @@ export type Column = { id: number; name: string; position: number; cards: Card[]
 // syncing: the stores (steam, psn, gog) with a sync queued or running right now.
 export type Board = { columns: Column[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
-export type SyncRun = { id: number; platform: string; status: string; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
+export type SyncProgress = { stage: string | null; done: number | null; total: number | null };
+export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; [key: string]: number | SkippedSource[] | undefined }; error_message?: string | null };
 export type IntegrationStatuses = { igdb: { configured: boolean; shared?: boolean }; steam: { configured: boolean; steam_id_hint?: string | null; shared_key?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string } };
 export type TrophyType = 'platinum' | 'gold' | 'silver' | 'bronze';
 export type Achievement = {

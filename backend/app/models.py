@@ -377,6 +377,10 @@ class SyncRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     error_message: Mapped[str | None] = mapped_column(Text)
+    # What a running sync is doing: a label, and how far along it is where the work can be counted.
+    progress_stage: Mapped[str | None] = mapped_column(String(80))
+    progress_done: Mapped[int | None] = mapped_column(Integer)
+    progress_total: Mapped[int | None] = mapped_column(Integer)
 
 
 class IntegrationCredential(Base):

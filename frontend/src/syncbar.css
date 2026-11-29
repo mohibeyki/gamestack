@@ -1,0 +1,11 @@
+/* A thin bar along the very top edge while any sync runs; above the mobile header and every dialog. */
+.sync-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; height: 3px; overflow: hidden; opacity: 0; transition: opacity 300ms ease; pointer-events: none; }
+.sync-bar.is-active { opacity: 1; pointer-events: auto; }
+.sync-bar-fill { display: block; height: 100%; background: var(--purple); box-shadow: 0 0 8px var(--purple); transition: width 600ms ease; }
+.sync-bar-fill.is-indeterminate { width: 35%; animation: sync-bar-shimmer 1.4s ease-in-out infinite; }
+@keyframes sync-bar-shimmer { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) {
+  .sync-bar-fill { transition: none; }
+  .sync-bar-fill.is-indeterminate { width: 40%; animation: none !important; }
+}
+.sync-action-panel .sync-stage { color: var(--purple); font-weight: 550; }

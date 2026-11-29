@@ -31,7 +31,7 @@ from .integrations import GOG_CLIENT_ID, credentials_for, gog_redirect_uri, gog_
 from .matching import match_by_title
 from .models import GOGLibraryItem, IGDBGame, utcnow
 from .oauth import access_token, refresh_name
-from .runs import count_rows, remove_absent, run_job, unmatched_games
+from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job, unmatched_games
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -273,6 +273,7 @@ def _match_rows(
     counts: dict[str, int],
 ) -> None:
     pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
+    progress_stage("Matching games")
     # 1. GOG product ids that IGDB knows.
     games: dict[str, IGDBGame] = {}
     try:
@@ -287,7 +288,9 @@ def _match_rows(
             counts["matched_by_gog_id"] += 1
             db.commit()
     # 2. Exact titles.
-    for row in pending:
+    progress_stage("Matching titles", len(pending))
+    for number, row in enumerate(pending):
+        progress_step(number)
         if row.igdb_id is not None:
             continue
         try:
@@ -328,6 +331,7 @@ def _sync(
     counts: dict[str, Any],
     _skipped: list[dict[str, str]],
 ) -> dict[str, Any]:
+    progress_stage("Reading your library")
     products, reported_count = fetch_owned(_access_token(db, profile_id))
     # Only reconcile once the complete list has been received and validated.
     current = _store_rows(db, profile_id, products)
