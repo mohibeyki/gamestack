@@ -58,3 +58,18 @@ export function PsnModal({ configured, onClose, onSaved }: PsnModalProps) {
     note="Gamestack swaps the code for an expiring sign-in and does not keep the NPSSO itself, so you will need to reconnect from time to time. This uses an unofficial PlayStation API that may stop working."
     save={api.savePSN} test={async () => (await api.testPSN()).online_id} disconnect={api.disconnectPSN} onClose={onClose} onSaved={onSaved} />;
 }
+
+type GogModalProps = { configured: boolean; loginUrl?: string; onClose: () => void; onSaved: (msg: string) => Promise<void> };
+
+/** The guided code dialog for connecting or reconnecting GOG; used by the Sync and Account pages. */
+export function GogModal({ configured, loginUrl, onClose, onSaved }: GogModalProps) {
+  return <TokenModal title="GOG" field="Code or redirect URL" placeholder="Paste code or URL" empty="Paste the code or the redirect URL first." configured={configured}
+    intro="GOG has no public API for apps, so you sign in on GOG's own page and hand Gamestack the one-time code it ends with."
+    steps={<>
+      <li>Open {loginUrl ? <a href={loginUrl} target="_blank" rel="noreferrer">the GOG sign-in page</a> : 'the GOG sign-in page'} and log in.</li>
+      <li>You land on a mostly blank page. Copy its address (or just the value after <code>code=</code>).</li>
+      <li>Paste it below.</li>
+    </>}
+    note="Gamestack swaps the code for a sign-in and does not keep the code itself. Only your owned games and their titles are synced. This uses GOG's unofficial Galaxy sign-in, which may stop working."
+    save={api.saveGOG} test={async () => (await api.testGOG()).username} disconnect={api.disconnectGOG} onClose={onClose} onSaved={onSaved} />;
+}

@@ -6,7 +6,7 @@ import { useAuth } from './auth';
 import { Cover } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
-import { PsnModal, TokenModal } from './psnmodal';
+import { GogModal, PsnModal } from './psnmodal';
 import { progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
@@ -179,18 +179,7 @@ function IntegrationCard({ kind, logo, title, description, connected, needsRecon
 
 function IntegrationModal({ name, statuses, onClose, onSaved }: { name: IntegrationName; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
   if (name === 'psn') return <PsnModal configured={!!statuses?.psn?.configured} onClose={onClose} onSaved={onSaved} />;
-  if (name === 'gog') {
-    const loginUrl = statuses?.gog?.login_url;
-    return <TokenModal title="GOG" field="Code or redirect URL" placeholder="Paste code or URL" empty="Paste the code or the redirect URL first." configured={!!statuses?.gog?.configured}
-      intro="GOG has no public API for apps, so you sign in on GOG's own page and hand Gamestack the one-time code it ends with."
-      steps={<>
-        <li>Open {loginUrl ? <a href={loginUrl} target="_blank" rel="noreferrer">the GOG sign-in page</a> : 'the GOG sign-in page'} and log in.</li>
-        <li>You land on a mostly blank page. Copy its address (or just the value after <code>code=</code>).</li>
-        <li>Paste it below.</li>
-      </>}
-      note="Gamestack swaps the code for a sign-in and does not keep the code itself. Only your owned games and their titles are synced. This uses GOG's unofficial Galaxy sign-in, which may stop working."
-      save={api.saveGOG} test={async () => (await api.testGOG()).username} disconnect={api.disconnectGOG} onClose={onClose} onSaved={onSaved} />;
-  }
+  if (name === 'gog') return <GogModal configured={!!statuses?.gog?.configured} loginUrl={statuses?.gog?.login_url} onClose={onClose} onSaved={onSaved} />;
   return <CredentialsModal name={name} statuses={statuses} onClose={onClose} onSaved={onSaved} />;
 }
 

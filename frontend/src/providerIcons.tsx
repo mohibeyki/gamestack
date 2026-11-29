@@ -11,6 +11,10 @@ export const PROVIDER_ICONS: Record<string, ComponentType<{ size?: number }>> = 
   playstation: mark('M8.984 2.596v17.547l3.915 1.261V6.688c0-.69.304-1.151.794-.991.636.18.76.814.76 1.505v5.875c2.441 1.193 4.362-.002 4.362-3.153 0-3.237-1.126-4.675-4.438-5.827-1.307-.44-3.73-1.186-5.393-1.5zm4.572 17.058l5.832-2.1c.658-.24.758-.58.226-.756-.54-.178-1.51-.126-2.172.116l-3.886 1.38v-2.066l.22-.075s1.117-.396 2.69-.57c1.57-.176 3.495.024 5.006.595 1.7.543 1.89 1.34 1.463 1.884-.43.545-1.485.94-1.485.94l-7.894 2.857v-2.205zM1.426 18.914c-1.62-.457-1.89-1.4-1.15-1.95.682-.505 1.84-.886 1.84-.886l4.79-1.7v2.07l-3.447 1.23c-.627.222-.725.52-.21.69.515.17 1.446.12 2.074-.1l1.584-.56v1.86c-.108.02-.228.04-.346.06-1.59.264-3.28.15-5.135-.714z'),
 };
 
+const GogBadge = ({ size = 20 }: { size?: number }) => <svg className="provider-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <rect width="24" height="24" rx="5" fill="#86328a" /><text x="12" y="15.5" textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize="9.5" fontWeight="700" fill="#fff">GOG</text></svg>;
+PROVIDER_ICONS.gog = GogBadge;
+
 /** The provider's icon, or nothing when it has none. */
 export function ProviderIcon({ provider, size }: { provider: string; size?: number }) {
   const Icon = PROVIDER_ICONS[provider];

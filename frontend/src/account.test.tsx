@@ -19,7 +19,8 @@ const me = (user: object = {}, top: object = {}) => ({
 const linkedBoth = { discord: { id: '1', name: 'alice', avatar_url: null, linked_at: '2026-01-01T00:00:00+00:00' }, steam: { id: '76561198000000001', name: 'Gaby', avatar_url: null, linked_at: '2026-02-01T00:00:00+00:00' } };
 const DAY = 86400000;
 const NPSSO = 'a'.repeat(64);
-const integrations = (psn: object = { configured: false, online_id: null, expires_at: null, needs_reconnect: false }) => ({ igdb: { configured: true }, steam: { configured: false }, psn });
+const integrations = (psn: object = { configured: false, online_id: null, expires_at: null, needs_reconnect: false }, gog: object = { configured: false, username: null, needs_reconnect: false, login_url: 'https://auth.gog.com/auth?client_id=1' }) => ({ igdb: { configured: true }, steam: { configured: false }, psn, gog });
+const gogLink = { username: 'galaxy_fan', linked_at: '2026-04-01T00:00:00+00:00', needs_reconnect: false };
 const psnLink = { online_id: 'sam_ps', avatar_url: 'https://image.api.playstation.com/avatar.png', linked_at: '2026-03-01T00:00:00+00:00', expires_at: null, needs_reconnect: false };
 const connectedStatus = (days = 40) => ({ configured: true, online_id: 'sam_ps', expires_at: new Date(Date.now() + days * DAY).toISOString(), needs_reconnect: false });
 const invite = (over: object = {}) => ({ id: 1, status: 'pending', created_by: 'Alice', created_at: '2026-11-01T00:00:00+00:00', expires_at: '2026-11-08T00:00:00+00:00', used_by: null, used_at: null, ...over });
@@ -241,7 +242,7 @@ describe('connected accounts', () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Connected accounts' })).toBeTruthy();
     expect(screen.getByText('Used to sync your games. These can’t be used to sign in.')).toBeTruthy();
-    expect(await screen.findByText('Not connected')).toBeTruthy();
+    expect(await screen.findAllByText('Not connected')).toHaveLength(2);
     expect(screen.getByRole('button', { name: /Connect\s+PlayStation/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Disconnect/ })).toBeNull();
   });
@@ -306,8 +307,79 @@ describe('connected accounts', () => {
     routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null } }) };
     fireEvent.click(button);
     expect(await screen.findByText('PlayStation disconnected.')).toBeTruthy();
-    expect(await screen.findByText('Not connected')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('Not connected')).toHaveLength(2));
     expect(confirm).toHaveBeenCalledTimes(2);
     confirm.mockRestore();
   });
 });
+
+describe('connected accounts: GOG', () => {
+  const gogStatus = (over: object = {}) => ({ configured: true, username: 'galaxy_fan', needs_reconnect: false, login_url: 'https://auth.gog.com/auth?client_id=1', ...over });
+
+  it('offers Connect when GOG is not connected', async () => {
+    renderPage();
+    expect(await screen.findByRole('button', { name: /Connect\s+GOG/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Disconnect\s+GOG/ })).toBeNull();
+  });
+
+  it('shows the linked username with Reconnect and Disconnect', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null, gog: gogLink } }) };
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(undefined, gogStatus()) };
+    renderPage();
+    expect(await screen.findByText(/Linked as galaxy_fan/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reconnect\s+GOG/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Disconnect\s+GOG/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Connect\s+PlayStation/ })).toBeTruthy();
+  });
+
+  it('asks to reconnect when the sign-in expired', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null, gog: { ...gogLink, needs_reconnect: true } } }) };
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(undefined, gogStatus({ configured: false, needs_reconnect: true })) };
+    const { container } = renderPage();
+    expect(await screen.findByText(/Sign-in expired/)).toBeTruthy();
+    expect(container.querySelector('.provider-row.is-warning')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reconnect\s+GOG/ })).toBeTruthy();
+  });
+
+  it('connects through the shared modal with the sign-in link', async () => {
+    routes['PUT /api/v1/integrations/gog'] = { status: 200, body: { configured: true, username: 'galaxy_fan' } };
+    routes['POST /api/v1/integrations/gog/test'] = { status: 200, body: { connected: true, username: 'galaxy_fan' } };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Connect\s+GOG/ }));
+    expect(screen.getByRole('link', { name: 'the GOG sign-in page' }).getAttribute('href')).toBe('https://auth.gog.com/auth?client_id=1');
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(undefined, gogStatus()) };
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null, gog: gogLink } }) };
+    fireEvent.change(screen.getByLabelText('Code or redirect URL'), { target: { value: 'c'.repeat(40) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
+    expect(await screen.findByText('Connected to GOG as galaxy_fan.')).toBeTruthy();
+    expect(await screen.findByText(/Linked as galaxy_fan/)).toBeTruthy();
+    expect(JSON.parse(calls.find(c => c.method === 'PUT')?.body ?? '{}')).toEqual({ code: 'c'.repeat(40) });
+  });
+
+  it('shows the 409 message in the modal and stays open', async () => {
+    const taken = 'This GOG account is already connected to another Gamestack account';
+    routes['PUT /api/v1/integrations/gog'] = { status: 409, body: { detail: taken } };
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /Connect\s+GOG/ }));
+    fireEvent.change(screen.getByLabelText('Code or redirect URL'), { target: { value: 'c'.repeat(40) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
+    expect(await screen.findByText(taken)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Connect GOG' })).toBeTruthy();
+  });
+
+  it('disconnects after a confirmation', async () => {
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null, gog: gogLink } }) };
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations(undefined, gogStatus()) };
+    routes['DELETE /api/v1/integrations/gog'] = { status: 204 };
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPage();
+    const button = await screen.findByRole('button', { name: /Disconnect\s+GOG/ });
+    routes['GET /api/v1/integrations'] = { status: 200, body: integrations() };
+    routes['GET /api/auth/me'] = { status: 200, body: me({ connections: { psn: null, gog: null } }) };
+    fireEvent.click(button);
+    expect(await screen.findByText('GOG disconnected.')).toBeTruthy();
+    expect(calls.filter(c => c.method === 'DELETE')).toEqual([{ url: '/api/v1/integrations/gog', method: 'DELETE', body: undefined }]);
+    confirm.mockRestore();
+  });
+});
+

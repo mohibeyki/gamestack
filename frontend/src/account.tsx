@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, Copy, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { api, CreatedInvite, Invite, SignInProvider } from './api';
 import { expiryHint } from './format';
-import { PsnModal } from './psnmodal';
+import { GogModal, PsnModal } from './psnmodal';
 import { PROVIDER_NAME, useAuth } from './auth';
 import { PROVIDER_ICONS, ProviderIcon } from './providerIcons';
 import './account.css';
@@ -45,25 +45,53 @@ export function AccountSection({ available }: { available: SignInProvider[] }) {
   </section>;
 }
 
+type ConnectionRowProps = {
+  provider: string; name: string; avatarUrl?: string | null; loaded: boolean; connected: boolean; needsReconnect: boolean;
+  summary: string; hint?: string | null; busy: boolean; onConnect: () => void; onDisconnect: () => void;
+};
+
+function ConnectionRow({ provider, name, avatarUrl, loaded, connected, needsReconnect, summary, hint, busy, onConnect, onDisconnect }: ConnectionRowProps) {
+  return <li className={`provider-row ${needsReconnect ? 'is-warning' : ''}`}>
+    <div className="provider-who">
+      {avatarUrl ? <img className="account-avatar" src={avatarUrl} alt="" referrerPolicy="no-referrer" /> : <span className="account-avatar account-initial" aria-hidden="true"><ProviderIcon provider={provider} /></span>}
+      <div><strong>{name}</strong>
+        <small>{!loaded ? 'Checking…' : needsReconnect ? 'Sign-in expired. Reconnect to keep syncing.' : connected ? summary : 'Not connected'}</small>
+        {hint && <small className="provider-hint">{hint}</small>}</div>
+    </div>
+    <div className="provider-actions">
+      {loaded && (connected
+        ? <>
+            <button className="button button-secondary" disabled={busy} onClick={onConnect}><RefreshCw size={15} aria-hidden="true" /> Reconnect <span className="sr-only">{name}</span></button>
+            <button className="button button-secondary" disabled={busy} onClick={onDisconnect}><Unlink size={15} aria-hidden="true" /> Disconnect <span className="sr-only">{name}</span></button>
+          </>
+        : <button className="button button-primary" onClick={onConnect}><ProviderIcon provider={provider} size={16} /> Connect <span className="sr-only">{name}</span></button>)}
+    </div>
+  </li>;
+}
+
 /** Services connected to sync games (not sign-in methods). Also shown without accounts: connecting works there too. */
 export function ConnectedAccounts() {
   const { session, refresh } = useAuth();
   const [version, setVersion] = useState(0);
   const { data, error: loadError } = useLoad(() => api.integrations(), [version], 'Could not load your connections');
-  const [modal, setModal] = useState(false);
+  const [modal, setModal] = useState<'psn' | 'gog' | null>(null);
   const [notice, setNotice] = useState('');
   const { busy, error, run } = useAction();
   const hasUser = !!session?.user;
-  const link = session?.user?.connections?.psn ?? null;
+  const linkedAs = hasUser ? 'Linked as' : 'Connected as';
+  const psnLink = session?.user?.connections?.psn ?? null;
+  const gogLink = session?.user?.connections?.gog ?? null;
   const psn = data?.psn;
-  const needsReconnect = !!psn?.needs_reconnect;
-  const connected = !!psn?.configured || needsReconnect;
-  const onlineId = psn?.online_id ?? link?.online_id ?? null;
-  const hint = psn?.configured ? expiryHint(psn.expires_at) : null;
-  async function saved(message: string) { setModal(false); setNotice(message); setVersion(v => v + 1); await refresh(); }
-  function disconnect() {
-    if (!window.confirm('Disconnect PlayStation? Your synced games stay in your library, but PlayStation will stop syncing until you connect again.')) return;
-    void run(async () => { await api.disconnectPSN(); await saved('PlayStation disconnected.'); }, 'Could not disconnect PlayStation');
+  const gog = data?.gog;
+  const psnConnected = !!psn?.configured || !!psn?.needs_reconnect;
+  const gogConnected = !!gog?.configured || !!gog?.needs_reconnect;
+  const psnName = psn?.online_id ?? psnLink?.online_id ?? null;
+  const gogName = gog?.username ?? gogLink?.username ?? null;
+  const linkedSince = (linked_at?: string | null) => (linked_at && hasUser ? ` · linked ${when(linked_at)}` : '');
+  async function saved(message: string) { setModal(null); setNotice(message); setVersion(v => v + 1); await refresh(); }
+  function disconnect(name: string, remove: () => Promise<unknown>) {
+    if (!window.confirm(`Disconnect ${name}? Your synced games stay in your library, but ${name} will stop syncing until you connect again.`)) return;
+    void run(async () => { await remove(); await saved(`${name} disconnected.`); }, `Could not disconnect ${name}`);
   }
   return <section className="account-section" aria-labelledby="connected-accounts">
     <h2 id="connected-accounts">Connected accounts</h2>
@@ -71,24 +99,15 @@ export function ConnectedAccounts() {
     {notice && <Notice kind="success" role="status" onDismiss={() => setNotice('')}>{notice}</Notice>}
     {(error || loadError) && <Notice kind="error">{error || loadError}</Notice>}
     <ul className="provider-list">
-      <li className={`provider-row ${needsReconnect ? 'is-warning' : ''}`}>
-        <div className="provider-who">
-          {link?.avatar_url ? <img className="account-avatar" src={link.avatar_url} alt="" referrerPolicy="no-referrer" /> : <span className="account-avatar account-initial" aria-hidden="true"><ProviderIcon provider="playstation" /></span>}
-          <div><strong>PlayStation</strong>
-            <small>{!data ? 'Checking…' : needsReconnect ? 'Sign-in expired. Reconnect to keep syncing.' : connected ? `${hasUser ? 'Linked as' : 'Connected as'} ${onlineId ?? 'your PlayStation account'}${link?.linked_at && hasUser ? ` · linked ${when(link.linked_at)}` : ''}` : 'Not connected'}</small>
-            {hint && <small className="provider-hint">{hint}</small>}</div>
-        </div>
-        <div className="provider-actions">
-          {data && (connected
-            ? <>
-                <button className="button button-secondary" disabled={busy} onClick={() => setModal(true)}><RefreshCw size={15} aria-hidden="true" /> Reconnect <span className="sr-only">PlayStation</span></button>
-                <button className="button button-secondary" disabled={busy} onClick={disconnect}><Unlink size={15} aria-hidden="true" /> Disconnect <span className="sr-only">PlayStation</span></button>
-              </>
-            : <button className="button button-primary" onClick={() => setModal(true)}><ProviderIcon provider="playstation" size={16} /> Connect <span className="sr-only">PlayStation</span></button>)}
-        </div>
-      </li>
+      <ConnectionRow provider="playstation" name="PlayStation" avatarUrl={psnLink?.avatar_url} loaded={!!data} connected={psnConnected} needsReconnect={!!psn?.needs_reconnect}
+        summary={`${linkedAs} ${psnName ?? 'your PlayStation account'}${linkedSince(psnLink?.linked_at)}`} hint={psn?.configured ? expiryHint(psn.expires_at) : null}
+        busy={busy} onConnect={() => setModal('psn')} onDisconnect={() => disconnect('PlayStation', api.disconnectPSN)} />
+      <ConnectionRow provider="gog" name="GOG" loaded={!!data} connected={gogConnected} needsReconnect={!!gog?.needs_reconnect}
+        summary={`${linkedAs} ${gogName ?? 'your GOG account'}${linkedSince(gogLink?.linked_at)}`}
+        busy={busy} onConnect={() => setModal('gog')} onDisconnect={() => disconnect('GOG', api.disconnectGOG)} />
     </ul>
-    {modal && <PsnModal configured={connected} onClose={() => setModal(false)} onSaved={saved} />}
+    {modal === 'psn' && <PsnModal configured={psnConnected} onClose={() => setModal(null)} onSaved={saved} />}
+    {modal === 'gog' && <GogModal configured={gogConnected} loginUrl={gog?.login_url} onClose={() => setModal(null)} onSaved={saved} />}
   </section>;
 }
 
