@@ -56,7 +56,7 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
         <span>{percent != null ? <><Trophy size={11} aria-label="Achievement progress" />{percent}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>
         <span className={hours === 0 ? 'is-unplayed' : ''}><Clock3 size={11} aria-hidden="true" />{hours == null ? '—' : hours > 0 ? `${formatHours(hours)} played` : 'Unplayed'}</span>
       </div>}
-      {!compact && showLastPlayed && <div className="tile-last"><span>{lastPlayed(card) > 0 ? `Played ${timeAgo(lastPlayed(card))}` : 'Not played yet'}</span>
+      {!compact && showLastPlayed && <div className="tile-last"><span>{lastPlayed(card) > 0 ? `Played ${timeAgo(lastPlayed(card))}` : hours ? '' : 'Not played yet'}</span>
         {pinned && <span className="tile-pin" title="In your Playing status"><Pin size={11} aria-hidden="true" />Pinned</span>}</div>}
       {!compact && beat && <div className="tile-beat" title="IGDB time to beat">{beat}</div>}
       {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>

@@ -9,7 +9,7 @@ const ago = (days: number) => new Date(Date.now() - days * DAY).toISOString();
 function card(id: number, name: string, playedDaysAgo: number | null, extra: Partial<Card> = {}): Card {
   return {
     id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, dlc: [], game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' },
-    stores: [{ platform: 'Steam', app_id: String(id), title: name, playtime_forever: 120, last_played_at: playedDaysAgo == null ? null : ago(playedDaysAgo) }], ...extra,
+    stores: [{ platform: 'Steam', app_id: String(id), title: name, playtime_forever: playedDaysAgo == null ? 0 : 120, last_played_at: playedDaysAgo == null ? null : ago(playedDaysAgo) }], ...extra,
   };
 }
 
@@ -64,6 +64,12 @@ describe('Home', () => {
     const grid = await home();
     expect(within(grid).getByText('Not played yet')).toBeTruthy();
     expect(names(grid).slice(-2)).toEqual(['Stale Pinned', 'Never Played']);
+  });
+
+  it('does not call a game unplayed when the store has playtime but no last-played date', async () => {
+    columns[2].cards.push(card(12, 'Played No Date', null, { stores: [{ platform: 'PlayStation', app_id: '12', title: 'Played No Date', playtime_forever: 300, last_played_at: null }] }));
+    const grid = await home();
+    expect(within(grid).getAllByText('Not played yet')).toHaveLength(1);
   });
 
   it('marks only the cards in Playing as Pinned and shows when each was last played', async () => {
