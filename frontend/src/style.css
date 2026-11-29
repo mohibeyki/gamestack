@@ -116,6 +116,11 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .id-add-row input, .field-label input, .field-label textarea, .field-label select, .unmatched-search input { min-width: 0; padding: 12px; border: 1px solid #ffffff12; border-radius: 9px; background: #111620; color: #e5eaf5; outline: 0; font-size: 12px; }
 .field-label input, .field-label textarea, .field-label select { width: 100%; resize: vertical; }
 .field-label input:focus, .field-label textarea:focus, .field-label select:focus, .unmatched-search input:focus, .id-add-row input:focus { border-color: #a18bdc99; box-shadow: 0 0 0 3px #a18bdc0a; }
+.field-row { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+.field-row > .field-label { margin: 0; }
+.field-row input { height: 40px; padding-block: 0; }
+.field-row > .button { height: 40px; min-height: 0; padding-block: 0; }
+.id-add-row input { height: 40px; padding-block: 0; }
 .column-select-label { flex-direction: row; align-items: center; }
 .column-select-label select { width: 190px; margin-left: auto; }
 .search-form, .unmatched-search { display: flex; gap: 10px; }
@@ -259,6 +264,8 @@ input::placeholder, textarea::placeholder { color: #778298; }
 }
 
 @media (max-width: 520px) {
+  .field-row > .field-label, .field-row > .button { flex: 1 1 100%; }
+  .field-row .field-label input { width: 100%; max-width: none; }
 
   .app-header { gap: 8px; padding: 10px 12px; }
   .detail-hero-main .rating-star { width: 28px; height: 28px; }

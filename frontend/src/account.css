@@ -8,16 +8,14 @@
 .provider-who small { color: #98a1b5; overflow-wrap: anywhere; }
 .provider-row .account-avatar { width: 32px; height: 32px; }
 .provider-row .account-initial { color: #e6e9f2; }
-.invite-create { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
-.invite-create input { width: 90px; }
 .invite-new { margin-top: 14px; }
 .invite-url { display: flex; gap: 8px; flex-wrap: wrap; }
 .invite-url input { flex: 1 1 260px; min-width: 0; }
 .invite-table { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 13px; }
 .invite-table th, .invite-table td { padding: 8px 6px; text-align: left; border-bottom: 1px solid #ffffff12; }
 .invite-table th { color: #98a1b5; font-weight: 600; }
-.name-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
 .name-form input { width: 260px; max-width: 100%; }
+.invite-create input { width: 90px; }
 .danger-zone { padding-top: 22px; border-top: 1px solid #ffffff14; }
 .danger-zone h2 { color: #f2a6a6; }
 .button-danger { background: #c0392b; color: #fff; }

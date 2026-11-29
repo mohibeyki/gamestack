@@ -61,7 +61,7 @@ export function InvitesPanel() {
     <h2 id="invites-title">Invites</h2>
     <p className="help-text">An invite link lets one new person create an account with Discord or Steam. It works once and expires on its own.</p>
     {(error || loadError) && <Notice kind="error">{error || loadError}</Notice>}
-    <div className="invite-create">
+    <div className="field-row invite-create">
       <label className="field-label">Valid for (days)<input type="number" min={1} max={30} value={days} onChange={e => setDays(Number(e.target.value))} /></label>
       <button className="button button-primary" disabled={busy || !(days >= 1 && days <= 30)} onClick={() => void run(async () => { setCopied(false); setCreated(await api.createInvite(days)); reload(); }, 'Could not create the invite')}>Create invite link</button>
     </div>
@@ -91,7 +91,7 @@ function DisplayName({ current }: { current: string }) {
   return <section className="account-section" aria-labelledby="display-name-title">
     <h2 id="display-name-title">Display name</h2>
     {error && <Notice kind="error">{error}</Notice>}
-    <form className="name-form" onSubmit={event => {
+    <form className="field-row name-form" onSubmit={event => {
       event.preventDefault();
       void run(async () => { await api.updateMe(trimmed); await refresh(); }, 'Could not save the name');
     }}>
@@ -111,7 +111,7 @@ function DeleteAccount({ name }: { name: string }) {
     <p className="help-text">This deletes your whole library (board, notes, ratings, store progress) and every saved connection, and cannot be undone.
       {' '}<Link to="/sync">Export your library</Link> first if you want a copy.</p>
     {error && <Notice kind="error">{error}</Notice>}
-    <div className="name-form">
+    <div className="field-row name-form">
       <label className="field-label">Type {name} to confirm<input value={typed} autoComplete="off" onChange={event => setTyped(event.target.value)} /></label>
       <button className="button button-danger" disabled={busy || typed !== name} onClick={() => void run(async () => { await api.deleteMe(typed); ended(); }, 'Could not delete the account')}>
         <Trash2 size={15} aria-hidden="true" /> Delete account</button>
