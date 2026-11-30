@@ -190,9 +190,8 @@ def exchange_code(code: str, redirect_uri: str) -> dict[str, Any]:
 
 
 def refresh_tokens(refresh_token: str) -> dict[str, Any]:
-    return token_payload(
-        _token_request({"grant_type": "refresh_token", "scope": SCOPE, "refresh_token": refresh_token})
-    )
+    body = _token_request({"grant_type": "refresh_token", "scope": SCOPE, "refresh_token": refresh_token})
+    return token_payload({**body, "refresh_token": body.get("refresh_token") or refresh_token})
 
 
 def xbox_session(access_token: str) -> XboxSession:
@@ -259,7 +258,10 @@ def fetch_title_history(session: XboxSession, decorations: str = DECORATIONS) ->
         "Xbox title history",
         maxItems=HISTORY_LIMIT,
     )
-    return [t for t in (body.get("titles") or []) if isinstance(t, dict) and t.get("titleId")]
+    titles = [t for t in (body.get("titles") or []) if isinstance(t, dict) and t.get("titleId")]
+    if len(titles) >= HISTORY_LIMIT:
+        logger.warning("Xbox title history was cut at %s titles", HISTORY_LIMIT)
+    return titles
 
 
 def is_legacy(title: dict[str, Any]) -> bool:

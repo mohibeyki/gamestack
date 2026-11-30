@@ -108,3 +108,15 @@ def test_only_titles_for_the_360_alone_use_the_legacy_endpoint():
 def test_the_achievement_source_version_decides_before_the_devices():
     assert xbox.is_legacy(xbox_title("1", "A", devices=("XboxOne",), source_version=1))
     assert not xbox.is_legacy(xbox_title("1", "A", devices=("Xbox360",), source_version=2))
+
+
+def test_a_refresh_answer_without_a_refresh_token_keeps_the_stored_one(fake, monkeypatch):
+    monkeypatch.setattr(xbox, "_token_request", lambda data: {"access_token": "a", "expires_in": 3600})
+    assert xbox.refresh_tokens("stored")["refresh_token"] == "stored"
+
+
+def test_a_cut_title_history_is_logged(fake, caplog, monkeypatch):
+    monkeypatch.setattr(xbox, "HISTORY_LIMIT", 1)
+    fake.titles = [xbox_title("1", "A")]
+    assert len(xbox.fetch_title_history(SESSION)) == 1
+    assert "cut at 1 titles" in caplog.text
