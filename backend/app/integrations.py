@@ -1,5 +1,6 @@
 import json
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any
 from urllib.parse import quote
 
@@ -94,39 +95,26 @@ def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def gog_status(creds: dict[str, Any]) -> dict[str, Any]:
-    """GOG refresh tokens carry no known expiry: the sign-in lasts until GOG rejects a refresh."""
-    has_token = bool(creds.get("refresh_token"))
+def token_status(creds: dict[str, Any], token_key: str, name_key: str) -> dict[str, Any]:
+    """A stored sign-in without a known expiry: it works until the store rejects it and `needs_reconnect` is set."""
+    has_token = bool(creds.get(token_key))
     needs_reconnect = has_token and bool(creds.get("needs_reconnect"))
     return {
         "configured": has_token and not needs_reconnect,
-        "username": creds.get("username") or None,
+        name_key: creds.get(name_key) or None,
         "needs_reconnect": needs_reconnect,
     }
 
 
-def nintendo_status(creds: dict[str, Any]) -> dict[str, Any]:
-    """The session token lasts about two years and carries no expiry here: it works until Nintendo rejects it."""
-    has_token = bool(creds.get("session_token"))
-    needs_reconnect = has_token and bool(creds.get("needs_reconnect"))
-    return {
-        "configured": has_token and not needs_reconnect,
-        "nickname": creds.get("nickname") or None,
-        "needs_reconnect": needs_reconnect,
-    }
+gog_status = partial(token_status, token_key="refresh_token", name_key="username")
+nintendo_status = partial(token_status, token_key="session_token", name_key="nickname")
 
 
 def xbox_status(creds: dict[str, Any]) -> dict[str, Any]:
-    """Microsoft refresh tokens carry no expiry here: the sign-in lasts until Microsoft rejects a refresh."""
     from . import xbox
 
-    has_token = bool(creds.get("refresh_token"))
-    needs_reconnect = has_token and bool(creds.get("needs_reconnect"))
-    return {
-        "configured": has_token and not needs_reconnect and xbox.is_configured(),
-        "gamertag": creds.get("gamertag") or None,
-        "needs_reconnect": needs_reconnect,
-    }
+    status = token_status(creds, "refresh_token", "gamertag")
+    return {**status, "configured": status["configured"] and xbox.is_configured()}
 
 
 def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any], commit: bool = True) -> None:

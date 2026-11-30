@@ -166,20 +166,21 @@ def enabled_providers(settings: Settings) -> list[str]:
     return [p for p in PROVIDERS if ready.get(p, True)]
 
 
-def redirect_uri(settings: Settings) -> str:
-    if settings.discord_redirect_uri:
-        return settings.discord_redirect_uri
+def _callback_uri(settings: Settings, provider: str) -> str:
+    override = getattr(settings, f"{provider}_redirect_uri", "")
+    if override:
+        return override
     if settings.gamestack_public_origin:
-        return settings.gamestack_public_origin.rstrip("/") + "/api/auth/discord/callback"
+        return settings.gamestack_public_origin.rstrip("/") + f"/api/auth/{provider}/callback"
     return ""
 
 
+def redirect_uri(settings: Settings) -> str:
+    return _callback_uri(settings, "discord")
+
+
 def xbox_redirect_uri(settings: Settings) -> str:
-    return (
-        settings.gamestack_public_origin.rstrip("/") + "/api/auth/xbox/callback"
-        if settings.gamestack_public_origin
-        else ""
-    )
+    return _callback_uri(settings, "xbox")
 
 
 def allowed_hosts(settings: Settings) -> list[str]:
