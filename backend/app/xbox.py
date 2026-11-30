@@ -364,9 +364,10 @@ def _marker(title: dict[str, Any]) -> str:
     return f"{played}|{progress.get('currentAchievements')}|{progress.get('currentGamerscore')}"
 
 
-def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> list[XboxLibraryItem]:
+def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> tuple[list[XboxLibraryItem], set[str]]:
     now = utcnow()
     rows = []
+    new_keys = set()
     for title in titles:
         title_id = str(title["titleId"])[:64]
         row = db.get(XboxLibraryItem, (profile_id, title_id))
@@ -379,6 +380,7 @@ def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> l
                 first_seen_at=now,
             )
             db.add(row)
+            new_keys.add(title_id)
         row.source_title = str(title.get("name") or title_id)[:500]
         row.last_played_at = parse_time((title.get("titleHistory") or {}).get("lastTimePlayed"))
         row.image_url = https_url(title.get("displayImage")) or row.image_url
@@ -393,7 +395,7 @@ def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> l
         row.last_seen_at = now
         rows.append(row)
     db.flush()
-    return rows
+    return rows, new_keys
 
 
 def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLibraryItem) -> None:
@@ -489,11 +491,16 @@ def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[di
     progress_stage("Signing in to Xbox")
     session = _session(db, profile_id)
     progress_stage("Reading title history")
-    rows = _store_rows(db, profile_id, fetch_title_history(session))
+    rows, new_keys = _store_rows(db, profile_id, fetch_title_history(session))
     db.commit()
     _read_titles(db, profile_id, session, rows, counts, skipped)
     activity.record_snapshots(
-        db, profile_id, "xbox", [(row.title_id, row.igdb_id, row.playtime_forever) for row in rows], utcnow()
+        db,
+        profile_id,
+        "xbox",
+        [(row.title_id, row.igdb_id, row.playtime_forever) for row in rows],
+        utcnow(),
+        new_keys,
     )
     db.commit()
 

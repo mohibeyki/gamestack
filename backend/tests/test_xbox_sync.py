@@ -140,6 +140,26 @@ def test_playtime_snapshots_feed_the_activity(alice, factory, library):
     assert snapshots == {HALO: 1220, FABLE: 300}
 
 
+def test_a_title_first_read_on_a_later_sync_does_not_add_its_lifetime_playtime(alice, factory, library, monkeypatch):
+    monkeypatch.setattr(xbox, "DETAIL_LIMIT", 1)
+    run(alice, factory)
+    run(alice, factory)
+    with factory() as db:
+        fable = db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.item_key == FABLE)).all()
+    assert [s.playtime_minutes for s in fable] == [300]
+
+
+def test_a_title_new_since_the_last_sync_starts_from_zero(alice, factory, library):
+    library.titles = library.titles[:1]
+    run(alice, factory)
+    library.titles = [*library.titles, xbox_title("9", "New", total=10, current=1)]
+    library.minutes["scid-9"] = 40
+    run(alice, factory)
+    with factory() as db:
+        new = db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.item_key == "9")).all()
+    assert sorted(s.playtime_minutes for s in new) == [0, 40]
+
+
 def test_an_unchanged_title_is_not_read_again_and_a_changed_one_is(alice, factory, library):
     run(alice, factory)
     library.calls.clear()

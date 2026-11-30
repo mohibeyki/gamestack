@@ -44,9 +44,11 @@ def record_snapshots(
     store: str,
     items: Iterable[tuple[str, int | None, int | None]],
     now: datetime | None = None,
+    new_keys: set[str] | None = None,
 ) -> int:
     """Store a snapshot for each (item_key, igdb_id, playtime minutes) whose playtime differs from its latest
-    snapshot, or that has none yet (the baseline). Items without a playtime figure are skipped. Returns rows added."""
+    snapshot, or that has none yet (the baseline). Items without a playtime figure are skipped. Returns rows added.
+    With `new_keys`, only those items count as new to the store; the others get a plain baseline."""
     items = [(key, igdb_id, minutes) for key, igdb_id, minutes in items if minutes is not None]
     if not items:
         return 0
@@ -71,7 +73,7 @@ def record_snapshots(
     for key, igdb_id, minutes in items:
         if last.get(key) == minutes:
             continue
-        if key not in last and zero_at is not None and minutes > 0:
+        if key not in last and zero_at is not None and minutes > 0 and (new_keys is None or key in new_keys):
             db.add(
                 PlaytimeSnapshot(
                     profile_id=profile_id,
