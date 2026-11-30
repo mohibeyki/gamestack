@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { ProviderIcon } from './providerIcons';
-import { api, downloadExport, GameSummary, IntegrationStatuses, Store, STORES, SyncRun } from './api';
+import { api, downloadExport, GameSummary, IntegrationStatuses, linkUrl, Store, STORES, SyncRun } from './api';
 import { errorText, expiryHint, STORE_NAME, syncedAgo } from './format';
 import { useAuth } from './auth';
 import { Cover } from './game';
@@ -53,7 +53,7 @@ export default function SyncPage() {
         })),
         ...gogQueue.items.map(item => ({ store: 'gog' as const, id: item.product_id, title: item.title, app_type: item.app_type, platforms: [], image: item.image_url })),
         ...nintendoQueue.items.map(item => ({ store: 'nintendo' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url })),
-        ...xboxQueue.items.map(item => ({ store: 'xbox' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url, trophy: item.achievements_total ? Math.min(100, Math.floor((item.achievements_earned ?? 0) * 100 / item.achievements_total)) : null })),
+        ...xboxQueue.items.map(item => ({ store: 'xbox' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url, trophy: item.trophy_progress })),
       ]);
       // Pick a sync that is still running (e.g. after a page reload) back up so its result is reported.
       for (const store of STORES) {
@@ -219,8 +219,8 @@ function StoreCard({ store, state, identity, warning, noConfigure, count, unmatc
     <div className="integration-actions">
       {connected && <button className="button button-primary" onClick={onSync} disabled={busy || !ready}>{busy ? <><LoaderCircle className="spin" size={15} /> Syncing…</> : <><RefreshCw size={15} /> Sync now</>}
         {' '}<span className="sr-only">{name}</span></button>}
-      {state === 'unlinked' && (store === 'xbox' ? <a className="button button-primary" href="/api/auth/xbox/login?link=1">Link Xbox</a> : <Link className="button button-primary" to="/account">Link Steam</Link>)}
-      {state === 'reconnect' && noConfigure && <a className="button button-primary" href="/api/auth/xbox/login?link=1"><Settings2 size={15} /> Reconnect <span className="sr-only">{name}</span></a>}
+      {state === 'unlinked' && (store === 'xbox' ? <a className="button button-primary" href={linkUrl('xbox')}>Link Xbox</a> : <Link className="button button-primary" to="/account">Link Steam</Link>)}
+      {state === 'reconnect' && noConfigure && <a className="button button-primary" href={linkUrl('xbox')}><Settings2 size={15} /> Reconnect <span className="sr-only">{name}</span></a>}
       {(state === 'disconnected' || (state === 'reconnect' && !noConfigure) || (connected && !noConfigure)) && <button className={`button ${connected ? 'button-secondary' : 'button-primary'}`} onClick={onConfigure}>
         <Settings2 size={15} /> {state === 'reconnect' ? 'Reconnect' : state === 'disconnected' ? 'Connect' : 'Configure'}{' '}<span className="sr-only">{name}</span></button>}
     </div>

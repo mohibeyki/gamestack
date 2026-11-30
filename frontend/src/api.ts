@@ -131,6 +131,7 @@ export type Milestone = { badge_id: string; name: string; tier: number; threshol
 export type Badges = { badges: Badge[]; milestones: Milestone[] };
 // Who is signed in. `none` means the server runs without sign-in (local development): nothing to sign out of.
 export type SignInProvider = 'discord' | 'steam' | 'xbox';
+export const linkUrl = (provider: SignInProvider) => `/api/auth/${provider}/login?link=1`;
 export type LinkedProvider = { id: string; name: string; avatar_url: string | null; linked_at: string };
 export type PsnConnection = { online_id: string | null; avatar_url: string | null; linked_at: string | null; expires_at: string | null; needs_reconnect: boolean };
 export type NintendoConnection = { nickname: string | null; linked_at: string | null; needs_reconnect: boolean };
@@ -144,7 +145,7 @@ export type UnmatchedSteamItem = { app_id: string; title: string; app_type: stri
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
 export type NintendoItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; playtime_forever?: number | null; first_played_at?: string | null; last_played_at?: string | null; image_url?: string | null };
-export type XboxItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; playtime_forever?: number | null; last_played_at?: string | null; image_url?: string | null; achievements_earned?: number | null; achievements_total?: number | null };
+export type XboxItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; playtime_forever?: number | null; last_played_at?: string | null; image_url?: string | null; achievements_earned?: number | null; achievements_total?: number | null; trophy_progress?: number | null };
 export type Store = 'steam' | 'psn' | 'gog' | 'nintendo' | 'xbox';
 export const STORES: Store[] = ['steam', 'psn', 'gog', 'nintendo', 'xbox'];
 export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem; nintendo: NintendoItem; xbox: XboxItem };

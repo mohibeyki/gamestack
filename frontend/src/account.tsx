@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Copy, RefreshCw, Trash2, Unlink } from 'lucide-react';
-import { api, CreatedInvite, IntegrationStatuses, Invite, SignInProvider } from './api';
+import { api, CreatedInvite, linkUrl, IntegrationStatuses, Invite, SignInProvider } from './api';
 import { expiryHint } from './format';
 import { GogModal, NintendoModal, PsnModal } from './psnmodal';
 import { PROVIDER_NAME, useAuth } from './auth';
@@ -39,12 +39,12 @@ export function AccountSection({ available, integrations }: { available: SignInP
             {expired && <small className="provider-hint">Sign-in expired. Reconnect to keep syncing.</small>}</div>
           </div>
           <div className="provider-actions">
-            {found && expired && <a className="button button-secondary" href={`/api/auth/${provider}/login?link=1`}><RefreshCw size={15} aria-hidden="true" /> Reconnect <span className="sr-only">{name}</span></a>}
+            {found && expired && <a className="button button-secondary" href={linkUrl(provider)}><RefreshCw size={15} aria-hidden="true" /> Reconnect <span className="sr-only">{name}</span></a>}
             {found
               ? <button className="button button-secondary" disabled={busy || count < 2} title={count < 2 ? 'This is your only sign-in method' : undefined}
                   onClick={() => void run(async () => { await api.unlinkProvider(provider); await refresh(); }, `Could not unlink ${name}`)}><Unlink size={15} aria-hidden="true" /> Unlink <span className="sr-only">{name}</span></button>
               : available.includes(provider)
-                ? <a className="button button-primary" href={`/api/auth/${provider}/login?link=1`}><ProviderIcon provider={provider} size={16} /> Link <span className="sr-only">{name}</span></a>
+                ? <a className="button button-primary" href={linkUrl(provider)}><ProviderIcon provider={provider} size={16} /> Link <span className="sr-only">{name}</span></a>
                 : <small>{unavailable}</small>}
           </div>
         </li>;
