@@ -26,6 +26,8 @@ beforeEach(() => {
       '/api/v1/sync/gog/items': { items: [] },
       '/api/v1/sync/nintendo/unmatched': { items: [{ title_id: '0100AAAA00000000', title: '0100AAAA00000000', app_type: 'game', igdb_id: null, playtime_forever: 90 }] },
       '/api/v1/sync/nintendo/items': { items: [{ title_id: '0100AAAA00000000', title: '0100AAAA00000000' }, { title_id: '0100152000022000', title: 'Mario Kart 8 Deluxe' }] },
+      '/api/v1/sync/xbox/unmatched': { items: [] },
+      '/api/v1/sync/xbox/items': { items: [] },
     };
     return new Response(JSON.stringify(url in responses ? responses[url] : {}), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }));

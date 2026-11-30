@@ -31,6 +31,8 @@ beforeEach(() => {
       '/api/v1/sync/gog/unmatched': { items: [{ product_id: '1207658924', title: 'Mystery Game', app_type: 'game', igdb_id: null, image_url: 'https://images.gog.test/m.jpg' }] },
       '/api/v1/sync/nintendo/unmatched': { items: [] },
       '/api/v1/sync/nintendo/items': { items: [] },
+      '/api/v1/sync/xbox/unmatched': { items: [] },
+      '/api/v1/sync/xbox/items': { items: [] },
       '/api/v1/sync/gog/items': { items: [{ product_id: '1207658924', title: 'Mystery Game' }, { product_id: '2', title: 'Other' }] },
       '/api/v1/integrations/gog': method === 'PUT' ? { configured: true, username: 'galaxy_fan' } : undefined,
       '/api/v1/integrations/gog/test': { connected: true, username: 'galaxy_fan' },

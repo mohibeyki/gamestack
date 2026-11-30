@@ -163,7 +163,7 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
   return <div className="ach-section" role="group" aria-label={`${label} achievements`}>
     <div>
       <div className="ach-head">
-        <h4>{list.store === 'psn' ? 'PlayStation trophies' : 'Steam achievements'}</h4>
+        <h4>{STORE_NAME[list.store]} {list.store === 'psn' ? 'trophies' : 'achievements'}</h4>
         {list.completion && <span className="pill pill-platinum"><Trophy size={11} aria-hidden="true" />{COMPLETION_LABEL[list.completion]}</span>}
         <small>{summary.earned} / {summary.total} · {summary.percent}%</small>
         <div className="ach-bar" role="progressbar" aria-label={`${label} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent}>

@@ -23,6 +23,8 @@ beforeEach(() => {
       '/api/v1/sync/gog/unmatched': { items: [] },
       '/api/v1/sync/nintendo/unmatched': { items: [] },
       '/api/v1/sync/nintendo/items': { items: [] },
+      '/api/v1/sync/xbox/unmatched': { items: [] },
+      '/api/v1/sync/xbox/items': { items: [] },
       '/api/v1/sync/gog/items': { items: [] },
       '/api/v1/sync/psn/unmatched': { items: [] },
       '/api/v1/sync/psn/items': { items: [] },

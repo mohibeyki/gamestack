@@ -3,7 +3,7 @@ import { coverUrl, daysUntil } from './format';
 import { beatHours, isShort, SHORT_HOURS } from './timetobeat';
 
 export type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating' | 'beat';
-export type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'nintendo' | 'platinum' | 'rated' | 'dlc';
+export type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'nintendo' | 'xbox' | 'platinum' | 'rated' | 'dlc';
 export const DEFAULT_SORT: SortKey = 'recent';
 export const SORTS: { key: SortKey; label: string }[] = [
   { key: 'recent', label: 'Recently played' },
@@ -21,6 +21,7 @@ export const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boo
   { key: 'psn', label: 'PlayStation', test: card => card.stores.some(store => store.platform === 'PlayStation') },
   { key: 'gog', label: 'GOG', test: card => card.stores.some(store => store.platform === 'GOG') },
   { key: 'nintendo', label: 'Nintendo', test: card => card.stores.some(store => store.platform === 'Nintendo') },
+  { key: 'xbox', label: 'Xbox', test: card => card.stores.some(store => store.platform === 'Xbox') },
   { key: 'platinum', label: 'Platinum / 100%', test: card => isCompleted(card) },
   { key: 'rated', label: 'Rated', test: card => card.user_rating != null },
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
@@ -60,7 +61,7 @@ export function gogReconnectNotice(gog: { needs_reconnect?: boolean } | undefine
 
 export function storeLabel(card: Card): string {
   const has = (platform: string) => card.stores.some(store => store.platform === platform);
-  const names = [has('Steam') && 'Steam', has('PlayStation') && 'PlayStation', has('GOG') && 'GOG', has('Nintendo') && 'Nintendo'].filter((name): name is string => !!name);
+  const names = [has('Steam') && 'Steam', has('PlayStation') && 'PlayStation', has('GOG') && 'GOG', has('Nintendo') && 'Nintendo', has('Xbox') && 'Xbox'].filter((name): name is string => !!name);
   if (names.length > 1) return names.map(name => name === 'PlayStation' ? 'PS' : name).join(' + ');
   return names[0] ?? (card.stores.length > 0 ? 'Store' : 'Library');
 }

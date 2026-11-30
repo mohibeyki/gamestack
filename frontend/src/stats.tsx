@@ -31,12 +31,14 @@ export function StatsView({ stats, activity }: { stats: Stats; activity?: { long
     { key: 'steam', label: 'Steam', value: playtime.steam_minutes, text: formatHours(playtime.steam_minutes) },
     { key: 'psn', label: 'PlayStation', value: playtime.playstation_minutes, text: formatHours(playtime.playstation_minutes) },
     ...(playtime.nintendo_minutes ? [{ key: 'nintendo', label: 'Nintendo', value: playtime.nintendo_minutes, text: formatHours(playtime.nintendo_minutes) }] : []),
+    ...(playtime.xbox_minutes ? [{ key: 'xbox', label: 'Xbox', value: playtime.xbox_minutes, text: formatHours(playtime.xbox_minutes) }] : []),
   ];
   const storeGames = [
     { key: 'steam', label: 'Steam', value: stats.store_counts.steam, text: String(stats.store_counts.steam) },
     { key: 'psn', label: 'PlayStation', value: stats.store_counts.playstation, text: String(stats.store_counts.playstation) },
     { key: 'gog', label: 'GOG', value: stats.store_counts.gog, text: String(stats.store_counts.gog) },
     ...(stats.store_counts.nintendo ? [{ key: 'nintendo', label: 'Nintendo', value: stats.store_counts.nintendo, text: String(stats.store_counts.nintendo) }] : []),
+    ...(stats.store_counts.xbox ? [{ key: 'xbox', label: 'Xbox', value: stats.store_counts.xbox, text: String(stats.store_counts.xbox) }] : []),
   ];
   const statuses = stats.column_counts.map(c => ({ key: String(c.id), label: c.name, value: c.count, text: String(c.count) }));
   const stars = [...ratings.distribution].reverse().map(r => ({ key: String(r.stars), label: `${r.stars} ★`, value: r.count, text: String(r.count) }));

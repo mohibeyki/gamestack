@@ -46,7 +46,7 @@ export type Card = {
   no_achievements?: boolean;
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
-// syncing: the stores (steam, psn, gog, nintendo) with a sync queued or running right now.
+// syncing: the stores (steam, psn, gog, nintendo, xbox) with a sync queued or running right now.
 // hidden: the cards the owner hid, each with the status it keeps. They are never in a column's cards.
 export type Board = { columns: Column[]; hidden?: (Card & { column_id: number })[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
@@ -54,24 +54,25 @@ export type SyncProgress = { stage: string | null; done: number | null; total: n
 export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; note?: string; [key: string]: number | string | SkippedSource[] | undefined }; error_message?: string | null };
 // Server-wide setup (IGDB, the Steam key) is reported under `service`; `message` tells an admin which setting to make, or others that it is not set up.
 export type ServiceStatus = { configured: boolean; message: string | null };
-export type IntegrationStatuses = { service?: { igdb: ServiceStatus; steam: ServiceStatus }; steam: { configured: boolean; steam_id_hint?: string | null; linked?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string }; nintendo?: { configured: boolean; nickname: string | null; needs_reconnect?: boolean } };
+export type IntegrationStatuses = { service?: { igdb: ServiceStatus; steam: ServiceStatus; xbox?: ServiceStatus }; steam: { configured: boolean; steam_id_hint?: string | null; linked?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string }; nintendo?: { configured: boolean; nickname: string | null; needs_reconnect?: boolean }; xbox?: { configured: boolean; gamertag: string | null; needs_reconnect?: boolean } };
 export type TrophyType = 'platinum' | 'gold' | 'silver' | 'bronze';
 export type Achievement = {
   id: string; name: string; description: string | null; icon_url: string | null; icon_locked_url: string | null;
   hidden: boolean; earned: boolean; earned_at: string | null; rarity: number | null; trophy_type: TrophyType | null; group: string | null;
 };
+export type AchievementSource = 'steam' | 'psn' | 'xbox';
 export type AchievementSummary = { total: number; earned: number; locked: number; percent: number; by_type?: Record<TrophyType, { earned: number; total: number }> };
 export type Completion = 'complete' | 'platinum' | 'mastered';
 export type AchievementGroup = { id: string; name: string; icon_url: string | null; earned: number; total: number; complete: boolean };
-export type AchievementList = { store: 'steam' | 'psn'; item_key: string; game_key: string; title: string; summary: AchievementSummary; completion?: Completion | null; groups?: AchievementGroup[]; achievements: Achievement[] };
+export type AchievementList = { store: AchievementSource; item_key: string; game_key: string; title: string; summary: AchievementSummary; completion?: Completion | null; groups?: AchievementGroup[]; achievements: Achievement[] };
 export type GameAchievements = { igdb_id: number; no_achievements?: boolean; stores: AchievementList[] };
-export type Unlock = { igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; id: string; name: string; description: string | null; icon_url: string | null; trophy_type: TrophyType | null; earned_at: string | null; rarity: number | null };
+export type Unlock = { igdb_id: number; game_name: string; cover_url: string | null; store: AchievementSource; game_key: string; id: string; name: string; description: string | null; icon_url: string | null; trophy_type: TrophyType | null; earned_at: string | null; rarity: number | null };
 export type AchievementStats = { total: number; unlocked: number; by_month: { month: string; count: number }[]; rarest: Unlock[] };
 export type Stats = {
   game_count: number;
   column_counts: { id: number; name: string; count: number }[];
-  playtime: { total_minutes: number; steam_minutes: number; playstation_minutes: number; nintendo_minutes?: number; played_games: number };
-  store_counts: { steam: number; playstation: number; gog: number; nintendo?: number };
+  playtime: { total_minutes: number; steam_minutes: number; playstation_minutes: number; nintendo_minutes?: number; xbox_minutes?: number; played_games: number };
+  store_counts: { steam: number; playstation: number; gog: number; nintendo?: number; xbox?: number };
   finished_count: number;
   perfect_count: number;
   // Estimated hours to beat everything not finished or closed; `unknown` games have no estimate yet.
@@ -90,7 +91,7 @@ export type ReviewGame = { igdb_id: number; title: string; cover_url: string | n
 export type YearReview = {
   year: number; years: number[]; empty: boolean;
   finished: { count: number; games: (ReviewGame & { finish_date: string; user_rating: number | null })[] };
-  perfect: { count: number; platinums: number; games: (ReviewGame & { store: 'steam' | 'psn'; kind: 'platinum' | 'complete'; earned_at: string })[] };
+  perfect: { count: number; platinums: number; games: (ReviewGame & { store: AchievementSource; kind: 'platinum' | 'complete'; earned_at: string })[] };
   achievements: { unlocked: number; rarest: Unlock | null };
   // available is false (figures null) when no snapshot history existed by the end of the year; partial when it began during the year.
   playtime: { available: boolean; partial: boolean; total_minutes: number | null; top_games: (ReviewGame & { minutes: number })[] };
@@ -99,11 +100,11 @@ export type YearReview = {
   by_month: { month: string; finished: number; unlocks: number; minutes: number | null }[];
 };
 export type TrophyCaseEntry = {
-  igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string; kind: 'platinum' | 'mastered'; no_achievements?: boolean;
+  igdb_id: number; game_name: string; cover_url: string | null; store: AchievementSource; game_key: string; kind: 'platinum' | 'mastered'; no_achievements?: boolean;
   earned_at: string | null; total: number; rarest_rarity: number | null;
 };
 export type AlmostThere = {
-  igdb_id: number; game_name: string; cover_url: string | null; store: 'steam' | 'psn'; game_key: string;
+  igdb_id: number; game_name: string; cover_url: string | null; store: AchievementSource; game_key: string;
   earned: number; total: number; percent: number; remaining: number; next: { id: string; name: string; rarity: number | null; hidden: boolean }[];
 };
 export type QuickWin = { igdb_id: number; game_name: string; cover_url: string | null; main_hours: number; played_hours: number; remaining_hours: number };
@@ -129,7 +130,7 @@ export type Badge = { id: string; name: string; description: string; tiers: numb
 export type Milestone = { badge_id: string; name: string; tier: number; threshold: number; earned_at: string | null };
 export type Badges = { badges: Badge[]; milestones: Milestone[] };
 // Who is signed in. `none` means the server runs without sign-in (local development): nothing to sign out of.
-export type SignInProvider = 'discord' | 'steam';
+export type SignInProvider = 'discord' | 'steam' | 'xbox';
 export type LinkedProvider = { id: string; name: string; avatar_url: string | null; linked_at: string };
 export type PsnConnection = { online_id: string | null; avatar_url: string | null; linked_at: string | null; expires_at: string | null; needs_reconnect: boolean };
 export type NintendoConnection = { nickname: string | null; linked_at: string | null; needs_reconnect: boolean };
@@ -143,9 +144,10 @@ export type UnmatchedSteamItem = { app_id: string; title: string; app_type: stri
 export type GOGItem = { product_id: string; title: string; app_type: string; igdb_id?: number | null; image_url?: string | null };
 export type PSNItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; platforms?: string[] | null; playtime_forever?: number | null; last_played_at?: string | null; sources?: string[]; ps_plus?: boolean; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean };
 export type NintendoItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; playtime_forever?: number | null; first_played_at?: string | null; last_played_at?: string | null; image_url?: string | null };
-export type Store = 'steam' | 'psn' | 'gog' | 'nintendo';
-export const STORES: Store[] = ['steam', 'psn', 'gog', 'nintendo'];
-export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem; nintendo: NintendoItem };
+export type XboxItem = { title_id: string; title: string; app_type: string; igdb_id?: number | null; playtime_forever?: number | null; last_played_at?: string | null; image_url?: string | null; achievements_earned?: number | null; achievements_total?: number | null };
+export type Store = 'steam' | 'psn' | 'gog' | 'nintendo' | 'xbox';
+export const STORES: Store[] = ['steam', 'psn', 'gog', 'nintendo', 'xbox'];
+export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem; nintendo: NintendoItem; xbox: XboxItem };
 // What the game page gets: the game, and the library card (with its status) when it is in the library.
 export type GameDetailResponse = {
   game: GameSummary;

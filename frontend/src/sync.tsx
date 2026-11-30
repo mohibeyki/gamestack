@@ -12,17 +12,17 @@ import { GogModal, NintendoModal, PsnModal } from './psnmodal';
 import { progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
-// The per-user stores. Xbox joins this list (and STORES) when its sync exists.
-type IntegrationName = 'steam' | 'psn' | 'gog' | 'nintendo';
+// The stores that open a connection dialog. Steam and Xbox are linked through sign-in on the Account page.
+type IntegrationName = Exclude<Store, 'xbox'>;
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
 // What to do first when nothing can sync yet, or null when at least one store is connected.
 function setupHint(statuses: IntegrationStatuses): string | null {
-  const { steam, psn, gog, nintendo } = statuses;
-  if (steam.configured || psn?.configured || gog?.configured || nintendo?.configured) return null;
-  const expired = psn?.needs_reconnect ? 'PlayStation' : gog?.needs_reconnect ? 'GOG' : nintendo?.needs_reconnect ? 'Nintendo' : null;
+  const { steam, psn, gog, nintendo, xbox } = statuses;
+  if (steam.configured || psn?.configured || gog?.configured || nintendo?.configured || xbox?.configured) return null;
+  const expired = psn?.needs_reconnect ? 'PlayStation' : gog?.needs_reconnect ? 'GOG' : nintendo?.needs_reconnect ? 'Nintendo' : xbox?.needs_reconnect ? 'Xbox' : null;
   if (expired) return `Your ${expired} sign-in has expired. Reconnect it to sync again.`;
-  return 'Link Steam on the Account page, or connect PlayStation, GOG or Nintendo, to start syncing.';
+  return 'Link Steam or Xbox on the Account page, or connect PlayStation, GOG or Nintendo, to start syncing.';
 }
 
 export default function SyncPage() {
@@ -30,21 +30,21 @@ export default function SyncPage() {
   const [statuses, setStatuses] = useState<IntegrationStatuses | null>(null);
   const [runs, setRuns] = useState<SyncRun[]>([]);
   const [unmatched, setUnmatched] = useState<UnmatchedItem[]>([]);
-  const [counts, setCounts] = useState<Record<Store, number>>({ steam: 0, psn: 0, gog: 0, nintendo: 0 });
+  const [counts, setCounts] = useState<Record<Store, number>>({ steam: 0, psn: 0, gog: 0, nintendo: 0, xbox: 0 });
   const [modal, setModal] = useState<IntegrationName | null>(null);
   // The sync run being watched for each store, and the store whose sync request is on its way.
-  const [watching, setWatching] = useState<Record<Store, number | null>>({ steam: null, psn: null, gog: null, nintendo: null });
+  const [watching, setWatching] = useState<Record<Store, number | null>>({ steam: null, psn: null, gog: null, nintendo: null, xbox: null });
   const [starting, setStarting] = useState<Store | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const reload = useCallback(async () => {
     try {
-      const [status, history, steamQueue, steamItems, psnQueue, psnItems, gogQueue, gogItems, nintendoQueue, nintendoItems] = await Promise.all([
+      const [status, history, steamQueue, steamItems, psnQueue, psnItems, gogQueue, gogItems, nintendoQueue, nintendoItems, xboxQueue, xboxItems] = await Promise.all([
         api.integrations(), api.syncRuns(),
         api.storeUnmatched('steam'), api.storeItems('steam'), api.storeUnmatched('psn'), api.storeItems('psn'), api.storeUnmatched('gog'), api.storeItems('gog'),
-        api.storeUnmatched('nintendo'), api.storeItems('nintendo'),
+        api.storeUnmatched('nintendo'), api.storeItems('nintendo'), api.storeUnmatched('xbox'), api.storeItems('xbox'),
       ]);
-      setStatuses(status); setRuns(history.runs); setCounts({ steam: steamItems.items.length, psn: psnItems.items.length, gog: gogItems.items.length, nintendo: nintendoItems.items.length });
+      setStatuses(status); setRuns(history.runs); setCounts({ steam: steamItems.items.length, psn: psnItems.items.length, gog: gogItems.items.length, nintendo: nintendoItems.items.length, xbox: xboxItems.items.length });
       setUnmatched([
         ...steamQueue.items.map(item => ({ store: 'steam' as const, id: item.app_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever })),
         ...psnQueue.items.map(item => ({
@@ -53,6 +53,7 @@ export default function SyncPage() {
         })),
         ...gogQueue.items.map(item => ({ store: 'gog' as const, id: item.product_id, title: item.title, app_type: item.app_type, platforms: [], image: item.image_url })),
         ...nintendoQueue.items.map(item => ({ store: 'nintendo' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url })),
+        ...xboxQueue.items.map(item => ({ store: 'xbox' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url, trophy: item.achievements_total ? Math.min(100, Math.floor((item.achievements_earned ?? 0) * 100 / item.achievements_total)) : null })),
       ]);
       // Pick a sync that is still running (e.g. after a page reload) back up so its result is reported.
       for (const store of STORES) {
@@ -96,9 +97,10 @@ export default function SyncPage() {
   const { session } = useAuth();
   const igdbService = statuses?.service?.igdb;
   const igdbReady = igdbService?.configured !== false;
-  const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured, nintendo: igdbReady && !!statuses?.nintendo?.configured };
+  const ready: Record<Store, boolean> = { steam: igdbReady && !!statuses?.steam.configured, psn: igdbReady && !!statuses?.psn?.configured, gog: igdbReady && !!statuses?.gog?.configured, nintendo: igdbReady && !!statuses?.nintendo?.configured, xbox: igdbReady && !!statuses?.xbox?.configured };
   const accounts = session?.auth === 'accounts';
   const steamService = statuses?.service?.steam;
+  const xboxService = statuses?.service?.xbox;
   const cardState = (store: Store): CardState => {
     if (store === 'steam') {
       const steam = statuses?.steam;
@@ -107,6 +109,14 @@ export default function SyncPage() {
       if (steam?.linked) return { state: steam.configured ? 'connected' : 'disconnected', identity: `Linked as ${session?.user?.providers?.steam?.name ?? 'your Steam account'}`, noConfigure: true };
       return { state: 'unlinked', identity: 'Link Steam on the Account page' };
     }
+    if (store === 'xbox') {
+      const xbox = statuses?.xbox;
+      if (xboxService && !xboxService.configured) return { state: 'unavailable', warning: xboxService.message ?? undefined };
+      if (!accounts) return { state: 'unavailable', warning: 'Xbox needs sign-in, which this server has turned off.' };
+      const identity = `Linked as ${xbox?.gamertag ?? session?.user?.providers?.xbox?.name ?? 'your Xbox account'}`;
+      if (xbox?.needs_reconnect) return { state: 'reconnect', identity, noConfigure: true };
+      return xbox?.configured ? { state: 'connected', identity, noConfigure: true } : { state: 'unlinked' };
+    }
     const info = statuses?.[store];
     const identity = store === 'psn' ? statuses?.psn?.online_id : store === 'gog' ? statuses?.gog?.username : statuses?.nintendo?.nickname;
     return {
@@ -114,7 +124,7 @@ export default function SyncPage() {
       warning: store === 'psn' && statuses?.psn?.configured && !statuses.psn.needs_reconnect ? expiryHint(statuses.psn.expires_at) ?? undefined : undefined,
     };
   };
-  const total = counts.steam + counts.psn + counts.gog + counts.nintendo;
+  const total = counts.steam + counts.psn + counts.gog + counts.nintendo + counts.xbox;
   const hint = statuses && setupHint(statuses);
   return <main className="page sync-page">
     <div className="page-title-row"><div><div className="eyebrow">EVERYTHING IN ONE PLACE</div><h1>Connections</h1>
@@ -132,7 +142,7 @@ export default function SyncPage() {
     <section className="integration-grid">
       {STORES.map(store => <StoreCard key={store} store={store} {...cardState(store)} count={counts[store]} unmatched={unmatched.filter(item => item.store === store).length}
         lastRun={runs.find(run => run.platform === store && (run.status === 'completed' || run.status === 'failed'))} stage={activeRuns.find(run => run.platform === store)}
-        busy={starting === store || watching[store] != null} ready={ready[store]} onSync={() => void startSync(store)} onConfigure={() => setModal(store)}
+        busy={starting === store || watching[store] != null} ready={ready[store]} onSync={() => void startSync(store)} onConfigure={() => store !== 'xbox' && setModal(store)}
         wishlist={store === 'steam' && statuses?.steam.configured ? { on: statuses.steam.import_wishlist !== false, onChange: on => void setWishlist(on) } : undefined} />)}
     </section>
     {hint && <Notice kind="info">{hint}</Notice>}
@@ -176,6 +186,7 @@ const STORE_BLURB: Record<Store, string> = {
   psn: 'Owned and played games, playtime and trophies, PS3 to PS5 (unofficial API).',
   gog: 'Owned games and titles (unofficial API; no playtime).',
   nintendo: 'Switch playtime and last played, from the Parental Controls app (unofficial API; no owned list).',
+  xbox: 'Played games, playtime and achievements, Xbox 360 to Series X|S (no owned list).',
 };
 
 type CardState = { state: 'connected' | 'disconnected' | 'reconnect' | 'unlinked' | 'unavailable'; identity?: string; warning?: string; noConfigure?: boolean };
@@ -208,8 +219,9 @@ function StoreCard({ store, state, identity, warning, noConfigure, count, unmatc
     <div className="integration-actions">
       {connected && <button className="button button-primary" onClick={onSync} disabled={busy || !ready}>{busy ? <><LoaderCircle className="spin" size={15} /> Syncing…</> : <><RefreshCw size={15} /> Sync now</>}
         {' '}<span className="sr-only">{name}</span></button>}
-      {state === 'unlinked' && <Link className="button button-primary" to="/account">Link Steam</Link>}
-      {(state === 'disconnected' || state === 'reconnect' || (connected && !noConfigure)) && <button className={`button ${connected ? 'button-secondary' : 'button-primary'}`} onClick={onConfigure}>
+      {state === 'unlinked' && (store === 'xbox' ? <a className="button button-primary" href="/api/auth/xbox/login?link=1">Link Xbox</a> : <Link className="button button-primary" to="/account">Link Steam</Link>)}
+      {state === 'reconnect' && noConfigure && <a className="button button-primary" href="/api/auth/xbox/login?link=1"><Settings2 size={15} /> Reconnect <span className="sr-only">{name}</span></a>}
+      {(state === 'disconnected' || (state === 'reconnect' && !noConfigure) || (connected && !noConfigure)) && <button className={`button ${connected ? 'button-secondary' : 'button-primary'}`} onClick={onConfigure}>
         <Settings2 size={15} /> {state === 'reconnect' ? 'Reconnect' : state === 'disconnected' ? 'Connect' : 'Configure'}{' '}<span className="sr-only">{name}</span></button>}
     </div>
   </article>;
@@ -267,7 +279,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
   const sourceNames: Record<string, string> = { purchased: 'Owned', played: 'Played', trophies: 'Trophies' };
   return <article ref={rowRef} className="unmatched-item"><div className="unmatched-title">
     {item.image && <img className="unmatched-thumb" src={item.image} alt="" loading="lazy" />}<div><strong>{item.title}</strong><small>
-    {item.store === 'steam' ? `Steam App ${item.id}` : item.store === 'gog' ? `GOG product ${item.id}` : item.store === 'nintendo' ? `Nintendo title ${item.id}` : item.platforms.join(' · ') || 'PlayStation'}{item.playtime ? ` · ${(item.playtime / 60).toFixed(1)}h` : ''}
+    {item.store === 'steam' ? `Steam App ${item.id}` : item.store === 'gog' ? `GOG product ${item.id}` : item.store === 'nintendo' ? `Nintendo title ${item.id}` : item.store === 'xbox' ? `Xbox title ${item.id}` : item.platforms.join(' · ') || 'PlayStation'}{item.playtime ? ` · ${(item.playtime / 60).toFixed(1)}h` : ''}
       </small></div><span className="unmatched-pills"><span className="pill">{STORE_NAME[item.store]}</span>{item.app_type !== 'game' && <span className="pill">
       {item.app_type === 'dlc' ? 'DLC' : item.app_type}</span>}{(item.sources ?? []).map(source => <span key={source} className="pill">{sourceNames[source] ?? source}
       </span>)}{item.psPlus && <span className="pill">PS Plus</span>}{item.trophy != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />
@@ -283,7 +295,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
       <small>IGDB #{game.igdb_id}</small></span><Check size={15} /></button>)}</div>}</article>;
 }
 
-const SOURCE_LABEL: Record<string, string> = { purchased: 'Purchased list', played: 'Played list', trophies: 'Trophy list', achievements: 'Achievements', wishlist: 'Wishlist' };
+const SOURCE_LABEL: Record<string, string> = { purchased: 'Purchased list', played: 'Played list', trophies: 'Trophy list', achievements: 'Achievements', wishlist: 'Wishlist', 'title details': 'Xbox playtime and achievements' };
 
 // What each store's sync summary shows: [summary key, label, show even when zero], joined with " · ".
 type SummaryRow = [key: string, label: string, always: boolean];
@@ -297,6 +309,8 @@ const SUMMARY_ROWS: Record<Store, SummaryRow[]> = {
     ['unmatched', 'unmatched', true], ['removed', 'removed', true], ['other_items', 'non-games ignored', false]],
   nintendo: [['nintendo_items', 'titles', true], ['already_matched', 'already linked', true], ['matched_by_platform_search', 'platform matches', false], ['matched_by_title', 'title matches', true],
     ['unmatched', 'unmatched', true], ['unnamed', 'without a name yet', false]],
+  xbox: [['xbox_items', 'titles', true], ['already_matched', 'already linked', true], ['matched_by_platform_search', 'platform matches', false], ['matched_by_title', 'title matches', true],
+    ['unmatched', 'unmatched', true], ['achievements_checked', 'read for achievements', false]],
 };
 
 function SyncRunRow({ run }: { run: SyncRun }) {

@@ -14,13 +14,16 @@ const AUTH_ERRORS: Record<string, string> = {
   denied: 'Sign-in was cancelled.',
   discord_error: 'Discord didn’t answer properly. Try again in a moment.',
   steam_error: 'Steam didn’t confirm the sign-in. Try again in a moment.',
+  xbox_error: 'Xbox didn’t confirm the sign-in. Try again in a moment.',
+  xbox_no_profile: 'That Microsoft account has no Xbox profile yet. Create a gamertag at xbox.com, then try again.',
+  xbox_child_account: 'That is a child account. Add it to a Microsoft family and let an adult allow Xbox Live, then try again.',
   already_linked: 'That account already belongs to another Gamestack user, so it can’t be linked to this one.',
   provider_linked: 'You already have an account linked for that service. Unlink it first to use a different one.',
   sign_in_required: 'Sign in first, then link another account from the Account page.',
 };
 export const authErrorText = (code: string) => AUTH_ERRORS[code] ?? 'Sign-in failed. Try again.';
 
-export const PROVIDER_NAME: Record<SignInProvider, string> = { discord: 'Discord', steam: 'Steam' };
+export const PROVIDER_NAME: Record<SignInProvider, string> = { discord: 'Discord', steam: 'Steam', xbox: 'Xbox' };
 export type Flash = { kind: 'error' | 'success'; text: string };
 
 const AuthContext = createContext<{ session: Session | null; signOut: () => Promise<void>; ended: () => void; refresh: () => Promise<void>; flash: Flash | null; clearFlash: () => void }>(

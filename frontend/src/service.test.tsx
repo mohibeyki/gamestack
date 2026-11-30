@@ -32,16 +32,15 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const renderPage = () => render(<MemoryRouter><AuthGate><SyncPage /></AuthGate></MemoryRouter>);
 
 describe('Sync page: server setup and per-user stores', () => {
-  it('lists only the stores, with no IGDB card, and leaves no Xbox stub', async () => {
+  it('lists only the stores, with no IGDB card', async () => {
     session = me(steamLink);
     integrations = { service: ready, steam: { configured: true, linked: true, import_wishlist: true }, ...stores };
     renderPage();
     await screen.findByRole('heading', { name: 'Steam' });
-    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(expect.arrayContaining(['Steam', 'PlayStation', 'GOG', 'Nintendo']));
+    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(expect.arrayContaining(['Steam', 'PlayStation', 'GOG', 'Nintendo', 'Xbox']));
     expect(screen.queryByRole('heading', { name: 'IGDB' })).toBeNull();
     expect(screen.queryByText(/Twitch/)).toBeNull();
-    expect(screen.queryByText(/Xbox/)).toBeNull();
-    expect(document.querySelectorAll('.integration-card')).toHaveLength(4);
+    expect(document.querySelectorAll('.integration-card')).toHaveLength(5);
   });
 
   it('shows the linked Steam account with a Sync button that starts the sync', async () => {

@@ -201,6 +201,7 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .integration-logo.steam { background: #8bc9ef09; color: #9bcce7; border-color: #8bc9ef18; }
 .integration-logo.gog { background: #b06ff00c; color: #c9a6f5; border-color: #b06ff020; }
 .integration-logo.nintendo { background: #e6001214; color: #f0707a; border-color: #e6001226; }
+.integration-logo.xbox { background: #107c1018; color: #7fd37f; border-color: #107c1030; }
 .integration-logo.psn { background: #5b9bf50c; color: #8db6f5; border-color: #5b9bf520; }
 .integration-body { flex: 1; min-width: 0; }
 .integration-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-height: 24px; }

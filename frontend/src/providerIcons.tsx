@@ -19,6 +19,10 @@ const NintendoBadge = ({ size = 20 }: { size?: number }) => <svg className="prov
   <rect width="24" height="24" rx="6" fill="#e60012" /><rect x="7" y="5" width="10" height="14" rx="2.5" fill="none" stroke="#fff" strokeWidth="1.6" /><circle cx="10.2" cy="9.2" r="1.3" fill="#fff" /><circle cx="13.8" cy="14.8" r="1.3" fill="#fff" /></svg>;
 PROVIDER_ICONS.nintendo = NintendoBadge;
 
+const XboxBadge = ({ size = 20 }: { size?: number }) => <svg className="provider-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <rect width="24" height="24" rx="6" fill="#107c10" /><circle cx="12" cy="12" r="6.6" fill="none" stroke="#fff" strokeWidth="1.6" /><path d="M8.6 8.6l6.8 6.8M15.4 8.6l-6.8 6.8" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" /></svg>;
+PROVIDER_ICONS.xbox = XboxBadge;
+
 /** The provider's icon, or nothing when it has none. */
 export function ProviderIcon({ provider, size }: { provider: string; size?: number }) {
   const Icon = PROVIDER_ICONS[provider];

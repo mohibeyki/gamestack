@@ -11,6 +11,8 @@
 .sign-in-discord:hover { background: #4752c4; }
 .sign-in-steam { background: #1b2838; border-color: #ffffff24; }
 .sign-in-steam:hover { background: #2a475e; }
+.sign-in-xbox { background: #107c10; }
+.sign-in-xbox:hover { background: #0d630d; }
 .account { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff05; color: #c6cede; font-size: 13px; }
 .account-avatar { flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
 .account-initial { display: grid; place-items: center; background: #ffffff14; color: #d2d8e6; font-size: 13px; font-weight: 700; }
