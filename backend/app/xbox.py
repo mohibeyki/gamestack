@@ -32,7 +32,7 @@ from .matching import match_by_title
 from .models import XboxLibraryItem, utcnow
 from .oauth import access_token
 from .runs import count_rows, progress_stage, progress_step, run_job, unmatched_games
-from .util import https_url, parse_time
+from .util import https_url, parse_time, pkce_challenge
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +139,7 @@ def _json(response: httpx.Response, what: str) -> Any:
 # sign-in
 
 
-def login_url(redirect_uri: str, state: str) -> str:
+def login_url(redirect_uri: str, state: str, verifier: str) -> str:
     query = {
         "client_id": get_settings().xbox_client_id,
         "response_type": "code",
@@ -147,6 +147,8 @@ def login_url(redirect_uri: str, state: str) -> str:
         "scope": SCOPE,
         "redirect_uri": redirect_uri,
         "state": state,
+        "code_challenge": pkce_challenge(verifier),
+        "code_challenge_method": "S256",
     }
     return f"{AUTHORIZE_URL}?{urlencode(query)}"
 
@@ -183,9 +185,17 @@ def token_payload(body: dict[str, Any]) -> dict[str, Any]:
         raise XboxError("Microsoft returned an unexpected sign-in response") from exc
 
 
-def exchange_code(code: str, redirect_uri: str) -> dict[str, Any]:
+def exchange_code(code: str, redirect_uri: str, verifier: str) -> dict[str, Any]:
     return token_payload(
-        _token_request({"grant_type": "authorization_code", "code": code, "scope": SCOPE, "redirect_uri": redirect_uri})
+        _token_request(
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "scope": SCOPE,
+                "redirect_uri": redirect_uri,
+                "code_verifier": verifier,
+            }
+        )
     )
 
 

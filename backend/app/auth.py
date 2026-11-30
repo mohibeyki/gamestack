@@ -15,7 +15,6 @@ replayed. Nothing here logs tokens, codes or the client secret, and the provider
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import hmac
 import ipaddress
@@ -65,6 +64,7 @@ from .models import (
     utcnow,
 )
 from .stores import STORES
+from .util import pkce_challenge
 
 logger = logging.getLogger("gamestack.auth")
 
@@ -499,7 +499,7 @@ def _begin(provider: str, request: Request, db: Session, link: bool, invite: str
     elif invite and invites.find_valid(db, invite) is None:
         return _failure("invite_invalid")
     state = secrets.token_urlsafe(24)
-    verifier = secrets.token_urlsafe(64) if provider == "discord" else ""
+    verifier = secrets.token_urlsafe(64) if provider in ("discord", "xbox") else ""
     _start(state, provider, verifier, link_user_id)
     response = RedirectResponse(url_for(state, verifier), status_code=302)
     _flow_cookie(response, OAUTH_COOKIE, state)
@@ -551,7 +551,6 @@ def login_discord(request: Request, link: bool = False, invite: str = "", db: Se
     settings = get_settings()
 
     def url(state: str, verifier: str) -> str:
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         query = urlencode(
             {
                 "client_id": settings.discord_client_id,
@@ -559,7 +558,7 @@ def login_discord(request: Request, link: bool = False, invite: str = "", db: Se
                 "redirect_uri": redirect_uri(settings),
                 "scope": "identify",
                 "state": state,
-                "code_challenge": challenge,
+                "code_challenge": pkce_challenge(verifier),
                 "code_challenge_method": "S256",
                 "prompt": "none",
             }
@@ -657,7 +656,7 @@ def callback_steam(request: Request, state: str = "", db: Session = Depends(get_
 def login_xbox(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
     _need_accounts("xbox")
     uri = xbox_redirect_uri(get_settings())
-    return _begin("xbox", request, db, link, invite, lambda state, _: xbox.login_url(uri, state))
+    return _begin("xbox", request, db, link, invite, lambda state, verifier: xbox.login_url(uri, state, verifier))
 
 
 @router.get("/xbox/callback", dependencies=[Depends(ratelimit.AUTH)])
@@ -669,7 +668,7 @@ def callback_xbox(request: Request, code: str = "", state: str = "", error: str 
     if error or not code:
         return _failure("denied")
     try:
-        tokens = xbox.exchange_code(code, xbox_redirect_uri(get_settings()))
+        tokens = xbox.exchange_code(code, xbox_redirect_uri(get_settings()), pending.verifier)
         session = xbox.xbox_session(tokens["access_token"])
     except xbox.XboxError as exc:
         logger.warning("Xbox sign-in failed: %s", exc)

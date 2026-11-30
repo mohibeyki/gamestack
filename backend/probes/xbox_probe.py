@@ -57,8 +57,9 @@ def parse_redirect(link: str, state: str) -> str:
 
 def sign_in(report: Checklist, redactor: Redactor, redirect_uri: str) -> xbox.XboxSession | None:
     state = secrets.token_urlsafe(16)
-    redactor.add(state)
-    print(LOGIN_STEPS.format(url=xbox.login_url(redirect_uri, state), redirect=redirect_uri), flush=True)
+    verifier = secrets.token_urlsafe(64)
+    redactor.add(state, verifier)
+    print(LOGIN_STEPS.format(url=xbox.login_url(redirect_uri, state, verifier), redirect=redirect_uri), flush=True)
     link = getpass.getpass("Pasted address (hidden): ")
     code = step(report, "read the pasted address", lambda: parse_redirect(link, state), xbox.XboxError)
     if not code:
@@ -67,7 +68,7 @@ def sign_in(report: Checklist, redactor: Redactor, redirect_uri: str) -> xbox.Xb
     tokens = step(
         report,
         "exchange the code for tokens",
-        lambda: xbox.exchange_code(code, redirect_uri),
+        lambda: xbox.exchange_code(code, redirect_uri, verifier),
         xbox.XboxError,
         lambda t: "got an access token and a refresh token",
     )

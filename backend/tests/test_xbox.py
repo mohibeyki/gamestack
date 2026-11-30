@@ -1,6 +1,7 @@
 import pytest
 
 from app import xbox
+from app.util import pkce_challenge
 from tests.fakes import XUID, FakeXbox, xbox_legacy_achievement, xbox_one_achievement, xbox_title
 
 SESSION = xbox.XboxSession(XUID, "Chief", "uhs-1", "token-1")
@@ -17,13 +18,15 @@ def fake(monkeypatch):
 
 
 def test_the_login_url_asks_for_the_xbox_scopes_and_the_token_request_sends_the_secret(fake):
-    url = xbox.login_url("http://localhost:8000/api/auth/xbox/callback", "st")
+    url = xbox.login_url("http://localhost:8000/api/auth/xbox/callback", "st", "verifier-1")
     assert url.startswith("https://login.live.com/oauth20_authorize.srf?client_id=azure-id&response_type=code")
     assert "scope=Xboxlive.signin+Xboxlive.offline_access" in url and "azure-secret" not in url
-    payload = xbox.exchange_code("c", "http://localhost:8000/api/auth/xbox/callback")
+    payload = xbox.exchange_code("c", "http://localhost:8000/api/auth/xbox/callback", "verifier-1")
     sent = fake.calls[-1][2]["data"]
     assert sent["client_secret"] == "azure-secret-zzzz" and sent["grant_type"] == "authorization_code"
     assert payload["refresh_token"] == "refresh-1" and payload["access_expires_at"]
+    assert "code_challenge_method=S256" in url and f"code_challenge={pkce_challenge('verifier-1')}" in url
+    assert sent["code_verifier"] == "verifier-1"
 
 
 def test_only_a_rejected_refresh_token_is_an_auth_error(fake):

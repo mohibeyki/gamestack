@@ -36,6 +36,7 @@ def test_login_goes_to_microsoft_with_the_xbox_scopes_and_a_state(xbox, make_cli
     assert query["scope"] == "Xboxlive.signin Xboxlive.offline_access"
     assert query["redirect_uri"] == XBOX_REDIRECT
     assert "azure-secret" not in response.headers["location"]
+    assert query["code_challenge_method"] == "S256" and len(query["code_challenge"]) == 43
     assert f"{auth.OAUTH_COOKIE}={query['state']}" in response.headers["set-cookie"]
 
 
@@ -119,6 +120,12 @@ def test_xsts_errors_end_on_a_page_that_explains_them(xbox, make_client, factory
     xbox.xsts_error = code
     assert error_of(xbox_sign_in(make_client())) == expected
     assert xbox_rows(factory) == []
+
+
+def test_the_code_is_exchanged_with_the_pkce_verifier(xbox, make_client):
+    xbox_sign_in(make_client())
+    exchange = next(kw for _, url, kw in xbox.calls if "oauth20_token" in url)
+    assert exchange["data"]["code_verifier"]
 
 
 def test_a_rejected_code_or_a_denied_login_creates_nothing(xbox, make_client, factory):
