@@ -20,6 +20,8 @@ IMAGE_HOSTS = (
     "*.steamstatic.com",
     "*.akamaihd.net",
     "cdn.discordapp.com",
+    "store-images.s-microsoft.com",
+    "*.xboxlive.com",
 )
 
 _KEY_PARAM = re.compile(r"(?i)\b((?:api[_-]?)?key=)[^&\s\"')>]+")

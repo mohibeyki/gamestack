@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     igdb_client_id: str = ""
     igdb_client_secret: str = ""
     steam_api_key: str = ""
+    # The Azure app that Xbox sign-in and the Xbox library use (see docs/DEPLOYMENT.md). Server-wide, never per user.
+    xbox_client_id: str = ""
+    xbox_client_secret: str = ""
 
     igdb_base_url: str = "https://api.igdb.com/v4"
     twitch_token_url: str = "https://id.twitch.tv/oauth2/token"

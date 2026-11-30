@@ -3,6 +3,7 @@
 import json
 
 import httpx
+from fakehttp import Router
 from sqlalchemy import select
 
 from app import gog, matching, psn, steam
@@ -428,3 +429,163 @@ def wishlist_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_
     steam.run_sync(db, run.id)
     db.expire_all()
     return db.get(SyncRun, run.id), calls
+
+
+# ---------------------------------------------------------------------------------------------------
+# Xbox
+
+XUID = "2535400000000001"
+USER_HASH = "9876543210987654321"
+GAMERTAG = "MasterChief"
+XBOX_CODE = "code-xbox-1111"
+XBOX_REDIRECT = "http://localhost:8000/api/auth/xbox/callback"
+
+
+def xbox_title(
+    title_id,
+    name,
+    *,
+    scid=None,
+    devices=("XboxOne",),
+    kind="Game",
+    current=0,
+    total=0,
+    played="2026-11-20T10:00:00.1234567Z",
+):
+    """A titlehub title; `total` is the gamerscore the title offers."""
+    return {
+        "titleId": title_id,
+        "name": name,
+        "type": kind,
+        "devices": list(devices),
+        "serviceConfigId": scid or f"scid-{title_id}",
+        "displayImage": f"http://store-images.s-microsoft.com/image/{title_id}",
+        "achievement": {
+            "currentAchievements": current,
+            "totalAchievements": 0,
+            "currentGamerscore": current * 10,
+            "totalGamerscore": total,
+        },
+        "titleHistory": {"lastTimePlayed": played, "visible": True, "canHide": False},
+    }
+
+
+def xbox_one_achievement(ident, name, *, earned_at=None, rarity=None, secret=False):
+    return {
+        "id": str(ident),
+        "name": name,
+        "description": f"{name} done",
+        "lockedDescription": f"Do {name}",
+        "isSecret": secret,
+        "progressState": "Achieved" if earned_at else "NotStarted",
+        "progression": {"timeUnlocked": earned_at or "0001-01-01T00:00:00.0000000Z"},
+        "mediaAssets": [
+            {"name": f"{ident}.png", "type": "Icon", "url": f"http://images-eds.xboxlive.com/image?id={ident}"}
+        ],
+        "rewards": [{"type": "Gamerscore", "value": "10"}],
+        **({"rarity": {"currentCategory": "Rare", "currentPercentage": rarity}} if rarity is not None else {}),
+    }
+
+
+def xbox_legacy_achievement(ident, name, *, earned_at=None):
+    return {
+        "id": ident,
+        "name": name,
+        "unlocked": bool(earned_at),
+        "isSecret": False,
+        "description": f"{name} done",
+        "lockedDescription": f"Do {name}",
+        "timeUnlocked": earned_at or "0001-01-01T00:00:00.0000000Z",
+        "gamerscore": 10,
+    }
+
+
+class FakeXbox(Router):
+    """Microsoft sign-in, Xbox authorization, titlehub, achievements and userstats."""
+
+    def __init__(self, monkeypatch):
+        super().__init__(monkeypatch)
+        self.xuid, self.gamertag = XUID, GAMERTAG
+        self.token_error: tuple[int, str] | None = None
+        self.xsts_error: int | None = None
+        self.titles: list[dict] = []
+        self.achievements: dict[str, list[dict]] = {}
+        self.minutes: dict[str, int] = {}
+        self.failing: dict[str, int] = {}
+        self.tokens_issued = 0
+        self.page_size = 0
+        self.achievement_requests: list[tuple[str, dict]] = []
+        self.url = ""
+        self.on("POST", "login.live.com/oauth20_token", self.token)
+        self.on(
+            "POST",
+            "user.auth.xboxlive.com",
+            {"Token": "user-token-aaaa", "DisplayClaims": {"xui": [{"uhs": USER_HASH}]}},
+        )
+        self.on("POST", "xsts.auth.xboxlive.com", self.xsts)
+        self.on(
+            "GET",
+            "titlehub.xboxlive.com",
+            lambda kw: self.guard("titlehub", {"xuid": self.xuid, "titles": self.titles}),
+        )
+        self.on("GET", "/titleachievements", lambda kw: self.achievements_for(kw, "legacy"))
+        self.on("GET", "/achievements", lambda kw: self.achievements_for(kw, "one"))
+        self.on("GET", "userstats.xboxlive.com", self.stats)
+
+    def guard(self, name, body):
+        status = self.failing.get(name)
+        return httpx.Response(status, json={"error": "x"}) if status else body
+
+    def token(self, kwargs):
+        if self.token_error:
+            return httpx.Response(self.token_error[0], json={"error": self.token_error[1]})
+        self.tokens_issued += 1
+        return {
+            "token_type": "bearer",
+            "expires_in": 3600,
+            "scope": "Xboxlive.signin Xboxlive.offline_access",
+            "access_token": f"access-{self.tokens_issued}",
+            "refresh_token": f"refresh-{self.tokens_issued}",
+            "user_id": "1234",
+        }
+
+    def xsts(self, kwargs):
+        if self.xsts_error:
+            return httpx.Response(401, json={"XErr": self.xsts_error})
+        claims = {"xid": self.xuid, "gtg": self.gamertag, "uhs": USER_HASH}
+        return {"Token": "xsts-token-bbbb", "DisplayClaims": {"xui": [claims]}}
+
+    def achievements_for(self, kwargs, kind):
+        title_id = kwargs["params"]["titleId"]
+        self.achievement_requests.append((kind, kwargs))
+        failing = self.failing.get(f"achievements:{title_id}")
+        if failing:
+            return httpx.Response(failing, json={"error": "x"})
+        rows = self.achievements.get(title_id, [])
+        token = kwargs["params"].get("continuationToken")
+        page = self.page_size
+        start = int(token) if token else 0
+        more = start + page < len(rows) if page else False
+        body = {"achievements": rows[start : start + page] if page else rows}
+        body["pagingInfo"] = {"continuationToken": str(start + page) if more else None, "totalRecords": len(rows)}
+        return body
+
+    def request(self, method, url, **kwargs):
+        self.url = url
+        return super().request(method, url, **kwargs)
+
+    def stats(self, kwargs):
+        scid = self.url.split("/scids/")[1].split("/")[0]
+        if scid in self.minutes:
+            stat = [
+                {
+                    "xuid": self.xuid,
+                    "scid": scid,
+                    "name": "MinutesPlayed",
+                    "type": "Integer",
+                    "value": str(self.minutes[scid]),
+                }
+            ]
+        else:
+            stat = []
+        return self.guard("userstats", {"statlistscollection": [{"stats": stat}]})

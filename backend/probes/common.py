@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 
 import httpx
@@ -18,7 +18,7 @@ PRIVATE_KEYS = {
     "accountid", "onlineid", "npid", "accountuuid", "steamid", "steam_id", "user_id", "userid", "username",
     "avatar", "avatarfull", "personaname", "profileurl", "access_token", "refresh_token", "session_id",
     "client_secret", "key", "email", "galaxyuserid", "galaxy_user_id", "deviceid", "playerid", "nickname",
-    "nintendoaccountid", "nsaid",
+    "nintendoaccountid", "nsaid", "xuid", "xid", "uhs", "gtg", "gamertag", "moderngamertag", "token",
 }  # fmt: skip
 
 
@@ -91,6 +91,31 @@ class Checklist:
         if self.save:
             print(f"Samples written to {self.save} (account ids removed). Review them before committing.")
         return 1 if c["FAIL"] else 0
+
+
+def step(
+    report: Checklist,
+    name: str,
+    action: Callable[[], Any],
+    expected: type[Exception],
+    describe: Callable[[Any], str] = lambda _: "",
+) -> Any:
+    """Run one probe step: PASS with a description of the result, or FAIL with the error. Returns the result.
+    `expected` is the store client's own error type, whose message is safe to show."""
+    try:
+        result = action()
+    except expected as exc:
+        report.fail(name, detail=exc)
+        return None
+    except Exception as exc:  # report anything, this is a diagnostic tool
+        report.fail(name, detail=f"unexpected {type(exc).__name__}: {exc}")
+        return None
+    report.passed(name, detail=describe(result))
+    return result
+
+
+def field_names(rows: list[Any]) -> str:
+    return ", ".join(sorted({key for row in rows if isinstance(row, dict) for key in row})) or "none"
 
 
 def http(method: str, url: str, **kwargs: Any) -> httpx.Response | None:

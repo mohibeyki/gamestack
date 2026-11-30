@@ -65,6 +65,10 @@ psn-probe *args:
 nintendo-probe *args:
     cd backend && ../.venv/bin/python -m probes.nintendo_probe {{args}}
 
+# Check Xbox sign-in and library with your Azure app (XBOX_CLIENT_ID, XBOX_CLIENT_SECRET) and a Microsoft login (nothing is stored). Add --save DIR for samples.
+xbox-probe *args:
+    cd backend && ../.venv/bin/python -m probes.xbox_probe {{args}}
+
 # Check the Steam Web API shapes against a real account: just steam-probe --profile ID [--app APPID ...] [--save DIR] [--verbose]
 steam-probe *args:
     cd backend && ../.venv/bin/python -m probes.steam_probe {{args}}
