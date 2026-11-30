@@ -294,6 +294,12 @@ def test_a_rejected_refresh_token_asks_to_reconnect_and_stops_the_automatic_sync
     assert run(alice, factory)[0] == "completed"
 
 
+def test_removing_the_server_setup_stops_the_xbox_sync(alice, factory, library, settings_env):
+    settings_env(xbox_client_id="", xbox_client_secret="")
+    assert alice.get("/api/v1/integrations").json()["xbox"]["configured"] is False
+    assert alice.post("/api/v1/sync/xbox").status_code == 409
+
+
 def test_an_xsts_refusal_during_a_sync_shows_its_message(alice, factory, library):
     library.xsts_error = 2148916233
     status, _, error = run(alice, factory)

@@ -118,10 +118,12 @@ def nintendo_status(creds: dict[str, Any]) -> dict[str, Any]:
 
 def xbox_status(creds: dict[str, Any]) -> dict[str, Any]:
     """Microsoft refresh tokens carry no expiry here: the sign-in lasts until Microsoft rejects a refresh."""
+    from . import xbox
+
     has_token = bool(creds.get("refresh_token"))
     needs_reconnect = has_token and bool(creds.get("needs_reconnect"))
     return {
-        "configured": has_token and not needs_reconnect,
+        "configured": has_token and not needs_reconnect and xbox.is_configured(),
         "gamertag": creds.get("gamertag") or None,
         "needs_reconnect": needs_reconnect,
     }
