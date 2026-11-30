@@ -18,6 +18,7 @@ def test_empty_profile_has_zeroed_stats(client, session_factory):
         "steam_minutes": 0,
         "playstation_minutes": 0,
         "nintendo_minutes": 0,
+        "xbox_minutes": 0,
         "played_games": 0,
     }
     assert body["ratings"]["average"] is None
@@ -81,6 +82,7 @@ def test_stats_are_computed_per_game_across_stores(client, session_factory):
         "steam_minutes": 180,
         "playstation_minutes": 630,
         "nintendo_minutes": 0,
+        "xbox_minutes": 0,
         "played_games": 3,
     }
     assert body["finished_count"] == 3  # Beta (date), Gamma (date + status), Delta (status)

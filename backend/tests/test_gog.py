@@ -316,7 +316,7 @@ def test_detail_stats_and_export_include_gog(client, factory, fake, monkeypatch)
         }
     ]
     stats = client.get("/api/v1/stats", headers=h).json()
-    assert stats["store_counts"] == {"steam": 0, "playstation": 0, "gog": 2, "nintendo": 0}
+    assert stats["store_counts"] == {"steam": 0, "playstation": 0, "gog": 2, "nintendo": 0, "xbox": 0}
     assert stats["playtime"]["total_minutes"] == 0 and stats["playtime"]["played_games"] == 0
     document = client.get("/api/v1/export.json", headers=h).json()
     by_id = {g["igdb_id"]: g for g in document["games"]}

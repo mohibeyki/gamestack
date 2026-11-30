@@ -1,4 +1,4 @@
-"""Per-achievement data (Steam achievements, PlayStation trophies): storage and read models.
+"""Per-achievement data (Steam and Xbox achievements, PlayStation trophies): storage and read models.
 
 Everything is scoped to a profile. The read models back `GET /api/v1/games/{igdb_id}/achievements`,
 `GET /api/v1/achievements/recent`, the stats panel and the JSON export. Nothing here talks to a store.
@@ -18,6 +18,7 @@ from .models import (
     PSNLibraryItem,
     SteamLibraryItem,
     TrophyGroup,
+    XboxLibraryItem,
     aware,
     dismissed_igdb_ids,
     excluded_igdb_ids,
@@ -205,6 +206,10 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
         select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id, PSNLibraryItem.igdb_id == igdb_id)
     ):
         items[("psn", item.title_id)] = item.source_title
+    for item in db.scalars(
+        select(XboxLibraryItem).where(XboxLibraryItem.profile_id == profile_id, XboxLibraryItem.igdb_id == igdb_id)
+    ):
+        items[("xbox", item.title_id)] = item.source_title
     grouped: dict[tuple[str, str, str], list[Achievement]] = {}
     for store, item_key in items:
         for row in db.scalars(
@@ -241,10 +246,10 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
 def library_achievements(profile_id: int, include_hidden: bool = False):
     """(Achievement, igdb_id) for achievements of store items matched to a game in the library, a select to
     extend. Games the profile removed from its library, and hidden ones unless `include_hidden`, are left out."""
-    steam, psn = SteamLibraryItem, PSNLibraryItem
-    matched = func.coalesce(steam.igdb_id, psn.igdb_id)
+    steam, psn, xbox = SteamLibraryItem, PSNLibraryItem, XboxLibraryItem
+    matched = func.coalesce(steam.igdb_id, psn.igdb_id, xbox.igdb_id)
     return (
-        select(Achievement, func.coalesce(steam.igdb_id, psn.igdb_id).label("igdb_id"))
+        select(Achievement, matched.label("igdb_id"))
         .outerjoin(
             steam,
             and_(
@@ -259,6 +264,14 @@ def library_achievements(profile_id: int, include_hidden: bool = False):
                 Achievement.store == "psn",
                 psn.profile_id == Achievement.profile_id,
                 psn.title_id == Achievement.item_key,
+            ),
+        )
+        .outerjoin(
+            xbox,
+            and_(
+                Achievement.store == "xbox",
+                xbox.profile_id == Achievement.profile_id,
+                xbox.title_id == Achievement.item_key,
             ),
         )
         .where(

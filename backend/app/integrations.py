@@ -11,7 +11,7 @@ from .models import IntegrationCredential, Profile, SteamAccount, utcnow
 from .security import decrypt_secret, encrypt_secret
 from .util import parse_time
 
-PLATFORMS = {"steam", "psn", "gog", "nintendo"}
+PLATFORMS = {"steam", "psn", "gog", "nintendo", "xbox"}
 
 # The GOG Galaxy client's own OAuth client id: a public value shared by every open-source GOG client.
 GOG_CLIENT_ID = "46899977096215655"
@@ -60,7 +60,7 @@ def credentials_for(db: Session, profile_id: int, platform: str) -> dict[str, st
             # A per-profile choice, on unless switched off.
             "import_wishlist": stored.get("import_wishlist", True) is not False,
         }
-    if platform in ("psn", "gog", "nintendo"):
+    if platform in ("psn", "gog", "nintendo", "xbox"):
         # Personal, so never read from the environment. Holds tokens only, never the NPSSO, GOG code or login link.
         return stored
     raise ValueError("Unknown integration")
@@ -116,6 +116,17 @@ def nintendo_status(creds: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def xbox_status(creds: dict[str, Any]) -> dict[str, Any]:
+    """Microsoft refresh tokens carry no expiry here: the sign-in lasts until Microsoft rejects a refresh."""
+    has_token = bool(creds.get("refresh_token"))
+    needs_reconnect = has_token and bool(creds.get("needs_reconnect"))
+    return {
+        "configured": has_token and not needs_reconnect,
+        "gamertag": creds.get("gamertag") or None,
+        "needs_reconnect": needs_reconnect,
+    }
+
+
 def save_credentials(db: Session, profile_id: int, platform: str, values: dict[str, Any], commit: bool = True) -> None:
     if platform not in PLATFORMS:
         raise ValueError("Unknown integration")
@@ -141,6 +152,7 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
         "psn": psn_status(credentials_for(db, profile_id, "psn")),
         "gog": {**gog_status(credentials_for(db, profile_id, "gog")), "login_url": gog_login_url()},
         "nintendo": nintendo_status(credentials_for(db, profile_id, "nintendo")),
+        "xbox": xbox_status(credentials_for(db, profile_id, "xbox")),
         "steam": {
             "configured": bool(steam["api_key"] and steam_id),
             "steam_id_hint": ("••••" + steam_id[-4:]) if steam_id else None,

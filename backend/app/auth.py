@@ -1,8 +1,8 @@
-"""Accounts: sign-in with Discord (OAuth2 authorization code with state and PKCE) or Steam (OpenID 2.0), sessions
-and the checks around them.
+"""Accounts: sign-in with Discord (OAuth2 authorization code with state and PKCE), Steam (OpenID 2.0) or Xbox
+(a Microsoft OAuth2 authorization code, whose tokens also read the Xbox library), sessions and the checks around them.
 
 * `GAMESTACK_AUTH=accounts` (default): every /api route except the health probes and /api/auth/* needs a valid
-  session cookie. A user is an account with one Discord and/or one Steam identity linked, and one library (a Profile
+  session cookie. A user is an account with one Discord, Steam and/or Xbox identity linked, and one library (a Profile
   row, created with the account).
   With GAMESTACK_SIGNUP=open (default) any identity that is not linked yet creates an account; with `invite` only a
   valid unused invite does. An identity that is already linked to an account can always sign in. Accounts are never
@@ -37,11 +37,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
-from . import invites, ratelimit, steam_login
+from . import invites, ratelimit, steam_login, xbox
 from .board import create_profile
 from .config import Settings, get_settings
 from .database import get_db
-from .integrations import credentials_for, gog_status, nintendo_status, psn_status
+from .integrations import credentials_for, delete_credentials, gog_status, nintendo_status, psn_status, save_credentials
 from .models import (
     Achievement,
     AuthSession,
@@ -59,6 +59,7 @@ from .models import (
     SteamWishlistItem,
     SyncRun,
     User,
+    XboxAccount,
     aware,
     iso_utc,
     utcnow,
@@ -82,7 +83,9 @@ STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
 ACCOUNT_PROVIDERS = {
     "discord": (DiscordAccount, "discord_id", r"\d{1,32}", "<user id>"),
     "steam": (SteamAccount, "steam_id", r"\d{17}", "<17-digit SteamID64>"),
+    "xbox": (XboxAccount, "xuid", r"\d{1,20}", "<xuid>"),
 }
+ProviderAccount = DiscordAccount | SteamAccount | XboxAccount
 PROVIDERS = tuple(ACCOUNT_PROVIDERS)
 # Linked accounts that are not sign-in methods: they are never accepted in GAMESTACK_ADMINS or `claim`, never counted
 # by the "last sign-in method" rule, and shown under /api/auth/me `user.connections` instead of `user.providers`.
@@ -155,8 +158,12 @@ def is_admin(db: Session, user: User | None) -> bool:
 
 
 def enabled_providers(settings: Settings) -> list[str]:
-    """Steam needs no secret, so it is always on; Discord needs its client id and secret."""
-    return [p for p in PROVIDERS if p != "discord" or (settings.discord_client_id and settings.discord_client_secret)]
+    """Steam needs no secret, so it is always on; Discord and Xbox need their client id and secret."""
+    ready = {
+        "discord": bool(settings.discord_client_id and settings.discord_client_secret),
+        "xbox": bool(settings.xbox_client_id and settings.xbox_client_secret),
+    }
+    return [p for p in PROVIDERS if ready.get(p, True)]
 
 
 def redirect_uri(settings: Settings) -> str:
@@ -165,6 +172,14 @@ def redirect_uri(settings: Settings) -> str:
     if settings.gamestack_public_origin:
         return settings.gamestack_public_origin.rstrip("/") + "/api/auth/discord/callback"
     return ""
+
+
+def xbox_redirect_uri(settings: Settings) -> str:
+    return (
+        settings.gamestack_public_origin.rstrip("/") + "/api/auth/xbox/callback"
+        if settings.gamestack_public_origin
+        else ""
+    )
 
 
 def allowed_hosts(settings: Settings) -> list[str]:
@@ -224,6 +239,8 @@ def validate_auth_config(settings: Settings) -> None:
             "Set both DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET to enable Discord sign-in, or neither to use "
             "Steam sign-in only (see docs/DEPLOYMENT.md)."
         )
+    if bool(settings.xbox_client_id) != bool(settings.xbox_client_secret):
+        raise ConfigError("Set both XBOX_CLIENT_ID and XBOX_CLIENT_SECRET to enable Xbox sign-in, or neither.")
     try:
         admin_refs(settings)
     except ValueError as exc:
@@ -511,7 +528,8 @@ class Identity:
     provider: str
     id: str
     name: str
-    avatar: str | None  # Discord: the avatar hash; Steam: the avatar URL
+    avatar: str | None  # Discord: the avatar hash; Steam: the avatar URL; Xbox: none
+    credentials: dict | None = None  # Xbox: the tokens to store for the user's library
 
     @property
     def avatar_url(self) -> str | None:
@@ -632,10 +650,41 @@ def callback_steam(request: Request, state: str = "", db: Session = Depends(get_
     return _complete(request, db, Identity("steam", steam_id, name, avatar), pending)
 
 
+# -- Xbox (Microsoft sign-in; the same tokens read the library) ------------------------------------------
+
+
+@router.get("/xbox/login", dependencies=[Depends(ratelimit.AUTH)])
+def login_xbox(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+    _need_accounts("xbox")
+    uri = xbox_redirect_uri(get_settings())
+    return _begin("xbox", request, db, link, invite, lambda state, _: xbox.login_url(uri, state))
+
+
+@router.get("/xbox/callback", dependencies=[Depends(ratelimit.AUTH)])
+def callback_xbox(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
+    _need_accounts("xbox")
+    pending = _check_state(request, state, "xbox")
+    if pending is None:
+        return _failure("state_mismatch")
+    if error or not code:
+        return _failure("denied")
+    try:
+        tokens = xbox.exchange_code(code, xbox_redirect_uri(get_settings()))
+        session = xbox.xbox_session(tokens["access_token"])
+    except xbox.XboxError as exc:
+        logger.warning("Xbox sign-in failed: %s", exc)
+        return _failure(exc.reason or "xbox_error")
+    if not session.xuid.isdigit():
+        return _failure("xbox_error")
+    name = session.gamertag[:100]
+    ident = Identity("xbox", session.xuid, name, None, {**tokens, "gamertag": name})
+    return _complete(request, db, ident, pending)
+
+
 # -- both: who is this, and may they in ----------------------------------------------------------------
 
 
-def find_account(db: Session, provider: str, external_id: str) -> DiscordAccount | SteamAccount | None:
+def find_account(db: Session, provider: str, external_id: str) -> ProviderAccount | None:
     model, column, _, _ = ACCOUNT_PROVIDERS[provider]
     return db.scalar(select(model).where(getattr(model, column) == external_id))
 
@@ -645,18 +694,29 @@ def _has_provider(db: Session, user_id: int, provider: str) -> bool:
     return db.scalar(select(model.id).where(model.user_id == user_id)) is not None
 
 
-def _fill_account(row: DiscordAccount | SteamAccount, ident: Identity) -> None:
+def _fill_account(row: ProviderAccount, ident: Identity) -> None:
     if isinstance(row, DiscordAccount):
         row.username, row.avatar = ident.name, ident.avatar
+    elif isinstance(row, XboxAccount):
+        row.gamertag = ident.name
     else:
         row.persona_name, row.avatar_url = ident.name, ident.avatar
 
 
-def _look(row: DiscordAccount | SteamAccount) -> tuple[str, str | None]:
+def _look(row: ProviderAccount) -> tuple[str, str | None]:
     """The name and picture a provider account would give its user."""
     if isinstance(row, DiscordAccount):
         return row.username, discord_avatar_url(row.discord_id, row.avatar)
+    if isinstance(row, XboxAccount):
+        return row.gamertag, None
     return row.persona_name, row.avatar_url
+
+
+def _save_connection(db: Session, user_id: int, ident: Identity) -> None:
+    """Keep the tokens of a sign-in that also reads a library (Xbox) with the user's profile (no commit)."""
+    profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user_id))
+    if ident.credentials is not None and profile_id is not None:
+        save_credentials(db, profile_id, ident.provider, ident.credentials, commit=False)
 
 
 def add_account(db: Session, user_id: int, ident: Identity) -> None:
@@ -687,6 +747,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
             add_account(db, current.id, ident)
         else:
             _fill_account(account, ident)
+        _save_connection(db, current.id, ident)
         db.commit()
         response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
         _clear_flow_cookies(response)
@@ -703,6 +764,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
             user.display_name = ident.name
         if user.avatar_url == old_picture:
             user.avatar_url = ident.avatar_url
+        _save_connection(db, user.id, ident)
     else:
         invite = None
         if settings.gamestack_signup == "invite":
@@ -716,6 +778,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         db.flush()
         add_account(db, user.id, ident)
         create_profile(db, user.id)
+        _save_connection(db, user.id, ident)
         if invite is not None and not invites.consume(db, invite, user.id):
             db.rollback()
             return _failure("invite_invalid")
@@ -880,6 +943,9 @@ def unlink(provider: str, user: User | None = Depends(optional_user), db: Sessio
         raise HTTPException(409, "That is your only sign-in method; link another one before removing it")
     model = ACCOUNT_PROVIDERS[provider][0]
     db.execute(delete(model).where(model.user_id == user.id))
+    profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user.id))
+    if provider == "xbox" and profile_id is not None:
+        delete_credentials(db, profile_id, "xbox", commit=False)
     db.commit()
     return Response(status_code=204)
 

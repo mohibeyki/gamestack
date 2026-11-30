@@ -20,10 +20,19 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+from sqlalchemy.orm import Session
 
+from . import activity
+from .achievements import replace_achievements
+from .board import ensure_card, link_item
 from .config import get_settings
-from .models import utcnow
-from .util import parse_time
+from .igdb import XBOX_PLATFORM_IDS, IGDBError
+from .integrations import credentials_for, xbox_status
+from .matching import match_by_title
+from .models import XboxLibraryItem, utcnow
+from .oauth import access_token
+from .runs import count_rows, progress_stage, progress_step, run_job, unmatched_games
+from .util import https_url, parse_time
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +61,15 @@ XSTS_ERRORS = {
     2148916237: "This Microsoft account needs Xbox age verification. Finish it at xbox.com, then try again",
     2148916238: "This is a child account. Add it to a Microsoft family and let an adult allow Xbox Live",
 }
+XSTS_REASONS = {2148916233: "xbox_no_profile", 2148916238: "xbox_child_account"}
 
 
 class XboxError(RuntimeError):
-    """A message that is safe to show to the user."""
+    """A message that is safe to show to the user. `reason` is a short code the sign-in page can explain."""
+
+    def __init__(self, message: str, reason: str = "") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class XboxAuthError(XboxError):
@@ -196,7 +210,9 @@ def xbox_session(access_token: str) -> XboxSession:
             code = response.json().get("XErr")
         except (ValueError, AttributeError):
             code = None
-        raise XboxError(XSTS_ERRORS.get(code, "Xbox Live refused this Microsoft account"))
+        raise XboxError(
+            XSTS_ERRORS.get(code, "Xbox Live refused this Microsoft account"), XSTS_REASONS.get(code, "xbox_error")
+        )
     body = _json(response, "Xbox authorization")
     try:
         claims = body["DisplayClaims"]["xui"][0]
@@ -306,3 +322,183 @@ def fetch_minutes_played(session: XboxSession, scid: str) -> int | None:
                 except (KeyError, TypeError, ValueError):
                     return None
     return None
+
+
+# ---------------------------------------------------------------------------------------------------
+# library sync
+#
+# Title history lists the titles the account has played and has no owned list. A title's achievements and playtime
+# are read again only when its last played time or achievement progress changed (`raw_data["latest"]` against
+# `raw_data["read"]`), and at most DETAIL_LIMIT titles per sync, newest first, so a big library is read over a few
+# syncs and stays inside Xbox Live's rate limits.
+
+DETAIL_LIMIT = 100
+MAX_FAILURES_IN_A_ROW = 3
+CONSOLE_PLATFORMS = [XBOX_PLATFORM_IDS[name] for name in ("Xbox360", "XboxOne", "XboxSeries")]
+NO_DATA_NOTE = "no played titles yet: Xbox lists a title once it has been played"
+
+
+def _session(db: Session, profile_id: int) -> XboxSession:
+    """The Xbox identity for the profile, refreshing the Microsoft tokens when needed. A rejected refresh token is
+    remembered, so the UI asks to reconnect and the automatic sync stops trying."""
+    creds = credentials_for(db, profile_id, "xbox")
+    if not xbox_status(creds)["configured"]:
+        raise XboxError("Connect Xbox first")
+    return xbox_session(
+        access_token(
+            db, profile_id, "xbox", creds, lambda stored: refresh_tokens(stored["refresh_token"]), XboxAuthError
+        )
+    )
+
+
+def _offers_achievements(title: dict[str, Any]) -> bool:
+    progress = title.get("achievement")
+    return title.get("type") == "Game" and (
+        progress is None or bool(progress.get("totalGamerscore") or progress.get("totalAchievements"))
+    )
+
+
+def _marker(title: dict[str, Any]) -> str:
+    progress = title.get("achievement") or {}
+    played = (title.get("titleHistory") or {}).get("lastTimePlayed")
+    return f"{played}|{progress.get('currentAchievements')}|{progress.get('currentGamerscore')}"
+
+
+def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> list[XboxLibraryItem]:
+    now = utcnow()
+    rows = []
+    for title in titles:
+        title_id = str(title["titleId"])[:64]
+        row = db.get(XboxLibraryItem, (profile_id, title_id))
+        if row is None:
+            row = XboxLibraryItem(
+                profile_id=profile_id,
+                title_id=title_id,
+                source_title=title_id,
+                app_type="game" if title.get("type") == "Game" else "other",
+                first_seen_at=now,
+            )
+            db.add(row)
+        row.source_title = str(title.get("name") or title_id)[:500]
+        row.last_played_at = parse_time((title.get("titleHistory") or {}).get("lastTimePlayed"))
+        row.image_url = https_url(title.get("displayImage")) or row.image_url
+        row.raw_data = {
+            **(row.raw_data or {}),
+            "scid": title.get("serviceConfigId"),
+            "devices": title.get("devices") or [],
+            "legacy": is_legacy(title),
+            "offers_achievements": _offers_achievements(title),
+            "latest": _marker(title),
+        }
+        row.last_seen_at = now
+        rows.append(row)
+    db.flush()
+    return rows
+
+
+def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLibraryItem) -> None:
+    raw = dict(row.raw_data or {})
+    if raw.get("scid"):
+        row.playtime_forever = fetch_minutes_played(session, raw["scid"])
+    if raw.get("offers_achievements"):
+        items = fetch_achievements(session, row.title_id, bool(raw.get("legacy")))
+        replace_achievements(db, profile_id, "xbox", row.title_id, row.title_id, items)
+        earned = [item for item in items if item["earned"]]
+        row.achievements_total = len(items)
+        row.achievements_earned = len(earned)
+        row.last_achievement_at = max((item["earned_at"] for item in earned if item["earned_at"]), default=None)
+    row.raw_data = {**raw, "read": raw["latest"]}
+
+
+def _read_titles(
+    db: Session,
+    profile_id: int,
+    session: XboxSession,
+    rows: list[XboxLibraryItem],
+    counts: dict[str, Any],
+    skipped: list[dict[str, str]],
+) -> None:
+    due = [row for row in rows if row.app_type != "other" and row.raw_data.get("read") != row.raw_data.get("latest")]
+    due.sort(key=lambda row: row.last_played_at or utcnow(), reverse=True)
+    batch = due[:DETAIL_LIMIT]
+    progress_stage("Reading achievements and playtime", len(batch))
+    failures = 0
+    for number, row in enumerate(batch):
+        progress_step(number)
+        try:
+            _read_title(db, profile_id, session, row)
+        except XboxError as exc:
+            db.rollback()
+            counts["achievements_failed"] += 1
+            logger.warning("Xbox title %s skipped: %s", row.title_id, exc)
+            failures += 1
+            if isinstance(exc, XboxRateLimited) or failures >= MAX_FAILURES_IN_A_ROW:
+                skipped.append({"source": "title details", "error": str(exc)})
+                return
+            continue
+        failures = 0
+        counts["achievements_checked"] += 1
+        db.commit()
+
+
+def igdb_platforms(row: XboxLibraryItem) -> list[int]:
+    ids = [XBOX_PLATFORM_IDS[d] for d in (row.raw_data or {}).get("devices") or [] if d in XBOX_PLATFORM_IDS]
+    return ids or CONSOLE_PLATFORMS
+
+
+def is_perfect(row: XboxLibraryItem) -> bool:
+    return bool(row.achievements_total) and (row.achievements_earned or 0) >= row.achievements_total
+
+
+def _match_rows(db: Session, profile_id: int, rows: list[XboxLibraryItem], counts: dict[str, int]) -> None:
+    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
+    progress_stage("Matching titles", len(pending))
+    for number, row in enumerate(pending):
+        progress_step(number)
+        try:
+            game, method = match_by_title(db, row.source_title, igdb_platforms(row))
+        except IGDBError:
+            counts["igdb_lookup_errors"] += 1
+            continue
+        if game:
+            link_item(db, row, game, method)
+            column = "completed" if is_perfect(row) else "owned"
+            ensure_card(db, profile_id, game, default_column=column, promote_wishlist=True)
+            counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
+            db.commit()
+
+
+def run_sync(db: Session, run_id: int) -> None:
+    defaults = dict.fromkeys(
+        (
+            "xbox_items",
+            "already_matched",
+            "matched_by_platform_search",
+            "matched_by_title",
+            "igdb_lookup_errors",
+            "unmatched",
+            "achievements_checked",
+            "achievements_failed",
+        ),
+        0,
+    )
+    run_job(db, run_id, (IGDBError, XboxError), defaults, lambda *args: _sync(db, *args))
+
+
+def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[dict[str, str]]) -> dict[str, Any]:
+    progress_stage("Signing in to Xbox")
+    session = _session(db, profile_id)
+    progress_stage("Reading title history")
+    rows = _store_rows(db, profile_id, fetch_title_history(session))
+    db.commit()
+    _read_titles(db, profile_id, session, rows, counts, skipped)
+    activity.record_snapshots(
+        db, profile_id, "xbox", [(row.title_id, row.igdb_id, row.playtime_forever) for row in rows], utcnow()
+    )
+    db.commit()
+
+    counts["xbox_items"] = len(rows)
+    counts["already_matched"] = sum(1 for row in rows if row.igdb_id is not None)
+    _match_rows(db, profile_id, rows, counts)
+    counts["unmatched"] = count_rows(db, XboxLibraryItem, profile_id, unmatched_games(XboxLibraryItem))
+    return {} if rows else {"note": NO_DATA_NOTE}

@@ -1,0 +1,251 @@
+"""The Xbox library sync: played titles, playtime, achievements, completion, matching and the reconnect rules."""
+
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import select
+
+from app import xbox
+from app.integrations import credentials_for, merge_credentials
+from app.models import Achievement, BoardCard, BoardColumn, PlaytimeSnapshot, SyncRun, XboxLibraryItem, utcnow
+from tests.fakes import gog_fake_igdb, xbox_legacy_achievement, xbox_one_achievement, xbox_title
+from tests.helpers import profile_of, xbox_sign_in
+
+HALO, FABLE, NETFLIX = "219630713", "1297290392", "55"
+EARNED = "2026-11-01T12:00:00.0000000Z"
+
+
+@pytest.fixture
+def library(xbox, alice, factory, monkeypatch):
+    """A linked account that played Halo (2 of 3 achievements), Fable II on the 360 (all of 1) and an app."""
+    xbox_sign_in(alice, "?link=true")
+    xbox.titles = [
+        xbox_title(HALO, "Halo 5: Guardians", total=1000, current=2, played="2026-11-20T10:00:00.5Z"),
+        xbox_title(FABLE, "Fable II", devices=("Xbox360",), total=400, current=1, played="2026-11-10T10:00:00.5Z"),
+        xbox_title(NETFLIX, "Netflix", kind="App", played="2026-11-15T10:00:00.5Z"),
+    ]
+    xbox.achievements = {
+        HALO: [
+            xbox_one_achievement(1, "On My Mark", earned_at=EARNED, rarity=0.47),
+            xbox_one_achievement(2, "Second", earned_at="2026-11-05T12:00:00.0000000Z", rarity=12.0),
+            xbox_one_achievement(3, "Secret", secret=True, rarity=1.5),
+        ],
+        FABLE: [xbox_legacy_achievement(7, "Good Hero", earned_at="2014-04-12T14:05:02.0000000Z")],
+    }
+    xbox.minutes = {f"scid-{HALO}": 1220, f"scid-{FABLE}": 300}
+    gog_fake_igdb(monkeypatch, {"Halo 5: Guardians": 11, "Fable II": 12})
+    return xbox
+
+
+def run(client, factory):
+    response = client.post("/api/v1/sync/xbox")
+    assert response.status_code == 202, response.text
+    with factory() as db:
+        xbox.run_sync(db, response.json()["id"])
+        row = db.get(SyncRun, response.json()["id"])
+        return row.status, row.summary, row.error_message
+
+
+def items(factory):
+    with factory() as db:
+        return {row.title_id: row for row in db.scalars(select(XboxLibraryItem))}
+
+
+def achievement_calls(fake):
+    return [url for _, url, _ in fake.calls if "achievements.xboxlive.com" in url]
+
+
+def test_a_sync_stores_the_played_titles_with_playtime_and_progress(alice, factory, library):
+    status, summary, error = run(alice, factory)
+    assert (status, error) == ("completed", None)
+    assert summary["xbox_items"] == 3 and summary["achievements_checked"] == 2
+    assert (summary["matched_by_platform_search"], summary["matched_by_title"]) == (2, 0)
+    assert summary["unmatched"] == 0 and summary["skipped_sources"] == []
+    rows = items(factory)
+    halo, fable, netflix = rows[HALO], rows[FABLE], rows[NETFLIX]
+    assert (halo.source_title, halo.app_type, halo.igdb_id, halo.playtime_forever) == (
+        "Halo 5: Guardians",
+        "game",
+        11,
+        1220,
+    )
+    assert (halo.achievements_earned, halo.achievements_total) == (2, 3)
+    assert halo.last_achievement_at.date().isoformat() == "2026-11-05" and halo.last_played_at.year == 2026
+    assert halo.image_url == f"https://store-images.s-microsoft.com/image/{HALO}"
+    assert (fable.achievements_earned, fable.achievements_total, fable.playtime_forever) == (1, 1, 300)
+    assert (netflix.app_type, netflix.igdb_id, netflix.achievements_total) == ("other", None, None)
+    assert not any(f"scid-{NETFLIX}" in url for _, url, _ in library.calls)
+
+
+def test_the_achievements_keep_names_icons_unlock_dates_rarity_and_secrets(alice, factory, library):
+    run(alice, factory)
+    with factory() as db:
+        rows = {r.achievement_id: r for r in db.scalars(select(Achievement).where(Achievement.item_key == HALO))}
+        assert {r.store for r in rows.values()} == {"xbox"}
+        first = rows["1"]
+        assert first.earned and first.earned_at.date().isoformat() == "2026-11-01" and first.rarity == 0.47
+        assert first.icon_url == "https://images-eds.xboxlive.com/image?id=1" and first.description == "On My Mark done"
+        assert not rows["3"].earned and rows["3"].hidden and rows["3"].description == "Do Secret"
+    game = alice.get("/api/v1/games/11/achievements").json()
+    (listing,) = game["stores"]
+    assert listing["store"] == "xbox" and listing["summary"] == {"total": 3, "earned": 2, "locked": 1, "percent": 66}
+    assert listing["completion"] is None
+    secret = next(a for a in listing["achievements"] if a["id"] == "3")
+    assert secret["name"] == "Hidden achievement" and secret["icon_url"] is None
+
+
+def test_a_title_at_100_percent_is_mastered_and_lands_in_completed(alice, factory, library):
+    run(alice, factory)
+    (listing,) = alice.get("/api/v1/games/12/achievements").json()["stores"]
+    assert listing["completion"] == "mastered"
+    cards = {c["igdb_id"]: c for column in alice.get("/api/v1/board").json()["columns"] for c in column["cards"]}
+    assert cards[12]["platinum"] is True and cards[11]["platinum"] is False
+    assert cards[12]["stores"][0]["perfect"] is True and cards[12]["stores"][0]["trophy_progress"] == 100
+    assert cards[11]["stores"][0]["trophy_progress"] == 66 and cards[11]["stores"][0]["platform"] == "Xbox"
+    with factory() as db:
+        names = {c.id: c.name for c in db.scalars(select(BoardColumn))}
+        placed = {card.igdb_id: names[card.column_id] for card in db.scalars(select(BoardCard))}
+    assert placed == {11: "Owned", 12: "Completed"}
+
+
+def test_the_recent_unlocks_and_stats_include_xbox(alice, factory, library):
+    run(alice, factory)
+    unlocks = alice.get("/api/v1/achievements/recent").json()["unlocks"]
+    assert [(u["store"], u["name"]) for u in unlocks] == [
+        ("xbox", "Second"),
+        ("xbox", "On My Mark"),
+        ("xbox", "Good Hero"),
+    ]
+    stats = alice.get("/api/v1/stats").json()
+    assert stats["playtime"]["xbox_minutes"] == 1520 and stats["store_counts"]["xbox"] == 2
+    assert stats["achievements"]["total"] == 4 and stats["achievements"]["unlocked"] == 3
+    assert stats["perfect_count"] == 1
+
+
+def test_the_export_lists_xbox_titles_with_their_achievements(alice, factory, library):
+    run(alice, factory)
+    games = {g["igdb_id"]: g for g in alice.get("/api/v1/export.json").json()["games"]}
+    (halo,) = games[11]["xbox"]
+    assert halo["title"] == "Halo 5: Guardians" and halo["playtime_minutes"] == 1220
+    assert halo["achievements_earned"] == 2 and len(halo["achievements"]) == 3
+
+
+def test_playtime_snapshots_feed_the_activity(alice, factory, library):
+    run(alice, factory)
+    with factory() as db:
+        snapshots = {
+            s.item_key: s.playtime_minutes
+            for s in db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.store == "xbox"))
+        }
+    assert snapshots == {HALO: 1220, FABLE: 300}
+
+
+def test_an_unchanged_title_is_not_read_again_and_a_changed_one_is(alice, factory, library):
+    run(alice, factory)
+    library.calls.clear()
+    status, summary, _ = run(alice, factory)
+    assert status == "completed" and summary["achievements_checked"] == 0
+    assert achievement_calls(library) == [] and not any("userstats" in url for _, url, _ in library.calls)
+    library.titles[0]["titleHistory"]["lastTimePlayed"] = "2026-11-28T10:00:00.5Z"
+    library.minutes[f"scid-{HALO}"] = 1300
+    library.achievements[HALO][2] = xbox_one_achievement(3, "Secret", earned_at="2026-11-28T09:00:00.0000000Z")
+    library.calls.clear()
+    assert run(alice, factory)[1]["achievements_checked"] == 1
+    row = items(factory)[HALO]
+    assert (row.playtime_forever, row.achievements_earned) == (1300, 3)
+    assert len(achievement_calls(library)) == 1
+
+
+def test_a_big_library_is_read_over_several_syncs_newest_first(alice, factory, library, monkeypatch):
+    monkeypatch.setattr(xbox, "DETAIL_LIMIT", 1)
+    assert run(alice, factory)[1]["achievements_checked"] == 1
+    assert items(factory)[HALO].playtime_forever == 1220 and items(factory)[FABLE].playtime_forever is None
+    assert run(alice, factory)[1]["achievements_checked"] == 1
+    assert items(factory)[FABLE].playtime_forever == 300
+
+
+def test_a_rate_limit_ends_the_reading_and_the_title_is_retried_next_time(alice, factory, library):
+    library.failing["userstats"] = 429
+    status, summary, _ = run(alice, factory)
+    assert status == "completed" and summary["achievements_checked"] == 0
+    assert summary["skipped_sources"] == [
+        {"source": "title details", "error": "Xbox playtime was rate limited by Xbox Live"}
+    ]
+    assert items(factory)[HALO].raw_data.get("read") != items(factory)[HALO].raw_data["latest"]
+    del library.failing["userstats"]
+    assert run(alice, factory)[1]["achievements_checked"] == 2
+    assert items(factory)[HALO].playtime_forever == 1220
+
+
+def test_one_failing_title_does_not_stop_the_others(alice, factory, library):
+    library.failing[f"achievements:{HALO}"] = 500
+    status, summary, _ = run(alice, factory)
+    assert status == "completed" and summary["achievements_failed"] == 1 and summary["achievements_checked"] == 1
+    assert items(factory)[FABLE].achievements_total == 1 and items(factory)[HALO].achievements_total is None
+
+
+def test_a_title_without_achievements_is_stored_without_a_list(alice, factory, library):
+    library.titles = [xbox_title("77", "Indie", total=0, current=0)]
+    library.titles[0]["achievement"] = {"currentAchievements": 0, "totalAchievements": 0, "totalGamerscore": 0}
+    run(alice, factory)
+    assert achievement_calls(library) == []
+    assert items(factory)["77"].achievements_total is None
+
+
+def test_an_unmatched_game_is_listed_for_manual_matching(alice, factory, library, monkeypatch):
+    gog_fake_igdb(monkeypatch, {})
+    status, summary, _ = run(alice, factory)
+    assert summary["unmatched"] == 2
+    listed = alice.get("/api/v1/sync/xbox/unmatched").json()["items"]
+    assert sorted(i["title"] for i in listed) == ["Fable II", "Halo 5: Guardians"]
+    assert alice.get("/api/v1/sync/xbox/items").json()["items"][0]["title_id"]
+
+
+def test_sync_before_connecting_says_to_link_xbox(xbox, alice):
+    response = alice.post("/api/v1/sync/xbox")
+    assert response.status_code == 409 and "Link Xbox" in response.json()["detail"]
+
+
+def test_an_expired_access_token_is_refreshed_and_the_new_refresh_token_kept(alice, factory, library):
+    pid = profile_of(factory, alice)
+    with factory() as db:
+        merge_credentials(db, pid, "xbox", {"access_expires_at": (utcnow() - timedelta(minutes=5)).isoformat()})
+    assert run(alice, factory)[0] == "completed"
+    refresh = next(
+        kw for _, url, kw in library.calls if "oauth20_token" in url and kw["data"]["grant_type"] == "refresh_token"
+    )
+    assert refresh["data"]["refresh_token"] == "refresh-1" and refresh["data"]["client_secret"]
+    with factory() as db:
+        creds = credentials_for(db, pid, "xbox")
+    assert creds["refresh_token"] == "refresh-2" and creds["access_token"] == "access-2"
+    assert next(kw for _, url, kw in library.calls if "titlehub" in url)["headers"]["Authorization"].startswith(
+        "XBL3.0 x="
+    )
+
+
+def test_a_rejected_refresh_token_asks_to_reconnect_and_stops_the_automatic_sync(alice, factory, library):
+    pid = profile_of(factory, alice)
+    with factory() as db:
+        merge_credentials(db, pid, "xbox", {"access_expires_at": (utcnow() - timedelta(minutes=5)).isoformat()})
+    library.token_error = (400, "invalid_grant")
+    status, _, error = run(alice, factory)
+    assert status == "failed" and error == xbox.EXPIRED
+    xbox_status = alice.get("/api/v1/integrations").json()["xbox"]
+    assert xbox_status["needs_reconnect"] is True and xbox_status["configured"] is False
+    assert alice.post("/api/v1/sync/xbox").status_code == 409
+    library.token_error = None
+    xbox_sign_in(alice, "?link=true")
+    assert alice.get("/api/v1/integrations").json()["xbox"]["configured"] is True
+    assert run(alice, factory)[0] == "completed"
+
+
+def test_an_xsts_refusal_during_a_sync_shows_its_message(alice, factory, library):
+    library.xsts_error = 2148916233
+    status, _, error = run(alice, factory)
+    assert status == "failed" and "no Xbox profile" in error
+    assert alice.get("/api/v1/integrations").json()["xbox"]["needs_reconnect"] is False
+
+
+def test_no_played_titles_leaves_a_note(alice, factory, library):
+    library.titles = []
+    assert run(alice, factory)[1]["note"] == xbox.NO_DATA_NOTE

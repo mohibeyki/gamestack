@@ -110,7 +110,8 @@ def test_an_admin_is_told_which_settings_to_set_and_other_users_that_search_is_n
 def test_a_configured_server_has_no_service_message(alice, twitch, settings_env):
     settings_env(steam_api_key="server-key")
     status = alice.get("/api/v1/integrations").json()["service"]
-    assert status == {"igdb": {"configured": True, "message": None}, "steam": {"configured": True, "message": None}}
+    assert status["igdb"] == {"configured": True, "message": None}
+    assert status["steam"] == {"configured": True, "message": None}
 
 
 def test_the_steam_key_message_differs_for_an_admin_and_another_user(alice, bob):

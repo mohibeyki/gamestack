@@ -27,6 +27,7 @@ from .models import (
     Profile,
     PSNLibraryItem,
     SteamLibraryItem,
+    XboxLibraryItem,
     iso_utc,
 )
 from .stores import STORES
@@ -121,11 +122,24 @@ def _nintendo_out(item: NintendoLibraryItem, _achievements: list[dict[str, Any]]
     }
 
 
+def _xbox_out(item: XboxLibraryItem, achievements: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "title_id": item.title_id,
+        "title": item.source_title,
+        "playtime_minutes": item.playtime_forever,
+        "last_played_at": _iso(item.last_played_at),
+        "achievements_earned": item.achievements_earned,
+        "achievements_total": item.achievements_total,
+        "achievements": achievements,
+    }
+
+
 _EXPORTED = {
     "steam": ("steam", _steam_out),
     "psn": ("playstation", _psn_out),
     "gog": ("gog", _gog_out),
     "nintendo": ("nintendo", _nintendo_out),
+    "xbox": ("xbox", _xbox_out),
 }
 
 

@@ -164,6 +164,7 @@ def _remember(db: Session, key: str, query: str, data: list[dict[str, Any]]) -> 
 
 # IGDB platform ids for PlayStation consoles.
 PLATFORM_IDS = {"PS3": 9, "Vita": 46, "PS4": 48, "PS5": 167}
+XBOX_PLATFORM_IDS = {"Xbox360": 12, "XboxOne": 49, "XboxSeries": 169, "PC": 6}  # titlehub device name -> IGDB id
 SWITCH_PLATFORM_IDS = [130, 508]  # Nintendo Switch, Nintendo Switch 2
 
 

@@ -227,6 +227,14 @@ def sign_in(client, discord, discord_id=ALICE, state=None):
     return client.get("/api/auth/discord/callback", params={"code": "the-code", "state": state or sent})
 
 
+def xbox_sign_in(client, query="", state=None):
+    """Sign in with (or, with query "?link=true", link) the Xbox account the fake Microsoft answers for."""
+    login = client.get(f"/api/auth/xbox/login{query}")
+    assert login.status_code == 302
+    sent = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
+    return client.get("/api/auth/xbox/callback", params={"code": "xbox-code-1111", "state": state or sent})
+
+
 def error_of(response):
     assert response.status_code == 302
     return parse_qs(urlsplit(response.headers["location"]).query).get("auth_error", [None])[0]

@@ -104,6 +104,19 @@ class NintendoAccount(Base):
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class XboxAccount(Base):
+    """An Xbox identity (xuid, proven by the Microsoft sign-in) linked to a user: a sign-in method like Discord and
+    Steam. The tokens that read the Xbox library are stored per profile as credentials."""
+
+    __tablename__ = "xbox_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    xuid: Mapped[str] = mapped_column(String(20), unique=True)
+    gamertag: Mapped[str] = mapped_column(String(100))
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SteamAccount(Base):
     """A Steam identity (SteamID64, proven by Steam's OpenID sign-in) linked to a user."""
 
@@ -381,6 +394,30 @@ class NintendoLibraryItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class XboxLibraryItem(Base):
+    """One row per Xbox title the account has played (the title history has no owned list). raw_data holds the
+    service config id, the devices and `marker`, which says what the stored achievements and playtime were read at."""
+
+    __tablename__ = "xbox_library_items"
+
+    profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"), primary_key=True)
+    title_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    source_title: Mapped[str] = mapped_column(String(500), index=True)
+    app_type: Mapped[str] = mapped_column(String(30), default="game", index=True)
+    igdb_id: Mapped[int | None] = mapped_column(ForeignKey("igdb_games.igdb_id", ondelete="SET NULL"), index=True)
+    match_method: Mapped[str | None] = mapped_column(String(30))
+    playtime_forever: Mapped[int | None] = mapped_column(Integer)
+    last_played_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    image_url: Mapped[str | None] = mapped_column(String(1000))
+    achievements_earned: Mapped[int | None] = mapped_column(Integer)
+    achievements_total: Mapped[int | None] = mapped_column(Integer)
+    last_achievement_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    raw_data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class SteamAppSchema(Base):
     """Steam's achievement definitions for one app, shared by every profile (names, icons and global
     percentages are the same for everyone). `achievements` is a list of {api_name, name, description,
@@ -411,7 +448,7 @@ class Achievement(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
-    store: Mapped[str] = mapped_column(String(10))  # "steam" or "psn"
+    store: Mapped[str] = mapped_column(String(10))  # "steam", "psn" or "xbox"
     item_key: Mapped[str] = mapped_column(String(64))
     game_key: Mapped[str] = mapped_column(String(64))
     achievement_id: Mapped[str] = mapped_column(String(128))  # Steam api name, or the PlayStation trophy id
@@ -455,7 +492,7 @@ class PlaytimeSnapshot(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     profile_id: Mapped[int] = mapped_column(ForeignKey("profiles.id", ondelete="CASCADE"))
-    store: Mapped[str] = mapped_column(String(10))  # "steam" or "psn"
+    store: Mapped[str] = mapped_column(String(10))  # "steam", "psn" or "xbox"
     item_key: Mapped[str] = mapped_column(String(64))  # Steam app id, PlayStation title key
     igdb_id: Mapped[int | None] = mapped_column(Integer)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

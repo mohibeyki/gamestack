@@ -229,7 +229,7 @@ def _game_summary(game: IGDBGame) -> dict[str, Any]:
 def _stores_by_game(
     db: Session, profile_id: int, igdb_ids: Collection[int] | None = None
 ) -> dict[int, list[dict[str, Any]]]:
-    """Every matched Steam, PlayStation, GOG and Nintendo item of the profile, grouped by IGDB id (one query per table).
+    """Every matched item of every store of the profile, grouped by IGDB id (one query per table).
     `igdb_ids` limits it to those games; raw_data is only loaded where it is used (PlayStation ownership)."""
     stores: dict[int, list[dict[str, Any]]] = {}
     if igdb_ids is not None and not igdb_ids:
@@ -1195,6 +1195,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "steam_minutes": minutes["Steam"],
             "playstation_minutes": minutes["PlayStation"],
             "nintendo_minutes": minutes["Nintendo"],
+            "xbox_minutes": minutes["Xbox"],
             "played_games": played,
         },
         # Games per store (a game owned on two stores counts for both); GOG has no playtime.
@@ -1203,6 +1204,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "playstation": store_games["PlayStation"],
             "gog": store_games["GOG"],
             "nintendo": store_games["Nintendo"],
+            "xbox": store_games["Xbox"],
         },
         "finished_count": finished,
         # Estimated hours to beat every game outside the finished/closed statuses (see CLOSED_STATUSES) that has

@@ -253,3 +253,12 @@ def bob(discord, make_client, alice):
     client = make_client()
     assert sign_in(client, discord, BOB).status_code == 302
     return client
+
+
+@pytest.fixture
+def xbox(discord, settings_env, monkeypatch):
+    """The server owns an Azure app, and Microsoft and Xbox Live are faked."""
+    from tests.fakes import FakeXbox
+
+    settings_env(xbox_client_id="azure-id", xbox_client_secret="azure-secret-zzzz")
+    return FakeXbox(monkeypatch)

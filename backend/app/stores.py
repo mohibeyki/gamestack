@@ -9,8 +9,8 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from . import gog, nintendo, psn, steam
-from .models import GOGLibraryItem, NintendoLibraryItem, PSNLibraryItem, SteamLibraryItem, iso_utc
+from . import gog, nintendo, psn, steam, xbox
+from .models import GOGLibraryItem, NintendoLibraryItem, PSNLibraryItem, SteamLibraryItem, XboxLibraryItem, iso_utc
 from .runs import unmatched_games
 from .util import https_url, split_list
 
@@ -60,6 +60,16 @@ def _steam_unmatched_out(row: SteamLibraryItem) -> dict[str, Any]:
     }
 
 
+def _achievement_progress(item: SteamLibraryItem | XboxLibraryItem) -> dict[str, Any]:
+    """The cover's progress figure from the item's achievement counts (the same fields as PlayStation trophies)."""
+    out: dict[str, Any] = {"trophy_progress": None, "perfect": False}
+    if item.achievements_total:
+        earned = item.achievements_earned or 0
+        out["trophy_progress"] = min(earned * 100 // item.achievements_total, 100)
+        out["perfect"] = earned >= item.achievements_total
+    return out
+
+
 def _steam_board_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
     out = {
         "platform": "Steam",
@@ -67,18 +77,12 @@ def _steam_board_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[
         "title": item.source_title,
         "playtime_forever": item.playtime_forever,
         "last_played_at": iso_utc(item.last_played_at),
-        # Same fields as PlayStation trophies, so a cover shows one progress figure whatever the store.
-        "trophy_progress": None,
         "platinum": False,
         "achievements_earned": item.achievements_earned,
         "achievements_total": item.achievements_total,
-        "perfect": False,
         "last_trophy_at": iso_utc(item.last_achievement_at),
+        **_achievement_progress(item),
     }
-    if item.achievements_total:
-        earned = item.achievements_earned or 0
-        out["trophy_progress"] = min(earned * 100 // item.achievements_total, 100)
-        out["perfect"] = earned >= item.achievements_total
     if detailed:
         out["playtime_2weeks"] = item.playtime_2weeks
     return out
@@ -211,6 +215,40 @@ def _nintendo_board_out(item: NintendoLibraryItem, *, detailed: bool = False) ->
     }
 
 
+# ---------------------------------------------------------------------------------------------------
+# Xbox
+
+
+def _xbox_item_out(row: XboxLibraryItem) -> dict[str, Any]:
+    return {
+        "title_id": row.title_id,
+        "title": row.source_title,
+        "app_type": row.app_type,
+        "igdb_id": row.igdb_id,
+        "playtime_forever": row.playtime_forever,
+        "last_played_at": iso_utc(row.last_played_at),
+        "image_url": https_url(row.image_url),
+        "achievements_earned": row.achievements_earned,
+        "achievements_total": row.achievements_total,
+    }
+
+
+def _xbox_board_out(item: XboxLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
+    return {
+        "platform": "Xbox",
+        "app_id": item.title_id,
+        "title": item.source_title,
+        "playtime_forever": item.playtime_forever,
+        "last_played_at": iso_utc(item.last_played_at),
+        "image_url": https_url(item.image_url),
+        "platinum": False,
+        "achievements_earned": item.achievements_earned,
+        "achievements_total": item.achievements_total,
+        "last_trophy_at": iso_utc(item.last_achievement_at),
+        **_achievement_progress(item),
+    }
+
+
 # In the order the stores are listed in the UI.
 STORES = (
     Store(
@@ -261,6 +299,18 @@ STORES = (
         _nintendo_item_out,
         _nintendo_board_out,
         "Connect Nintendo in the Sync tab before syncing",
+    ),
+    Store(
+        "xbox",
+        "Xbox",
+        XboxLibraryItem,
+        "title_id",
+        xbox.run_sync,
+        lambda: unmatched_games(XboxLibraryItem),
+        _xbox_item_out,
+        _xbox_item_out,
+        _xbox_board_out,
+        "Link Xbox on the Account page before syncing",
     ),
 )
 STORES_BY_NAME = {store.name: store for store in STORES}

@@ -1,10 +1,11 @@
-"""Completion of achievement lists: platinum, mastered, complete. One list is a Steam app or a PlayStation trophy list.
+"""Completion of achievement lists: platinum, mastered, complete.
+One list is a Steam app, an Xbox title or a PlayStation trophy list.
 
 The rules are fixed and small:
 - platinum: PlayStation, the platinum trophy is earned.
 - complete: PlayStation, the platinum and every other trophy (DLC groups too) are earned.
 - mastered: every achievement of the list is earned (and there is at least one) without a platinum trophy
-  being involved, so a Steam app at 100% (Steam has no platinums) or a PlayStation list without one.
+  being involved, so a Steam app or an Xbox title at 100% (neither has platinums) or a PlayStation list without one.
 A game counts as platinumed when any of its lists is platinum, complete or mastered.
 
 A game without achievements counts as platinumed too (the owner's rule), but only when a store said so for sure

@@ -1,5 +1,5 @@
-"""Playtime history. Steam and PlayStation report cumulative playtime only, so every sync stores a snapshot for each
-item whose playtime changed, and activity is derived from the differences between consecutive snapshots.
+"""Playtime history. Steam, PlayStation and Xbox report cumulative playtime only, so every sync stores a snapshot for
+each item whose playtime changed, and activity is derived from the differences between consecutive snapshots.
 
 The approximation: a positive difference is attributed to the day of the *later* snapshot, whenever the playing really
 happened. With the daily automatic sync that is roughly a day of granularity; a game played over three days between
@@ -26,6 +26,7 @@ from .models import (
     PlaytimeSnapshot,
     PSNLibraryItem,
     SteamLibraryItem,
+    XboxLibraryItem,
     aware,
     excluded_igdb_ids,
     iso_utc,
@@ -112,6 +113,12 @@ def _game_ids(db: Session, profile_id: int) -> dict[tuple[str, str], int]:
         )
     ):
         ids[("psn", title_id)] = igdb_id
+    for title_id, igdb_id in db.execute(
+        select(XboxLibraryItem.title_id, XboxLibraryItem.igdb_id).where(
+            XboxLibraryItem.profile_id == profile_id, XboxLibraryItem.igdb_id.is_not(None)
+        )
+    ):
+        ids[("xbox", title_id)] = igdb_id
     return ids
 
 
