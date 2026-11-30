@@ -448,6 +448,7 @@ def xbox_title(
     scid=None,
     devices=("XboxOne",),
     kind="Game",
+    source_version=None,
     current=0,
     total=0,
     played="2026-11-20T10:00:00.1234567Z",
@@ -465,6 +466,7 @@ def xbox_title(
             "totalAchievements": 0,
             "currentGamerscore": current * 10,
             "totalGamerscore": total,
+            **({"sourceVersion": source_version} if source_version else {}),
         },
         "titleHistory": {"lastTimePlayed": played, "visible": True, "canHide": False},
     }

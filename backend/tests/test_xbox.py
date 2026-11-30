@@ -92,3 +92,8 @@ def test_only_titles_for_the_360_alone_use_the_legacy_endpoint():
     assert xbox.is_legacy(xbox_title("1", "A", devices=("Xbox360",)))
     assert not xbox.is_legacy(xbox_title("1", "A", devices=("Xbox360", "XboxOne")))
     assert not xbox.is_legacy(xbox_title("1", "A", devices=()))
+
+
+def test_the_achievement_source_version_decides_before_the_devices():
+    assert xbox.is_legacy(xbox_title("1", "A", devices=("XboxOne",), source_version=1))
+    assert not xbox.is_legacy(xbox_title("1", "A", devices=("Xbox360",), source_version=2))

@@ -52,6 +52,8 @@ MAX_ACHIEVEMENT_PAGES = 10
 ONE_CONTRACT = "4"
 LEGACY_CONTRACT = "3"
 LEGACY_DEVICES = {"Xbox360"}
+LEGACY_SOURCE_VERSION = 1
+ONE_SOURCE_VERSION = 2
 
 EXPIRED = "Microsoft rejected the stored Xbox sign-in; connect Xbox again"
 XSTS_ERRORS = {
@@ -255,6 +257,9 @@ def fetch_title_history(session: XboxSession, decorations: str = DECORATIONS) ->
 
 
 def is_legacy(title: dict[str, Any]) -> bool:
+    source_version = (title.get("achievement") or {}).get("sourceVersion")
+    if source_version in (LEGACY_SOURCE_VERSION, ONE_SOURCE_VERSION):
+        return source_version == LEGACY_SOURCE_VERSION
     devices = set(title.get("devices") or [])
     return bool(devices) and devices <= LEGACY_DEVICES
 
@@ -421,11 +426,12 @@ def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLib
             logger.warning("Xbox playtime of title %s skipped: %s", row.title_id, exc)
     if raw.get("offers_achievements"):
         items = fetch_achievements(session, row.title_id, bool(raw.get("legacy")))
-        replace_achievements(db, profile_id, "xbox", row.title_id, row.title_id, items)
-        earned = [item for item in items if item["earned"]]
-        row.achievements_total = len(items)
-        row.achievements_earned = len(earned)
-        row.last_achievement_at = max((item["earned_at"] for item in earned if item["earned_at"]), default=None)
+        if items or not row.achievements_total:
+            replace_achievements(db, profile_id, "xbox", row.title_id, row.title_id, items)
+            earned = [item for item in items if item["earned"]]
+            row.achievements_total = len(items)
+            row.achievements_earned = len(earned)
+            row.last_achievement_at = max((item["earned_at"] for item in earned if item["earned_at"]), default=None)
     row.raw_data = {**raw, "read": raw["latest"], "failed": False}
 
 

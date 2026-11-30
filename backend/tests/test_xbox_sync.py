@@ -229,6 +229,16 @@ def test_a_title_that_failed_before_waits_behind_the_others(alice, factory, libr
     assert items(factory)[FABLE].achievements_total == 1
 
 
+def test_an_empty_achievement_list_does_not_wipe_the_stored_one(alice, factory, library):
+    run(alice, factory)
+    library.titles[0]["titleHistory"]["lastTimePlayed"] = "2026-11-28T10:00:00.5Z"
+    library.achievements[HALO] = []
+    assert run(alice, factory)[1]["achievements_checked"] == 1
+    assert (items(factory)[HALO].achievements_total, items(factory)[HALO].achievements_earned) == (3, 2)
+    with factory() as db:
+        assert db.scalars(select(Achievement).where(Achievement.item_key == HALO)).all()
+
+
 def test_a_title_without_achievements_is_stored_without_a_list(alice, factory, library):
     library.titles = [xbox_title("77", "Indie", total=0, current=0)]
     library.titles[0]["achievement"] = {"currentAchievements": 0, "totalAchievements": 0, "totalGamerscore": 0}
