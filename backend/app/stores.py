@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from . import gog, nintendo, psn, steam, xbox
+from .achievements import all_earned
 from .models import GOGLibraryItem, NintendoLibraryItem, PSNLibraryItem, SteamLibraryItem, XboxLibraryItem, iso_utc
 from .runs import unmatched_games
 from .util import https_url, split_list
@@ -64,16 +65,15 @@ def _achievement_progress(item: SteamLibraryItem | XboxLibraryItem) -> dict[str,
     """The cover's progress figure from the item's achievement counts (the same fields as PlayStation trophies)."""
     out: dict[str, Any] = {"trophy_progress": None, "perfect": False}
     if item.achievements_total:
-        earned = item.achievements_earned or 0
-        out["trophy_progress"] = min(earned * 100 // item.achievements_total, 100)
-        out["perfect"] = earned >= item.achievements_total
+        out["trophy_progress"] = min((item.achievements_earned or 0) * 100 // item.achievements_total, 100)
+        out["perfect"] = all_earned(item)
     return out
 
 
-def _steam_board_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
-    out = {
-        "platform": "Steam",
-        "app_id": item.app_id,
+def _achievement_board_out(platform: str, app_id: str, item: SteamLibraryItem | XboxLibraryItem) -> dict[str, Any]:
+    return {
+        "platform": platform,
+        "app_id": app_id,
         "title": item.source_title,
         "playtime_forever": item.playtime_forever,
         "last_played_at": iso_utc(item.last_played_at),
@@ -83,6 +83,10 @@ def _steam_board_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[
         "last_trophy_at": iso_utc(item.last_achievement_at),
         **_achievement_progress(item),
     }
+
+
+def _steam_board_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
+    out = _achievement_board_out("Steam", item.app_id, item)
     if detailed:
         out["playtime_2weeks"] = item.playtime_2weeks
     return out
@@ -230,23 +234,12 @@ def _xbox_item_out(row: XboxLibraryItem) -> dict[str, Any]:
         "image_url": https_url(row.image_url),
         "achievements_earned": row.achievements_earned,
         "achievements_total": row.achievements_total,
+        "trophy_progress": _achievement_progress(row)["trophy_progress"],
     }
 
 
 def _xbox_board_out(item: XboxLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
-    return {
-        "platform": "Xbox",
-        "app_id": item.title_id,
-        "title": item.source_title,
-        "playtime_forever": item.playtime_forever,
-        "last_played_at": iso_utc(item.last_played_at),
-        "image_url": https_url(item.image_url),
-        "platinum": False,
-        "achievements_earned": item.achievements_earned,
-        "achievements_total": item.achievements_total,
-        "last_trophy_at": iso_utc(item.last_achievement_at),
-        **_achievement_progress(item),
-    }
+    return {**_achievement_board_out("Xbox", item.title_id, item), "image_url": https_url(item.image_url)}
 
 
 # In the order the stores are listed in the UI.

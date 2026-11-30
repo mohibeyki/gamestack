@@ -32,6 +32,10 @@ TROPHY_TYPES = ("platinum", "gold", "silver", "bronze")
 MAX_RECENT = 200
 
 
+def all_earned(item: Any) -> bool:
+    return bool(item.achievements_total) and (item.achievements_earned or 0) >= item.achievements_total
+
+
 def icon_url(url: Any) -> str | None:
     """An achievement icon URL to store or serve: Steam's legacy image path moved to the current one, then the
     image host check."""

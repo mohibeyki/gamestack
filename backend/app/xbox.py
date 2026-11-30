@@ -23,12 +23,11 @@ import httpx
 from sqlalchemy.orm import Session
 
 from . import activity
-from .achievements import replace_achievements
-from .board import ensure_card, link_item
+from .achievements import all_earned, replace_achievements
 from .config import get_settings
 from .igdb import XBOX_PLATFORM_IDS, IGDBError
 from .integrations import credentials_for, xbox_status
-from .matching import match_by_title
+from .matching import match_rows
 from .models import XboxLibraryItem, utcnow
 from .oauth import access_token
 from .runs import count_rows, progress_stage, progress_step, run_job, unmatched_games
@@ -506,28 +505,6 @@ def igdb_platforms(row: XboxLibraryItem) -> list[int]:
     return ids or CONSOLE_PLATFORMS
 
 
-def is_perfect(row: XboxLibraryItem) -> bool:
-    return bool(row.achievements_total) and (row.achievements_earned or 0) >= row.achievements_total
-
-
-def _match_rows(db: Session, profile_id: int, rows: list[XboxLibraryItem], counts: dict[str, int]) -> None:
-    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
-    progress_stage("Matching titles", len(pending))
-    for number, row in enumerate(pending):
-        progress_step(number)
-        try:
-            game, method = match_by_title(db, row.source_title, igdb_platforms(row))
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
-            continue
-        if game:
-            link_item(db, row, game, method)
-            column = "completed" if is_perfect(row) else "owned"
-            ensure_card(db, profile_id, game, default_column=column, promote_wishlist=True)
-            counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
-            db.commit()
-
-
 def run_sync(db: Session, run_id: int) -> None:
     defaults = dict.fromkeys(
         (
@@ -564,6 +541,6 @@ def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[di
 
     counts["xbox_items"] = len(rows)
     counts["already_matched"] = sum(1 for row in rows if row.igdb_id is not None)
-    _match_rows(db, profile_id, rows, counts)
+    match_rows(db, profile_id, rows, counts, igdb_platforms, lambda row: "completed" if all_earned(row) else "owned")
     counts["unmatched"] = count_rows(db, XboxLibraryItem, profile_id, unmatched_games(XboxLibraryItem))
     return {} if rows else {"note": NO_DATA_NOTE}

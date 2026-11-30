@@ -11,7 +11,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from . import activity
-from .achievements import aware, delete_item, replace_achievements
+from .achievements import all_earned, aware, delete_item, replace_achievements
 from .board import column_by_name, ensure_card, is_dlc, link_item
 from .config import get_settings
 from .igdb import (
@@ -494,8 +494,7 @@ def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]])
 
 def _default_column(row: SteamLibraryItem) -> str:
     """A new card of a Steam-owned game goes to Owned, or to Completed with every achievement earned."""
-    finished = bool(row.achievements_total) and (row.achievements_earned or 0) >= row.achievements_total
-    return "completed" if finished else "owned"
+    return "completed" if all_earned(row) else "owned"
 
 
 def run_sync(db: Session, run_id: int) -> None:

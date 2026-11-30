@@ -253,7 +253,8 @@ def test_an_unmatched_game_is_listed_for_manual_matching(alice, factory, library
     assert summary["unmatched"] == 2
     listed = alice.get("/api/v1/sync/xbox/unmatched").json()["items"]
     assert sorted(i["title"] for i in listed) == ["Fable II", "Halo 5: Guardians"]
-    assert alice.get("/api/v1/sync/xbox/items").json()["items"][0]["title_id"]
+    items_out = alice.get("/api/v1/sync/xbox/items").json()["items"]
+    assert items_out[0]["title_id"] and {i["title"]: i["trophy_progress"] for i in items_out}["Halo 5: Guardians"] == 66
 
 
 def test_sync_before_connecting_says_to_link_xbox(xbox, alice):

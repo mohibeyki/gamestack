@@ -25,7 +25,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .board import ensure_card, link_item
 from .igdb import SWITCH_PLATFORM_IDS, IGDBError
 from .integrations import (
     credentials_for,
@@ -35,9 +34,9 @@ from .integrations import (
     profile_user_id,
     save_credentials,
 )
-from .matching import match_by_title
+from .matching import match_rows
 from .models import NintendoAccount, NintendoLibraryItem, utcnow
-from .runs import count_rows, progress_stage, progress_step, run_job, unmatched_games
+from .runs import count_rows, progress_stage, run_job, unmatched_games
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -471,23 +470,6 @@ def has_name(row: NintendoLibraryItem) -> bool:
     return row.source_title != row.title_id
 
 
-def _match_rows(db: Session, profile_id: int, rows: list[NintendoLibraryItem], counts: dict[str, int]) -> None:
-    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other" and has_name(row)]
-    progress_stage("Matching titles", len(pending))
-    for number, row in enumerate(pending):
-        progress_step(number)
-        try:
-            game, method = match_by_title(db, row.source_title, SWITCH_PLATFORM_IDS)
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
-            continue
-        if game:
-            link_item(db, row, game, method)
-            ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
-            counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
-            db.commit()
-
-
 def run_sync(db: Session, run_id: int) -> None:
     defaults = dict.fromkeys(
         (
@@ -515,6 +497,8 @@ def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[di
     counts["nintendo_items"] = len(rows)
     counts["unnamed"] = sum(1 for row in rows if not has_name(row))
     counts["already_matched"] = sum(1 for row in rows if row.igdb_id is not None)
-    _match_rows(db, profile_id, rows, counts)
+    match_rows(
+        db, profile_id, [row for row in rows if has_name(row)], counts, lambda _: SWITCH_PLATFORM_IDS, lambda _: "owned"
+    )
     counts["unmatched"] = count_rows(db, NintendoLibraryItem, profile_id, unmatched_games(NintendoLibraryItem))
     return {} if rows else {"note": NO_DATA_NOTE}

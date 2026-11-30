@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from .igdb import add_game_by_id, search_games
+from .board import ensure_card, link_item
+from .igdb import IGDBError, add_game_by_id, search_games
 from .models import IGDBGame
+from .runs import progress_stage, progress_step
 from .util import from_timestamp, https_url
 
 
@@ -85,6 +88,32 @@ def match_by_title(db: Session, title: str, platforms: list[int] | None = None) 
         if game:
             return game, "exact_title"
     return None, ""
+
+
+def match_rows(
+    db: Session,
+    profile_id: int,
+    rows: list[Any],
+    counts: dict[str, int],
+    platforms: Callable[[Any], list[int]],
+    default_column: Callable[[Any], str],
+) -> None:
+    """Match each unmatched game row by title, link it and give it a card. A failed IGDB lookup is counted and the
+    row stays for the next sync."""
+    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
+    progress_stage("Matching titles", len(pending))
+    for number, row in enumerate(pending):
+        progress_step(number)
+        try:
+            game, method = match_by_title(db, row.source_title, platforms(row))
+        except IGDBError:
+            counts["igdb_lookup_errors"] += 1
+            continue
+        if game:
+            link_item(db, row, game, method)
+            ensure_card(db, profile_id, game, default_column=default_column(row), promote_wishlist=True)
+            counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
+            db.commit()
 
 
 def suggestions(db: Session, title: str, platforms: list[int] | None = None, limit: int = 6) -> list[dict[str, Any]]:
