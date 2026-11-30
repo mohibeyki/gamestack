@@ -59,11 +59,17 @@ EXPIRED = "Microsoft rejected the stored Xbox sign-in; connect Xbox again"
 XSTS_ERRORS = {
     2148916233: "This Microsoft account has no Xbox profile. Create a gamertag at xbox.com, then try again",
     2148916235: "Xbox Live is not available in the country of this Microsoft account",
-    2148916236: "This Microsoft account needs Xbox age verification. Finish it at xbox.com, then try again",
-    2148916237: "This Microsoft account needs Xbox age verification. Finish it at xbox.com, then try again",
+    2148916236: "This Microsoft account needs adult verification before Xbox Live works. Finish it at xbox.com",
+    2148916237: "This Microsoft account needs age verification before Xbox Live works. Finish it at xbox.com",
     2148916238: "This is a child account. Add it to a Microsoft family and let an adult allow Xbox Live",
 }
-XSTS_REASONS = {2148916233: "xbox_no_profile", 2148916238: "xbox_child_account"}
+XSTS_REASONS = {
+    2148916233: "xbox_no_profile",
+    2148916235: "xbox_no_region",
+    2148916236: "xbox_adult_verification",
+    2148916237: "xbox_adult_verification",
+    2148916238: "xbox_child_account",
+}
 
 
 class XboxError(RuntimeError):

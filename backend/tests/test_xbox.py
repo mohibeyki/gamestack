@@ -52,6 +52,17 @@ def test_an_unknown_xsts_error_has_a_generic_message(fake):
         xbox.xbox_session("access")
 
 
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [(2148916235, "xbox_no_region"), (2148916236, "xbox_adult_verification"), (2148916237, "xbox_adult_verification")],
+)
+def test_country_and_age_refusals_have_their_own_reason_and_no_retry_advice(fake, code, reason):
+    fake.xsts_error = code
+    with pytest.raises(xbox.XboxError) as caught:
+        xbox.xbox_session("access")
+    assert caught.value.reason == reason and "try again" not in str(caught.value)
+
+
 def test_achievements_follow_the_paging_and_read_both_shapes(fake):
     fake.achievements = {
         "1": [

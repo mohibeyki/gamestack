@@ -16,6 +16,8 @@ const AUTH_ERRORS: Record<string, string> = {
   steam_error: 'Steam didn’t confirm the sign-in. Try again in a moment.',
   xbox_error: 'Xbox didn’t confirm the sign-in. Try again in a moment.',
   xbox_no_profile: 'That Microsoft account has no Xbox profile yet. Create a gamertag at xbox.com, then try again.',
+  xbox_no_region: 'Xbox Live is not available in the country of that Microsoft account.',
+  xbox_adult_verification: 'That Microsoft account needs adult or age verification before Xbox Live works. Finish it at xbox.com.',
   xbox_child_account: 'That is a child account. Add it to a Microsoft family and let an adult allow Xbox Live, then try again.',
   already_linked: 'That account already belongs to another Gamestack user, so it can’t be linked to this one.',
   provider_linked: 'You already have an account linked for that service. Unlink it first to use a different one.',
