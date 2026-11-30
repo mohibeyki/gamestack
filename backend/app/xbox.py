@@ -80,6 +80,18 @@ class XboxRateLimited(XboxError):
     """Xbox Live answered HTTP 429."""
 
 
+class XboxHttpError(XboxError):
+    """Xbox Live answered an HTTP status other than 200 and 429."""
+
+    def __init__(self, message: str, status: int) -> None:
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def is_final(self) -> bool:
+        return 400 <= self.status < 500 and self.status != 401
+
+
 @dataclass(frozen=True)
 class XboxSession:
     xuid: str
@@ -108,7 +120,7 @@ def _json(response: httpx.Response, what: str) -> Any:
     if response.status_code == 429:
         raise XboxRateLimited(f"{what} was rate limited by Xbox Live")
     if response.status_code != 200:
-        raise XboxError(f"{what} returned HTTP {response.status_code}")
+        raise XboxHttpError(f"{what} returned HTTP {response.status_code}", response.status_code)
     try:
         return response.json()
     except ValueError as exc:
@@ -401,7 +413,12 @@ def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> t
 def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLibraryItem) -> None:
     raw = dict(row.raw_data or {})
     if raw.get("scid"):
-        row.playtime_forever = fetch_minutes_played(session, raw["scid"])
+        try:
+            row.playtime_forever = fetch_minutes_played(session, raw["scid"])
+        except XboxRateLimited:
+            raise
+        except XboxError as exc:
+            logger.warning("Xbox playtime of title %s skipped: %s", row.title_id, exc)
     if raw.get("offers_achievements"):
         items = fetch_achievements(session, row.title_id, bool(raw.get("legacy")))
         replace_achievements(db, profile_id, "xbox", row.title_id, row.title_id, items)
@@ -409,7 +426,17 @@ def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLib
         row.achievements_total = len(items)
         row.achievements_earned = len(earned)
         row.last_achievement_at = max((item["earned_at"] for item in earned if item["earned_at"]), default=None)
-    row.raw_data = {**raw, "read": raw["latest"]}
+    row.raw_data = {**raw, "read": raw["latest"], "failed": False}
+
+
+def _record_failure(db: Session, row: XboxLibraryItem, exc: XboxError) -> None:
+    """Remember that the title failed, so it waits behind the others. A final answer from Xbox also ends its turn."""
+    raw = dict(row.raw_data or {})
+    raw["failed"] = True
+    if isinstance(exc, XboxHttpError) and exc.is_final:
+        raw["read"] = raw["latest"]
+    row.raw_data = raw
+    db.commit()
 
 
 def _read_titles(
@@ -422,6 +449,7 @@ def _read_titles(
 ) -> None:
     due = [row for row in rows if row.app_type != "other" and row.raw_data.get("read") != row.raw_data.get("latest")]
     due.sort(key=lambda row: row.last_played_at or utcnow(), reverse=True)
+    due.sort(key=lambda row: bool(row.raw_data.get("failed")))
     batch = due[:DETAIL_LIMIT]
     progress_stage("Reading achievements and playtime", len(batch))
     failures = 0
@@ -433,8 +461,14 @@ def _read_titles(
             db.rollback()
             counts["achievements_failed"] += 1
             logger.warning("Xbox title %s skipped: %s", row.title_id, exc)
+            if isinstance(exc, XboxRateLimited):
+                skipped.append({"source": "title details", "error": str(exc)})
+                return
+            _record_failure(db, row, exc)
+            if isinstance(exc, XboxHttpError) and exc.is_final:
+                continue
             failures += 1
-            if isinstance(exc, XboxRateLimited) or failures >= MAX_FAILURES_IN_A_ROW:
+            if failures >= MAX_FAILURES_IN_A_ROW:
                 skipped.append({"source": "title details", "error": str(exc)})
                 return
             continue

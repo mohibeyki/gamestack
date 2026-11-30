@@ -204,6 +204,31 @@ def test_one_failing_title_does_not_stop_the_others(alice, factory, library):
     assert items(factory)[FABLE].achievements_total == 1 and items(factory)[HALO].achievements_total is None
 
 
+def test_a_playtime_error_keeps_the_achievements_of_the_title(alice, factory, library):
+    library.failing[f"userstats:scid-{HALO}"] = 500
+    status, summary, _ = run(alice, factory)
+    assert status == "completed" and summary["achievements_checked"] == 2 and summary["achievements_failed"] == 0
+    halo = items(factory)[HALO]
+    assert halo.playtime_forever is None and halo.achievements_total == 3
+
+
+def test_a_title_xbox_refuses_for_good_leaves_the_queue(alice, factory, library):
+    library.failing[f"achievements:{HALO}"] = 404
+    status, summary, _ = run(alice, factory)
+    assert status == "completed" and summary["achievements_failed"] == 1 and summary["achievements_checked"] == 1
+    library.calls.clear()
+    assert run(alice, factory)[1]["achievements_checked"] == 0
+    assert achievement_calls(library) == []
+
+
+def test_a_title_that_failed_before_waits_behind_the_others(alice, factory, library, monkeypatch):
+    monkeypatch.setattr(xbox, "DETAIL_LIMIT", 1)
+    library.failing[f"achievements:{HALO}"] = 500
+    assert run(alice, factory)[1]["achievements_failed"] == 1
+    assert run(alice, factory)[1]["achievements_checked"] == 1
+    assert items(factory)[FABLE].achievements_total == 1
+
+
 def test_a_title_without_achievements_is_stored_without_a_list(alice, factory, library):
     library.titles = [xbox_title("77", "Indie", total=0, current=0)]
     library.titles[0]["achievement"] = {"currentAchievements": 0, "totalAchievements": 0, "totalGamerscore": 0}

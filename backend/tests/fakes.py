@@ -588,4 +588,7 @@ class FakeXbox(Router):
             ]
         else:
             stat = []
+        failing = self.failing.get(f"userstats:{scid}")
+        if failing:
+            return httpx.Response(failing, json={"error": "x"})
         return self.guard("userstats", {"statlistscollection": [{"stats": stat}]})
