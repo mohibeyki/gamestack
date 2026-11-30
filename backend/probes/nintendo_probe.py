@@ -21,7 +21,7 @@ from typing import Any, Callable
 from app import nintendo
 from app.matching import title_variants
 
-from .common import Checklist, Redactor
+from .common import Checklist, Redactor, field_names, step
 
 LOGIN_STEPS = """To link your Nintendo Account:
   1. Open this link in a browser and sign in:
@@ -35,24 +35,6 @@ SESSION_TOKEN_WARNING = """WARNING: anyone with this session token can read your
 Keep it private. Reuse it with: NINTENDO_SESSION_TOKEN=<token> just nintendo-probe"""
 TITLE_ID = re.compile(r"0100[0-9A-F]{12}")
 SAMPLE_SIZE = 8
-
-
-def step(report: Checklist, name: str, action: Callable[[], Any], describe: Callable[[Any], str] = lambda _: "") -> Any:
-    """Run one probe step: PASS with a description of the result, or FAIL with the error. Returns the result."""
-    try:
-        result = action()
-    except nintendo.NintendoError as exc:
-        report.fail(name, detail=exc)
-        return None
-    except Exception as exc:  # report anything, this is a diagnostic tool
-        report.fail(name, detail=f"unexpected {type(exc).__name__}: {exc}")
-        return None
-    report.passed(name, detail=describe(result))
-    return result
-
-
-def field_names(rows: list[Any]) -> str:
-    return ", ".join(sorted({key for row in rows if isinstance(row, dict) for key in row})) or "none"
 
 
 def hours(minutes: int) -> str:
@@ -79,6 +61,7 @@ def sign_in(report: Checklist, redactor: Redactor) -> str | None:
         report,
         "exchange the code for a session token",
         lambda: nintendo.exchange_session_token(code, verifier),
+        nintendo.NintendoError,
         lambda t: "got a session token",
     )
     redactor.add(token)
@@ -125,7 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.print_session_token:
         print(f"\nSession token: {session_token}\n{SESSION_TOKEN_WARNING}\n")
     id_token = step(
-        report, "get an id token", lambda: nintendo.fetch_id_token(session_token), lambda t: "got an id token"
+        report,
+        "get an id token",
+        lambda: nintendo.fetch_id_token(session_token),
+        nintendo.NintendoError,
+        lambda t: "got an id token",
     )
     if not id_token:
         return report.finish() or 1
@@ -135,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         report,
         "list consoles linked to Parental Controls",
         lambda: nintendo.fetch_device_ids(id_token),
+        nintendo.NintendoError,
         lambda r: f"{len(r)} console(s)",
     )
     if not devices:
@@ -149,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     def collect(name: str, fetch: Callable[[str, str], list[dict[str, Any]]], describe: Callable[[Any], str]) -> list:
         rows: list[dict[str, Any]] = []
         for device_id in devices:
-            rows += step(report, name, lambda: fetch(id_token, device_id), describe) or []
+            rows += step(report, name, lambda: fetch(id_token, device_id), nintendo.NintendoError, describe) or []
         return rows
 
     daily = collect("daily summaries", nintendo.fetch_daily_summaries, lambda r: f"{len(r)} day(s)")

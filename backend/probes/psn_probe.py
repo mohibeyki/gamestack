@@ -15,27 +15,13 @@ import getpass
 import os
 import sys
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 from urllib.parse import urlparse
 
 from app import psn
 from app.matching import title_variants
 
-from .common import Checklist, Redactor
-
-
-def step(report: Checklist, name: str, action: Callable[[], Any], describe: Callable[[Any], str] = lambda _: "") -> Any:
-    """Run one probe step: PASS with a description of the result, or FAIL with the error. Returns the result."""
-    try:
-        result = action()
-    except psn.PSNError as exc:
-        report.fail(name, detail=exc)
-        return None
-    except Exception as exc:  # report anything, this is a diagnostic tool
-        report.fail(name, detail=f"unexpected {type(exc).__name__}: {exc}")
-        return None
-    report.passed(name, detail=describe(result))
-    return result
+from .common import Checklist, Redactor, step
 
 
 def pick_trophy_lists(trophies: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
@@ -239,38 +225,52 @@ def main(argv: list[str] | None = None) -> int:
 
     redactor = Redactor(npsso)
     report = Checklist("PlayStation probe", redactor, args.save)
-    tokens = step(report, "sign in with the NPSSO", lambda: psn._exchange_npsso(npsso), lambda b: "got tokens")
+    tokens = step(
+        report, "sign in with the NPSSO", lambda: psn._exchange_npsso(npsso), psn.PSNError, lambda b: "got tokens"
+    )
     if not tokens:
         return 1
     token = tokens["access_token"]
     redactor.add(token, tokens.get("refresh_token"))
-    profile = step(report, "read the profile (online id, account id, avatar)", lambda: profile_fields(token), str)
+    profile = step(
+        report, "read the profile (online id, account id, avatar)", lambda: profile_fields(token), psn.PSNError, str
+    )
     if profile and "avatar missing" in profile:
         report.warn("profile avatar", detail="none on an allowed image host; the Account page shows an initial")
-    step(report, 
+    step(
+        report,
         "refresh the sign-in",
         lambda: psn._token_request(
             {"refresh_token": tokens["refresh_token"], "grant_type": "refresh_token", "scope": psn.SCOPE,
              "token_format": "jwt"}
         ),
+        psn.PSNError,
         lambda b: f"new token valid for {int(b.get('expires_in', 0)) // 60} min",
     )  # fmt: skip
 
-    played = step(report, "played games (PS4/PS5)", lambda: psn.fetch_played(token), lambda r: f"{len(r)} titles")
+    played = step(
+        report, "played games (PS4/PS5)", lambda: psn.fetch_played(token), psn.PSNError, lambda r: f"{len(r)} titles"
+    )
     purchased = step(
         report,
         "purchased games (PS4/PS5)",
         lambda: psn.fetch_purchased(token),
+        psn.PSNError,
         lambda r: f"{len(r)} games, {sum(1 for g in r if g.get('membership') == 'PS_PLUS')} from PS Plus",
     )
     trophies = step(
-        report, "trophy lists (all consoles)", lambda: psn.fetch_trophy_titles(token), lambda r: f"{len(r)}"
+        report,
+        "trophy lists (all consoles)",
+        lambda: psn.fetch_trophy_titles(token),
+        psn.PSNError,
+        lambda r: f"{len(r)}",
     )
     title_ids = sorted({str(t.get("titleId")) for t in (played or []) + (purchased or []) if t.get("titleId")})[:10]
     links = step(
         report,
         "link games to trophy lists",
         lambda: psn.fetch_trophy_links(token, title_ids),
+        psn.PSNError,
         lambda r: f"{sum(1 for v in r.values() if v)} of {len(r)} sampled titles have trophies",
     )
     if trophies:
