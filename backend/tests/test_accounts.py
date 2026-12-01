@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app import auth, main, ratelimit, steam_login
 from app.claim import ClaimError, claim
@@ -14,7 +14,7 @@ from app.claim import main as claim_main
 from app.config import Settings
 from app.integrations import credentials_for, save_credentials
 from app.invites import _hash
-from app.models import AuthSession, BoardColumn, DiscordAccount, Invite, Profile, SteamAccount, User, utcnow
+from app.models import AuthSession, BoardColumn, DiscordAccount, Invite, Profile, SteamAccount, SyncRun, User, utcnow
 from tests.helpers import ALICE, BOB, EVE, add_card, error_of, make_profile, profile_of, sign_in
 
 STEAM_A, STEAM_B, STEAM_C = "76561198000000001", "76561198000000002", "76561198000000003"
@@ -845,8 +845,11 @@ def test_a_new_steam_account_syncs_steam_on_its_first_sign_in(steam, make_client
 def test_an_existing_steam_user_syncs_every_connected_store_when_signing_in_with_steam(
     alice, steam, make_client, factory, started
 ):
-    link_steam(alice, steam, STEAM_A)
     connect_gog(factory, alice)
+    link_steam(alice, steam, STEAM_A)
+    with factory() as db:
+        db.execute(delete(SyncRun))
+        db.commit()
     assert sign_in_steam(make_client(), steam, STEAM_A).headers["location"] == "/"
     assert sorted(run_platforms(factory)) == [("gog", "queued"), ("steam", "queued")]
 
@@ -862,7 +865,7 @@ def test_nothing_syncs_on_sign_in_when_automatic_sync_is_off_or_igdb_is_missing(
     assert started == []
 
 
-def test_linking_an_account_is_not_a_sign_in_and_syncs_nothing(alice, steam, factory, started):
+def test_linking_an_account_syncs_the_due_stores(alice, steam, factory, started):
     connect_gog(factory, alice)
     link_steam(alice, steam, STEAM_B)
-    assert started == []
+    assert sorted(run_platforms(factory)) == [("gog", "queued"), ("steam", "queued")]

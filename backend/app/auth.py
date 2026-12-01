@@ -751,6 +751,8 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         db.commit()
         response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
         _clear_flow_cookies(response)
+        user_id = current.id
+        response.background = BackgroundTask(lambda: after_sign_in(user_id))
         return response
 
     now = utcnow()
