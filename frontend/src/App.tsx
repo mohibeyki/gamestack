@@ -17,10 +17,11 @@ import SyncPage from './sync';
 import AccountPage from './account';
 import ProgressPage from './progress';
 import { MilestoneToast } from './milestones';
-import { SyncActivityProvider } from './syncactivity';
+import { SyncActivityProvider, SyncStatus, useSyncActivity } from './syncactivity';
 
 function Navigation() {
   const location = useLocation().pathname;
+  const { running } = useSyncActivity();
   return <header className="app-header">
     <Link to="/" className="brand"><span className="brand-mark"><Gamepad2 size={20} /></span><span className="brand-name">gamestack</span></Link>
     <nav aria-label="Main navigation">
@@ -37,6 +38,7 @@ function Navigation() {
       <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} />
         <span className="nav-label">Sync</span></Link>
     </nav>
+    <SyncStatus running={running} />
     <AccountBadge />
   </header>;
 }

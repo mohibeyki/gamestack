@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { SyncActivityProvider, SyncBar } from './syncactivity';
+import { SyncActivityProvider, SyncStatus, useSyncActivity } from './syncactivity';
 import type { SyncRun } from './api';
 
 const run = (over: Partial<SyncRun> & { progress?: SyncRun['progress'] }): SyncRun =>
@@ -8,30 +8,30 @@ const run = (over: Partial<SyncRun> & { progress?: SyncRun['progress'] }): SyncR
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-describe('sync progress bar', () => {
+describe('sync status in the sidebar', () => {
   it('is hidden when no sync is running', () => {
-    render(<SyncBar running={[]} />);
+    render(<SyncStatus running={[]} />);
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
-  it('is determinate across running syncs, with the detail for assistive tech and a tooltip', () => {
-    render(<SyncBar running={[
-      run({ id: 1, platform: 'psn', progress: { stage: 'Reading trophy lists', done: 40, total: 100 } }),
-      run({ id: 2, platform: 'steam', progress: { stage: 'Reading achievements', done: 10, total: 100 } }),
+  it('names the running store, the waiting count and the stage count', () => {
+    render(<SyncStatus running={[
+      run({ id: 2, platform: 'steam', status: 'queued' }),
+      run({ id: 1, platform: 'xbox', progress: { stage: 'Reading trophy lists', done: 12, total: 40 } }),
     ]} />);
     const bar = screen.getByRole('progressbar');
-    expect(bar.getAttribute('aria-valuenow')).toBe('25');
-    expect(bar.getAttribute('aria-valuetext')).toBe('PlayStation: Reading trophy lists 40/100; Steam: Reading achievements 10/100');
-    expect(bar.getAttribute('title')).toBe(bar.getAttribute('aria-valuetext'));
-    expect((bar.querySelector('.sync-bar-fill') as HTMLElement).style.width).toBe('25%');
+    expect(bar.textContent).toBe('Xbox sync+112/40');
+    expect(bar.getAttribute('aria-valuenow')).toBe('30');
+    expect(bar.getAttribute('aria-valuetext')).toBe('Steam: Waiting to start; Xbox: Reading trophy lists 12/40');
+    expect((bar.querySelector('.sync-status-fill') as HTMLElement).style.width).toBe('30%');
   });
 
-  it('is indeterminate when no running sync knows its total', () => {
-    render(<SyncBar running={[run({ progress: { stage: 'Reading your library', done: null, total: null } })]} />);
+  it('has no count and is indeterminate while the total is unknown', () => {
+    render(<SyncStatus running={[run({ progress: { stage: 'Reading your library', done: null, total: null } })]} />);
     const bar = screen.getByRole('progressbar');
+    expect(bar.textContent).toBe('PlayStation sync');
     expect(bar.getAttribute('aria-valuenow')).toBeNull();
-    expect(bar.getAttribute('aria-valuetext')).toBe('PlayStation: Reading your library');
-    expect(bar.querySelector('.sync-bar-fill')?.classList.contains('is-indeterminate')).toBe(true);
+    expect(bar.querySelector('.sync-status-fill')?.classList.contains('is-indeterminate')).toBe(true);
   });
 
   it('polls only while a sync runs, and goes away when it ends', async () => {
@@ -43,7 +43,8 @@ describe('sync progress bar', () => {
     ];
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ runs: replies.shift() ?? [] }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    render(<SyncActivityProvider><p>app</p></SyncActivityProvider>);
+    function Probe() { const { running } = useSyncActivity(); return <SyncStatus running={running} />; }
+    render(<SyncActivityProvider><Probe /></SyncActivityProvider>);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25');
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
@@ -52,7 +53,7 @@ describe('sync progress bar', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
     const calls = fetchMock.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
-    expect(fetchMock.mock.calls.length).toBe(calls); // idle: no more polling
+    expect(fetchMock.mock.calls.length).toBe(calls);
   });
 
   it('does not poll at all when nothing runs', async () => {

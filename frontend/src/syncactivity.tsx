@@ -1,7 +1,7 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, SyncRun } from './api';
 import { STORE_NAME } from './format';
-import './syncbar.css';
+import './syncstatus.css';
 
 const POLL_MS = 2000;
 
@@ -31,7 +31,7 @@ export function progressText(run: SyncRun): string {
 
 /**
  * Looks at the sync runs when the app opens and whenever `check()` is called, and keeps polling every 2 s only while one is
- * queued or running. Shows the thin progress bar along the top edge.
+ * queued or running. It only reads the server's sync runs; the server runs the syncs.
  */
 export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const [running, setRunning] = useState<SyncRun[]>([]);
@@ -53,20 +53,23 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
     return () => { alive.current = false; window.clearTimeout(timer.current); };
   }, [check]);
   const value = useMemo(() => ({ running, check }), [running, check]);
-  return <SyncActivity.Provider value={value}>{children}<SyncBar running={running} /></SyncActivity.Provider>;
+  return <SyncActivity.Provider value={value}>{children}</SyncActivity.Provider>;
 }
 
-export function SyncBar({ running }: { running: SyncRun[] }) {
-  // The last state stays on screen while the bar fades out.
-  const last = useRef<SyncRun[]>([]);
-  const active = running.length > 0;
-  if (active) last.current = running;
-  const shown = active ? running : last.current;
-  const total = overall(shown);
+export function SyncStatus({ running }: { running: SyncRun[] }) {
+  if (running.length === 0) return null;
+  const current = running.find(run => run.status === 'running') ?? running[0];
+  const waiting = running.length - 1;
+  const total = overall([current]);
   const percent = total ? Math.round((total.done / total.total) * 100) : null;
-  const text = shown.map(progressText).join('; ');
-  return <div className={`sync-bar ${active ? 'is-active' : ''}`} aria-hidden={active ? undefined : true}
-    {...(active ? { role: 'progressbar', 'aria-label': 'Sync progress', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': percent ?? undefined, 'aria-valuetext': text, title: text } : {})}>
-    <span className={`sync-bar-fill ${percent == null ? 'is-indeterminate' : ''}`} style={percent == null ? undefined : { width: `${percent}%` }} />
+  const text = running.map(progressText).join('; ');
+  return <div className="sync-status" role="progressbar" aria-label="Sync progress" aria-valuemin={0} aria-valuemax={100}
+    aria-valuenow={percent ?? undefined} aria-valuetext={text} title={text}>
+    <span className="sync-status-row">
+      <span className="sync-status-label">{STORE_NAME[current.platform] ?? current.platform} sync</span>
+      {waiting > 0 && <span className="sync-status-more">+{waiting}</span>}
+      {total && <span className="sync-status-count">{total.done}/{total.total}</span>}
+    </span>
+    <span className="sync-status-track"><span className={`sync-status-fill ${percent == null ? 'is-indeterminate' : ''}`} style={percent == null ? undefined : { width: `${percent}%` }} /></span>
   </div>;
 }

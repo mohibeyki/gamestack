@@ -1,10 +1,20 @@
-/* A thin bar along the very top edge while any sync runs; above the mobile header and every dialog. */
-.sync-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; height: 3px; overflow: hidden; opacity: 0; transition: opacity 300ms ease; pointer-events: none; }
-.sync-bar.is-active { opacity: 1; pointer-events: auto; }
-.sync-bar-fill { display: block; height: 100%; background: var(--purple); box-shadow: 0 0 8px var(--purple); transition: width 600ms ease; }
-.sync-bar-fill.is-indeterminate { width: 35%; animation: sync-bar-shimmer 1.4s ease-in-out infinite; }
-@keyframes sync-bar-shimmer { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.sync-status { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff05; color: #c6cede; font-size: 12px; }
+.sync-status + .account { margin-top: 0; }
+.sync-status-row { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
+.sync-status-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.sync-status-more, .sync-status-count { color: #8892a8; font-variant-numeric: tabular-nums; }
+.sync-status-count { margin-left: auto; }
+.sync-status-track { height: 3px; overflow: hidden; border-radius: 99px; background: #ffffff12; }
+.sync-status-fill { display: block; height: 100%; border-radius: 99px; background: var(--purple); transition: width 600ms ease; }
+.sync-status-fill.is-indeterminate { width: 35%; animation: sync-status-shimmer 1.4s ease-in-out infinite; }
+@keyframes sync-status-shimmer { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) {
-  .sync-bar-fill { transition: none; }
-  .sync-bar-fill.is-indeterminate { width: 40%; animation: none !important; }
+  .sync-status-fill { transition: none; }
+  .sync-status-fill.is-indeterminate { width: 40%; animation: none !important; }
+}
+@media (max-width: 820px) {
+  .sync-status { flex-direction: row; align-items: center; gap: 8px; max-width: 150px; margin: 0 0 0 auto; padding: 4px 10px; border-radius: 99px; font-size: 11px; }
+  .sync-status + .account { margin-left: 0; }
+  .sync-status-row { flex: 1 1 auto; }
+  .sync-status-track { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
