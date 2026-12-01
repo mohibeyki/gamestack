@@ -221,6 +221,50 @@ def test_a_title_xbox_refuses_for_good_leaves_the_queue(alice, factory, library)
     assert achievement_calls(library) == []
 
 
+def test_a_refused_achievement_list_keeps_the_playtime_and_the_title_leaves_the_queue(alice, factory, library):
+    library.failing[f"achievements:{HALO}"] = 404
+    run(alice, factory)
+    halo = items(factory)[HALO]
+    assert halo.playtime_forever == 1220 and halo.achievements_total is None
+    assert halo.raw_data["failed"] is True and halo.raw_data["read"] == halo.raw_data["latest"]
+
+
+def test_a_failed_playtime_read_keeps_the_achievements_and_retries_the_title_last(alice, factory, library):
+    library.failing[f"userstats:scid-{HALO}"] = 500
+    run(alice, factory)
+    halo = items(factory)[HALO]
+    assert halo.achievements_total == 3
+    assert halo.raw_data["failed"] is True and halo.raw_data.get("read") != halo.raw_data["latest"]
+    del library.failing[f"userstats:scid-{HALO}"]
+    assert run(alice, factory)[1]["achievements_checked"] == 1
+    halo = items(factory)[HALO]
+    assert halo.playtime_forever == 1220 and halo.raw_data["failed"] is False
+
+
+def test_a_new_title_whose_playtime_failed_still_starts_from_zero(alice, factory, library):
+    library.titles = library.titles[:1]
+    run(alice, factory)
+    library.titles = [*library.titles, xbox_title("9", "New", total=10, current=1)]
+    library.minutes["scid-9"] = 40
+    library.failing["userstats:scid-9"] = 500
+    run(alice, factory)
+    del library.failing["userstats:scid-9"]
+    run(alice, factory)
+    with factory() as db:
+        new = db.scalars(select(PlaytimeSnapshot).where(PlaytimeSnapshot.item_key == "9")).all()
+    assert sorted(s.playtime_minutes for s in new) == [0, 40]
+
+
+def test_playing_a_title_again_clears_its_failed_mark(alice, factory, library):
+    library.failing[f"achievements:{HALO}"] = 404
+    run(alice, factory)
+    assert items(factory)[HALO].raw_data["failed"] is True
+    library.titles[0]["titleHistory"]["lastTimePlayed"] = "2026-11-28T10:00:00.5Z"
+    del library.failing[f"achievements:{HALO}"]
+    run(alice, factory)
+    assert items(factory)[HALO].raw_data["failed"] is False
+
+
 def test_a_title_that_failed_before_waits_behind_the_others(alice, factory, library, monkeypatch):
     monkeypatch.setattr(xbox, "DETAIL_LIMIT", 1)
     library.failing[f"achievements:{HALO}"] = 500
@@ -311,3 +355,12 @@ def test_an_xsts_refusal_during_a_sync_shows_its_message(alice, factory, library
 def test_no_played_titles_leaves_a_note(alice, factory, library):
     library.titles = []
     assert run(alice, factory)[1]["note"] == xbox.NO_DATA_NOTE
+
+
+def test_an_empty_achievement_list_over_a_stored_one_is_read_again_later(alice, factory, library):
+    run(alice, factory)
+    library.titles[0]["titleHistory"]["lastTimePlayed"] = "2026-11-28T10:00:00.5Z"
+    library.achievements[HALO] = []
+    run(alice, factory)
+    raw = items(factory)[HALO].raw_data
+    assert raw["read"] != raw["latest"] and raw["failed"] is True

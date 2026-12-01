@@ -20,6 +20,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import activity
@@ -28,7 +29,7 @@ from .config import get_settings
 from .igdb import XBOX_PLATFORM_IDS, IGDBError
 from .integrations import credentials_for, xbox_status
 from .matching import match_rows
-from .models import XboxLibraryItem, utcnow
+from .models import PlaytimeSnapshot, XboxLibraryItem, utcnow
 from .oauth import access_token
 from .runs import count_rows, progress_stage, progress_step, run_job, unmatched_games
 from .util import https_url, parse_time, pkce_challenge
@@ -398,10 +399,17 @@ def _marker(title: dict[str, Any]) -> str:
     return f"{played}|{progress.get('currentAchievements')}|{progress.get('currentGamerscore')}"
 
 
-def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> tuple[list[XboxLibraryItem], set[str]]:
+def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> list[XboxLibraryItem]:
     now = utcnow()
     rows = []
-    new_keys = set()
+    has_history = (
+        db.scalar(
+            select(PlaytimeSnapshot.id)
+            .where(PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.store == "xbox")
+            .limit(1)
+        )
+        is not None
+    )
     for title in titles:
         title_id = str(title["titleId"])[:64]
         row = db.get(XboxLibraryItem, (profile_id, title_id))
@@ -414,26 +422,32 @@ def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> t
                 first_seen_at=now,
             )
             db.add(row)
-            new_keys.add(title_id)
+            row.raw_data = {"starts_from_zero": has_history}
+        previous = row.raw_data or {}
+        marker = _marker(title)
         row.source_title = str(title.get("name") or title_id)[:500]
         row.last_played_at = parse_time((title.get("titleHistory") or {}).get("lastTimePlayed"))
         row.image_url = https_url(title.get("displayImage")) or row.image_url
         row.raw_data = {
-            **(row.raw_data or {}),
+            **previous,
             "scid": title.get("serviceConfigId"),
             "devices": title.get("devices") or [],
             "legacy": is_legacy(title),
             "offers_achievements": _offers_achievements(title),
-            "latest": _marker(title),
+            "latest": marker,
+            "failed": bool(previous.get("failed")) and previous.get("latest") == marker,
         }
         row.last_seen_at = now
         rows.append(row)
     db.flush()
-    return rows, new_keys
+    return rows
 
 
-def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLibraryItem) -> None:
+def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLibraryItem) -> bool:
+    """Read the playtime and achievements of one title. Returns False when Xbox refused its achievements for good."""
     raw = dict(row.raw_data or {})
+    complete = True
+    refused = False
     if raw.get("scid"):
         try:
             row.playtime_forever = fetch_minutes_played(session, raw["scid"])
@@ -441,15 +455,29 @@ def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLib
             raise
         except XboxError as exc:
             logger.warning("Xbox playtime of title %s skipped: %s", row.title_id, exc)
+            complete = isinstance(exc, XboxHttpError) and exc.is_final
     if raw.get("offers_achievements"):
-        items = fetch_achievements(session, row.title_id, bool(raw.get("legacy")))
-        if items or not row.achievements_total:
-            replace_achievements(db, profile_id, "xbox", row.title_id, row.title_id, items)
-            earned = [item for item in items if item["earned"]]
-            row.achievements_total = len(items)
-            row.achievements_earned = len(earned)
-            row.last_achievement_at = max((item["earned_at"] for item in earned if item["earned_at"]), default=None)
-    row.raw_data = {**raw, "read": raw["latest"], "failed": False}
+        try:
+            items = fetch_achievements(session, row.title_id, bool(raw.get("legacy")))
+        except XboxHttpError as exc:
+            if not exc.is_final:
+                raise
+            logger.warning("Xbox achievements of title %s refused: %s", row.title_id, exc)
+            refused = True
+        else:
+            if items or not row.achievements_total:
+                replace_achievements(db, profile_id, "xbox", row.title_id, row.title_id, items)
+                earned = [item for item in items if item["earned"]]
+                row.achievements_total = len(items)
+                row.achievements_earned = len(earned)
+                row.last_achievement_at = max((item["earned_at"] for item in earned if item["earned_at"]), default=None)
+            else:
+                complete = False
+    raw["failed"] = refused or not complete
+    if complete:
+        raw["read"] = raw["latest"]
+    row.raw_data = raw
+    return not refused
 
 
 def _record_failure(db: Session, row: XboxLibraryItem, exc: XboxError) -> None:
@@ -479,7 +507,7 @@ def _read_titles(
     for number, row in enumerate(batch):
         progress_step(number)
         try:
-            _read_title(db, profile_id, session, row)
+            read_fully = _read_title(db, profile_id, session, row)
         except XboxError as exc:
             db.rollback()
             counts["achievements_failed"] += 1
@@ -496,7 +524,7 @@ def _read_titles(
                 return
             continue
         failures = 0
-        counts["achievements_checked"] += 1
+        counts["achievements_checked" if read_fully else "achievements_failed"] += 1
         db.commit()
 
 
@@ -526,9 +554,10 @@ def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[di
     progress_stage("Signing in to Xbox")
     session = _session(db, profile_id)
     progress_stage("Reading title history")
-    rows, new_keys = _store_rows(db, profile_id, fetch_title_history(session))
+    rows = _store_rows(db, profile_id, fetch_title_history(session))
     db.commit()
     _read_titles(db, profile_id, session, rows, counts, skipped)
+    new_keys = {row.title_id for row in rows if row.raw_data.get("starts_from_zero")}
     activity.record_snapshots(
         db,
         profile_id,
@@ -537,6 +566,9 @@ def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[di
         utcnow(),
         new_keys,
     )
+    for row in rows:
+        if row.playtime_forever is not None:
+            row.raw_data = {**row.raw_data, "starts_from_zero": False}
     db.commit()
 
     counts["xbox_items"] = len(rows)
