@@ -13,8 +13,10 @@
   .sync-status-fill.is-indeterminate { width: 40%; animation: none !important; }
 }
 @media (max-width: 820px) {
-  .sync-status { flex-direction: row; align-items: center; gap: 8px; max-width: 150px; margin: 0 0 0 auto; padding: 4px 10px; border-radius: 99px; font-size: 11px; }
+  .sync-status { flex-direction: row; align-items: center; gap: 8px; min-width: 0; max-width: 150px; margin: 0 0 0 auto; padding: 4px 10px; border-radius: 99px; font-size: 11px; }
   .sync-status + .account { margin-left: 0; }
-  .sync-status-row { flex: 1 1 auto; }
+  .sync-status-row { flex: 1 1 auto; min-width: 0; }
+  .sync-status + .account { flex: none; }
   .sync-status-track { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
+@media (max-width: 400px) { .sync-status-count { display: none; } }
