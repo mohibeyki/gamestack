@@ -121,3 +121,30 @@ def test_a_running_sync_shows_its_progress_through_the_api(client, factory):
 def test_a_queued_run_has_empty_progress(client, factory):
     run_id = make_run(factory)
     assert client.get(f"/api/v1/sync/runs/{run_id}").json()["progress"] == {"stage": None, "done": None, "total": None}
+
+
+def test_syncs_queued_after_sign_in_run_in_order_and_one_failure_does_not_stop_the_rest(factory, monkeypatch):
+    from app import main
+    from app.models import User
+
+    with factory() as db:
+        user = User(display_name="Ann")
+        db.add(user)
+        db.flush()
+        db.add(Profile(user_id=user.id))
+        db.commit()
+        user_id = user.id
+    order = []
+
+    def broken(_):
+        order.append("steam")
+        raise RuntimeError("boom")
+
+    def queue_two(background_tasks, profile, db):
+        background_tasks.add_task(broken, 1)
+        background_tasks.add_task(order.append, "psn")
+
+    monkeypatch.setattr(main, "SessionLocal", factory)
+    monkeypatch.setattr(main, "queue_due_syncs", queue_two)
+    main.sync_after_sign_in(user_id)
+    assert order == ["steam", "psn"]

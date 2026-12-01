@@ -421,7 +421,10 @@ def sync_after_sign_in(user_id: int) -> None:
         queued = BackgroundTasks()
         queue_due_syncs(queued, profile, db)
     for task in queued.tasks:
-        task.func(*task.args, **task.kwargs)
+        try:
+            task.func(*task.args, **task.kwargs)
+        except Exception:
+            logger.error("Sync after sign-in failed for user %s\n%s", user_id, format_exception_scrubbed())
 
 
 auth_module.after_sign_in = sync_after_sign_in
