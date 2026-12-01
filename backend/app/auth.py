@@ -726,7 +726,7 @@ def add_account(db: Session, user_id: int, ident: Identity) -> None:
     db.add(row)
 
 
-def after_sign_in(user_id: int) -> None:
+def after_sign_in(user_id: int, just_linked: str | None = None) -> None:
     """What to do in the background once a user has signed in; main.py sets it to the store sync check."""
 
 
@@ -752,7 +752,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
         _clear_flow_cookies(response)
         user_id = current.id
-        response.background = BackgroundTask(lambda: after_sign_in(user_id))
+        response.background = BackgroundTask(lambda: after_sign_in(user_id, ident.provider))
         return response
 
     now = utcnow()

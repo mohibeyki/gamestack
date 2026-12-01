@@ -376,11 +376,14 @@ def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Ses
     return queue_due_syncs(background_tasks, profile, db)
 
 
-def queue_due_syncs(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> list[str]:
+def queue_due_syncs(
+    background_tasks: BackgroundTasks, profile: Profile, db: Session, just_linked: str | None = None
+) -> list[str]:
     """Queue a sync for each connected store whose last sync started more than AUTO_SYNC_HOURS ago.
 
     Failed runs count too, so a broken connection is retried once a day rather than on every request. A store that
-    needs reconnecting is not "configured", so it is skipped. Returns the platforms that were queued. Never raises:
+    needs reconnecting is not "configured", so it is skipped. The store named by `just_linked` is queued whatever its
+    last run, as the person has just reconnected it. Returns the platforms that were queued. Never raises:
     this must not break the request it rides on.
     """
     hours = get_settings().auto_sync_hours
@@ -398,7 +401,7 @@ def queue_due_syncs(background_tasks: BackgroundTasks, profile: Profile, db: Ses
                     SyncRun.profile_id == profile.id, SyncRun.platform == store.name
                 )
             )
-            if last is not None and aware(last) > cutoff:
+            if store.name != just_linked and last is not None and aware(last) > cutoff:
                 continue
             try:
                 _start_sync(background_tasks, profile, db, store)
@@ -411,7 +414,7 @@ def queue_due_syncs(background_tasks: BackgroundTasks, profile: Profile, db: Ses
     return queued
 
 
-def sync_after_sign_in(user_id: int) -> None:
+def sync_after_sign_in(user_id: int, just_linked: str | None = None) -> None:
     """Runs in the background after a sign-in: the same overdue-store check as automatic sync, then the queued syncs
     one after the other (as automatic sync runs them)."""
     with SessionLocal() as db:
@@ -419,7 +422,7 @@ def sync_after_sign_in(user_id: int) -> None:
         if profile is None:
             return
         queued = BackgroundTasks()
-        queue_due_syncs(queued, profile, db)
+        queue_due_syncs(queued, profile, db, just_linked)
     for task in queued.tasks:
         try:
             task.func(*task.args, **task.kwargs)

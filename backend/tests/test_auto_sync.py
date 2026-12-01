@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import pytest
+from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -9,7 +10,7 @@ from app.board import create_profile
 from app.config import get_settings
 from app.database import get_db
 from app.integrations import save_credentials
-from app.models import SyncRun, utcnow
+from app.models import Profile, SyncRun, utcnow
 
 
 @pytest.fixture
@@ -101,6 +102,15 @@ def test_a_recent_sync_is_left_alone(client, factory, started, status):
     add_run(factory, pid, hours_ago=3, status=status)
     client.get("/api/v1/board", headers=h)
     assert len(runs(factory, pid)) == 1 and started == []
+
+
+def test_a_just_linked_store_is_queued_though_its_last_run_failed_recently(client, factory, started):
+    pid, _ = new_profile(client, factory)
+    add_run(factory, pid, hours_ago=1, status="failed")
+    with factory() as db:
+        profile = db.get(Profile, pid)
+        assert main.queue_due_syncs(BackgroundTasks(), profile, db) == []
+        assert main.queue_due_syncs(BackgroundTasks(), profile, db, "steam") == ["steam"]
 
 
 @pytest.mark.parametrize("status", ["completed", "failed"])

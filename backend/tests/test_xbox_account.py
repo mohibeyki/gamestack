@@ -74,9 +74,9 @@ def test_xbox_links_to_an_account_that_signed_in_another_way(xbox, alice, factor
 
 def test_linking_xbox_starts_the_store_sync(xbox, alice, monkeypatch):
     synced = []
-    monkeypatch.setattr(auth, "after_sign_in", synced.append)
+    monkeypatch.setattr(auth, "after_sign_in", lambda user_id, linked=None: synced.append((user_id, linked)))
     xbox_sign_in(alice, "?link=true")
-    assert synced == [alice.get("/api/auth/me").json()["user"]["id"]]
+    assert synced == [(alice.get("/api/auth/me").json()["user"]["id"], "xbox")]
 
 
 def test_an_xbox_account_of_another_user_is_refused_and_its_tokens_are_not_kept(xbox, alice, bob, factory):

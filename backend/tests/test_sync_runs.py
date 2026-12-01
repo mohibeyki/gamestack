@@ -140,7 +140,7 @@ def test_syncs_queued_after_sign_in_run_in_order_and_one_failure_does_not_stop_t
         order.append("steam")
         raise RuntimeError("boom")
 
-    def queue_two(background_tasks, profile, db):
+    def queue_two(background_tasks, profile, db, linked):
         background_tasks.add_task(broken, 1)
         background_tasks.add_task(order.append, "psn")
 
@@ -148,3 +148,21 @@ def test_syncs_queued_after_sign_in_run_in_order_and_one_failure_does_not_stop_t
     monkeypatch.setattr(main, "queue_due_syncs", queue_two)
     main.sync_after_sign_in(user_id)
     assert order == ["steam", "psn"]
+
+
+def test_the_provider_just_linked_is_passed_to_the_due_sync_check(factory, monkeypatch):
+    from app import main
+    from app.models import User
+
+    with factory() as db:
+        user = User(display_name="Ann")
+        db.add(user)
+        db.flush()
+        db.add(Profile(user_id=user.id))
+        db.commit()
+        user_id = user.id
+    seen = []
+    monkeypatch.setattr(main, "SessionLocal", factory)
+    monkeypatch.setattr(main, "queue_due_syncs", lambda tasks, profile, db, linked: seen.append(linked))
+    main.sync_after_sign_in(user_id, "xbox")
+    assert seen == ["xbox"]
