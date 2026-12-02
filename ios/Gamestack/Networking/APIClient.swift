@@ -388,3 +388,52 @@ extension APIClient {
         try await call("PUT", "/api/v1/goals", ["goal_finished_per_year": finished, "goal_platinums_per_year": platinums])
     }
 }
+
+// MARK: Account and store connections
+
+extension APIClient {
+    private struct Ticket: Decodable { let ticket: String }
+    private struct NintendoLogin: Decodable { let loginUrl: String }
+    private struct OnlineAccount: Decodable { var onlineId: String?; var username: String?; var nickname: String?; var personaName: String? }
+    private struct ItemList: Decodable { let items: [JSONValue] }
+
+    /// The page ASWebAuthenticationSession opens to link a sign-in provider; it ends at `gamestack://auth?linked=...`.
+    func linkLoginURL(provider: String) async throws -> URL {
+        let ticket: Ticket = try Self.decode(Ticket.self, from: try await send("POST", "/api/auth/link/start"))
+        let query = ["link", "native"].map { URLQueryItem(name: $0, value: "1") } + [URLQueryItem(name: "ticket", value: ticket.ticket)]
+        guard let url = try makeRequest("GET", "/api/auth/\(provider)/login", query: query).url else { throw APIError.invalidURL }
+        return url
+    }
+
+    func rename(to name: String) async throws { try await send("PATCH", "/api/auth/me", body: try json(["display_name": name])) }
+    func deleteAccount(confirming name: String) async throws { try await send("DELETE", "/api/auth/me", body: try json(["confirm": name])) }
+
+    func disconnect(_ store: UnmatchedItem.Store) async throws { try await send("DELETE", "/api/v1/integrations/\(store.rawValue)") }
+
+    /// Saves the pasted code and returns the account name the server found.
+    func connect(_ store: UnmatchedItem.Store, input: String) async throws -> String? {
+        let field = [UnmatchedItem.Store.steam: "steam_id", .psn: "npsso", .gog: "code", .nintendo: "link"][store] ?? "code"
+        var nickname: String?
+        if !input.isEmpty {
+            nickname = try Self.decode(OnlineAccount.self, from: try await send("PUT", "/api/v1/integrations/\(store.rawValue)", body: try json([field: input]))).nickname
+        }
+        guard store != .nintendo else { return nickname }
+        let tested = try Self.decode(OnlineAccount.self, from: try await send("POST", "/api/v1/integrations/\(store.rawValue)/test"))
+        return tested.onlineId ?? tested.username ?? tested.personaName
+    }
+
+    func nintendoLoginURL() async throws -> URL? {
+        let result: NintendoLogin = try await get("/api/v1/integrations/nintendo/login")
+        return URL(string: result.loginUrl)
+    }
+
+    /// How many titles each store has brought in, for "N in your library".
+    func itemCounts() async throws -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for store in UnmatchedItem.Store.allCases {
+            let list: ItemList = try await get("/api/v1/sync/\(store.rawValue)/items")
+            counts[store.rawValue] = list.items.count
+        }
+        return counts
+    }
+}

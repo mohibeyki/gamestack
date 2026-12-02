@@ -4,11 +4,13 @@ import SwiftUI
 struct GamestackApp: App {
     @State private var app: AppModel
     @State private var library: LibraryStore
+    @State private var activity: SyncActivity
 
     init() {
         let model = AppModel()
         _app = State(initialValue: model)
         _library = State(initialValue: LibraryStore(app: model))
+        _activity = State(initialValue: SyncActivity(app: model))
     }
 
     var body: some Scene {
@@ -16,6 +18,7 @@ struct GamestackApp: App {
             RootView()
                 .environment(app)
                 .environment(library)
+                .environment(activity)
                 .preferredColorScheme(Debug.appearance)
         }
     }
@@ -25,6 +28,7 @@ struct GamestackApp: App {
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
+    @Environment(SyncActivity.self) private var activity
 
     var body: some View {
         Group {
@@ -42,7 +46,7 @@ struct RootView: View {
         .animation(.default, value: app.hasServer)
         .animation(.default, value: app.authState)
         .task(id: app.serverURL) { await app.refreshSession() }
-        .onChange(of: app.userId) { library.reset() }
-        .onChange(of: app.serverURL) { library.reset() }
+        .onChange(of: app.userId) { library.reset(); activity.reset() }
+        .onChange(of: app.serverURL) { library.reset(); activity.reset() }
     }
 }

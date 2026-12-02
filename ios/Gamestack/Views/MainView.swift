@@ -4,6 +4,7 @@ import SwiftUI
 struct MainView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
+    @Environment(SyncActivity.self) private var activity
     @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("destination") private var storedDestination = Destination.home.stored
     @State private var window = WindowState()
@@ -19,11 +20,13 @@ struct MainView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .modifier(SyncStatusAccessory())
         .overlay(alignment: .bottom) { ToastView() }
         .environment(window)
         .task {
             restoreDestination()
             library.startPolling()
+            activity.check()
             await library.load()
         }
         .onChange(of: window.destination) { _, new in
@@ -39,7 +42,7 @@ struct MainView: View {
             if window.destination == .hidden, !hasHidden { window.destination = .library(columnId: nil) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await library.load(.background) } }
+            if phase == .active { Task { await library.load(.background) }; activity.check() }
         }
         .background { statusShortcuts }
         .alert("Something went wrong", isPresented: Binding(get: { library.actionError != nil }, set: { if !$0 { library.actionError = nil } })) {
@@ -81,7 +84,7 @@ private struct TabContent: View {
             // Home and Library share the window's path, so only the selected one is built (a pushed game does not linger).
             if window.tab == tab { selected } else { Color.clear }
         } else {
-            NavigationStack(path: $path) { screen.gameDestinations() }
+            NavigationStack(path: $path) { screen.gameDestinations() }.modifier(SyncStatusInset())
         }
     }
 
@@ -91,10 +94,10 @@ private struct TabContent: View {
             NavigationSplitView(preferredCompactColumn: $compactColumn) {
                 StatusListView()
             } detail: {
-                NavigationStack(path: $window.path) { library.gameDestinations() }
+                NavigationStack(path: $window.path) { library.gameDestinations() }.modifier(SyncStatusInset())
             }
         } else {
-            NavigationStack(path: $window.path) { screen.gameDestinations() }
+            NavigationStack(path: $window.path) { screen.gameDestinations() }.modifier(SyncStatusInset())
         }
     }
 

@@ -421,7 +421,8 @@ struct SyncStarted: Codable, Sendable { let id: Int; let status: String }
 
 /// An unmatched store title, in one shape for the Sync screen.
 struct UnmatchedItem: Hashable, Identifiable, Sendable {
-    enum Store: String, CaseIterable, Sendable {
+    enum Store: String, CaseIterable, Identifiable, Sendable {
+        var id: String { rawValue }
         case steam, psn, gog, nintendo, xbox
         var label: String {
             switch self { case .steam: "Steam"; case .psn: "PlayStation"; case .gog: "GOG"; case .nintendo: "Nintendo"; case .xbox: "Xbox" }
@@ -729,4 +730,18 @@ struct BulkMoveResult: Codable, Sendable {
     }
     let columnId: Int
     let previous: [Previous]
+}
+
+enum AuthCallback: Equatable {
+    case signIn(code: String)
+    case linked(provider: String)
+    case failed(code: String?)
+
+    init(_ url: URL) {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        if let code = value("code") { self = .signIn(code: code) }
+        else if let provider = value("linked") { self = .linked(provider: provider) }
+        else { self = .failed(code: value("error")) }
+    }
 }

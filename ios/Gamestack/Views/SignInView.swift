@@ -73,12 +73,11 @@ struct SignInView: View {
         defer { working = false }
         do {
             let result = try await webAuthentication.authenticate(using: try api.nativeLoginURL(provider: provider), callbackURLScheme: Self.callbackScheme)
-            let items = URLComponents(url: result, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            guard let code = items.first(where: { $0.name == "code" })?.value else {
-                error = Self.message(forFailure: items.first { $0.name == "error" }?.value)
-                return
+            switch AuthCallback(result) {
+            case .signIn(let code): try await app.signIn(withCode: code)
+            case .failed(let code): error = Self.message(forFailure: code)
+            case .linked: break
             }
-            try await app.signIn(withCode: code)
         } catch ASWebAuthenticationSessionError.canceledLogin {
         } catch {
             self.error = error.userMessage
@@ -91,6 +90,9 @@ struct SignInView: View {
         "invite_invalid": "That invite link is no longer valid: it was used, has expired or was revoked. Ask for a new one.",
         "state_mismatch": "That sign-in expired or was started in a different browser. Try again.",
         "denied": "Sign-in was cancelled.",
+        "already_linked": "That account already belongs to another Gamestack user, so it can’t be linked to this one.",
+        "provider_linked": "You already have an account linked for that service. Unlink it first to use a different one.",
+        "sign_in_required": "Sign in first, then link another account from the Account page.",
         "discord_error": "Discord didn’t answer properly. Try again in a moment.",
         "steam_error": "Steam didn’t confirm the sign-in. Try again in a moment.",
         "xbox_error": "Xbox didn’t confirm the sign-in. Try again in a moment.",
@@ -100,7 +102,7 @@ struct SignInView: View {
         "xbox_child_account": "That is a child account. Add it to a Microsoft family and let an adult allow Xbox Live, then try again.",
     ]
 
-    static func message(forFailure code: String?) -> String {
-        code.flatMap { failureMessages[$0] } ?? "Sign-in failed. Try again."
+    static func message(forFailure code: String?, fallback: String = "Sign-in failed. Try again.") -> String {
+        code.flatMap { failureMessages[$0] } ?? fallback
     }
 }

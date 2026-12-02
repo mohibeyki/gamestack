@@ -1,24 +1,27 @@
 import SwiftUI
 
 struct SyncView: View {
+    typealias Store = UnmatchedItem.Store
+
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
+    @Environment(SyncActivity.self) private var activity
+    @Environment(\.webAuthenticationSession) private var webAuthentication
 
     @State private var integrations: IntegrationStatuses?
     @State private var runs: [SyncRun] = []
     @State private var unmatched: [UnmatchedItem] = []
+    @State private var counts: [String: Int] = [:]
     @State private var loaded = false
     @State private var loadError: Error?
-    /// The last action that failed (start, link, hide, wishlist).
     @State private var error: String?
-    @State private var starting: UnmatchedItem.Store?
+    @State private var notice: String?
+    @State private var starting: Store?
     @State private var matching: UnmatchedItem?
-    /// True while the wishlist switch is being saved; the switch is disabled meanwhile.
+    @State private var connecting: Store?
     @State private var wishlistSaving = false
 
-    private var activeStores: Set<String> {
-        Set(runs.filter(\.isActive).map(\.platform)).union(library.syncing)
-    }
+    private var runningStores: Set<String> { Set(activity.running.map(\.platform)) }
 
     var body: some View {
         Group {
@@ -27,14 +30,14 @@ struct SyncView: View {
             } else if !loaded {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                list
+                ScrollViewReader { proxy in list(scrollTo: { withAnimation { proxy.scrollTo("unmatched", anchor: .top) } }) }
             }
         }
         .navigationTitle("Sync")
         .task { await load() }
-        // A store that stops syncing: show its finished run and the games it brought.
-        .onChange(of: library.syncing) { old, new in
-            if !Set(old).subtracting(new).isEmpty { Task { await load(); await library.load(.background) } }
+        .onChange(of: activity.running.map(\.id)) { old, new in
+            guard !Set(old).subtracting(new).isEmpty else { return }
+            Task { await finished(Set(old).subtracting(new)) }
         }
         .refreshable { await load() }
         .toolbar {
@@ -46,36 +49,29 @@ struct SyncView: View {
                 await library.load(.background)
             }
         }
+        .sheet(item: $connecting) { store in
+            ConnectionSheet(store: store, configured: configured(store), gogLoginURL: integrations?.gog?.loginUrl.flatMap(URL.init(string:))) { message in
+                connecting = nil
+                notice = message
+                error = nil
+                await load()
+            }
+        }
     }
 
-    private var list: some View {
+    private func list(scrollTo showUnmatched: @escaping () -> Void) -> some View {
         List {
-            if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
-            Section {
-                storeRow(.steam, configured: integrations?.steam.configured == true,
-                         detail: integrations?.steam.steamIdHint.map { "Steam ID \($0)" })
-                if integrations?.steam.configured == true, let wishlist = integrations?.steam.importWishlist {
-                    Toggle("Import Steam wishlist", isOn: Binding(get: { wishlist }, set: { on in Task { await setWishlist(on) } }))
-                        .disabled(wishlistSaving)
-                        .accessibilityIdentifier("wishlist-toggle")
+            if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).accessibilityIdentifier("sync-error") } }
+            if let notice { Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(.green).accessibilityIdentifier("sync-notice") } }
+            ForEach(Store.allCases, id: \.self) { store in
+                Section {
+                    card(store, showUnmatched: showUnmatched)
+                } header: { if store == .steam { Text("Your stores") } } footer: {
+                    if store == .steam { Text("Each store is connected for you alone. Signing in syncs them in the background.") }
                 }
-                storeRow(.psn, configured: integrations?.psn.configured == true,
-                         detail: integrations?.psn.onlineId.map { "Signed in as \($0)" },
-                         warning: ConnectionNotice.psn(integrations?.psn))
-                storeRow(.gog, configured: integrations?.gog?.configured == true,
-                         detail: integrations?.gog?.username.map { "Signed in as \($0)" },
-                         warning: ConnectionNotice.gog(integrations?.gog))
-                storeRow(.nintendo, configured: integrations?.nintendo?.configured == true,
-                         detail: integrations?.nintendo?.nickname.map { "Signed in as \($0)" },
-                         warning: ConnectionNotice.nintendo(integrations?.nintendo))
-                storeRow(.xbox, configured: integrations?.xbox?.configured == true,
-                         detail: integrations?.xbox?.gamertag.map { "Signed in as \($0)" },
-                         warning: ConnectionNotice.xbox(integrations?.xbox))
-            } header: { Text("Stores") } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Connecting a store (Steam, Xbox, PlayStation NPSSO, GOG code, Nintendo) and exporting your library are done in the web app.")
-                    if let url = app.serverURL { Link("Open Gamestack on the web", destination: url) }
-                }
+            }
+            if let hint = setupHint {
+                Section { Label(hint, systemImage: "info.circle").foregroundStyle(.secondary) }
             }
             if let setup = serverSetupMessages, !setup.isEmpty {
                 Section {
@@ -113,41 +109,44 @@ struct SyncView: View {
                     }
                 }
             }
-            Section("History") {
+            .id("unmatched")
+            Section("Recent syncs") {
                 if runs.isEmpty { Text("No syncs yet.").foregroundStyle(.secondary) }
                 ForEach(runs) { RunRow(run: $0) }
             }
         }
     }
 
+    private func card(_ store: Store, showUnmatched: @escaping () -> Void) -> some View {
+        let info = StoreCardLogic.card(store, statuses: integrations, user: app.user)
+        return StoreCardView(
+            store: store, info: info, count: counts[store.rawValue] ?? 0, unmatched: unmatched.filter { $0.store == store }.count,
+            lastRun: StoreCardLogic.lastRun(of: store, in: runs), stage: activity.running.first { $0.platform == store.rawValue },
+            busy: starting == store || runningStores.contains(store.rawValue), canSync: StoreCardLogic.canSync(integrations),
+            wishlist: store == .steam && integrations?.steam.configured == true ? wishlistBinding : nil, wishlistBusy: wishlistSaving,
+            onSync: { Task { await sync(store) } }, onConfigure: { connecting = store }, onLink: { Task { await link(store) } },
+            onShowUnmatched: showUnmatched)
+    }
+
+    private var wishlistBinding: Binding<Bool> {
+        Binding(get: { integrations?.steam.importWishlist ?? true }, set: { on in Task { await setWishlist(on) } })
+    }
+
+    private func configured(_ store: Store) -> Bool {
+        StoreCardLogic.card(store, statuses: integrations, user: app.user).state != .disconnected
+    }
+
+    /// What to do first when nothing can sync yet, or nil when a store is connected.
+    private var setupHint: String? {
+        guard let integrations, !Store.allCases.contains(where: { StoreCardLogic.card($0, statuses: integrations, user: app.user).isConnected }) else { return nil }
+        let expired = Store.allCases.first { StoreCardLogic.card($0, statuses: integrations, user: app.user).state == .reconnect }
+        if let expired { return "Your \(expired.label) sign-in has expired. Reconnect it to sync again." }
+        return "Link Steam or Xbox, or connect PlayStation, GOG or Nintendo, to start syncing."
+    }
+
     private var serverSetupMessages: [String]? {
         guard let service = integrations?.service else { return nil }
         return [service.igdb, service.steam].filter { !$0.configured }.compactMap(\.message)
-    }
-
-    private func storeRow(_ store: UnmatchedItem.Store, configured: Bool, detail: String?, warning: String? = nil) -> some View {
-        let busy = activeStores.contains(store.rawValue) || starting == store
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.label).font(.body.weight(.medium))
-                    Text(configured ? (detail ?? "Connected") : "Not connected").font(.footnote).foregroundStyle(.secondary)
-                }
-                Spacer()
-                if busy {
-                    ProgressView().controlSize(.small)
-                    Text("Syncing…").font(.footnote).foregroundStyle(.secondary)
-                } else if configured {
-                    Button("Sync now") { Task { await sync(store) } }
-                        .buttonStyle(.bordered)
-                        .accessibilityLabel("Sync \(store.label) now")
-                }
-            }
-            if let warning {
-                Label("\(warning) Reconnect in the web app.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote).foregroundStyle(.orange)
-            }
-        }
     }
 
     // MARK: data
@@ -158,8 +157,9 @@ struct SyncView: View {
             async let integrations = api.integrations()
             async let runs = api.syncRuns()
             async let unmatched = api.unmatched()
-            let fresh = try await (integrations, runs, unmatched)
-            (self.integrations, self.runs, self.unmatched) = fresh
+            async let counts = api.itemCounts()
+            let fresh = try await (integrations, runs, unmatched, counts)
+            (self.integrations, self.runs, self.unmatched, self.counts) = fresh
             loadError = nil
             loaded = true
         } catch is CancellationError {
@@ -169,18 +169,37 @@ struct SyncView: View {
         }
     }
 
-    private func sync(_ store: UnmatchedItem.Store) async {
+    /// A sync ended: show its run, the games it brought and a notice, as the web does.
+    private func finished(_ runIds: Set<Int>) async {
+        await load()
+        await library.load(.background)
+        guard let run = runs.first(where: { runIds.contains($0.id) }) else { return }
+        let name = SyncProgress.storeName(run)
+        if run.status == "completed" { notice = "\(name) sync completed."; error = nil }
+        else if run.status == "failed" { error = "\(name) sync failed. See details below."; notice = nil }
+    }
+
+    private func sync(_ store: Store) async {
         guard let api = app.api else { return }
         starting = store
+        error = nil
+        notice = nil
         defer { starting = nil }
         do {
             _ = try await api.startSync(store)
             runs = (try? await api.syncRuns()) ?? runs
-            await library.load(.background)
-            error = nil
+            activity.check()
         } catch {
             app.handle(error)
             self.error = error.userMessage
+        }
+    }
+
+    private func link(_ store: Store) async {
+        switch await app.link(provider: store.rawValue, using: webAuthentication) {
+        case .linked(let message): notice = message; error = nil; await load()
+        case .failed(let message): error = message; notice = nil
+        case .cancelled: break
         }
     }
 
