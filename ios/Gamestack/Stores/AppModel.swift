@@ -82,6 +82,7 @@ final class AppModel {
     private enum Key {
         static let server = "serverURL"
         static let user = "userId"
+        static let wasReady = "wasReady"
     }
 
     private let defaults: UserDefaults
@@ -136,6 +137,7 @@ final class AppModel {
         authState = .checking
         defaults.removeObject(forKey: Key.server)
         defaults.removeObject(forKey: Key.user)
+        defaults.removeObject(forKey: Key.wasReady)
     }
 
     /// Asks the server whether sign-in is needed and, with a token, who is signed in.
@@ -149,8 +151,7 @@ final class AppModel {
         } catch APIError.signInRequired {
             await endSession(message: nil)
         } catch let error as APIError where error.isUnreachable {
-            let canShowCopy = sessionToken != nil && defaults.object(forKey: Key.user) != nil
-            authState = canShowCopy ? .ready(nil) : .failed(error.userMessage)
+            authState = defaults.bool(forKey: Key.wasReady) ? .ready(nil) : .failed(error.userMessage)
         } catch {
             authState = .failed(error.userMessage)
         }
@@ -176,12 +177,14 @@ final class AppModel {
 
     private func setReady(_ user: AuthUser?) {
         if let user { defaults.set(user.id, forKey: Key.user) } else { defaults.removeObject(forKey: Key.user) }
+        defaults.set(true, forKey: Key.wasReady)
         authState = .ready(user)
     }
 
     private func endSession(message: String?) async {
         if let serverURL { tokens.remove(for: serverURL) }
         defaults.removeObject(forKey: Key.user)
+        defaults.removeObject(forKey: Key.wasReady)
         notice = message
         let providers = (try? await api?.authProviders())?.providers ?? []
         authState = .signedOut(providers: providers)
