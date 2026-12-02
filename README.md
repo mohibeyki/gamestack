@@ -26,15 +26,15 @@ docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptog
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret, and Steam sync a Steam Web API key: set `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` and `STEAM_API_KEY` in `.env` once for the whole server. Back up the database together with `.env` (`just backup-docker`). For production, Gamestack can use PostgreSQL (`DATABASE_URL`, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#postgresql)). To update: `git pull && docker compose up --build -d`.
+Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret, and Steam sync a Steam Web API key: set `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` and `STEAM_API_KEY` in `.env` once for the whole server. Compose runs the app and its PostgreSQL database. Back up the database together with `.env` (`just backup`). Coming from an older SQLite install: [Moving from SQLite](docs/DEPLOYMENT.md#moving-from-sqlite). To update: `git pull && docker compose up --build -d`.
 
 ## Local development
 
-Requires `just`, Python 3, `uv` and Node with Corepack.
+Requires `just`, Docker (for the PostgreSQL container), Python 3, `uv` and Node with Corepack.
 
 ```sh
 just setup   # first time, or after dependencies change
-just dev     # migrations, backend and frontend; open http://localhost:5173
+just dev     # PostgreSQL container, migrations, backend and frontend; open http://localhost:5173
 just check   # backend, frontend and launcher tests, plus a production build
 ```
 
@@ -43,7 +43,7 @@ The iOS app lives in `ios/` (`just ios-build`, `just ios-test`).
 ## Documentation
 
 - [docs/FEATURES.md](docs/FEATURES.md): what the app does, store by store
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configuration, Docker, Kubernetes, PostgreSQL, backups, security
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configuration, Docker, Kubernetes, PostgreSQL, moving from SQLite, backups, security
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): local setup, tests, live API probes
 - [docs/API.md](docs/API.md): the HTTP API
 - [ios/README.md](ios/README.md): the iOS, iPad and Mac app

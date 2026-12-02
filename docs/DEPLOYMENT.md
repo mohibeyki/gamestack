@@ -58,10 +58,10 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 | `GAMESTACK_ALLOWED_HOSTS` | Host names accepted in the `Host` header; default `localhost,127.0.0.1,::1`. |
 | `GAMESTACK_COOKIE_SECURE` | Default `true`. `false` only for plain-http use. |
 | `GAMESTACK_AUTH` | `accounts` (default; `discord` is accepted as the old name) or `none` (loopback development only, see above). |
-| `DATABASE_URL` | `postgresql+psycopg://user:password@host:5432/dbname` for production (see [PostgreSQL](#postgresql)), or a SQLite URL (`sqlite:////path/to/gamestack.db`); anything else is rejected at start. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
+| `DATABASE_URL` | `postgresql+psycopg://user:password@host:5432/dbname` (`postgresql://` is accepted too); anything else is rejected at start. The default is the development database of `docker-compose.yml`, `postgresql+psycopg://gamestack:gamestack@127.0.0.1:5433/gamestack`. `docker-compose.yml` sets it for the app container itself; Kubernetes sets it in the Secret (see [PostgreSQL](#postgresql)). The image has no default and refuses to start without it. |
+| `POSTGRES_PASSWORD` | Compose only. The password of the `gamestack` user of the `db` service and in the app's `DATABASE_URL`; default `gamestack`. Set it (letters and digits) in `.env` before the first start of a real install: the database keeps the password it was created with. For development keep the default, which `DATABASE_URL` matches. |
 | `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). Exact origins only; `*` is refused at start. |
 | `GAMESTACK_HSTS` | Default `false`. `Strict-Transport-Security` is always sent on requests that arrive as https (directly, or through a proxy uvicorn trusts via `--proxy-headers`, which the image enables for loopback proxies; see `FORWARDED_ALLOW_IPS`). Set `true` to send it always, e.g. when TLS ends at a proxy uvicorn does not trust. |
-| `BACKUP_KEEP` | SQLite only. How many snapshots `python -m app.backup` keeps in the `backups/` folder; default `14`. Older ones are deleted after a new one is written. |
 | `LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `CRITICAL`. Logs carry timestamps and never contain tokens or credentials. |
 | `ENABLE_DOCS` | `true` serves `/docs` and `/openapi.json` (off by default). |
 | `AUTO_SYNC_HOURS` | Any request by an account, and every sign-in or linking of Discord, Steam or Xbox, starts a background sync of each connected store (Steam, PlayStation, GOG, Nintendo, Xbox) whose last sync started longer ago than this, when the server has IGDB credentials; a connection that needs reconnecting is skipped. A store you just linked syncs at once. The syncs run on the server: closing the browser does not stop them, and a restart marks cut-off runs as failed. Default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once per interval, not on every request. |
@@ -84,46 +84,34 @@ The other integrations have probes too: `just steam-probe --profile ID`, `just g
 
 ```sh
 git clone <this repository's URL> gamestack && cd gamestack
-cp .env.example .env            # fill in APP_ENCRYPTION_KEY, GAMESTACK_PUBLIC_ORIGIN and GAMESTACK_ADMINS
-chmod 600 .env                  # it holds the encryption key and the Discord secret (if any)
+cp .env.example .env            # fill in APP_ENCRYPTION_KEY, GAMESTACK_PUBLIC_ORIGIN, GAMESTACK_ADMINS and POSTGRES_PASSWORD
+chmod 600 .env                  # it holds the encryption key, the database password and the Discord secret (if any)
 docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-data` volume
+docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-db` volume
 ```
 
+* Compose runs two containers: `db` (PostgreSQL 17, data in the named volume `gamestack-db`) and `gamestack`, which starts when `db` is healthy and migrates on start. The database is also published on `127.0.0.1:5433` for `just dev` and for moving data in; only this machine can reach it. In `.env` remove or change the development `DATABASE_URL`: Compose sets the app's own `DATABASE_URL` and ignores the one in `.env`.
 * `GAMESTACK_BIND` / `GAMESTACK_PORT` (set in `.env`) change the published address (default `127.0.0.1:8080`). Set `GAMESTACK_PUBLIC_ORIGIN` to the address you open (for Compose on one machine `http://localhost:8080`, plus `GAMESTACK_COOKIE_SECURE=false` if your browser will not keep the Secure cookie on plain http). The container **will not start** without `GAMESTACK_PUBLIC_ORIGIN`. Anyone who can reach the address still has to sign in with an account (or hold an invite), and any other host name you use must be in `GAMESTACK_ALLOWED_HOSTS`. **The iPhone/iPad app cannot sign in yet** and so cannot use a protected install.
-* The container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/app/data` and `/tmp` are writable. `docker compose ps` shows `healthy` once `/api/v1/ready` answers.
-* **Update:** `git pull && docker compose up --build -d`. Migrations run on start. If the database is behind the new version, a consistent copy is first written next to it as `gamestack.db.bak-<revision>` (named after the revision it was taken at, and never overwritten), so a failed upgrade can be undone with the restore steps below.
+* The app container runs as a non-root user (uid 10001) with a read-only root filesystem; only `/tmp` is writable. `docker compose ps` shows `healthy` once `/api/v1/ready` answers.
+* **Update:** `git pull && docker compose up --build -d`. Migrations run on start. Back up first (below).
 
 ### Backup and restore
 
-This section is for SQLite. With PostgreSQL, `just backup` and `app.backup` refuse to run: see [PostgreSQL](#postgresql).
-
-Do not copy or tar the live volume: the database is in WAL mode, so the files can be inconsistent while the app writes. Use the SQLite online backup instead, which is safe while the app runs:
-
 ```sh
-just backup-docker        # Compose install: copies a snapshot to ./backups/gamestack-<time>.db
-just backup               # source checkout (`just dev`): writes data/backups/gamestack-<time>.db
+just backup               # writes backups/gamestack-<time>.dump (pg_dump -Fc, run in the db container)
 ```
 
-Without `just`, the Compose equivalent is:
+Without `just`: `docker compose exec -T db pg_dump -U gamestack -Fc gamestack > backups/gamestack-<time>.dump`. Keep `.env` (it holds `APP_ENCRYPTION_KEY`) with the dump; saved connections cannot be decrypted without it. The dump is readable by its owner only. Nothing deletes old dumps.
 
-```sh
-docker compose exec gamestack python -m app.backup               # prints the file it wrote inside the volume
-docker compose cp gamestack:/app/data/backups/gamestack-<time>.db ./backups/
-```
-
-Keep `.env` (it holds `APP_ENCRYPTION_KEY`) with the backup; saved connections cannot be decrypted without it. Each snapshot is checked with `PRAGMA integrity_check` (the command fails, and deletes the copy, if the check does not pass), is readable by its owner only (`0600` in a `0700` `backups/` folder), and only the newest `BACKUP_KEEP` (default 14) stay in the volume's `backups/` folder. The pre-upgrade `gamestack.db.bak-<revision>` copies are private too, and the newest three are kept.
-
-**Restore** (Compose), replacing the current database with a snapshot:
+**Restore** (Compose), replacing the current database with a dump:
 
 ```sh
 docker compose stop gamestack
-docker compose run --rm --no-deps -v "$PWD/backups:/b:ro" --entrypoint sh gamestack \
-  -c 'rm -f /app/data/gamestack.db-wal /app/data/gamestack.db-shm && cp /b/gamestack-<time>.db /app/data/gamestack.db'
+docker compose exec -T db dropdb -U gamestack gamestack
+docker compose exec -T db createdb -U gamestack gamestack
+docker compose exec -T db pg_restore -U gamestack -d gamestack --no-owner < backups/gamestack-<time>.dump
 docker compose up -d
 ```
-
-To undo a failed upgrade, restore `/app/data/gamestack.db.bak-<revision>` (see `ls /app/data`) the same way (`cp /app/data/gamestack.db.bak-<revision> /app/data/gamestack.db`, in the same `sh -c`). For a source checkout: stop the app, delete `data/gamestack.db-wal` and `-shm`, copy the snapshot over `data/gamestack.db`, start again.
 
 * **Export library** (Sync page) downloads your library as JSON or CSV. It complements the database backup and does not replace it: it holds games, statuses, ratings, notes, store progress and achievement data, but not IGDB metadata, sync history, saved connections or `.env`. It never includes credentials, so it is safe to keep alongside other files, though it does contain your notes.
 
@@ -154,7 +142,7 @@ kubectl -n gamestack apply -k deploy/k8s/base
 
 ## PostgreSQL
 
-Gamestack runs on the cluster's PostgreSQL server (one app process, any recent version). Set `DATABASE_URL` and nothing else changes; SQLite stays the default for `just dev`.
+Gamestack needs PostgreSQL (any recent version; 17 is what Compose and CI use). Compose and development bring their own container. Kubernetes uses your cluster's server:
 
 1. On the server, create an empty database and a user that owns it: `CREATE ROLE gamestack LOGIN PASSWORD '...'; CREATE DATABASE gamestack OWNER gamestack;`
 2. Put the URL in the Secret (`deploy/k8s/base/secret.example.yaml`): `postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack`. `postgresql://` is accepted too. Percent-encode special characters in the password.
@@ -162,29 +150,39 @@ Gamestack runs on the cluster's PostgreSQL server (one app process, any recent v
 4. If you have SQLite data, move it now (below), before the first deploy.
 5. Deploy. The first start creates the schema (migrations run on every start).
 
-**Move existing SQLite data** (once, into the empty database from step 1; never into a database that already holds data). Do it before the first deploy. If the Deployment already ran, scale it to 0 first (`kubectl scale deployment/gamestack --replicas=0`) and scale it back up after the move. The first sign-in writes rows, and the move refuses a database that has rows.
+**Backups.** Compose: `just backup` (above). Elsewhere use `pg_dump -Fc` or the server's backup tooling, and keep `APP_ENCRYPTION_KEY` with the dump. Restore into an empty database with `pg_restore`.
 
-Run it from the workstation, on a source checkout, with the app that uses the SQLite file stopped:
+## Moving from SQLite
+
+Earlier versions kept their data in a SQLite file (`data/gamestack.db` for `just dev`, `/app/data/gamestack.db` in the old Compose volume). Gamestack now uses PostgreSQL only. `just migrate-to-postgres FILE` is the one command that still reads SQLite. It copies the file once into an empty, migrated PostgreSQL database: ids are kept, sequences continue, row counts are compared and a database that already has rows is refused. The file is only read.
+
+**Development (`data/gamestack.db`).** Stop the old dev servers first, then, from the project root:
 
 ```sh
-just backup                       # a safety copy of data/gamestack.db first (Compose: just backup-docker)
-just migrate                      # bring the SQLite file to the newest schema (DATABASE_URL unset)
+just db                              # starts the compose PostgreSQL on 127.0.0.1:5433 and waits until it is ready
+just migrate                         # creates the schema in the empty database
+just migrate-to-postgres data/gamestack.db
+just dev
+```
+
+Keep `data/gamestack.db` as a backup until you are sure the move worked. The commands use the default `DATABASE_URL`; if your `.env` sets another one, that one is the target. Do not start the app (`just dev`) before the move: the first request creates rows, and the move refuses a database that has rows. If that happened, remove the volume with `docker compose down -v` (this deletes the development database) and start again.
+
+**Another target** (a Compose install on a server, or Kubernetes). Run the move from the workstation, on a source checkout, with the app that uses the SQLite file stopped, and before the first deploy:
+
+```sh
+DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack' just migrate
 DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack' just migrate-to-postgres data/gamestack.db
 ```
 
-Reach a server inside the cluster with `kubectl port-forward` and use `127.0.0.1:<port>` in the URL. The command creates the schema when the database has none and refuses a database with rows. It reads the SQLite file in one transaction, so all tables come from the same moment. Before it copies, it checks for rows that point to a missing parent row and for values longer than their PostgreSQL column. If it finds any, it lists them (table, id, column) and stops; nothing is copied and nothing is changed, so fix the data and run it again. Then it copies every table with its ids, continues the id sequences, compares the row counts per table and commits only when all match. The SQLite file is only read. Keep `APP_ENCRYPTION_KEY` the same: saved connections stay encrypted with it.
+Reach a server inside the cluster with `kubectl port-forward` and use `127.0.0.1:<port>` in the URL. If the Deployment already ran, scale it to 0 first (`kubectl scale deployment/gamestack --replicas=0`) and scale it back up after the move. For an old Compose install, copy the file out of the volume first: `docker compose cp gamestack:/app/data/gamestack.db ./gamestack-old.db` (before you update, while the old container still exists).
 
-The file is opened read-only, but SQLite in WAL mode still needs a readable file in a writable folder (it makes a `-shm` file). If the command cannot open the file, copy the database to a temporary folder, run it on the copy, and delete the copy afterwards. Do not mount the data folder read-only into a container for this.
+**What it checks.** The SQLite file must already be at the newest schema revision; if not, the command says so, and you start the Gamestack version that used the file once so that it migrates it. It reads the file in one transaction, so all tables come from the same moment. Before it copies, it checks for rows that point to a missing parent row and for values longer than their PostgreSQL column. If it finds any, it lists them (table, id, column) and stops; nothing is copied and nothing is changed, so fix the data and run it again. Keep `APP_ENCRYPTION_KEY` the same: saved connections stay encrypted with it.
 
-**Backups.** `just backup` and `python -m app.backup` copy a SQLite file and refuse with PostgreSQL. Use `pg_dump -Fc` or the cluster's backup tooling, and keep `APP_ENCRYPTION_KEY` with the dump. Restore into an empty database with `pg_restore`.
-
-## Moving a local database into Compose
-
-`just dev` keeps its SQLite database at `data/gamestack.db`. To start the Compose install from it: `docker compose run --rm --no-deps -v "$PWD/data:/old:ro" --entrypoint cp gamestack /old/gamestack.db /app/data/gamestack.db`.
+The file is opened read-only, but SQLite in WAL mode still needs a readable file in a writable folder (it makes a `-shm` file). If the command cannot open the file, copy the database to a temporary folder, run it on the copy, and delete the copy afterwards.
 
 ## What CI covers
 
-CI runs the backend and frontend tests, audits the locked Python dependencies (`pip-audit`) and the production npm dependencies (`pnpm audit --prod`), and builds the Docker image (which installs Python packages from the hashed `backend/requirements.lock` only). Dependabot proposes updates weekly. The tests cover the application, the database migrations and profile isolation; the whole suite runs twice, on SQLite and on a PostgreSQL service container. The Kubernetes manifests are not exercised by CI.
+CI runs the backend and frontend tests, audits the locked Python dependencies (`pip-audit`) and the production npm dependencies (`pnpm audit --prod`), and builds the Docker image (which installs Python packages from the hashed `backend/requirements.lock` only). Dependabot proposes updates weekly. The tests cover the application, the database migrations and profile isolation; the whole suite runs on a PostgreSQL service container. The Kubernetes manifests are not exercised by CI.
 
 ## Security
 
@@ -198,6 +196,6 @@ CI runs the backend and frontend tests, audits the locked Python dependencies (`
 - IGDB credentials are a Twitch Client ID and Client Secret, set in the environment. IGDB, Steam, PlayStation and GOG data and images are subject to the providers' terms; review them before sharing an install with other people.
 - **Rate limits.** A small in-process limiter (per client IP) answers `429` with `Retry-After` beyond about 10 requests a minute on sign-in (`/api/auth/<provider>/login` and `/callback`) and on sync start, connection tests and saving a connection, and about 60 a minute on IGDB search and add-game. The IP is the one uvicorn reports; behind a reverse proxy it is the visitor's address only if uvicorn's `--proxy-headers` trusts the proxy (the image passes it; set `FORWARDED_ALLOW_IPS` to the proxy's address if it is not on loopback), otherwise every visitor shares the proxy's bucket.
 - **Headers.** Every answer carries a CSP (`default-src 'self'`, images only from the known cover CDNs, `object-src 'none'`, `base-uri` and `form-action` `'self'`, no framing), `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, a restrictive `Permissions-Policy`, and HSTS over https. Stored cover URLs must be https on one of the image hosts in the CSP, otherwise none is stored.
-- **Files.** The process runs with `umask 077`: the database, WAL files and backups are owner-only. Run `chmod 600 .env` on the host, since it holds the encryption key and the Discord secret. The container's user (uid 10001) owns its volume and is unaffected.
+- **Files.** The process runs with `umask 077`: files it creates are owner-only. Run `chmod 600 .env` on the host, since it holds the encryption key and the Discord secret. The container's user (uid 10001) owns its volume and is unaffected.
 - **Logs.** `key=` query values (the Steam API key) are scrubbed from logged tracebacks and stored sync errors.
 - Not covered: two-factor or per-device session lists, and a takeover of a linked Discord or Steam account (anyone who controls one is you).
