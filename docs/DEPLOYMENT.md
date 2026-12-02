@@ -159,9 +159,12 @@ Gamestack runs on the cluster's PostgreSQL server (one app process, any recent v
 1. On the server, create an empty database and a user that owns it: `CREATE ROLE gamestack LOGIN PASSWORD '...'; CREATE DATABASE gamestack OWNER gamestack;`
 2. Put the URL in the Secret (`deploy/k8s/base/secret.example.yaml`): `postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack`. `postgresql://` is accepted too. Percent-encode special characters in the password.
 3. TLS: libpq options go in the URL, e.g. `?sslmode=require`, or `?sslmode=verify-full&sslrootcert=/path/ca.crt` (mount the CA into the pod). Without `sslmode` the connection is plain unless the server insists. In-cluster servers often need none.
-4. Deploy. The first start creates the schema (migrations run on every start).
+4. If you have SQLite data, move it now (below), before the first deploy.
+5. Deploy. The first start creates the schema (migrations run on every start).
 
-**Move existing SQLite data** (once, into the empty database from step 1; never into a database that already holds data):
+**Move existing SQLite data** (once, into the empty database from step 1; never into a database that already holds data). Do it before the first deploy. If the Deployment already ran, scale it to 0 first (`kubectl scale deployment/gamestack --replicas=0`) and scale it back up after the move. The first sign-in writes rows, and the move refuses a database that has rows.
+
+Run it from the workstation, on a source checkout, with the app that uses the SQLite file stopped:
 
 ```sh
 just backup                       # a safety copy of data/gamestack.db first (Compose: just backup-docker)
@@ -169,7 +172,9 @@ just migrate                      # bring the SQLite file to the newest schema (
 DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack' just migrate-to-postgres data/gamestack.db
 ```
 
-Reach a server inside the cluster with `kubectl port-forward` and use `127.0.0.1:<port>` in the URL. Stop the app that uses the SQLite file first. The command creates the schema when the database has none, refuses a database with rows, copies every table with its ids, continues the id sequences, compares the row counts per table and commits only when all match. The SQLite file is only read. Keep `APP_ENCRYPTION_KEY` the same: saved connections stay encrypted with it. Without a source checkout, run it from the image: `docker run --rm -e DATABASE_URL=... -v "$PWD/data:/old:ro" --entrypoint python <image> -m app.migrate_to_postgres /old/gamestack.db`.
+Reach a server inside the cluster with `kubectl port-forward` and use `127.0.0.1:<port>` in the URL. The command creates the schema when the database has none and refuses a database with rows. It reads the SQLite file in one transaction, so all tables come from the same moment. Before it copies, it checks for rows that point to a missing parent row and for values longer than their PostgreSQL column. If it finds any, it lists them (table, id, column) and stops; nothing is copied and nothing is changed, so fix the data and run it again. Then it copies every table with its ids, continues the id sequences, compares the row counts per table and commits only when all match. The SQLite file is only read. Keep `APP_ENCRYPTION_KEY` the same: saved connections stay encrypted with it.
+
+The file is opened read-only, but SQLite in WAL mode still needs a readable file in a writable folder (it makes a `-shm` file). If the command cannot open the file, copy the database to a temporary folder, run it on the copy, and delete the copy afterwards. Do not mount the data folder read-only into a container for this.
 
 **Backups.** `just backup` and `python -m app.backup` copy a SQLite file and refuse with PostgreSQL. Use `pg_dump -Fc` or the cluster's backup tooling, and keep `APP_ENCRYPTION_KEY` with the dump. Restore into an empty database with `pg_restore`.
 
