@@ -76,14 +76,18 @@ final class ProgressTests: GamestackUITestCase {
         XCTAssertNil(target(1005), "The seed has no target on Stardew Valley")
         addTeardownBlock { Backend.call("PATCH", "/cards/\(Backend.card(1005)?.id ?? 0)", body: ["target": NSNull()]) }
         launch(game: 1005)
-        let beat = app.buttons["Beat it"]
-        reveal(beat)
-        expect(beat).tap()
+        let picker = element("target-picker")
+        reveal(picker)
+        func choose(_ label: String) {
+            expect(picker).tap()
+            visibleButton(label).tap()
+        }
+        choose("Beat it")
         waitUntil { target(1005) == "beat" }
         shot("target-picker")
-        app.buttons["None"].tap()
+        choose("None")
         waitUntil { target(1005) == nil }
-        app.buttons["100% it"].tap()
+        choose("100% it")
         waitUntil { target(1005) == "complete" }
     }
 

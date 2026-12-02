@@ -170,7 +170,7 @@ struct GameDetailView: View {
                     Text("100% it").tag(String?.some("complete"))
                     Text("Endless").tag(String?.some("endless"))
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
                 .labelsHidden()
                 .accessibilityIdentifier("target-picker")
             }
@@ -252,7 +252,7 @@ struct GameDetailView: View {
 
     private func section<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             content()
         }
     }

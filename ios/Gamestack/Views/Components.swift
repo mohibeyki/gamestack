@@ -153,7 +153,7 @@ struct TileGrid<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMinimum, maximum: max(200, tileMinimum)), spacing: 14)], spacing: 20) { content }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: min(tileMinimum, 170), maximum: 200), spacing: 14)], spacing: 20) { content }
             .padding(.horizontal)
             .padding(.vertical, 12)
     }

@@ -27,7 +27,7 @@ struct StatsView: View {
     private func content(_ stats: Stats) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMinimum), spacing: 12, alignment: .top)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: min(tileMinimum, 170)), spacing: 12, alignment: .top)], spacing: 12) {
                     tile("Games", "\(stats.gameCount)", "In your library")
                     tile("Playtime", Format.playtime(minutes: stats.playtime.totalMinutes),
                          "Across \(stats.playtime.playedGames) played game\(stats.playtime.playedGames == 1 ? "" : "s")")
@@ -39,7 +39,7 @@ struct StatsView: View {
                     }
                 }
                 reviewLink
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16, alignment: .top)], spacing: 16) {
                     if let long = longActivity, let recent = recentActivity { activityPanels(long: long, recent: recent) }
                     panel("Games per status") {
                         Chart(stats.columnCounts) { item in
@@ -223,7 +223,7 @@ struct StatsView: View {
 
     private func panel<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.headline)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)

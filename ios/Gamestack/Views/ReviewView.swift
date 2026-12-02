@@ -45,7 +45,7 @@ struct ReviewView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("YEAR IN REVIEW").font(.caption.weight(.semibold)).tracking(0.8).foregroundStyle(.secondary)
-                Text(String(year)).font(.system(size: 56, weight: .heavy, design: .rounded)).monospacedDigit()
+                Text(String(year)).font(.system(.largeTitle, design: .rounded, weight: .heavy)).monospacedDigit()
                     .accessibilityIdentifier("review-year")
             }
             Spacer()
@@ -61,7 +61,7 @@ struct ReviewView: View {
         let playtime = review.playtime
         let hours = playtime.available ? playtime.totalMinutes.map { Format.playtime(minutes: $0) } : nil
         let playNote = !playtime.available ? "History starts when you first sync" : playtime.partial == true ? "From when history began" : "Played this year"
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: bigMinimum), spacing: 12, alignment: .top)], spacing: 12) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: min(bigMinimum, 170)), spacing: 12, alignment: .top)], spacing: 12) {
             big("Finished", "\(review.finished.count)", review.finished.count == 1 ? "game" : "games")
             big("Platinum / 100%", "\(review.perfect.count)",
                 review.perfect.platinums > 0 ? "\(review.perfect.platinums) platinum\(review.perfect.platinums == 1 ? "" : "s")" : nil)
@@ -73,7 +73,7 @@ struct ReviewView: View {
             block("Finished in \(String(review.year))") { mosaic(review.finished.games.map { ($0.igdbId, $0.title, $0.coverUrl) }, minimum: 84) }
         }
         block("Month by month") { months(review.byMonth) }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 16, alignment: .top)], spacing: 24) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16, alignment: .top)], spacing: 24) {
             if !playtime.topGames.isEmpty {
                 block("Most played") {
                     VStack(spacing: 10) {
@@ -157,7 +157,7 @@ struct ReviewView: View {
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(game.1)
-                .accessibilityAddTraits(.isLink)
+                .accessibilityAddTraits(.isButton)
             }
         }
     }

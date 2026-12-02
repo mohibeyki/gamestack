@@ -92,7 +92,7 @@ private struct TabContent: View {
         @Bindable var window = window
         if tab == .library {
             NavigationSplitView(preferredCompactColumn: $compactColumn) {
-                StatusListView()
+                StatusListView().navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 300)
             } detail: {
                 NavigationStack(path: $window.path) { library.gameDestinations() }.modifier(SyncStatusInset())
             }

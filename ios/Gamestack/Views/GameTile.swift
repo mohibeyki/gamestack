@@ -60,7 +60,7 @@ struct GameTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(window.selecting ? "Selects or deselects the game" : "Opens the game")
-        .accessibilityAddTraits(window.selecting ? (selected ? [.isButton, .isSelected] : .isButton) : .isLink)
+        .accessibilityAddTraits(window.selecting ? (selected ? [.isButton, .isSelected] : .isButton) : .isButton)
         .accessibilityIdentifier("tile-\(card.igdbId)")
         .accessibilityActions {
             ForEach(library.columns.filter { $0.id != entry.columnId }) { column in
