@@ -1,5 +1,7 @@
 # Gamestack iOS: plan to match the web app
 
+> **Backend contract change (native link).** The link callback no longer links. `GET /api/auth/{provider}/login?link=1&native=1&ticket=T` now ends at `gamestack://auth?link_code=<code>` (not `?linked=`). The app must then call `POST /api/auth/link/finish` with body `{"code": "<link_code>"}` and its own bearer token. Answers: `200 {"linked": "<provider>"}`; `400 {"detail": "link_code_invalid"}`; `401` no session; `403 {"detail": "wrong_user"}`; `409 {"detail": "already_linked"}` or `"provider_linked"`. The code lives 60 seconds and works once. Native sign-in pages now always show a provider prompt (Discord consent, Microsoft account picker).
+
 The web app (`frontend/`) and the API (`backend/`) moved on. This file lists what the iOS app lacks or does wrong, in phases with acceptance points. Direction: native SwiftUI, Apple Human Interface Guidelines (native navigation, SF Symbols, system materials, Dynamic Type, dark mode, accessibility), and the same sections, words and card visuals as the web app, so a web user is not lost.
 
 ## Audit: what the web has and iOS lacked
