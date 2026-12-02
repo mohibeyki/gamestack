@@ -21,7 +21,7 @@ enum AchievementText {
         DateParsing.date(text)?.formatted(date: .abbreviated, time: .omitted)
     }
 
-    static func storeLabel(_ store: String) -> String { store == "psn" ? "PlayStation" : "Steam" }
+    static func storeLabel(_ store: String) -> String { Format.storeNames[store] ?? store.capitalized }
 }
 
 struct TrophyGlyph: View {
@@ -83,6 +83,17 @@ struct AchievementsSection: View {
                     }
                     ForEach(stores) { AchievementListView(list: $0, reveal: reveal) }
                 }
+            } else if data?.noAchievements == true {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Achievements").font(.headline)
+                    Label("This game has no achievements; it counts as platinumed.", systemImage: "trophy")
+                        .font(.subheadline)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.platinum.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .accessibilityLabel(ProgressText.noAchievements)
+                        .accessibilityIdentifier("no-achievements")
+                }
             } else if let error {
                 Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
             }
@@ -126,6 +137,19 @@ struct AchievementListView: View {
         }
     }
 
+    /// A PlayStation list with DLC packs has its trophies under their pack's heading.
+    private var groups: [AchievementList.Group] { list.store == "psn" ? list.groups ?? [] : [] }
+
+    private func rows(_ items: [Achievement]) -> some View {
+        LazyVStack(spacing: 0) {
+            let visible = showAll ? items : Array(items.prefix(pageSize))
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
+                if index > 0 { Divider() }
+                AchievementRow(item: item, reveal: reveal)
+            }
+        }
+    }
+
     var body: some View {
         let summary = list.summary
         VStack(alignment: .leading, spacing: 10) {
@@ -166,12 +190,12 @@ struct AchievementListView: View {
             if shown.isEmpty {
                 Text("Nothing here.").font(.footnote).foregroundStyle(.secondary)
             } else {
-                LazyVStack(spacing: 0) {
-                    let visible = showAll ? shown : Array(shown.prefix(pageSize))
-                    ForEach(Array(visible.enumerated()), id: \.element.id) { index, item in
-                        if index > 0 { Divider() }
-                        AchievementRow(item: item, reveal: reveal)
+                if groups.count > 1 {
+                    ForEach(groups) { group in
+                        TrophyGroupBlock(group: group, label: list.storeLabel) { rows(shown.filter { ($0.group ?? "default") == group.id }) }
                     }
+                } else {
+                    rows(shown)
                 }
                 if shown.count > pageSize && !showAll {
                     Button("Show all \(shown.count)") { showAll = true }.buttonStyle(.bordered)
@@ -180,6 +204,31 @@ struct AchievementListView: View {
         }
         .padding(12)
         .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// One trophy group (the base game or a DLC pack) of a PlayStation list: its name, its own progress and its trophies.
+private struct TrophyGroupBlock<Content: View>: View {
+    let group: AchievementList.Group
+    let label: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(group.name).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                if group.complete { Badge(text: "Complete", systemImage: "trophy.fill", tint: .indigo.opacity(0.9)) }
+                Spacer()
+                Text("\(group.earned) / \(group.total)").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            ProgressView(value: Double(group.earned), total: Double(max(group.total, 1)))
+                .accessibilityLabel("\(label) \(group.name) progress")
+                .accessibilityValue("\(group.total == 0 ? 0 : group.earned * 100 / group.total) percent")
+            content
+        }
+        .padding(.top, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(group.name) trophies")
     }
 }
 
@@ -271,7 +320,7 @@ struct AchievementsScreen: View {
             if let unlocks {
                 if unlocks.isEmpty {
                     ContentUnavailableView("No unlocks yet", systemImage: "trophy",
-                                           description: Text("Sync Steam or PlayStation and your unlocked achievements and trophies will show up here."))
+                                           description: Text("Sync Steam, PlayStation or Xbox and your unlocked achievements and trophies will show up here."))
                 } else { list(unlocks) }
             } else if let loadError {
                 ErrorStateView(error: loadError) { Task { await load() } }
