@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -40,7 +40,7 @@ def is_dlc(game: IGDBGame) -> bool:
 def column_by_name(db: Session, profile_id: int, name: str) -> BoardColumn | None:
     return db.scalar(
         select(BoardColumn)
-        .where(BoardColumn.profile_id == profile_id, BoardColumn.name.ilike(name))
+        .where(BoardColumn.profile_id == profile_id, func.lower(BoardColumn.name) == name.lower())
         .order_by(BoardColumn.position)
     )
 

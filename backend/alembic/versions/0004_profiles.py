@@ -38,8 +38,9 @@ def upgrade() -> None:
         "profiles",
         sa.Column("id", sa.Integer, primary_key=True),
         sa.Column("name", sa.String(40), nullable=False),
-        sa.Column("name_key", sa.String(40), nullable=False, unique=True),
+        sa.Column("name_key", sa.String(40), nullable=False),
         sa.Column("created_at", TS, nullable=False),
+        sa.UniqueConstraint("name_key", name="uq_profiles_name_key"),
     )
     bind = op.get_bind()
     has_data = any(bind.execute(sa.text(f"SELECT COUNT(*) FROM {t}")).scalar_one() for t in LEGACY_TABLES)

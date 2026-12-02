@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from .config import get_settings
 from .models import GameRelationship, IGDBGame, IGDBQueryCache, utcnow
-from .util import from_timestamp, https_url
+from .util import clip, from_timestamp, https_url
 
 logger = logging.getLogger(__name__)
 
@@ -287,8 +287,8 @@ def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBG
         if game is None:
             game = IGDBGame(igdb_id=igdb_id, name=record["name"])
             db.add(game)
-        game.name = str(record["name"])
-        game.slug = record.get("slug")
+        game.name = str(record["name"])[:500]
+        game.slug = clip(record.get("slug"), 500)
         game.cover_url = cover_url
         game.aggregated_rating = record.get("aggregated_rating")
         game.release_date = release_date

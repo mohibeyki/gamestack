@@ -307,7 +307,7 @@ def _store_rows(db: Session, profile_id: int, products: list[dict[str, Any]]) ->
     current: dict[str, dict[str, Any]] = {}
     for item in products:
         product_id = str(item["id"])
-        title = " ".join(str(item.get("title") or f"GOG product {product_id}").split())
+        title = " ".join(str(item.get("title") or f"GOG product {product_id}").split())[:500]
         raw = {k: item[k] for k in ("id", "slug", "title", "isGame", "isMovie") if k in item}
         current[product_id] = item
         row = db.get(GOGLibraryItem, (profile_id, product_id))

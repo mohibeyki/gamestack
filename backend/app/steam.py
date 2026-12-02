@@ -7,13 +7,13 @@ from typing import Any
 
 import httpx
 from sqlalchemy import or_, select
-from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from . import activity
 from .achievements import all_earned, aware, delete_item, replace_achievements
 from .board import column_by_name, ensure_card, is_dlc, link_item
 from .config import get_settings
+from .database import upsert
 from .igdb import (
     EXTERNAL_STEAM,
     IGDBError,
@@ -181,11 +181,7 @@ def _definitions(
             definitions = []
         # Another profile's sync can insert the same app at the same moment: upsert.
         row = {"app_id": app_id, "achievements": definitions, "fetched_at": utcnow()}
-        db.execute(
-            insert(SteamAppSchema)
-            .values(row)
-            .on_conflict_do_update(index_elements=["app_id"], set_={k: v for k, v in row.items() if k != "app_id"})
-        )
+        upsert(db, SteamAppSchema, row, "app_id")
         return definitions
     return (cached.achievements or []) if cached else []
 
@@ -465,7 +461,7 @@ def _store_source_rows(db: Session, profile_id: int, apps: list[dict[str, Any]])
         app_id = str(app.get("appid", "")).strip()
         if not app_id:
             continue
-        name = str(app.get("name") or f"Steam App {app_id}").strip()
+        name = str(app.get("name") or f"Steam App {app_id}").strip()[:500]
         current[app_id] = app
         row = db.get(SteamLibraryItem, (profile_id, app_id))
         if row is None:
