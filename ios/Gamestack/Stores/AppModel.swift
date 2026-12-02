@@ -212,6 +212,8 @@ final class AppModel {
         await endSession(message: nil)
     }
 
+    func accountDeleted() async { await endSession(message: "Your account was deleted.") }
+
     /// Call from any failed request: a 401 means the session ended, so the sign-in screen comes back.
     func handle(_ error: Error) {
         guard let api = error as? APIError, api == .signInRequired, case .ready = authState else { return }

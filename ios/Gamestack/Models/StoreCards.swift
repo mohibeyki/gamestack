@@ -175,3 +175,51 @@ enum SyncProgress {
 
     static func spoken(_ running: [SyncRun]) -> String { running.map(text).joined(separator: "; ") }
 }
+
+enum AccountLogic {
+    static let signInProviders = ["discord", "steam", "xbox"]
+
+    /// The last sign-in method cannot be unlinked.
+    static func canUnlink(_ user: AuthUser) -> Bool { user.linkedProviders.filter { signInProviders.contains($0.name) }.count > 1 }
+
+    static func linkedOn(_ iso: String?) -> String? {
+        DateParsing.date(iso).map { $0.formatted(date: .numeric, time: .omitted) }
+    }
+
+    /// "Cartoon · linked 12/2/2026", or "Not linked".
+    static func providerLine(_ linked: LinkedProvider?) -> String {
+        guard let linked else { return "Not linked" }
+        return [linked.name, linkedOn(linked.linkedAt).map { "linked \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    struct ConnectionRow: Equatable {
+        var connected: Bool
+        var needsReconnect: Bool
+        var summary: String
+        var hint: String?
+    }
+
+    /// One "Connected accounts" row: PlayStation, GOG or Nintendo.
+    static func connection(_ store: UnmatchedItem.Store, statuses: IntegrationStatuses?, user: AuthUser?, now: Date = .now) -> ConnectionRow {
+        let saved: StoreConnection?
+        let live: (configured: Bool, needsReconnect: Bool, name: String?)
+        switch store {
+        case .psn:
+            saved = user?.connections?.psn
+            live = (statuses?.psn.configured == true, statuses?.psn.needsReconnect == true, statuses?.psn.onlineId)
+        case .gog:
+            saved = user?.connections?.gog
+            live = (statuses?.gog?.configured == true, statuses?.gog?.needsReconnect == true, statuses?.gog?.username)
+        default:
+            saved = user?.connections?.nintendo
+            live = (statuses?.nintendo?.configured == true, statuses?.nintendo?.needsReconnect == true, statuses?.nintendo?.nickname)
+        }
+        let verb = user == nil ? "Connected as" : "Linked as"
+        let name = live.name ?? saved?.accountName ?? "your \(store.label) account"
+        let since = user != nil ? linkedOn(saved?.linkedAt).map { " · linked \($0)" } ?? "" : ""
+        let connected = live.configured || live.needsReconnect
+        let summary = live.needsReconnect ? "Sign-in expired. Reconnect to keep syncing." : connected ? "\(verb) \(name)\(since)" : "Not connected"
+        let hint = store == .psn && live.configured ? StoreCardLogic.expiryHint(statuses?.psn.expiresAt, now: now) : nil
+        return ConnectionRow(connected: connected, needsReconnect: live.needsReconnect, summary: summary, hint: hint)
+    }
+}
