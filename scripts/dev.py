@@ -74,7 +74,20 @@ def supervise(commands):
             signal.signal(sig, handler)
 
 
+def start_database():
+    """Start the compose PostgreSQL and wait until it accepts connections. Returns an exit code."""
+    if not shutil.which("docker"):
+        print("Docker is not installed. Gamestack needs it for its PostgreSQL database.", file=sys.stderr)
+        return 1
+    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
+        print("Docker is not running. Start Docker, then run this again: the database runs in a container.", file=sys.stderr)
+        return 1
+    return subprocess.run(["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT).returncode
+
+
 def main():
+    if sys.argv[1:] == ["db"]:
+        return start_database()
     if not PYTHON.exists() or not shutil.which("corepack"):
         print("Missing dev dependencies. Install uv, Node/Corepack, then run `just setup`.", file=sys.stderr)
         return 1
@@ -85,6 +98,8 @@ def main():
     for key, default in (("GAMESTACK_AUTH", "none"), ("GAMESTACK_COOKIE_SECURE", "false")):
         if key not in os.environ and key not in dotenv_keys():
             os.environ[key] = default
+    if code := start_database():
+        return code
     try:
         subprocess.run([str(PYTHON), "-m", "app.migrate"], cwd=ROOT / "backend", check=True)
         return supervise(

@@ -1,26 +1,45 @@
-# Gamestack: one container (API + UI) with SQLite on a named volume. Reads settings from .env.
+# Gamestack: one app container (API + UI) and its PostgreSQL database. Reads settings from .env.
 #
-#   docker compose up --build -d                        # single user, http://127.0.0.1:8080
+#   docker compose up --build -d                        # single host, http://127.0.0.1:8080
+#   docker compose up -d --wait db                      # development: only the database (`just dev` does this)
 #
 # Users sign in with Discord and/or Steam; set GAMESTACK_PUBLIC_ORIGIN and your own identity in GAMESTACK_ADMINS (and the
 # DISCORD_* settings for Discord) in .env; sign-up is open unless GAMESTACK_SIGNUP=invite; the container refuses to start without the origin. The port is published on
 # 127.0.0.1 only; change GAMESTACK_BIND only if you understand who can then reach it.
+# Set POSTGRES_PASSWORD in .env before the first start of a real install (the database keeps the password it was created with).
 services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gamestack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gamestack}
+      POSTGRES_DB: gamestack
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - gamestack-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gamestack -d gamestack"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   gamestack:
     build: .
     image: gamestack:local
     restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     env_file:
       - path: .env
         required: false
     environment:
-      # Overridable from .env / the shell; the defaults give a working single-user install.
-      DATABASE_URL: ${DATABASE_URL:-sqlite:////app/data/gamestack.db}
+      DATABASE_URL: postgresql+psycopg://gamestack:${POSTGRES_PASSWORD:-gamestack}@db:5432/gamestack
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
     ports:
       - "${GAMESTACK_BIND:-127.0.0.1}:${GAMESTACK_PORT:-8080}:8000"
-    volumes:
-      - gamestack-data:/app/data
     read_only: true
     tmpfs:
       - /tmp
@@ -29,4 +48,4 @@ services:
       - no-new-privileges:true
 
 volumes:
-  gamestack-data:
+  gamestack-db:

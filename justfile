@@ -12,9 +12,13 @@ setup:
 lock *args:
     cd backend && uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock {{args}}
 
-# Migrate and supervise both dev servers. Ctrl-C stops both, including reload workers.
+# Start the database, migrate and supervise both dev servers. Ctrl-C stops both, including reload workers.
 dev:
     python3 scripts/dev.py
+
+# Start the PostgreSQL container (docker-compose.yml) and wait until it is ready.
+db:
+    python3 scripts/dev.py db
 
 # Apply database migrations before starting the API.
 migrate:
@@ -24,7 +28,7 @@ migrate:
 rotate-key:
     cd backend && ../.venv/bin/python -m app.rotate_key
 
-# Copy an existing SQLite database into an empty PostgreSQL database (DATABASE_URL must be the PostgreSQL URL): just migrate-to-postgres data/gamestack.db
+# Copy an old SQLite database into the empty, migrated PostgreSQL database named by DATABASE_URL (see docs/DEPLOYMENT.md, "Moving from SQLite"): just migrate-to-postgres data/gamestack.db
 migrate-to-postgres sqlite_file:
     cd backend && ../.venv/bin/python -m app.migrate_to_postgres {{absolute_path(sqlite_file)}}
 
@@ -32,22 +36,19 @@ migrate-to-postgres sqlite_file:
 claim *args:
     cd backend && ../.venv/bin/python -m app.claim {{args}}
 
-# SQLite only (PostgreSQL: pg_dump). Copy the local database (data/gamestack.db) to data/backups/ while it is in use; prints the path.
+# Dump the database (pg_dump -Fc, through the compose Postgres) to backups/gamestack-<time>.dump. Keep APP_ENCRYPTION_KEY with it.
 backup:
-    cd backend && ../.venv/bin/python -m app.backup
-
-# Same for the Docker Compose install: writes inside the volume, then copies the file to ./backups/.
-backup-docker:
     #!/usr/bin/env sh
     set -eu
-    f=$(docker compose exec -T gamestack python -m app.backup | tail -n 1)
+    umask 077
     mkdir -p backups
-    docker compose cp "gamestack:$f" backups/
-    echo "Saved backups/$(basename "$f")"
+    file="backups/gamestack-$(date +%Y%m%d-%H%M%S).dump"
+    docker compose exec -T db pg_dump -U gamestack -Fc gamestack > "$file"
+    echo "Saved $file"
 
-# Run just the API in this terminal, after applying migrations. Local development on loopback skips the
+# Run just the API in this terminal, after starting the database and applying migrations. Local development on loopback skips the
 # sign-in (GAMESTACK_AUTH=none) unless GAMESTACK_AUTH is already set in your shell.
-backend: migrate
+backend: db migrate
     #!/usr/bin/env bash
     set -euo pipefail
     # Sign-in is off on loopback unless the shell or .env sets it (the backend reads .env itself).
@@ -89,12 +90,12 @@ igdb-probe *args:
 import-csv *args:
     cd backend && ../.venv/bin/python -m app.import_csv {{args}}
 
-# Run the backend tests (SQLite). With TEST_DATABASE_URL=postgresql+psycopg://... they run on that PostgreSQL server instead.
-test *args:
+# Run the backend tests on PostgreSQL: the compose db by default, or the server in TEST_DATABASE_URL (each run uses its own schema).
+test *args: db
     cd backend && ../.venv/bin/python -m pytest -q {{args}}
 
 # Run checks without starting dev servers or contacting providers.
-check:
+check: db
     .venv/bin/python -m unittest discover -s scripts/tests
     cd backend && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check . && ../.venv/bin/python -m pytest -q
     cd frontend && corepack pnpm test && corepack pnpm build

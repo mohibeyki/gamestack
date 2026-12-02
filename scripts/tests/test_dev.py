@@ -77,20 +77,22 @@ class DevLauncherTests(unittest.TestCase):
         dev.stop_children([child])
         self.assertEqual(killpg.call_args_list, [call(123, signal.SIGTERM), call(123, signal.SIGKILL)])
 
+    @patch.object(dev, "start_database", return_value=0)
     @patch.object(dev.subprocess, "Popen")
     @patch.object(dev.subprocess, "run", side_effect=subprocess.CalledProcessError(3, "alembic"))
     @patch.object(dev.shutil, "which", return_value="corepack")
     @patch.object(dev.Path, "exists", return_value=True)
     @patch.object(dev.Path, "is_dir", return_value=True)
-    def test_failed_migration_never_starts_servers(self, _is_dir, _exists, _which, _run, popen):
+    def test_failed_migration_never_starts_servers(self, _is_dir, _exists, _which, _run, popen, _database):
         self.assertEqual(dev.main(), 3)
         popen.assert_not_called()
 
+    @patch.object(dev, "start_database", return_value=0)
     @patch.object(dev.subprocess, "run", side_effect=subprocess.CalledProcessError(3, "alembic"))
     @patch.object(dev.shutil, "which", return_value="corepack")
     @patch.object(dev.Path, "exists", return_value=True)
     @patch.object(dev.Path, "is_dir", return_value=True)
-    def test_dev_sign_in_defaults_off_unless_shell_or_dotenv_sets_it(self, _is_dir, _exists, _which, _run):
+    def test_dev_sign_in_defaults_off_unless_shell_or_dotenv_sets_it(self, _is_dir, _exists, _which, _run, _database):
         with patch.object(dev, "dotenv_keys", return_value=set()):
             with patch.dict(os.environ, {}, clear=True):
                 dev.main()
@@ -104,6 +106,22 @@ class DevLauncherTests(unittest.TestCase):
             dev.main()
             self.assertNotIn("GAMESTACK_AUTH", os.environ)
             self.assertEqual(os.environ["GAMESTACK_COOKIE_SECURE"], "false")
+
+    @patch.object(dev.shutil, "which", return_value="docker")
+    @patch.object(dev.subprocess, "run")
+    def test_database_start_says_when_docker_is_not_running(self, run, _which):
+        run.return_value = Mock(returncode=1)
+        with patch("sys.stderr") as stderr:
+            self.assertEqual(dev.start_database(), 1)
+        self.assertIn("Docker is not running", "".join(c.args[0] for c in stderr.write.call_args_list))
+        run.assert_called_once()
+
+    @patch.object(dev.shutil, "which", return_value="docker")
+    @patch.object(dev.subprocess, "run")
+    def test_database_start_waits_for_the_compose_service(self, run, _which):
+        run.return_value = Mock(returncode=0)
+        self.assertEqual(dev.start_database(), 0)
+        self.assertEqual(run.call_args_list[-1].args[0], ["docker", "compose", "up", "-d", "--wait", "db"])
 
     def test_dotenv_keys_reads_names_and_skips_comments(self):
         with tempfile.TemporaryDirectory() as tmp:
