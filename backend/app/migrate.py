@@ -28,13 +28,13 @@ KEEP_PRE_UPGRADE = 3  # `<file>.bak-<revision>` copies kept; older ones are dele
 
 
 def backup_before_upgrade(cfg: Config, db_engine=engine) -> Path | None:
-    """Copy the database file to `<file>.bak-<revision>` if it exists and is behind head. Returns the copy, or None.
+    """Copy a SQLite database file to `<file>.bak-<revision>` if it is behind head. Returns the copy, or None.
 
     An existing copy is left alone: it was taken from the same revision, and a rerun after a failed upgrade
     would otherwise copy the half-migrated file over it.
     """
     name = db_engine.url.database
-    if not name or name == ":memory:" or not Path(name).is_file():
+    if db_engine.dialect.name != "sqlite" or not name or name == ":memory:" or not Path(name).is_file():
         return None
     with db_engine.connect() as conn:
         current = MigrationContext.configure(conn).get_current_revision()

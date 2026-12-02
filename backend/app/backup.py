@@ -1,4 +1,5 @@
-"""Write a consistent copy of the database while the app runs. Run with: python -m app.backup [DEST]
+"""Write a consistent copy of the SQLite database while the app runs. Run with: python -m app.backup [DEST]
+PostgreSQL has no file to copy: use pg_dump or the cluster's backup tooling.
 
 DEST defaults to `backups/gamestack-<timestamp>.db` next to the database file. Prints the path it wrote.
 Every copy is checked with PRAGMA integrity_check and made readable by its owner only; with the default DEST only
@@ -41,7 +42,9 @@ def keep_newest(paths: list[Path], keep: int) -> None:
 
 def backup(dest: str | None = None) -> Path:
     url = get_settings().database_url
-    if not url.startswith("sqlite:///") or ":memory:" in url:
+    if not url.startswith("sqlite:///"):
+        raise SystemExit("This command copies a SQLite file. Back up PostgreSQL with pg_dump or the cluster's tooling.")
+    if ":memory:" in url:
         raise SystemExit("DATABASE_URL must point at a SQLite file")
     source = Path(url.removeprefix("sqlite:///"))
     if not source.is_file():

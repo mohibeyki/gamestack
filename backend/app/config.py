@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Everything the app, the migration and the backup commands create (database, WAL files, backups) is private to
+# Everything the app, the migration and the backup commands create (SQLite database, WAL files, backups) is private to
 # the user running them. Every entry point imports this module, so this is the one place that sets it.
 os.umask(0o077)
 
@@ -16,11 +16,11 @@ os.umask(0o077)
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
 
-    # A SQLite URL (sqlite:////path/to/file.db); SQLite is the only supported database.
+    # sqlite:////path/to/file.db (default; development and small installs) or postgresql+psycopg://user:pass@host/db.
     database_url: str = f"sqlite:///{ROOT / 'data' / 'gamestack.db'}"
     frontend_dist: str = str(ROOT / "frontend" / "dist")
     app_encryption_key: str = ""
-    # Snapshots kept in <data>/backups by `python -m app.backup`; older ones are deleted after a new one is written.
+    # SQLite only: snapshots kept in <data>/backups by `python -m app.backup`; older ones are deleted after a new write.
     backup_keep: int = Field(14, ge=1)
 
     # Instance-wide provider credentials. Accounts may override them with their own in the Sync tab.
@@ -82,9 +82,16 @@ class Settings(BaseSettings):
 
     @field_validator("database_url")
     @classmethod
-    def _sqlite_only(cls, value: str) -> str:
-        if not value.startswith("sqlite:///"):
-            raise ValueError("DATABASE_URL must be a SQLite URL such as sqlite:////app/data/gamestack.db")
+    def _supported_database(cls, value: str) -> str:
+        if value.startswith("sqlite:///"):
+            return value
+        for plain in ("postgresql://", "postgres://"):
+            if value.startswith(plain):
+                value = "postgresql+psycopg://" + value.removeprefix(plain)
+        if not value.startswith("postgresql+psycopg://"):
+            raise ValueError(
+                "DATABASE_URL must be sqlite:////app/data/gamestack.db or postgresql+psycopg://user:password@host/dbname"
+            )
         return value
 
     @field_validator("cors_origins")
