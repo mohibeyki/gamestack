@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from alembic import command
 from app import migrate, migrate_to_postgres
 from app.config import Settings
 from app.database import Base, use_utc
@@ -82,6 +83,37 @@ def test_moving_a_sqlite_database_keeps_ids_values_and_sequences(new_schema, tmp
         assert db.query(SyncRun).order_by(SyncRun.id.desc()).first().id == 3
     with pytest.raises(SystemExit, match="not empty"):
         migrate_to_postgres.move(sqlite_file)
+    target.dispose()
+
+
+def test_a_file_behind_head_is_upgraded_on_a_copy_and_the_original_is_not_changed(
+    new_schema, tmp_path, monkeypatch, settings_env
+):
+    sqlite_file = tmp_path / "old.db"
+    old_engine = create_engine(f"sqlite:///{sqlite_file}")
+    with old_engine.begin() as conn:
+        cfg = migrate_to_postgres.alembic_config()
+        cfg.attributes["connection"] = conn
+        monkeypatch.setattr("logging.config.fileConfig", lambda *args, **kwargs: None)
+        command.upgrade(cfg, "0032_service_credentials")
+        conn.exec_driver_sql("INSERT INTO users (id, display_name, created_at) VALUES (1, 'A', '2026-01-01 00:00:00')")
+        conn.exec_driver_sql("INSERT INTO profiles (id, user_id, created_at) VALUES (1, 1, '2026-01-01 00:00:00')")
+    old_engine.dispose()
+    bytes_before = sqlite_file.read_bytes()
+    schema_url = new_schema()
+    settings_env(database_url=schema_url)
+    target = create_engine(schema_url)
+    monkeypatch.setattr(migrate_to_postgres, "engine", target)
+    monkeypatch.setattr(migrate, "engine", target)
+
+    counts = migrate_to_postgres.move(sqlite_file)
+
+    assert counts["users"] == 1 and counts["profiles"] == 1 and counts["xbox_accounts"] == 0
+    with Session(target) as db:
+        assert db.query(User).one().display_name == "A"
+    assert migrate_to_postgres.file_revision(sqlite_file) == "0032_service_credentials"
+    assert sqlite_file.read_bytes() == bytes_before
+    assert [path.name for path in tmp_path.iterdir()] == ["old.db"]
     target.dispose()
 
 

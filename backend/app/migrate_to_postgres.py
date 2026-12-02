@@ -2,7 +2,8 @@
 SQLite is read here only.
 
 DATABASE_URL names the PostgreSQL target. A target without tables gets the current schema first. The SQLite file
-must be at the newest revision and the target must have no rows. Ids are kept,
+is brought to the newest revision on a temporary copy first (the original is never changed).
+The target must have no rows. Ids are kept,
 sequences continue after the highest id, and the row counts of every table are compared before the copy is committed.
 The SQLite file is only read, in one transaction, so every table comes from the same moment. Before anything is copied,
 rows that point to a missing parent row and values longer than their PostgreSQL column are listed and the move refuses.
@@ -10,7 +11,10 @@ rows that point to a missing parent row and values longer than their PostgreSQL 
 
 from __future__ import annotations
 
+import sqlite3
 import sys
+import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from alembic.config import Config
@@ -18,6 +22,8 @@ from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, String, Table, create_engine, func, inspect, select, text
 from sqlalchemy.exc import DatabaseError
+
+from alembic import command
 
 from . import models  # noqa: F401  (registers tables on Base.metadata)
 from .database import Base, engine
@@ -27,10 +33,40 @@ BATCH_SIZE = 1000
 MAX_REPORTED_PROBLEMS = 20
 
 
-def head_revision() -> str:
+def alembic_config() -> Config:
     cfg = Config(str(BACKEND / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
-    return ScriptDirectory.from_config(cfg).get_current_head()
+    return cfg
+
+
+def head_revision() -> str:
+    return ScriptDirectory.from_config(alembic_config()).get_current_head()
+
+
+def file_revision(sqlite_file: Path) -> str | None:
+    try:
+        with closing(sqlite3.connect(f"file:{sqlite_file}?mode=ro", uri=True)) as source:
+            return source.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+    except (sqlite3.Error, TypeError):
+        return None
+
+
+def upgraded_copy(sqlite_file: Path, folder: Path) -> Path:
+    copy = folder / sqlite_file.name
+    with (
+        closing(sqlite3.connect(f"file:{sqlite_file}?mode=ro", uri=True)) as source,
+        closing(sqlite3.connect(copy)) as target,
+    ):
+        source.backup(target)
+    copy_engine = create_engine(f"sqlite:///{copy}")
+    try:
+        cfg = alembic_config()
+        with copy_engine.begin() as connection:
+            cfg.attributes["connection"] = connection
+            command.upgrade(cfg, "head")
+    finally:
+        copy_engine.dispose()
+    return copy
 
 
 def row_count(conn: Connection, table: Table) -> int:
@@ -122,6 +158,15 @@ def open_snapshot(source: Connection) -> None:
 def move(sqlite_file: Path) -> dict[str, int]:
     if not sqlite_file.is_file():
         raise SystemExit(f"No SQLite file at {sqlite_file}")
+    revision = file_revision(sqlite_file)
+    if revision is None or revision == head_revision():
+        return copy_into_postgres(sqlite_file)
+    print(f"The SQLite file is at revision {revision}. Upgrading a temporary copy to {head_revision()}.")
+    with tempfile.TemporaryDirectory() as folder:
+        return copy_into_postgres(upgraded_copy(sqlite_file, Path(folder)))
+
+
+def copy_into_postgres(sqlite_file: Path) -> dict[str, int]:
     if "alembic_version" not in inspect(engine).get_table_names():
         if inspect(engine).get_table_names():
             raise SystemExit("The PostgreSQL database has tables but no Gamestack schema; use an empty database.")
@@ -135,7 +180,7 @@ def move(sqlite_file: Path) -> dict[str, int]:
             require_revision(
                 source,
                 "The SQLite file",
-                "Start the Gamestack version that used the file once to migrate it, then run this again.",
+                "It is not a Gamestack database, or it was made by a newer Gamestack version.",
             )
             require_revision(target, "The PostgreSQL database", "Run `just migrate` first.")
             filled = [table.name for table in tables if row_count(target, table)]
