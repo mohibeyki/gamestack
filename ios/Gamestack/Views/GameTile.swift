@@ -136,7 +136,7 @@ struct GameTile: View {
             }
             if card.hasPSPlus { Badge(text: "PS Plus", tint: .blue.opacity(0.9)) }
             if let target = card.target {
-                Image(systemName: target == "beat" ? "flag.checkered" : "scope")
+                Image(systemName: ["beat": "flag.checkered", "endless": "infinity"][target] ?? "scope")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(.white)
                     .padding(5)

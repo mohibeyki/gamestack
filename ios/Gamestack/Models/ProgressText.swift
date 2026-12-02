@@ -36,11 +36,12 @@ enum ProgressText {
         return "Backlog by month, \(first.month) to \(last.month): \(first.backlog) to \(last.backlog) games. \(added) added, \(finished) finished. \(burndownVerdict(rows))."
     }
 
-    /// "Beat it" or "100% it" for a card's target; nil without one.
+    /// "Beat it", "100% it" or "Endless" for a card's target; nil without one.
     static func targetLabel(_ target: String?) -> String? {
         switch target {
         case "beat": "Beat it"
         case "complete": "100% it"
+        case "endless": "Endless"
         default: nil
         }
     }

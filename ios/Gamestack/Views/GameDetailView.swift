@@ -166,6 +166,7 @@ struct GameDetailView: View {
                     Text("None").tag(String?.none)
                     Text("Beat it").tag(String?.some("beat"))
                     Text("100% it").tag(String?.some("complete"))
+                    Text("Endless").tag(String?.some("endless"))
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()

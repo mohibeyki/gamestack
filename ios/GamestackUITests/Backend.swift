@@ -4,7 +4,6 @@ import Foundation
 /// and checks what the app saved.
 struct Backend {
     static let baseURL = URL(string: ProcessInfo.processInfo.environment["GAMESTACK_UITEST_SERVER"] ?? "http://127.0.0.1:8765")!
-    static let profileId = 1
 
     struct Card: Equatable {
         let id: Int
@@ -28,10 +27,9 @@ struct Backend {
 
     /// A blocking JSON call; tests run on the main actor and the app is a separate process, so this is fine.
     @discardableResult
-    static func call(_ method: String, _ path: String, body: [String: Any]? = nil, profile: Bool = true) -> (status: Int, json: Any?) {
+    static func call(_ method: String, _ path: String, body: [String: Any]? = nil) -> (status: Int, json: Any?) {
         var request = URLRequest(url: URL(string: baseURL.absoluteString + "/api/v1" + path)!, timeoutInterval: 5)
         request.httpMethod = method
-        if profile { request.setValue(String(profileId), forHTTPHeaderField: "X-Gamestack-Profile") }
         if let body {
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -63,7 +61,7 @@ struct Backend {
         return (200..<300).contains(call("POST", "/games", body: ["igdb_id": igdbId, "column_id": column.id]).status)
     }
 
-    static var isReachable: Bool { call("GET", "/health", profile: false).status == 200 }
+    static var isReachable: Bool { call("GET", "/health").status == 200 }
 
     static func board() -> [Column] {
         guard let root = call("GET", "/board").json as? [String: Any], let columns = root["columns"] as? [[String: Any]] else { return [] }

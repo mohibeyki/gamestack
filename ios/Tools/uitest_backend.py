@@ -237,9 +237,9 @@ def seed(base: str) -> None:
              "earned": earned, "earned_at": now - timedelta(days=10 + int(tid)), "icon_url": f"{base}/covers/1008.png"}
             for tid, name, desc, kind, rarity, earned in PSN_TROPHIES
         ])
-        # A connected Steam account (the key is fake: nothing here calls Steam), so the Sync screen has the wishlist switch.
+        # A connected Steam account (the server key is fake and Steam's URL points nowhere: nothing here calls Steam), so the Sync screen has the wishlist switch.
         db.add(IntegrationCredential(profile_id=ada.id, platform="steam", encrypted_payload=encrypt_secret(
-            json.dumps({"api_key": "uitest-key", "steam_id": "76561198000000000"}))))
+            json.dumps({"steam_id": "76561198000000000"}))))
         db.add(SyncRun(profile_id=ada.id, platform="steam", status="completed", started_at=now - timedelta(hours=5),
                        finished_at=now - timedelta(hours=5) + timedelta(seconds=40),
                        summary={"matched": 18, "unmatched": 2, "wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2,
@@ -275,7 +275,7 @@ def main() -> None:
         "DATABASE_URL": f"sqlite:///{db_file}", "FRONTEND_DIST": str(work / "web"),
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(), "AUTO_SYNC_HOURS": "0",
         "GAMESTACK_AUTH": "none", "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1", "GAMESTACK_PUBLIC_ORIGIN": "",
-        "IGDB_CLIENT_ID": "", "IGDB_CLIENT_SECRET": "", "STEAM_API_KEY": "", "ENABLE_DOCS": "false",
+        "IGDB_CLIENT_ID": "", "IGDB_CLIENT_SECRET": "", "STEAM_API_KEY": "uitest-key", "STEAM_API_URL": "http://127.0.0.1:9", "ENABLE_DOCS": "false",
     })
     sys.path.insert(0, str(REPO / "backend"))
     os.chdir(REPO / "backend")
