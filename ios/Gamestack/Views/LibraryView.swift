@@ -184,7 +184,7 @@ struct LibraryView: View {
     // MARK: selection
 
     private var selectionBar: some View {
-        HStack(spacing: 12) {
+        ReflowStack(spacing: 12) {
             Text("\(selectedCount) selected").font(.subheadline.weight(.semibold)).monospacedDigit()
                 .accessibilityIdentifier("selection-count")
             Spacer(minLength: 4)

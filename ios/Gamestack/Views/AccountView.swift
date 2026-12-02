@@ -11,6 +11,7 @@ struct AccountView: View {
     @State private var name = ""
     @State private var notice: String?
     @State private var error: String?
+    @State private var loadError: String?
     @State private var busy = false
     @State private var confirmingSignOut = false
     @State private var deleting = false
@@ -22,8 +23,14 @@ struct AccountView: View {
         Form {
             if let user = app.user {
                 header(user)
-                if let notice { Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(.green).accessibilityIdentifier("account-notice") } }
-                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).accessibilityIdentifier("account-error") } }
+                if let notice { Section { StatusMessage(notice, .success).accessibilityIdentifier("account-notice") } }
+                if let error { Section { StatusMessage(error, .error).accessibilityIdentifier("account-error") } }
+                if let loadError {
+                    Section {
+                        Label(loadError, systemImage: "exclamationmark.triangle").foregroundStyle(Color.errorText)
+                        Button("Try again") { Task { await load() } }.accessibilityIdentifier("account-retry")
+                    }
+                }
                 displayName(user)
                 signInMethods(user)
                 connectedAccounts(user)
@@ -125,11 +132,11 @@ struct AccountView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ProviderStyle.label(provider)).font(.body.weight(.medium))
                     Text(AccountLogic.providerLine(linked)).font(.footnote).foregroundStyle(.secondary)
-                    if expired { Text("Sign-in expired. Reconnect to keep syncing.").font(.footnote).foregroundStyle(.orange) }
+                    if expired { Text("Sign-in expired. Reconnect to keep syncing.").font(.footnote).foregroundStyle(Color.warningText) }
                     if linked != nil && !canUnlink { Text("This is your only sign-in method.").font(.footnote).foregroundStyle(.secondary) }
                 }
             } icon: { Image(systemName: ProviderStyle.symbol(provider)) }
-            HStack {
+            ReflowStack {
                 if linked != nil, expired {
                     Button("Reconnect", systemImage: "arrow.clockwise") { Task { await link(provider) } }
                         .accessibilityLabel("Reconnect \(ProviderStyle.label(provider))")
@@ -163,12 +170,12 @@ struct AccountView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(store.label).font(.body.weight(.medium))
-                            Text(integrations == nil ? "Checking…" : row.summary).font(.footnote).foregroundStyle(row.needsReconnect ? .orange : .secondary)
-                            if let hint = row.hint { Text(hint).font(.footnote).foregroundStyle(.orange) }
+                            Text(integrations == nil ? "Checking…" : row.summary).font(.footnote).foregroundStyle(row.needsReconnect ? Color.warningText : .secondary)
+                            if let hint = row.hint { Text(hint).font(.footnote).foregroundStyle(Color.warningText) }
                         }
                     } icon: { Image(systemName: store.symbol) }
                     if integrations != nil {
-                        HStack {
+                        ReflowStack {
                             if row.connected {
                                 Button("Reconnect", systemImage: "arrow.clockwise") { connecting = store }
                                     .accessibilityLabel("Reconnect \(store.label)")
@@ -194,8 +201,14 @@ struct AccountView: View {
     private func load() async {
         guard let api = app.api else { return }
         name = app.user?.displayName ?? ""
-        integrations = try? await api.integrations()
-        available = (try? await api.authProviders())?.providers ?? available
+        do {
+            integrations = try await api.integrations()
+            available = try await api.authProviders().providers
+            loadError = nil
+        } catch {
+            app.handle(error)
+            loadError = "Could not load your connections. \(error.userMessage)"
+        }
     }
 
     private func rename(_ newName: String) async {
@@ -260,7 +273,7 @@ private struct DeleteAccountSheet: View {
                     TextField("Account name", text: $typed).autocorrectionDisabled().textInputAutocapitalization(.never)
                         .accessibilityIdentifier("delete-confirm")
                 }
-                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
+                if let error { Section { StatusMessage(error, .error) } }
                 Section {
                     Button("Delete account", role: .destructive) { Task { await delete() } }
                         .disabled(busy || typed != name)

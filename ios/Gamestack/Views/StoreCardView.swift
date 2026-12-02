@@ -38,13 +38,15 @@ struct StoreCardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.label).font(.headline)
                     Label(info.state.label, systemImage: info.isConnected ? "checkmark.circle.fill" : "circle")
-                        .font(.footnote).foregroundStyle(info.isConnected ? .green : .secondary)
+                        .font(.footnote).foregroundStyle(info.isConnected ? Color.successText : .secondary)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(info.state.label)
                         .accessibilityIdentifier("store-state-\(store.rawValue)")
                 }
             }
             Text(Logic.blurbs[store] ?? "").font(.subheadline).foregroundStyle(.secondary)
             if let identity = info.identity { Text(identity).font(.footnote).foregroundStyle(.secondary) }
-            if let warning = info.warning { Text(warning).font(.footnote).foregroundStyle(.red) }
+            if let warning = info.warning { Text(warning).font(.footnote).foregroundStyle(Color.errorText) }
             if info.isConnected { connectedDetails }
             if let wishlist { Toggle("Import Steam wishlist", isOn: wishlist).disabled(wishlistBusy).accessibilityIdentifier("wishlist-toggle") }
             actions
@@ -60,10 +62,10 @@ struct StoreCardView: View {
             Label(SyncProgress.stageText(stage), systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.tint)
                 .accessibilityIdentifier("store-stage-\(store.rawValue)")
         }
-        if let message = lastRun?.errorMessage, !message.isEmpty { Text(message).font(.footnote).foregroundStyle(.red) }
+        if let message = lastRun?.errorMessage, !message.isEmpty { Text(message).font(.footnote).foregroundStyle(Color.errorText) }
         if let lastRun, lastRun.status != "failed" {
             ForEach(Array(Logic.runNotes(lastRun).enumerated()), id: \.offset) { _, note in
-                Text(note.text).font(.footnote).foregroundStyle(note.isWarning ? Color.orange : .secondary)
+                Text(note.text).font(.footnote).foregroundStyle(note.isWarning ? Color.warningText : .secondary)
             }
         }
         if unmatched > 0 {
@@ -73,7 +75,7 @@ struct StoreCardView: View {
     }
 
     private var actions: some View {
-        HStack {
+        ReflowStack {
             ForEach(Logic.actions(store, info), id: \.self) { actionButton($0) }
         }
         .padding(.top, 2)

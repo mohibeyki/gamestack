@@ -25,7 +25,7 @@ struct AddGameView: View {
         NavigationStack {
             List {
                 if let error, !results.isEmpty {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    StatusMessage(error, .error)
                         .accessibilityIdentifier("add-game-error")
                 }
                 ForEach(results) { result in
@@ -37,7 +37,7 @@ struct AddGameView: View {
                         }
                         Spacer()
                         if addedAsDLC.contains(result.igdbId) {
-                            Label("Added as DLC", systemImage: "checkmark.circle.fill").foregroundStyle(.green).font(.footnote)
+                            Label("Added as DLC", systemImage: "checkmark.circle.fill").foregroundStyle(Color.successText).font(.footnote)
                         } else if added.contains(result.igdbId) {
                             Label("Added", systemImage: "checkmark.circle.fill").labelStyle(.iconOnly).foregroundStyle(.green)
                         } else if adding == result.igdbId {

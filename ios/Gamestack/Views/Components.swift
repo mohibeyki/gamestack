@@ -178,7 +178,7 @@ struct ReconnectNotices: View {
     var body: some View {
         ForEach(stores.filter { !library.dismissedNotices.contains($0.rawValue) && text($0) != nil }, id: \.rawValue) { store in
             HStack(spacing: 10) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.warningText).accessibilityHidden(true)
                 Text(text(store) ?? "").font(.footnote)
                 Spacer(minLength: 4)
                 Button("Reconnect") { window.destination = .account }
@@ -192,5 +192,62 @@ struct ReconnectNotices: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("notice-\(store.rawValue)")
         }
+    }
+}
+
+extension Color {
+    private static func adaptive(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+
+    static let successText = adaptive(light: UIColor(red: 0.08, green: 0.45, blue: 0.18, alpha: 1), dark: .systemGreen)
+    static let warningText = adaptive(light: UIColor(red: 0.62, green: 0.30, blue: 0, alpha: 1), dark: .systemOrange)
+    static let errorText = adaptive(light: UIColor(red: 0.74, green: 0.09, blue: 0.09, alpha: 1), dark: .systemRed)
+}
+
+/// A result line (saved, failed) that VoiceOver speaks when it appears or changes.
+struct StatusMessage: View {
+    enum Kind {
+        case success, error, info
+
+        var color: Color {
+            switch self {
+            case .success: .successText
+            case .error: .errorText
+            case .info: .secondary
+            }
+        }
+
+        var symbol: String { self == .success ? "checkmark.circle" : "exclamationmark.triangle" }
+    }
+
+    let text: String
+    let kind: Kind
+
+    init(_ text: String, _ kind: Kind) {
+        self.text = text
+        self.kind = kind
+    }
+
+    var body: some View {
+        Label(text, systemImage: kind.symbol)
+            .foregroundStyle(kind.color)
+            .onAppear(perform: announce)
+            .onChange(of: text, announce)
+    }
+
+    private func announce() { UIAccessibility.post(notification: .announcement, argument: text) }
+}
+
+/// Lays children in a row, or in a column at accessibility text sizes where a row would truncate.
+struct ReflowStack<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var alignment: VerticalAlignment = .center
+    var spacing: CGFloat = 8
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: spacing)) : AnyLayout(HStackLayout(alignment: alignment, spacing: spacing))
+        layout { content }
     }
 }

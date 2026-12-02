@@ -32,7 +32,7 @@ struct PickView: View {
                         }
                         .accessibilityIdentifier("pick-empty")
                     }
-                    HStack(spacing: 12) {
+                    ReflowStack(spacing: 12) {
                         Button { draw(avoiding: card?.id) } label: { Label("Another", systemImage: "dice").frame(maxWidth: .infinity) }
                             .buttonStyle(.bordered)
                             .disabled(pool.count < 2)
@@ -69,7 +69,7 @@ struct PickView: View {
         let hours = card.hoursPlayed
         let facts = [card.game.releaseDate.map { String($0.prefix(4)) }, card.storeLabel,
                      hours.flatMap { $0 > 0 ? "\(Format.hours($0)) played" : "Unplayed" }].compactMap { $0 }
-        return HStack(alignment: .top, spacing: 16) {
+        return ReflowStack(alignment: .top, spacing: 16) {
             CoverImage(url: card.coverURL, title: card.game.name, cornerRadius: 12)
                 .frame(width: 130)
                 .shadow(radius: 5, y: 2)

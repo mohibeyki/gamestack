@@ -195,7 +195,7 @@ struct GameDetailView: View {
                 .animation(.default, value: showSaved)
                 .animation(.default, value: savingNotes)
             }
-            HStack {
+            ReflowStack {
                 if let card = entry?.card, !isHidden {
                     Button("Hide", systemImage: "eye.slash") { Task { await library.setHidden([card], true) } }
                         .buttonStyle(.bordered)
@@ -211,7 +211,7 @@ struct GameDetailView: View {
     }
 
     private func hiddenNote(_ card: Card) -> some View {
-        HStack(spacing: 10) {
+        ReflowStack(spacing: 10) {
             Label("Hidden: left out of your lists, stats and Home.", systemImage: "eye.slash").font(.subheadline)
             Spacer(minLength: 4)
             Button("Unhide", systemImage: "eye") { Task { await library.setHidden([card], false) } }

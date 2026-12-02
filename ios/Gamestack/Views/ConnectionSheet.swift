@@ -25,6 +25,7 @@ struct ConnectionSheet: View {
         NavigationStack {
             if let guide {
                 Form {
+                    if let error { Section { StatusMessage(error, .error) } }
                     Section { Text(guide.intro) }
                     if !guide.steps.isEmpty {
                         Section("Steps") {
@@ -41,7 +42,6 @@ struct ConnectionSheet: View {
                             .accessibilityLabel(guide.field)
                         PasteButton(payloadType: String.self) { input = $0.first ?? input }
                     } header: { Text(guide.field) } footer: { Text(guide.note) }
-                    if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
                     if configured && store != .steam {
                         Section {
                             Button("Disconnect", role: .destructive) { disconnecting = store }.disabled(busy)

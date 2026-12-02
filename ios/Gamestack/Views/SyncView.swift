@@ -61,8 +61,8 @@ struct SyncView: View {
 
     private func list(scrollTo showUnmatched: @escaping () -> Void) -> some View {
         List {
-            if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red).accessibilityIdentifier("sync-error") } }
-            if let notice { Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(.green).accessibilityIdentifier("sync-notice") } }
+            if let error { Section { StatusMessage(error, .error).accessibilityIdentifier("sync-error") } }
+            if let notice { Section { StatusMessage(notice, .success).accessibilityIdentifier("sync-notice") } }
             ForEach(Store.allCases, id: \.self) { store in
                 Section {
                     card(store, showUnmatched: showUnmatched)
@@ -252,10 +252,10 @@ private struct RunRow: View {
                 Text(line).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("run-wishlist-\(run.id)")
             }
             ForEach(Array(run.skippedSources.enumerated()), id: \.offset) { _, skipped in
-                Text("Skipped \(skipped.source == "wishlist" ? "Steam wishlist" : skipped.source): \(skipped.error)").font(.footnote).foregroundStyle(.orange)
+                Text("Skipped \(skipped.source == "wishlist" ? "Steam wishlist" : skipped.source): \(skipped.error)").font(.footnote).foregroundStyle(Color.warningText)
             }
             if let message = run.errorMessage, !message.isEmpty {
-                Text(message).font(.footnote).foregroundStyle(.red)
+                Text(message).font(.footnote).foregroundStyle(Color.errorText)
             }
         }
         .accessibilityElement(children: .combine)
@@ -272,9 +272,9 @@ private struct RunRow: View {
 
     private var color: Color {
         switch run.status {
-        case "succeeded", "completed", "success": .green
-        case "failed": .red
-        case "partial": .orange
+        case "succeeded", "completed", "success": Color.successText
+        case "failed": Color.errorText
+        case "partial": Color.warningText
         default: .secondary
         }
     }
@@ -302,7 +302,7 @@ struct MatchSheet: View {
                     Text(item.title).font(.headline)
                     Text(item.store.label).font(.footnote).foregroundStyle(.secondary)
                 }
-                if let error { Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) } }
+                if let error { Section { StatusMessage(error, .error) } }
                 if !suggestions.isEmpty {
                     Section("Suggestions") { ForEach(suggestions) { candidateRow($0) } }
                 }

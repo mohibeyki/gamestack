@@ -27,42 +27,46 @@ struct SignInView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                Spacer()
-                Image(systemName: "gamecontroller.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(.tint)
-                    .accessibilityHidden(true)
-                Text("Sign in to Gamestack").font(.title.bold())
-                if let message = error ?? app.notice {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(error == nil ? Color.secondary : Color.red)
-                        .multilineTextAlignment(.center)
-                }
-                VStack(spacing: 12) {
-                    ForEach(providers, id: \.self) { provider in
-                        Button { Task { await signIn(with: provider) } } label: {
-                            Label("Continue with \(ProviderStyle.label(provider))", systemImage: ProviderStyle.symbol(provider))
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-                        .disabled(working)
-                        .accessibilityIdentifier("signin-\(provider)")
-                    }
-                    if providers.isEmpty {
-                        Text("This server offers no sign-in method.").foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: 360)
-                if working { ProgressView() }
-                Spacer()
-                Button("Change server", systemImage: "server.rack") { app.disconnect() }
-                    .font(.footnote)
+            ViewThatFits(in: .vertical) {
+                content.frame(maxHeight: .infinity)
+                ScrollView { content }
             }
             .padding()
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var content: some View {
+        VStack(spacing: 24) {
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: 56))
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            Text("Sign in to Gamestack").font(.title.bold())
+            if let message = error ?? app.notice {
+                StatusMessage(message, error == nil ? .info : .error)
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+            }
+            VStack(spacing: 12) {
+                ForEach(providers, id: \.self) { provider in
+                    Button { Task { await signIn(with: provider) } } label: {
+                        Label("Continue with \(ProviderStyle.label(provider))", systemImage: ProviderStyle.symbol(provider))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(working)
+                    .accessibilityIdentifier("signin-\(provider)")
+                }
+                if providers.isEmpty {
+                    Text("This server offers no sign-in method.").foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: 360)
+            if working { ProgressView() }
+            Button("Change server", systemImage: "server.rack") { app.disconnect() }
+                .font(.footnote)
         }
     }
 
