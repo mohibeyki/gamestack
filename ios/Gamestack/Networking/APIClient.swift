@@ -264,11 +264,13 @@ struct APIClient: Sendable {
         async let psn: PSNUnmatchedResponse = get("/api/v1/sync/psn/unmatched")
         async let gog: GOGUnmatchedResponse = get("/api/v1/sync/gog/unmatched")
         async let nintendo: NintendoUnmatchedResponse = get("/api/v1/sync/nintendo/unmatched")
-        let (s, p, g, n) = try await (steam, psn, gog, nintendo)
+        async let xbox: XboxUnmatchedResponse = get("/api/v1/sync/xbox/unmatched")
+        let (s, p, g, n, x) = try await (steam, psn, gog, nintendo, xbox)
         return s.items.map { UnmatchedItem(store: .steam, itemId: $0.appId, title: $0.title, playtimeMinutes: $0.playtimeForever) }
             + p.items.map { UnmatchedItem(store: .psn, itemId: $0.titleId, title: $0.title, imageUrl: $0.imageUrl, playtimeMinutes: $0.playtimeForever) }
             + g.items.map { UnmatchedItem(store: .gog, itemId: $0.productId, title: $0.title, imageUrl: $0.imageUrl) }
             + n.items.map { UnmatchedItem(store: .nintendo, itemId: $0.titleId, title: $0.title, imageUrl: $0.imageUrl, playtimeMinutes: $0.playtimeForever) }
+            + x.items.map { UnmatchedItem(store: .xbox, itemId: $0.titleId, title: $0.title, imageUrl: $0.imageUrl, playtimeMinutes: $0.playtimeForever) }
     }
 
     func itemPath(_ item: UnmatchedItem, _ suffix: String) -> String {
@@ -350,6 +352,12 @@ extension APIClient {
     /// `POST /api/v1/cards/delete` for at most `bulkLimit` cards.
     func removeCards(ids: [Int]) async throws {
         do { try await send("POST", "/api/v1/cards/delete", body: try json(["card_ids": ids])) } catch { throw Self.unsupportedIfMissing(error) }
+    }
+
+    /// Hides or unhides cards: `PATCH /api/v1/cards/{id}` for one, `POST /api/v1/cards/hidden` for several (at most `bulkLimit`).
+    func setHidden(ids: [Int], _ hidden: Bool) async throws {
+        if ids.count == 1 { try await send("PATCH", "/api/v1/cards/\(ids[0])", body: try json(["hidden": hidden])) }
+        else { try await send("POST", "/api/v1/cards/hidden", body: try json(["card_ids": ids, "hidden": hidden])) }
     }
 
     /// An older server has no such route: FastAPI answers 405 (the path exists for other methods) or a bare 404 "Not Found".

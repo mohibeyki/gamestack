@@ -22,12 +22,13 @@ struct StoreConnection: Codable, Hashable, Sendable {
     var onlineId: String?
     var username: String?
     var nickname: String?
+    var gamertag: String?
     var avatarUrl: String?
     var linkedAt: String?
     var expiresAt: String?
     var needsReconnect: Bool?
 
-    var accountName: String? { onlineId ?? username ?? nickname }
+    var accountName: String? { onlineId ?? username ?? nickname ?? gamertag }
 }
 
 struct AuthUser: Codable, Hashable, Identifiable, Sendable {
@@ -35,6 +36,7 @@ struct AuthUser: Codable, Hashable, Identifiable, Sendable {
         var psn: StoreConnection?
         var gog: StoreConnection?
         var nintendo: StoreConnection?
+        var xbox: StoreConnection?
     }
     let id: Int
     let displayName: String
@@ -75,7 +77,7 @@ struct GameSummary: Codable, Hashable, Identifiable, Sendable {
     var id: Int { igdbId }
 }
 
-/// One store's entry for a game. Steam, PlayStation and GOG share the same keys; extras are optional.
+/// One store's entry for a game. Every store shares the same keys; extras are optional.
 struct StoreSource: Codable, Hashable, Identifiable, Sendable {
     let platform: String
     let appId: String
@@ -152,7 +154,7 @@ struct Column: Codable, Hashable, Identifiable, Sendable {
 struct Board: Codable, Sendable {
     var columns: [Column]
     var hidden: [HiddenCard]?
-    /// Stores (steam, psn, gog, nintendo) with a sync queued or running right now.
+    /// Stores (steam, psn, gog, nintendo, xbox) with a sync queued or running right now.
     var syncing: [String]?
 }
 
@@ -165,6 +167,7 @@ struct CardDetail: Codable, Hashable, Sendable {
     var finishDate: String?
     var target: String?
     var columnId: Int?
+    var hidden: Bool?
 }
 
 /// The few IGDB fields the detail screen shows; everything else in `igdb_data` is ignored.
@@ -238,9 +241,10 @@ struct Stats: Codable, Sendable {
         let steamMinutes: Int
         let playstationMinutes: Int
         var nintendoMinutes: Int?
+        var xboxMinutes: Int?
         let playedGames: Int
     }
-    struct StoreCounts: Codable, Sendable { let steam: Int; let playstation: Int; let gog: Int; var nintendo: Int? }
+    struct StoreCounts: Codable, Sendable { let steam: Int; let playstation: Int; let gog: Int; var nintendo: Int?; var xbox: Int? }
     struct Star: Codable, Hashable, Identifiable, Sendable { let stars: Int; let count: Int; var id: Int { stars } }
     struct Ratings: Codable, Sendable {
         let average: Double?
@@ -269,6 +273,17 @@ struct Stats: Codable, Sendable {
     /// Absent on servers without time to beat.
     var backlog: Backlog?
 
+    /// Games and minutes per store as the web lists them: Steam, PlayStation and GOG always, Nintendo and Xbox once they have any.
+    var storeGames: [(name: String, count: Int)] {
+        [("Steam", storeCounts.steam), ("PlayStation", storeCounts.playstation), ("GOG", storeCounts.gog),
+         ("Nintendo", storeCounts.nintendo ?? 0), ("Xbox", storeCounts.xbox ?? 0)].filter { $0.1 > 0 || ["Steam", "PlayStation", "GOG"].contains($0.0) }.map { (name: $0.0, count: $0.1) }
+    }
+
+    var storeMinutes: [(name: String, minutes: Int)] {
+        [("Steam", playtime.steamMinutes), ("PlayStation", playtime.playstationMinutes),
+         ("Nintendo", playtime.nintendoMinutes ?? 0), ("Xbox", playtime.xboxMinutes ?? 0)].filter { $0.1 > 0 || ["Steam", "PlayStation"].contains($0.0) }.map { (name: $0.0, minutes: $0.1) }
+    }
+
     /// Estimated hours to beat everything not yet finished (docs/API.md).
     struct Backlog: Codable, Hashable, Sendable {
         let hours: Double
@@ -281,7 +296,7 @@ struct Stats: Codable, Sendable {
 
 struct IntegrationStatuses: Codable, Sendable {
     struct ServiceStatus: Codable, Sendable { let configured: Bool; var message: String? }
-    struct Service: Codable, Sendable { let igdb: ServiceStatus; let steam: ServiceStatus }
+    struct Service: Codable, Sendable { let igdb: ServiceStatus; let steam: ServiceStatus; var xbox: ServiceStatus? }
     struct Steam: Codable, Sendable {
         let configured: Bool
         var steamIdHint: String?
@@ -306,11 +321,17 @@ struct IntegrationStatuses: Codable, Sendable {
         var nickname: String?
         var needsReconnect: Bool?
     }
+    struct Xbox: Codable, Sendable {
+        let configured: Bool
+        var gamertag: String?
+        var needsReconnect: Bool?
+    }
     var service: Service?
     var steam: Steam
     let psn: PSN
     var gog: GOG?
     var nintendo: Nintendo?
+    var xbox: Xbox?
 }
 
 /// A JSON value, for the free-form `summary` of a sync run.
@@ -398,12 +419,12 @@ struct SyncRun: Codable, Hashable, Identifiable, Sendable {
 struct SyncRunList: Codable, Sendable { let runs: [SyncRun] }
 struct SyncStarted: Codable, Sendable { let id: Int; let status: String }
 
-/// An unmatched Steam, PlayStation or GOG title, in one shape for the Sync screen.
+/// An unmatched store title, in one shape for the Sync screen.
 struct UnmatchedItem: Hashable, Identifiable, Sendable {
     enum Store: String, CaseIterable, Sendable {
-        case steam, psn, gog, nintendo
+        case steam, psn, gog, nintendo, xbox
         var label: String {
-            switch self { case .steam: "Steam"; case .psn: "PlayStation"; case .gog: "GOG"; case .nintendo: "Nintendo" }
+            switch self { case .steam: "Steam"; case .psn: "PlayStation"; case .gog: "GOG"; case .nintendo: "Nintendo"; case .xbox: "Xbox" }
         }
     }
     let store: Store
@@ -443,6 +464,16 @@ struct GOGUnmatchedResponse: Codable, Sendable {
 }
 
 struct NintendoUnmatchedResponse: Codable, Sendable {
+    struct Item: Codable, Sendable {
+        let titleId: String
+        let title: String
+        var imageUrl: String?
+        var playtimeForever: Int?
+    }
+    let items: [Item]
+}
+
+struct XboxUnmatchedResponse: Codable, Sendable {
     struct Item: Codable, Sendable {
         let titleId: String
         let title: String
@@ -509,7 +540,7 @@ struct AchievementList: Codable, Hashable, Identifiable, Sendable {
         let total: Int
         let complete: Bool
     }
-    var storeLabel: String { store == "psn" ? "PlayStation trophies" : "Steam achievements" }
+    var storeLabel: String { "\(AchievementText.storeLabel(store)) \(store == "psn" ? "trophies" : "achievements")" }
 }
 
 struct GameAchievements: Codable, Sendable {

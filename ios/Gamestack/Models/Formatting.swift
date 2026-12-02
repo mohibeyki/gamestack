@@ -38,7 +38,7 @@ enum Format {
         return Calendar.current.shortMonthSymbols[m - 1]
     }
 
-    static let storeNames = ["steam": "Steam", "psn": "PlayStation", "gog": "GOG"]
+    static let storeNames = ["steam": "Steam", "psn": "PlayStation", "gog": "GOG", "nintendo": "Nintendo", "xbox": "Xbox"]
 
     /// "Updating from Steam and GOG…" for the sync indicator, or nil when nothing is syncing.
     static func syncingMessage(_ syncing: [String]?) -> String? {
@@ -93,5 +93,9 @@ enum ConnectionNotice {
 
     static func gog(_ gog: IntegrationStatuses.GOG?) -> String? {
         gog?.needsReconnect == true ? "Your GOG sign-in has expired." : nil
+    }
+
+    static func xbox(_ xbox: IntegrationStatuses.Xbox?) -> String? {
+        xbox?.needsReconnect == true ? "Your Xbox sign-in has expired." : nil
     }
 }

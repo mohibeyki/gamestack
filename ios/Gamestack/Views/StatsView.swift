@@ -50,21 +50,21 @@ struct StatsView: View {
                         .frame(height: CGFloat(max(stats.columnCounts.count, 1)) * 32 + 16)
                     }
                     panel("Games per store") {
-                        let stores = [("Steam", stats.storeCounts.steam), ("PlayStation", stats.storeCounts.playstation), ("GOG", stats.storeCounts.gog)]
-                        Chart(stores, id: \.0) { store in
-                            BarMark(x: .value("Games", store.1), y: .value("Store", store.0))
-                                .annotation(position: .trailing) { Text("\(store.1)").font(.caption).foregroundStyle(.secondary) }
+                        let stores = stats.storeGames
+                        Chart(stores, id: \.name) { store in
+                            BarMark(x: .value("Games", store.count), y: .value("Store", store.name))
+                                .annotation(position: .trailing) { Text("\(store.count)").font(.caption).foregroundStyle(.secondary) }
                         }
-                        .frame(height: 3 * 36 + 16)
+                        .frame(height: CGFloat(stores.count) * 36 + 16)
                     }
                     panel("Playtime by store") {
                         if stats.playtime.totalMinutes > 0 {
-                            let stores = [("Steam", stats.playtime.steamMinutes), ("PlayStation", stats.playtime.playstationMinutes)]
-                            Chart(stores, id: \.0) { store in
-                                BarMark(x: .value("Hours", Double(store.1) / 60), y: .value("Store", store.0))
-                                    .annotation(position: .trailing) { Text(Format.playtime(minutes: store.1)).font(.caption).foregroundStyle(.secondary) }
+                            let stores = stats.storeMinutes
+                            Chart(stores, id: \.name) { store in
+                                BarMark(x: .value("Hours", Double(store.minutes) / 60), y: .value("Store", store.name))
+                                    .annotation(position: .trailing) { Text(Format.playtime(minutes: store.minutes)).font(.caption).foregroundStyle(.secondary) }
                             }
-                            .frame(height: 2 * 40 + 16)
+                            .frame(height: CGFloat(stores.count) * 40 + 16)
                         } else {
                             empty("No playtime yet. Sync Steam or PlayStation to see it here.")
                         }

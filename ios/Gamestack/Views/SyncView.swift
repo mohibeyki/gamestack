@@ -67,10 +67,13 @@ struct SyncView: View {
                          warning: ConnectionNotice.gog(integrations?.gog))
                 storeRow(.nintendo, configured: integrations?.nintendo?.configured == true,
                          detail: integrations?.nintendo?.nickname.map { "Signed in as \($0)" },
-                         warning: integrations?.nintendo?.needsReconnect == true ? "Your Nintendo sign-in has expired." : nil)
+                         warning: ConnectionNotice.nintendo(integrations?.nintendo))
+                storeRow(.xbox, configured: integrations?.xbox?.configured == true,
+                         detail: integrations?.xbox?.gamertag.map { "Signed in as \($0)" },
+                         warning: ConnectionNotice.xbox(integrations?.xbox))
             } header: { Text("Stores") } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Connecting a store (Steam API key, PlayStation NPSSO, GOG code) and exporting your library are done in the web app.")
+                    Text("Connecting a store (Steam, Xbox, PlayStation NPSSO, GOG code, Nintendo) and exporting your library are done in the web app.")
                     if let url = app.serverURL { Link("Open Gamestack on the web", destination: url) }
                 }
             }

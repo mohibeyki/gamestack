@@ -3,6 +3,7 @@ import SwiftUI
 /// Who is signed in, the sign-in methods linked to the account and the connected stores. Connecting a store stays in the web app for now.
 struct AccountView: View {
     @Environment(AppModel.self) private var app
+    @Environment(LibraryStore.self) private var library
     @State private var confirmingSignOut = false
 
     var body: some View {
@@ -24,14 +25,17 @@ struct AccountView: View {
                         }
                     }
                 }
-                Section("Sign-in methods") {
+                Section {
                     ForEach(user.linkedProviders, id: \.name) { item in
+                        let expired = item.name == "xbox" && library.integrations?.xbox?.needsReconnect == true
                         LabeledContent {
-                            Text(item.account.name).foregroundStyle(.secondary)
+                            Text(expired ? "Expired" : item.account.name).foregroundStyle(expired ? .orange : .secondary)
                         } label: {
                             Label(ProviderStyle.label(item.name), systemImage: ProviderStyle.symbol(item.name))
                         }
                     }
+                } header: { Text("Sign-in methods") } footer: {
+                    if library.integrations?.xbox?.needsReconnect == true { Text("Sign in with Xbox again on the web to renew your Xbox connection.") }
                 }
                 Section("Stores") {
                     storeRow("PlayStation", systemImage: "gamecontroller", connection: user.connections?.psn)

@@ -36,6 +36,8 @@ enum ProgressText {
         return "Backlog by month, \(first.month) to \(last.month): \(first.backlog) to \(last.backlog) games. \(added) added, \(finished) finished. \(burndownVerdict(rows))."
     }
 
+    static let noAchievements = "No achievements: counts as platinum"
+
     /// "Beat it", "100% it" or "Endless" for a card's target; nil without one.
     static func targetLabel(_ target: String?) -> String? {
         switch target {
