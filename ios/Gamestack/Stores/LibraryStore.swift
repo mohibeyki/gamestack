@@ -82,18 +82,31 @@ final class LibraryStore {
         return result
     }
 
+    /// Hidden games after search, filters and sort. Memoized.
+    func hiddenEntries(search: String, filters: Set<FilterKey>, sort: SortKey) -> [Entry] {
+        guard let board else { return [] }
+        queries.sync(version: boardVersion)
+        let key = QueryCache.Key(columnId: nil, search: search, filters: filters, sort: sort, hidden: true)
+        if let hit = queries.entries[key] { return hit }
+        let result = LibraryLogic.sort(LibraryLogic.filter(LibraryLogic.hiddenEntries(in: board), search: search, filters: filters), by: sort)
+        queries.entries[key] = result
+        return result
+    }
+
+    /// The Library lists a Hidden entry while any game is hidden (whatever the search says).
+    var hasHidden: Bool { board?.hidden?.isEmpty == false }
+
     func card(igdbId: Int) -> Entry? {
-        for column in columns {
-            if let card = column.cards.first(where: { $0.igdbId == igdbId }) { return Entry(card: card, column: column) }
+        board.flatMap { board in
+            LibraryLogic.entries(in: board, columnId: nil).first { $0.card.igdbId == igdbId }
+                ?? LibraryLogic.hiddenEntries(in: board).first { $0.card.igdbId == igdbId }
         }
-        return nil
     }
 
     private func card(id: Int) -> Card? {
-        for column in columns {
-            if let card = column.cards.first(where: { $0.id == id }) { return card }
+        board.flatMap { board in
+            board.columns.lazy.flatMap(\.cards).first { $0.id == id } ?? board.hidden?.first { $0.id == id }?.card
         }
-        return nil
     }
 
     /// Puts a board in place without a server (previews, tests).
@@ -180,8 +193,9 @@ final class LibraryStore {
         if before == nil, let current = columns.first(where: { $0.cards.contains { $0.id == cardId } }), current.id == columnId { return }
         do {
             let result = try await api.moveCard(id: cardId, toColumn: columnId, before: before)
-            if let card = result.card, board != nil {
-                board = LibraryLogic.relocate(board!, card: card, toColumn: columnId, before: before)
+            // A hidden card is in no column's list, so it must not be put into one.
+            if let card = result.card, let board, board.hidden?.contains(where: { $0.id == cardId }) != true {
+                self.board = LibraryLogic.relocate(board, card: card, toColumn: columnId, before: before)
             } else {
                 await load(.background)
             }
@@ -189,6 +203,35 @@ final class LibraryStore {
             app.handle(error)
             actionError = error.userMessage
         }
+    }
+
+    // MARK: hiding
+
+    /// Hides or unhides cards (a hidden game keeps its status), 500 per request, and offers an Undo that does the
+    /// reverse. Returns how many changed.
+    @discardableResult
+    func setHidden(_ cards: [Card], _ hidden: Bool) async -> Int {
+        guard let api = app.api, !cards.isEmpty else { return 0 }
+        var done = 0
+        for chunk in cards.map(\.id).chunked(into: APIClient.bulkLimit) {
+            do {
+                try await api.setHidden(ids: chunk, hidden)
+                done += chunk.count
+            } catch {
+                app.handle(error)
+                actionError = error.userMessage
+                break
+            }
+        }
+        await load(.background)
+        guard done > 0 else { return 0 }
+        let changed = Array(cards.prefix(done))
+        let what = changed.count == 1 ? changed[0].game.name : "\(changed.count) games"
+        showToast("\(hidden ? "Hid" : "Unhid") \(what)") { [weak self] in
+            self?.dismissToast()
+            await self?.setHidden(changed, !hidden)
+        }
+        return done
     }
 
     // MARK: bulk moves and removal
@@ -426,6 +469,11 @@ final class LibraryStore {
         for c in board.columns.indices {
             if let i = board.columns[c].cards.firstIndex(where: { $0.id == id }) { change(&board.columns[c].cards[i]) }
         }
+        if let i = board.hidden?.firstIndex(where: { $0.id == id }), let hidden = board.hidden?[i] {
+            var card = hidden.card
+            change(&card)
+            board.hidden?[i] = HiddenCard(card: card, columnId: hidden.columnId)
+        }
         self.board = board
     }
 
@@ -493,6 +541,13 @@ final class LibraryStore {
         await load(.background)
     }
 
+    // MARK: reconnect notices
+
+    /// The reconnect notices (by store key) the user closed; they come back on the next launch, as on the web.
+    private(set) var dismissedNotices: Set<String> = []
+
+    func dismissNotice(_ key: String) { dismissedNotices.insert(key) }
+
     // MARK: reset
 
     func reset() {
@@ -503,6 +558,7 @@ final class LibraryStore {
         integrations = nil
         offlineSince = nil
         updatedAt = nil
+        dismissedNotices = []
         dismissToast()
     }
 }
@@ -517,7 +573,7 @@ extension Error {
 
 /// Memo tables for `LibraryStore`'s queries; a class so reads inside a view body can fill it.
 private final class QueryCache {
-    struct Key: Hashable { let columnId: Int?; let search: String; let filters: Set<FilterKey>; let sort: SortKey }
+    struct Key: Hashable { let columnId: Int?; let search: String; let filters: Set<FilterKey>; let sort: SortKey; var hidden = false }
     struct CountKey: Hashable { let search: String; let filters: Set<FilterKey> }
 
     var version = -1

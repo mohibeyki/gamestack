@@ -27,6 +27,7 @@ struct GameDetailView: View {
     private var cardId: Int? { entry?.card.id ?? detail?.card?.id }
     /// The board's card wins even when its value is nil (an edit just cleared it); the detail call's copy is only for
     /// a game that is not on the loaded board.
+    private var isHidden: Bool { entry?.card.hidden ?? detail?.card?.hidden ?? false }
     private var currentRating: Int? { entry.map { $0.card.userRating } ?? detail?.card?.userRating }
     private var currentTarget: String? { entry.map { $0.card.target } ?? detail?.card?.target }
     private var currentFinishDate: String? { entry.map { $0.card.finishDate } ?? detail?.card?.finishDate }
@@ -62,6 +63,7 @@ struct GameDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header(detail)
+                if isHidden, let card = entry?.card { hiddenNote(card) }
                 if !detail.stores.isEmpty { storesSection(detail.stores) }
                 PlaytimeHistorySection(igdbId: igdbId)
                 if let cardId { cardSection(cardId) } else { notInLibrary }
@@ -193,11 +195,32 @@ struct GameDetailView: View {
                 .animation(.default, value: showSaved)
                 .animation(.default, value: savingNotes)
             }
-            Button("Remove from library", systemImage: "trash", role: .destructive) { confirmingRemove = true }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("remove-from-library")
-                .removeConfirmation(of: detail?.game.name ?? "this game", isPresented: $confirmingRemove) { Task { await removeFromLibrary(cardId) } }
+            HStack {
+                if let card = entry?.card, !isHidden {
+                    Button("Hide", systemImage: "eye.slash") { Task { await library.setHidden([card], true) } }
+                        .buttonStyle(.bordered)
+                        .accessibilityHint("Leave this game out of your lists and stats")
+                        .accessibilityIdentifier("hide-game")
+                }
+                Button("Remove from library", systemImage: "trash", role: .destructive) { confirmingRemove = true }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("remove-from-library")
+                    .removeConfirmation(of: detail?.game.name ?? "this game", isPresented: $confirmingRemove) { Task { await removeFromLibrary(cardId) } }
+            }
         }
+    }
+
+    private func hiddenNote(_ card: Card) -> some View {
+        HStack(spacing: 10) {
+            Label("Hidden: left out of your lists, stats and Home.", systemImage: "eye.slash").font(.subheadline)
+            Spacer(minLength: 4)
+            Button("Unhide", systemImage: "eye") { Task { await library.setHidden([card], false) } }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("unhide-game")
+        }
+        .padding(12)
+        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 
     private var notInLibrary: some View {

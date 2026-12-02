@@ -1,39 +1,24 @@
 import SwiftUI
 
-/// Sidebar (iPad, Mac) or root list (iPhone) plus the detail column. Each window has its own destination,
-/// search and filters.
+/// The tabs: a tab bar on iPhone, a sidebar on iPad and Mac. Each window has its own destination, search and filters.
 struct MainView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
     @Environment(\.scenePhase) private var scenePhase
-    @SceneStorage("destination") private var storedDestination = Destination.library(columnId: nil).stored
+    @SceneStorage("destination") private var storedDestination = Destination.home.stored
     @State private var window = WindowState()
-    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
 
     var body: some View {
         @Bindable var window = window
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView()
-        } detail: {
-            NavigationStack(path: $window.path) {
-                Group {
-                    switch window.destination ?? .library(columnId: nil) {
-                    case .library(let columnId):
-                        if let game = Debug.game { GameDetailView(igdbId: game) } else { LibraryView(columnId: columnId) }
-                    case .stats: StatsView()
-                    case .progress: ProgressScreen()
-                    case .achievements: AchievementsScreen()
-                    case .upcoming: UpcomingView()
-                    case .sync: SyncView()
-                    case .account: AccountView()
-                    case .settings: SettingsView()
-                    }
+        TabView(selection: $window.tab) {
+            ForEach(AppTab.allCases) { tab in
+                Tab(tab.title, systemImage: tab.symbol, value: tab) {
+                    TabContent(tab: tab)
                 }
-                .navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
+                .accessibilityIdentifier("tab-\(tab.rawValue)")
             }
-            // A new stack per destination so pushed games don't linger when switching sections.
-            .id(window.destination)
         }
+        .tabViewStyle(.sidebarAdaptable)
         .overlay(alignment: .bottom) { ToastView() }
         .environment(window)
         .task {
@@ -42,13 +27,16 @@ struct MainView: View {
             await library.load()
         }
         .onChange(of: window.destination) { _, new in
-            storedDestination = (new ?? .library(columnId: nil)).stored
+            if let new { storedDestination = new.stored }
             window.path = NavigationPath()
-            if case .library = new {} else { window.endSelecting() }
+            if new?.isLibrary != true { window.endSelecting() }
         }
-        // A status that no longer exists (deleted, or another account's) falls back to All games.
+        // A status that no longer exists (deleted, or another account's) falls back to All games; so does Hidden once nothing is hidden.
         .onChange(of: library.columns.map(\.id)) { _, ids in
             if case .library(let id?) = window.destination, !ids.isEmpty, !ids.contains(id) { window.destination = .library(columnId: nil) }
+        }
+        .onChange(of: library.hasHidden) { _, hasHidden in
+            if window.destination == .hidden, !hasHidden { window.destination = .library(columnId: nil) }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await library.load(.background) } }
@@ -60,7 +48,7 @@ struct MainView: View {
     }
 
     private func restoreDestination() {
-        window.destination = Debug.destination ?? Destination(stored: storedDestination) ?? .library(columnId: nil)
+        window.destination = Debug.destination ?? Destination(stored: storedDestination) ?? .home
     }
 
     /// Cmd-0 shows All games, Cmd-1 to Cmd-9 the first nine statuses, in sidebar order (iPad and Mac keyboards).
@@ -79,8 +67,65 @@ struct MainView: View {
     }
 }
 
-struct SidebarView: View {
-    @Environment(AppModel.self) private var app
+/// One tab's screen in its own navigation stack. The Library has the status list beside (iPad) or behind (iPhone) the grid.
+private struct TabContent: View {
+    let tab: AppTab
+    @Environment(WindowState.self) private var window
+    @State private var compactColumn = NavigationSplitViewColumn.detail
+    /// The other tabs can be opened from the iPhone's More list, which does not change the selection, so each keeps its own stack.
+    @State private var path = NavigationPath()
+
+    var body: some View {
+        @Bindable var window = window
+        if tab == .home || tab == .library {
+            // Home and Library share the window's path, so only the selected one is built (a pushed game does not linger).
+            if window.tab == tab { selected } else { Color.clear }
+        } else {
+            NavigationStack(path: $path) { screen.gameDestinations() }
+        }
+    }
+
+    @ViewBuilder private var selected: some View {
+        @Bindable var window = window
+        if tab == .library {
+            NavigationSplitView(preferredCompactColumn: $compactColumn) {
+                StatusListView()
+            } detail: {
+                NavigationStack(path: $window.path) { library.gameDestinations() }
+            }
+        } else {
+            NavigationStack(path: $window.path) { screen.gameDestinations() }
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch tab {
+        case .home: HomeView()
+        case .library: library
+        case .upcoming: UpcomingView()
+        case .stats: StatsView()
+        case .achievements: AchievementsScreen()
+        case .progress: ProgressScreen()
+        case .sync: SyncView()
+        case .account: AccountView()
+        case .settings: SettingsView()
+        }
+    }
+
+    @ViewBuilder private var library: some View {
+        if let game = Debug.game { GameDetailView(igdbId: game) }
+        else if window.destination == .hidden { LibraryView(columnId: nil, hidden: true) }
+        else if case .library(let columnId) = window.destination { LibraryView(columnId: columnId) }
+        else { LibraryView(columnId: nil) }
+    }
+}
+
+private extension View {
+    func gameDestinations() -> some View { navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) } }
+}
+
+/// The Library's second level: All games, each status and, while any game is hidden, Hidden.
+struct StatusListView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
     @State private var dropTarget: Int?
@@ -89,7 +134,7 @@ struct SidebarView: View {
         @Bindable var window = window
         let counts = library.counts(search: window.search, filters: window.filters)
         List(selection: $window.destination) {
-            Section("Library") {
+            Section {
                 NavigationLink(value: Destination.library(columnId: nil)) {
                     row("All games", systemImage: "square.grid.2x2", count: counts.all)
                 }
@@ -109,33 +154,15 @@ struct SidebarView: View {
                     }
                     .accessibilityHint("Drop a game here to move it to \(column.name)")
                 }
-            }
-            Section("Insights") {
-                NavigationLink(value: Destination.progress) { Label("Progress", systemImage: "flag.checkered") }
-                    .accessibilityIdentifier("sidebar-progress")
-                NavigationLink(value: Destination.stats) { Label("Stats", systemImage: "chart.bar.xaxis") }
-                    .accessibilityIdentifier("sidebar-stats")
-                NavigationLink(value: Destination.upcoming) { Label("Upcoming", systemImage: "calendar") }
-                    .accessibilityIdentifier("sidebar-upcoming")
-                NavigationLink(value: Destination.achievements) { Label("Achievements", systemImage: "trophy") }
-                    .accessibilityIdentifier("sidebar-achievements")
-                NavigationLink(value: Destination.sync) {
-                    HStack {
-                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-                        Spacer()
-                        if !library.syncing.isEmpty { ProgressView().controlSize(.small) }
+                if library.hasHidden {
+                    NavigationLink(value: Destination.hidden) {
+                        row("Hidden", systemImage: "eye.slash", count: counts.hidden)
                     }
+                    .accessibilityIdentifier("sidebar-hidden")
                 }
-                .accessibilityIdentifier("sidebar-sync")
-            }
-            Section {
-                NavigationLink(value: Destination.account) { Label("Account", systemImage: "person.crop.circle") }
-                    .accessibilityIdentifier("sidebar-account")
-                NavigationLink(value: Destination.settings) { Label("Settings", systemImage: "gearshape") }
-                    .accessibilityIdentifier("sidebar-settings")
             }
         }
-        .navigationTitle("Gamestack")
+        .navigationTitle("Library")
         .refreshable { await library.load(.manual) }
         .overlay {
             if library.phase == .loading && library.board == nil { ProgressView() }

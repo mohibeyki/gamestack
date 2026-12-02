@@ -207,6 +207,34 @@ struct LibraryStoreTests {
         #expect(store.columns.map(\.id) == [2])
     }
 
+    @Test func hidingSendsOneCardOrAListAndReloads() async throws {
+        let (store, _) = try makeStore()
+        store.install(board)
+        StubProtocol.requests = []
+        StubProtocol.bodies = []
+        StubProtocol.handler = { request in
+            request.url?.path == "/api/v1/board" ? (200, #"{"columns":[{"id":1,"name":"A","position":1,"cards":[]}],"hidden":[]}"#) : (200, #"{"ok":true}"#)
+        }
+        #expect(await store.setHidden([card(1)], true) == 1)
+        #expect(await store.setHidden([card(1), card(2)], false) == 2)
+        #expect(StubProtocol.requests == ["PATCH /api/v1/cards/1", "GET /api/v1/board", "POST /api/v1/cards/hidden", "GET /api/v1/board"])
+        #expect(StubProtocol.bodies[0].contains(#""hidden":true"#))
+        #expect(StubProtocol.bodies[2].contains(#""card_ids":[1,2]"#) && StubProtocol.bodies[2].contains(#""hidden":false"#))
+        #expect(store.toast?.message == "Unhid 2 games")
+    }
+
+    @Test func hiddenGamesStayOutOfTheColumnsButCanBeOpened() throws {
+        let (store, _) = try makeStore()
+        let hidden = HiddenCard(card: card(7), columnId: 1)
+        store.install(Board(columns: board.columns, hidden: [hidden], syncing: nil))
+        #expect(store.entries(columnId: nil, search: "", filters: [], sort: .manual).map(\.id) == [1, 2, 3])
+        #expect(store.hiddenEntries(search: "", filters: [], sort: .manual).map(\.id) == [7])
+        #expect(store.hiddenEntries(search: "", filters: [], sort: .manual).first?.columnName == "A")
+        #expect(store.counts(search: "", filters: []).hidden == 1)
+        #expect(store.hasHidden)
+        #expect(store.card(igdbId: 7)?.card.hidden == true)
+    }
+
     @Test func failedRatingEditIsRevertedAndReported() async throws {
         let (store, _) = try makeStore()
         store.install(Board(columns: [Column(id: 1, name: "A", position: 1, cards: [card(1, rating: 2)])], syncing: nil))

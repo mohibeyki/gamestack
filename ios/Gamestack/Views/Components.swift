@@ -146,3 +146,51 @@ extension View {
         }
     }
 }
+
+/// The cover grid shared by the Library and Home.
+struct TileGrid<Content: View>: View {
+    @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 120
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMinimum, maximum: max(200, tileMinimum)), spacing: 14)], spacing: 20) { content }
+            .padding(.horizontal)
+            .padding(.vertical, 12)
+    }
+}
+
+/// A quiet nudge when a store sign-in has expired (or, for PlayStation, runs out within a week). Each can be closed until the next launch;
+/// Reconnect opens the Account screen, as the web's link does.
+struct ReconnectNotices: View {
+    enum Store: String { case psn, gog }
+
+    let stores: [Store]
+    @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
+
+    private func text(_ store: Store) -> String? {
+        switch store {
+        case .psn: ConnectionNotice.psn(library.integrations?.psn)
+        case .gog: ConnectionNotice.gog(library.integrations?.gog)
+        }
+    }
+
+    var body: some View {
+        ForEach(stores.filter { !library.dismissedNotices.contains($0.rawValue) && text($0) != nil }, id: \.rawValue) { store in
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+                Text(text(store) ?? "").font(.footnote)
+                Spacer(minLength: 4)
+                Button("Reconnect") { window.destination = .account }
+                    .font(.footnote.weight(.semibold))
+                Button { library.dismissNotice(store.rawValue) } label: { Image(systemName: "xmark").font(.footnote.weight(.semibold)) }
+                    .accessibilityLabel("Dismiss \(store == .psn ? "PlayStation" : "GOG") notice")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.orange.opacity(0.2), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("notice-\(store.rawValue)")
+        }
+    }
+}

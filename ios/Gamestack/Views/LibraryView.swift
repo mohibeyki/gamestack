@@ -1,12 +1,13 @@
 import SwiftUI
 
+/// The games of one status, all of them, or the hidden ones.
 struct LibraryView: View {
     let columnId: Int?
+    var hidden = false
 
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
     @SceneStorage("librarySort") private var sortRaw = (Debug.sort ?? SortKey.standard).rawValue
-    @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 120
     @State private var searchPresented = false
     @State private var showingAdd = false
     @State private var showingPick = false
@@ -16,14 +17,15 @@ struct LibraryView: View {
 
     private var sort: SortKey { SortKey(rawValue: sortRaw) ?? .standard }
     private var column: Column? { library.column(columnId) }
-    private var title: String { columnId == nil ? "All games" : (column?.name ?? "Library") }
+    private var title: String { hidden ? "Hidden games" : columnId == nil ? "All games" : (column?.name ?? "Library") }
 
     /// Selected games that are in this view (a search or filter can hide some).
     private var selectedEntries: [Entry] { entries.filter { window.selected.contains($0.id) } }
     private var selectedCount: Int { selectedEntries.count }
 
     private var entries: [Entry] {
-        library.entries(columnId: columnId, search: window.search, filters: window.filters, sort: sort)
+        hidden ? library.hiddenEntries(search: window.search, filters: window.filters, sort: sort)
+               : library.entries(columnId: columnId, search: window.search, filters: window.filters, sort: sort)
     }
 
     var body: some View {
@@ -41,7 +43,7 @@ struct LibraryView: View {
             }
         }
         .navigationTitle(title)
-        .searchable(text: $window.search, isPresented: $searchPresented, prompt: "Search \(title.lowercased())")
+        .searchable(text: $window.search, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(hidden ? "hidden games" : title.lowercased())")
         .toolbar { toolbar }
         .sheet(isPresented: $showingAdd) { AddGameView(columnId: columnId) }
         .sheet(isPresented: $showingPick) { PickView() }
@@ -62,13 +64,11 @@ struct LibraryView: View {
     @ViewBuilder private var content: some View {
         let entries = self.entries
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileMinimum, maximum: max(200, tileMinimum)), spacing: 14)], spacing: 20) {
+            TileGrid {
                 ForEach(entries) { entry in
-                    GameTile(entry: entry, showStatus: columnId == nil, reorders: sort == .manual)
+                    GameTile(entry: entry, showStatus: columnId == nil, reorders: sort == .manual && !hidden)
                 }
             }
-            .padding(.horizontal)
-            .padding(.vertical, 12)
             if entries.isEmpty { emptyState }
         }
         .refreshable { await library.load(.manual) }
@@ -80,16 +80,7 @@ struct LibraryView: View {
 
     @ViewBuilder private var banners: some View {
         VStack(spacing: 6) {
-            if let since = library.offlineSince {
-                Label {
-                    Text("Offline · updated \(since, format: .relative(presentation: .named))")
-                } icon: {
-                    Image(systemName: "wifi.slash")
-                }
-                .font(.footnote.weight(.medium))
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.orange.opacity(0.2), in: Capsule())
-            }
+            OfflineBanner()
             if let message = Format.syncingMessage(library.syncing) {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -99,26 +90,18 @@ struct LibraryView: View {
                 .background(.regularMaterial, in: Capsule())
                 .accessibilityElement(children: .combine)
             }
-            ForEach(notices, id: \.self) { notice in
-                Button { window.destination = .sync } label: {
-                    Label("\(notice) Reconnect on the web.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(.orange.opacity(0.2), in: Capsule())
-                }
-                .buttonStyle(.plain)
-            }
+            ReconnectNotices(stores: [.psn, .gog])
         }
         .padding(.top, 6)
         .frame(maxWidth: .infinity)
     }
 
-    private var notices: [String] {
-        [ConnectionNotice.psn(library.integrations?.psn), ConnectionNotice.gog(library.integrations?.gog)].compactMap { $0 }
-    }
-
     @ViewBuilder private var emptyState: some View {
-        if window.search.isEmpty && window.filters.isEmpty {
+        if window.search.isEmpty && window.filters.isEmpty && hidden {
+            ContentUnavailableView("No hidden games", systemImage: "eye.slash",
+                                   description: Text("Hide a game from its menu to keep it out of your lists and stats."))
+                .padding(.top, 60)
+        } else if window.search.isEmpty && window.filters.isEmpty {
             ContentUnavailableView {
                 Label(columnId == nil ? "No games yet" : "Nothing in \(title)", systemImage: "gamecontroller")
             } description: {
@@ -165,8 +148,10 @@ struct LibraryView: View {
                         ForEach(SortKey.allCases) { Text($0.label).tag($0.rawValue) }
                     }
                 } label: { Label("Sort", systemImage: "arrow.up.arrow.down") }
-                Button { showingAdd = true } label: { Label("Add game", systemImage: "plus") }
-                    .keyboardShortcut("n", modifiers: .command)
+                if !hidden {
+                    Button { showingAdd = true } label: { Label("Add game", systemImage: "plus") }
+                        .keyboardShortcut("n", modifiers: .command)
+                }
                 // Select, Pick for me and Refresh live in a menu: six buttons do not fit a phone's navigation bar.
                 Menu {
                     Button { window.selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
@@ -209,6 +194,11 @@ struct LibraryView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(selectedCount == 0 || working)
                 .accessibilityIdentifier("selection-move")
+            Button { Task { await hideSelected() } } label: { Label(hidden ? "Unhide" : "Hide", systemImage: hidden ? "eye" : "eye.slash").labelStyle(.iconOnly) }
+                .buttonStyle(.bordered)
+                .disabled(selectedCount == 0 || working)
+                .accessibilityLabel(hidden ? "Unhide" : "Hide")
+                .accessibilityIdentifier("selection-hide")
             Button(role: .destructive) { confirmingRemoveSelected = true } label: { Label("Remove", systemImage: "trash").labelStyle(.iconOnly) }
                 .buttonStyle(.bordered)
                 .disabled(selectedCount == 0 || working)
@@ -228,6 +218,12 @@ struct LibraryView: View {
         working = true
         defer { working = false }
         if await library.moveMany(cardIds: chosen.map(\.id), toColumn: column.id) > 0 { window.endSelecting() }
+    }
+
+    private func hideSelected() async {
+        working = true
+        defer { working = false }
+        if await library.setHidden(selectedEntries.map(\.card), !hidden) > 0 { window.endSelecting() }
     }
 
     private func removeSelected() async {

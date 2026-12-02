@@ -372,3 +372,46 @@ struct ProgressTextTests {
         #expect(ProgressText.completionLabel(nil) == nil)
     }
 }
+
+struct HomeLogicTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func entry(_ id: Int, column: String, daysAgo: Double?, target: String? = nil) -> Entry {
+        let last = daysAgo.map { ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: 1_800_000_000 - $0 * 86400)) }
+        var card = card(id: id, name: "G\(id)", stores: [store("Steam", last: last)])
+        card.target = target
+        return Entry(card: card, columnId: id, columnName: column)
+    }
+
+    @Test func playingStatusAndRecentGamesShowNewestFirstWithoutTheWishlist() {
+        let rows = HomeLogic.nowPlaying([
+            entry(1, column: "Owned", daysAgo: 20),
+            entry(2, column: "Owned", daysAgo: 3),
+            entry(3, column: "Wishlist", daysAgo: 1),
+            entry(4, column: "Now playing", daysAgo: 30),
+            entry(5, column: "Finished", daysAgo: 1),
+            entry(6, column: "Playing", daysAgo: nil),
+        ], now: now)
+        #expect(rows.map(\.id) == [5, 2, 4, 6])
+        #expect(rows.map(\.pinned) == [false, false, true, true])
+    }
+
+    @Test func endlessGamesGoToTheirOwnSection() {
+        let rows = HomeLogic.nowPlaying([entry(1, column: "Owned", daysAgo: 1, target: "endless"), entry(2, column: "Owned", daysAgo: 2)], now: now)
+        let split = HomeLogic.splitEndless(rows)
+        #expect(split.main.map(\.id) == [2])
+        #expect(split.endless.map(\.id) == [1])
+    }
+
+    @Test func playingStatusNames() {
+        #expect(["Playing", " now Playing ", "Currently playing"].allSatisfy(HomeLogic.isPlayingStatus))
+        #expect(!HomeLogic.isPlayingStatus("Playlist"))
+    }
+
+    @Test func destinationsSurviveStorage() {
+        for destination in [Destination.home, .library(columnId: nil), .library(columnId: 4), .hidden, .sync, .settings] {
+            #expect(Destination(stored: destination.stored) == destination)
+        }
+        #expect(AppTab(.hidden) == .library)
+    }
+}

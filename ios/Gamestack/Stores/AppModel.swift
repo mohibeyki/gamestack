@@ -2,44 +2,79 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// What the sidebar can select.
+/// Where a window is: a tab, and in the Library the status (or the Hidden list) it shows.
 enum Destination: Hashable {
+    case home
     case library(columnId: Int?) // nil = All
-    case stats
-    case progress
-    case achievements
+    case hidden
     case upcoming
+    case stats
+    case achievements
+    case progress
     case sync
     case account
     case settings
 
+    private static let names: [(name: String, destination: Destination)] = [
+        ("home", .home), ("library", .library(columnId: nil)), ("hidden", .hidden), ("upcoming", .upcoming), ("stats", .stats),
+        ("achievements", .achievements), ("progress", .progress), ("sync", .sync), ("account", .account), ("settings", .settings),
+    ]
+
     /// A string form for `@SceneStorage`, so each window reopens where it was.
     var stored: String {
-        switch self {
-        case .library(let id): id.map { "library:\($0)" } ?? "library"
-        case .stats: "stats"
-        case .progress: "progress"
-        case .achievements: "achievements"
-        case .upcoming: "upcoming"
-        case .sync: "sync"
-        case .account: "account"
-        case .settings: "settings"
-        }
+        if case .library(let id?) = self { return "library:\(id)" }
+        return Self.names.first { $0.destination == self }?.name ?? "home"
     }
 
     init?(stored: String) {
-        switch stored {
-        case "library": self = .library(columnId: nil)
-        case "stats": self = .stats
-        case "progress": self = .progress
-        case "achievements": self = .achievements
-        case "upcoming": self = .upcoming
-        case "sync": self = .sync
-        case "account": self = .account
-        case "settings": self = .settings
-        default:
-            guard stored.hasPrefix("library:"), let id = Int(stored.dropFirst("library:".count)) else { return nil }
-            self = .library(columnId: id)
+        if let match = Self.names.first(where: { $0.name == stored }) { self = match.destination; return }
+        guard stored.hasPrefix("library:"), let id = Int(stored.dropFirst("library:".count)) else { return nil }
+        self = .library(columnId: id)
+    }
+
+    var isLibrary: Bool {
+        switch self {
+        case .library, .hidden: true
+        default: false
+        }
+    }
+}
+
+/// The tabs, in the order the web's navigation lists them (Settings is only in the app).
+enum AppTab: String, CaseIterable, Identifiable {
+    case home, library, upcoming, stats, achievements, progress, sync, account, settings
+    var id: String { rawValue }
+
+    /// No destination is what the status list's selection becomes when its row is left: still the Library.
+    init(_ destination: Destination?) {
+        switch destination ?? .library(columnId: nil) {
+        case .home: self = .home
+        case .library, .hidden: self = .library
+        case .upcoming: self = .upcoming
+        case .stats: self = .stats
+        case .achievements: self = .achievements
+        case .progress: self = .progress
+        case .sync: self = .sync
+        case .account: self = .account
+        case .settings: self = .settings
+        }
+    }
+
+    var destination: Destination { Destination(stored: rawValue) ?? .home }
+
+    var title: String { self == .home ? "Home" : rawValue.capitalized }
+
+    var symbol: String {
+        switch self {
+        case .home: "house"
+        case .library: "books.vertical"
+        case .upcoming: "calendar"
+        case .stats: "chart.bar.xaxis"
+        case .achievements: "trophy"
+        case .progress: "flag.checkered"
+        case .sync: "arrow.triangle.2.circlepath"
+        case .account: "person.crop.circle"
+        case .settings: "gearshape"
         }
     }
 }
@@ -48,7 +83,15 @@ enum Destination: Hashable {
 /// can show different statuses at once.
 @Observable @MainActor
 final class WindowState {
-    var destination: Destination? = .library(columnId: nil)
+    var destination: Destination? = .home {
+        didSet { if let destination, destination.isLibrary { libraryDestination = destination } }
+    }
+    /// What the Library tab shows when it is opened again.
+    private(set) var libraryDestination = Destination.library(columnId: nil)
+    var tab: AppTab {
+        get { AppTab(destination) }
+        set { destination = newValue == .library ? libraryDestination : newValue.destination }
+    }
     var search = ""
     var filters: Set<FilterKey> = []
     /// Games pushed on the detail stack; a bound path lets "Pick for me" open its choice.

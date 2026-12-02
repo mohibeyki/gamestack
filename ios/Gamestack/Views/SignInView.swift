@@ -85,12 +85,22 @@ struct SignInView: View {
         }
     }
 
+    /// The same wording as the web sign-in page.
+    private static let failureMessages = [
+        "invite_required": "Sign-up is by invitation only. Ask the owner for an invite link.",
+        "invite_invalid": "That invite link is no longer valid: it was used, has expired or was revoked. Ask for a new one.",
+        "state_mismatch": "That sign-in expired or was started in a different browser. Try again.",
+        "denied": "Sign-in was cancelled.",
+        "discord_error": "Discord didn’t answer properly. Try again in a moment.",
+        "steam_error": "Steam didn’t confirm the sign-in. Try again in a moment.",
+        "xbox_error": "Xbox didn’t confirm the sign-in. Try again in a moment.",
+        "xbox_no_profile": "That Microsoft account has no Xbox profile yet. Create a gamertag at xbox.com, then try again.",
+        "xbox_no_region": "Xbox Live is not available in the country of that Microsoft account.",
+        "xbox_adult_verification": "That Microsoft account needs adult or age verification before Xbox Live works. Finish it at xbox.com.",
+        "xbox_child_account": "That is a child account. Add it to a Microsoft family and let an adult allow Xbox Live, then try again.",
+    ]
+
     static func message(forFailure code: String?) -> String {
-        switch code {
-        case "denied": "Sign-in was cancelled."
-        case "invite_required", "invite_invalid": "This server needs an invite. Ask its owner for an invite link."
-        case "state_mismatch": "The sign-in did not finish in this browser. Try again."
-        default: "Sign-in failed. Try again."
-        }
+        code.flatMap { failureMessages[$0] } ?? "Sign-in failed. Try again."
     }
 }
