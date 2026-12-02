@@ -4,7 +4,8 @@ metadata:
   name: gamestack
   labels: {app.kubernetes.io/name: gamestack}
 spec:
-  # SQLite lives on a ReadWriteOnce volume: exactly one pod, and never two at once during a rollout.
+  # Exactly one pod, and never two at once during a rollout: startup marks every sync still running as failed, and
+  # syncs and their lock live in the process. The data is in PostgreSQL (DATABASE_URL in the Secret).
   replicas: 1
   strategy:
     type: Recreate
@@ -48,10 +49,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
-            - {name: data, mountPath: /app/data}
             - {name: tmp, mountPath: /tmp}
       volumes:
-        - name: data
-          persistentVolumeClaim: {claimName: gamestack-data}
         - name: tmp
           emptyDir: {}
