@@ -26,7 +26,7 @@ docker compose run --rm --no-deps --entrypoint python gamestack -c "from cryptog
 docker compose up -d
 ```
 
-Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret, and Steam sync a Steam Web API key: set `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` and `STEAM_API_KEY` in `.env` once for the whole server. Back up the database together with `.env` (`just backup-docker`). To update: `git pull && docker compose up --build -d`.
+Open <http://127.0.0.1:8080>. IGDB needs a Twitch Client ID and Secret, and Steam sync a Steam Web API key: set `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` and `STEAM_API_KEY` in `.env` once for the whole server. Back up the database together with `.env` (`just backup-docker`). For production, Gamestack can use PostgreSQL (`DATABASE_URL`, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#postgresql)). To update: `git pull && docker compose up --build -d`.
 
 ## Local development
 
@@ -43,7 +43,7 @@ The iOS app lives in `ios/` (`just ios-build`, `just ios-test`).
 ## Documentation
 
 - [docs/FEATURES.md](docs/FEATURES.md): what the app does, store by store
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configuration, Docker, Kubernetes, backups, security
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configuration, Docker, Kubernetes, PostgreSQL, backups, security
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): local setup, tests, live API probes
 - [docs/API.md](docs/API.md): the HTTP API
 - [ios/README.md](ios/README.md): the iOS, iPad and Mac app

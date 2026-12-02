@@ -58,10 +58,10 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 | `GAMESTACK_ALLOWED_HOSTS` | Host names accepted in the `Host` header; default `localhost,127.0.0.1,::1`. |
 | `GAMESTACK_COOKIE_SECURE` | Default `true`. `false` only for plain-http use. |
 | `GAMESTACK_AUTH` | `accounts` (default; `discord` is accepted as the old name) or `none` (loopback development only, see above). |
-| `DATABASE_URL` | A SQLite URL (`sqlite:////path/to/gamestack.db`); anything else is rejected at start. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
+| `DATABASE_URL` | `postgresql+psycopg://user:password@host:5432/dbname` for production (see [PostgreSQL](#postgresql)), or a SQLite URL (`sqlite:////path/to/gamestack.db`); anything else is rejected at start. Defaults to `data/gamestack.db` (the image uses `/app/data/gamestack.db`). |
 | `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). Exact origins only; `*` is refused at start. |
 | `GAMESTACK_HSTS` | Default `false`. `Strict-Transport-Security` is always sent on requests that arrive as https (directly, or through a proxy uvicorn trusts via `--proxy-headers`, which the image enables for loopback proxies; see `FORWARDED_ALLOW_IPS`). Set `true` to send it always, e.g. when TLS ends at a proxy uvicorn does not trust. |
-| `BACKUP_KEEP` | How many snapshots `python -m app.backup` keeps in the `backups/` folder; default `14`. Older ones are deleted after a new one is written. |
+| `BACKUP_KEEP` | SQLite only. How many snapshots `python -m app.backup` keeps in the `backups/` folder; default `14`. Older ones are deleted after a new one is written. |
 | `LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `CRITICAL`. Logs carry timestamps and never contain tokens or credentials. |
 | `ENABLE_DOCS` | `true` serves `/docs` and `/openapi.json` (off by default). |
 | `AUTO_SYNC_HOURS` | Any request by an account, and every sign-in or linking of Discord, Steam or Xbox, starts a background sync of each connected store (Steam, PlayStation, GOG, Nintendo, Xbox) whose last sync started longer ago than this, when the server has IGDB credentials; a connection that needs reconnecting is skipped. A store you just linked syncs at once. The syncs run on the server: closing the browser does not stop them, and a restart marks cut-off runs as failed. Default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once per interval, not on every request. |
@@ -95,6 +95,8 @@ docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-
 * **Update:** `git pull && docker compose up --build -d`. Migrations run on start. If the database is behind the new version, a consistent copy is first written next to it as `gamestack.db.bak-<revision>` (named after the revision it was taken at, and never overwritten), so a failed upgrade can be undone with the restore steps below.
 
 ### Backup and restore
+
+This section is for SQLite. With PostgreSQL, `just backup` and `app.backup` refuse to run: see [PostgreSQL](#postgresql).
 
 Do not copy or tar the live volume: the database is in WAL mode, so the files can be inconsistent while the app writes. Use the SQLite online backup instead, which is safe while the app runs:
 
@@ -130,15 +132,17 @@ To undo a failed upgrade, restore `/app/data/gamestack.db.bak-<revision>` (see `
 ```sh
 kubectl create namespace gamestack
 kubectl -n gamestack create secret generic gamestack-secrets --from-literal=APP_ENCRYPTION_KEY=... \
+  --from-literal=DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@postgres-host:5432/gamestack?sslmode=require' \
   --from-literal=DISCORD_CLIENT_ID=... --from-literal=DISCORD_CLIENT_SECRET=... \
   --from-literal=GAMESTACK_PUBLIC_ORIGIN=https://gamestack.example.com --from-literal=GAMESTACK_ADMINS=discord:...,steam:...
 # edit deploy/k8s/base/kustomization.yaml (image)
 kubectl -n gamestack apply -k deploy/k8s/base
 ```
 
-* `base`: one replica, `Recreate` strategy, SQLite on a 1Gi PVC, `ClusterIP` service, a `NetworkPolicy` admitting only `ingress-nginx`, and restricted pod security (non-root, read-only rootfs, no capabilities, seccomp).
+* `base`: one replica, `Recreate` strategy, no volume (the data is in PostgreSQL; only an in-memory `/tmp` is writable), `ClusterIP` service, a `NetworkPolicy` admitting only `ingress-nginx`, and restricted pod security (non-root, read-only rootfs, no capabilities, seccomp).
 * `ingress.example.yaml`: an ingress-nginx example (TLS, optionally also restricted by source IP). Not applied by the base. `GAMESTACK_PUBLIC_ORIGIN` is required (the pod exits without it); the probes send `Host: localhost`, which the host check allows. With `kubectl port-forward` use `GAMESTACK_PUBLIC_ORIGIN=http://localhost:8000`, `GAMESTACK_COOKIE_SECURE=false` and, for Discord, that origin's redirect URI registered in Discord.
-* **SQLite means exactly one pod.** Do not raise `replicas` on the base. Keep the SQLite volume on local/block storage (not NFS/SMB): WAL mode needs working file locking.
+* **Exactly one pod.** Do not raise `replicas` or switch to a rolling update: syncs and their lock live in the process, and startup marks every run still active as failed.
+* Migrations run in the container entrypoint before the server starts. If PostgreSQL is unreachable the pod exits and Kubernetes retries.
 
 ### Rotating the encryption key
 
@@ -148,13 +152,34 @@ kubectl -n gamestack apply -k deploy/k8s/base
 2. Re-encrypt what is stored: `just rotate-key` (source checkout) or `docker compose exec gamestack python -m app.rotate_key`. It rewrites every saved connection with the new key, and changes nothing if any of them cannot be read. (Saving a connection again in the Sync tab also re-encrypts that one.)
 3. Remove the old key: `APP_ENCRYPTION_KEY=<new>`, restart. Keep the old key until you have a database backup made after step 2, because older backups need it.
 
+## PostgreSQL
+
+Gamestack runs on the cluster's PostgreSQL server (one app process, any recent version). Set `DATABASE_URL` and nothing else changes; SQLite stays the default for `just dev`.
+
+1. On the server, create an empty database and a user that owns it: `CREATE ROLE gamestack LOGIN PASSWORD '...'; CREATE DATABASE gamestack OWNER gamestack;`
+2. Put the URL in the Secret (`deploy/k8s/base/secret.example.yaml`): `postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack`. `postgresql://` is accepted too. Percent-encode special characters in the password.
+3. TLS: libpq options go in the URL, e.g. `?sslmode=require`, or `?sslmode=verify-full&sslrootcert=/path/ca.crt` (mount the CA into the pod). Without `sslmode` the connection is plain unless the server insists. In-cluster servers often need none.
+4. Deploy. The first start creates the schema (migrations run on every start).
+
+**Move existing SQLite data** (once, into the empty database from step 1; never into a database that already holds data):
+
+```sh
+just backup                       # a safety copy of data/gamestack.db first (Compose: just backup-docker)
+just migrate                      # bring the SQLite file to the newest schema (DATABASE_URL unset)
+DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack' just migrate-to-postgres data/gamestack.db
+```
+
+Reach a server inside the cluster with `kubectl port-forward` and use `127.0.0.1:<port>` in the URL. Stop the app that uses the SQLite file first. The command creates the schema when the database has none, refuses a database with rows, copies every table with its ids, continues the id sequences, compares the row counts per table and commits only when all match. The SQLite file is only read. Keep `APP_ENCRYPTION_KEY` the same: saved connections stay encrypted with it. Without a source checkout, run it from the image: `docker run --rm -e DATABASE_URL=... -v "$PWD/data:/old:ro" --entrypoint python <image> -m app.migrate_to_postgres /old/gamestack.db`.
+
+**Backups.** `just backup` and `python -m app.backup` copy a SQLite file and refuse with PostgreSQL. Use `pg_dump -Fc` or the cluster's backup tooling, and keep `APP_ENCRYPTION_KEY` with the dump. Restore into an empty database with `pg_restore`.
+
 ## Moving a local database into Compose
 
 `just dev` keeps its SQLite database at `data/gamestack.db`. To start the Compose install from it: `docker compose run --rm --no-deps -v "$PWD/data:/old:ro" --entrypoint cp gamestack /old/gamestack.db /app/data/gamestack.db`.
 
 ## What CI covers
 
-CI runs the backend and frontend tests, audits the locked Python dependencies (`pip-audit`) and the production npm dependencies (`pnpm audit --prod`), and builds the Docker image (which installs Python packages from the hashed `backend/requirements.lock` only). Dependabot proposes updates weekly. The tests cover the application, the database migrations on SQLite and profile isolation. The Kubernetes manifests are not exercised by CI.
+CI runs the backend and frontend tests, audits the locked Python dependencies (`pip-audit`) and the production npm dependencies (`pnpm audit --prod`), and builds the Docker image (which installs Python packages from the hashed `backend/requirements.lock` only). Dependabot proposes updates weekly. The tests cover the application, the database migrations and profile isolation; the whole suite runs twice, on SQLite and on a PostgreSQL service container. The Kubernetes manifests are not exercised by CI.
 
 ## Security
 

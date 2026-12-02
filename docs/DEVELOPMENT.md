@@ -21,6 +21,14 @@ just check
 
 Runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use temporary SQLite databases and mocked Discord, Steam (Web API and OpenID), Xbox, IGDB, PlayStation, GOG and Nintendo services (`httpx.MockTransport`); the suite runs in `GAMESTACK_AUTH=none` and `tests/test_auth.py` and `tests/test_accounts.py` switch accounts mode on. The iOS tests are separate (`just ios-test`, `just ios-uitest`).
 
+`just check` runs the backend on SQLite. To run the whole backend suite on PostgreSQL, point `TEST_DATABASE_URL` at a server and database you can write to (the tests make their own schema in it and drop it at the end; CI does this against a service container):
+
+```sh
+TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/gamestack_test just test
+```
+
+Each test starts with empty tables (`TRUNCATE ... RESTART IDENTITY`). `tests/test_postgres.py` also runs the migrations from 0001 to head on PostgreSQL and the SQLite move. `just migrate-to-postgres FILE` is the one-time copy described in [DEPLOYMENT.md](DEPLOYMENT.md#postgresql).
+
 ## Python dependencies
 
 `backend/requirements.txt` lists the direct dependencies with version ranges. `backend/requirements.lock` is the hashed, fully pinned set generated from it; the Docker image installs only from the lock (`pip install --require-hashes`), and CI runs `pip-audit` against it. Refresh it after changing `requirements.txt`, or to pick up newer releases:
