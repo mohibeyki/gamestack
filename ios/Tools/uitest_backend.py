@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """A throwaway, seeded Gamestack backend for the iOS UI tests.
 
-    .venv/bin/python ios/Tools/uitest_backend.py [--dir DIR] [--port 8765]
+    DATABASE_URL=postgresql+psycopg://user@127.0.0.1:5432/uitest .venv/bin/python ios/Tools/uitest_backend.py [--dir DIR] [--port 8765]
 
-Creates a brand new SQLite database in DIR (default: a fresh temp directory, never the repo's data/), with a fresh
+Needs an empty PostgreSQL database (DATABASE_URL, or --database-url): the backend runs on PostgreSQL only. Every table is
+emptied first, so use a throwaway database. Covers go to DIR (default: a fresh temp directory, never the repo's data/). It makes a fresh
 encryption key, applies the migrations, seeds the one library (sign-in is off: `GAMESTACK_AUTH=none`) with ~30 games across the statuses (covers, store
 rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, card targets, a gone-cold game, a played-out unfinished game (Control: 25 h played of a 15 h main story), release dates that are upcoming or just
 passed, finish dates in two years, a Steam connection with a wishlist result) then serves the API and the
@@ -61,14 +62,20 @@ GAMES = [
     (1028, "Neon White", "Wishlist", None, None, None, None, (4, 5, 15)),
     (1029, "Pentiment", "Finished", 1200, (25, 36), None, 4, (14, 16, 24)),
     (1030, "Ghost of Tsushima Director's Cut", "Owned", None, None, (0, 5, False), None, (22, 29, 51)),
+    (1031, "Untitled Goose Game", "Owned", 300, None, None, None, (3, 4, 6)),
 ]
+# Hidden cards: kept in their status but left out of the columns, so the Library has a Hidden entry.
+HIDDEN = {1031}
+# Xbox rows (title id, minutes, achievements earned, total) on games that also have another store.
+XBOX = {1024: ("1915333333", 600, 10, 30)}
 # igdb_id -> (days from today, IGDB date_format) for games that release soon or just did, plus "Q2 2027" and "2027"
 # entries; shown on the Upcoming screen. date_format: 0 day, 1 month, 2 year, 3-6 Q1-Q4.
 RELEASES = {1014: (9, 0), 1015: (-6, 0), 1028: (45, 1), 1013: (None, 4), 1019: (None, 2)}
 # Known to the database but not in the library: the game detail offers "Add to library".
 NOT_IN_LIBRARY = [(9001, "Sifu"), (9002, "Journey")]
-# Card targets: Hollow Knight is a "beat" still in progress, Celeste (all 32 achievements) is a "complete" already met.
-TARGETS = {1004: "beat", 1002: "complete"}
+# Card targets: Hollow Knight is a "beat" still in progress, Celeste (all 32 achievements) is a "complete" already met,
+# Baldur's Gate 3 is "endless" (it has its own section on Home).
+TARGETS = {1004: "beat", 1002: "complete", 1012: "endless"}
 # Gone cold: unfinished with playtime, last played this many days ago (store date and playtime snapshots both).
 COLD_DAYS = {1016: 90}
 GOG_ITEMS = {1002: "1207666353", 1021: "1207665603"}
@@ -97,12 +104,15 @@ STEAM_ACHIEVEMENTS = {  # igdb_id -> [(api name, name, description, hidden, rari
         ("O_END", "Final Word", "Reach the end.", False, 0.8),
     ],
 }
+# The trophy list's DLC pack (group id "001"): its trophies show under their own heading.
+PSN_DLC_TROPHIES = {"5", "6"}
 PSN_TROPHIES = [  # (id, name, description, type, rarity, earned)
     ("1", "Platinum Trophy", "Earn every trophy.", "platinum", 4.2, True),
     ("2", "Hunter of Dreams", "Defeat the Cleric Beast.", "gold", 40.2, True),
     ("3", "Moonlit Hunt", "Defeat Vicar Amelia.", "silver", 28.0, True),
     ("4", "First Steps", "Leave the clinic.", "bronze", 95.1, True),
     ("5", "Old Hunters", "Complete the DLC.", "gold", 11.0, False),
+    ("6", "Hunter's Nightmare", "Explore the nightmare.", "silver", 14.0, True),
 ]
 
 
@@ -123,13 +133,13 @@ def png(width: int, height: int, hue: float) -> bytes:
 def seed(base: str) -> None:
     from sqlalchemy import select
 
-    from app.achievements import replace_achievements
+    from app.achievements import replace_achievements, replace_trophy_groups
     from app.board import create_profile
     from app.database import SessionLocal
     from app.security import encrypt_secret
     from app.models import (
         BoardCard, BoardColumn, GameRelationship, GOGLibraryItem, IGDBGame, IntegrationCredential, PlaytimeSnapshot,
-        PSNLibraryItem, SteamLibraryItem, SyncRun,
+        PSNLibraryItem, SteamLibraryItem, SyncRun, XboxLibraryItem,
     )
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -184,7 +194,7 @@ def seed(base: str) -> None:
             db.add(BoardCard(
                 profile_id=ada.id, igdb_id=igdb_id, column_id=column.id, position=positions[status], user_rating=rating,
                 finish_date=date(2026 if igdb_id % 3 == 0 else 2025, 1 + igdb_id % 10, 3 + igdb_id % 20) if status in ("Finished", "Completed") else None,
-                notes="Loved the second act." if igdb_id == 1004 else "", target=TARGETS.get(igdb_id),
+                notes="Loved the second act." if igdb_id == 1004 else "", target=TARGETS.get(igdb_id), hidden=igdb_id in HIDDEN,
             ))
             if steam is not None or ach is not None:
                 app_id = str(igdb_id * 10)
@@ -214,6 +224,13 @@ def seed(base: str) -> None:
                     for offset, value in ((30, max(minutes - 500, 0)), (2, minutes)):
                         db.add(PlaytimeSnapshot(profile_id=ada.id, store="psn", item_key=title_id, igdb_id=igdb_id,
                                                 captured_at=now - timedelta(days=offset), playtime_minutes=value))
+            if igdb_id in XBOX:
+                title_id, minutes, earned, total = XBOX[igdb_id]
+                db.add(XboxLibraryItem(
+                    profile_id=ada.id, title_id=title_id, source_title=title, igdb_id=igdb_id, match_method="title",
+                    playtime_forever=minutes, last_played_at=now - timedelta(days=20), achievements_earned=earned,
+                    achievements_total=total, last_achievement_at=now - timedelta(days=20),
+                ))
             if igdb_id in GOG_ITEMS:
                 db.add(GOGLibraryItem(profile_id=ada.id, product_id=GOG_ITEMS[igdb_id], source_title=title, igdb_id=igdb_id, match_method="title"))
 
@@ -233,9 +250,15 @@ def seed(base: str) -> None:
                 for i, (api, name, desc, hidden, rarity) in enumerate(rows)
             ])
         replace_achievements(db, ada.id, "psn", "PPSA01008_00", "NPWR01008_00", [
-            {"achievement_id": tid, "name": name, "description": desc, "trophy_type": kind, "rarity": rarity, "group_id": "default",
+            {"achievement_id": tid, "name": name, "description": desc, "trophy_type": kind, "rarity": rarity, "group_id": "001" if tid in PSN_DLC_TROPHIES else "default",
              "earned": earned, "earned_at": now - timedelta(days=10 + int(tid)), "icon_url": f"{base}/covers/1008.png"}
             for tid, name, desc, kind, rarity, earned in PSN_TROPHIES
+        ])
+        replace_trophy_groups(db, "NPWR01008_00", [{"group_id": "default", "name": "Bloodborne"}, {"group_id": "001", "name": "The Old Hunters"}])
+        replace_achievements(db, ada.id, "xbox", XBOX[1024][0], XBOX[1024][0], [
+            {"achievement_id": f"X{i}", "name": f"Xbox achievement {i}", "description": "Made up for the UI tests.", "rarity": 20.0 + i,
+             "earned": i <= 2, "earned_at": now - timedelta(days=20), "icon_url": f"{base}/covers/1024.png"}
+            for i in range(1, 4)
         ])
         # A connected Steam account (the server key is fake and Steam's URL points nowhere: nothing here calls Steam), so the Sync screen has the wishlist switch.
         db.add(IntegrationCredential(profile_id=ada.id, platform="steam", encrypted_payload=encrypt_secret(
@@ -247,10 +270,22 @@ def seed(base: str) -> None:
         db.commit()
 
 
+def reset_database() -> None:
+    """Starts from an empty schema, so a restart gives a pristine library."""
+    from sqlalchemy import text
+
+    from app.database import engine
+
+    with engine.begin() as connection:
+        connection.execute(text("DROP SCHEMA public CASCADE"))
+        connection.execute(text("CREATE SCHEMA public"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dir", help="where the database and covers go (default: a new temp directory)")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"), help="a throwaway PostgreSQL database (default: $DATABASE_URL)")
     parser.add_argument("--seed-only", action="store_true")
     args = parser.parse_args()
 
@@ -258,9 +293,8 @@ def main() -> None:
     if work == REPO / "data" or REPO / "data" in work.parents:
         sys.exit("refusing to use the repository's data directory")
     work.mkdir(parents=True, exist_ok=True)
-    db_file = work / "uitest.db"
-    for suffix in ("", "-wal", "-shm"):
-        Path(str(db_file) + suffix).unlink(missing_ok=True)
+    if not args.database_url:
+        sys.exit("set DATABASE_URL (or --database-url) to a throwaway PostgreSQL database")
     covers = work / "web" / "covers"
     covers.mkdir(parents=True, exist_ok=True)
     (work / "web" / "index.html").write_text("<!doctype html><title>Gamestack UI test backend</title>")
@@ -272,7 +306,7 @@ def main() -> None:
 
     # Everything the app reads is set here, before it is imported; .env is ignored by overriding what matters.
     os.environ.update({
-        "DATABASE_URL": f"sqlite:///{db_file}", "FRONTEND_DIST": str(work / "web"),
+        "DATABASE_URL": args.database_url, "FRONTEND_DIST": str(work / "web"),
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(), "AUTO_SYNC_HOURS": "0",
         "GAMESTACK_AUTH": "none", "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1", "GAMESTACK_PUBLIC_ORIGIN": "",
         "IGDB_CLIENT_ID": "", "IGDB_CLIENT_SECRET": "", "STEAM_API_KEY": "uitest-key", "STEAM_API_URL": "http://127.0.0.1:9", "ENABLE_DOCS": "false",
@@ -281,9 +315,10 @@ def main() -> None:
     os.chdir(REPO / "backend")
     from app.migrate import migrate
 
+    reset_database()
     migrate()
     seed(f"http://127.0.0.1:{args.port}")
-    print(f"seeded {db_file}", flush=True)
+    print(f"seeded {args.database_url.rsplit('@', 1)[-1]}", flush=True)
     if args.seed_only:
         return
     import uvicorn
