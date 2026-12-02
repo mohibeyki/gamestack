@@ -14,14 +14,19 @@ extension AppModel {
         do {
             let url = try await api.linkLoginURL(provider: provider)
             let result = try await web.authenticate(using: url, callbackURLScheme: SignInView.callbackScheme)
-            guard case .linked(let linked) = AuthCallback(result) else {
-                if case .failed(let code) = AuthCallback(result) { return .failed(SignInView.message(forFailure: code, fallback: "Linking failed. Try again.")) }
-                return .failed("Linking failed. Try again.")
+            let linkFailed = "Linking failed. Try again."
+            switch AuthCallback(result) {
+            case .linkCode(let code):
+                let linked = try await api.finishLink(code: code)
+                await refreshSession()
+                return .linked("\(ProviderStyle.label(linked)) linked.")
+            case .failed(let code): return .failed(SignInView.message(forFailure: code, fallback: linkFailed))
+            case .signIn: return .failed(linkFailed)
             }
-            await refreshSession()
-            return .linked("\(ProviderStyle.label(linked)) linked.")
         } catch ASWebAuthenticationSessionError.canceledLogin {
             return .cancelled
+        } catch APIError.server(_, let code) where code.contains("_") && !code.contains(" ") {
+            return .failed(SignInView.message(forFailure: code, fallback: "Linking failed. Try again."))
         } catch {
             handle(error)
             return .failed(error.userMessage)

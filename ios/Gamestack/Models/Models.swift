@@ -734,14 +734,14 @@ struct BulkMoveResult: Codable, Sendable {
 
 enum AuthCallback: Equatable {
     case signIn(code: String)
-    case linked(provider: String)
+    case linkCode(String)
     case failed(code: String?)
 
     init(_ url: URL) {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         if let code = value("code") { self = .signIn(code: code) }
-        else if let provider = value("linked") { self = .linked(provider: provider) }
+        else if let code = value("link_code") { self = .linkCode(code) }
         else { self = .failed(code: value("error")) }
     }
 }

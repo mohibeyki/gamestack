@@ -14,15 +14,15 @@ private let ready = #""service":{"igdb":{"configured":true},"steam":{"configured
 
 @MainActor
 struct AuthCallbackTests {
-    @Test func codeLinkedAndError() throws {
+    @Test func codeLinkCodeAndError() throws {
         #expect(AuthCallback(try #require(URL(string: "gamestack://auth?code=abc"))) == .signIn(code: "abc"))
-        #expect(AuthCallback(try #require(URL(string: "gamestack://auth?linked=steam"))) == .linked(provider: "steam"))
+        #expect(AuthCallback(try #require(URL(string: "gamestack://auth?link_code=xyz"))) == .linkCode("xyz"))
         #expect(AuthCallback(try #require(URL(string: "gamestack://auth?error=already_linked"))) == .failed(code: "already_linked"))
         #expect(AuthCallback(try #require(URL(string: "gamestack://auth"))) == .failed(code: nil))
     }
 
     @Test func linkErrorsHaveWords() {
-        for code in ["already_linked", "provider_linked", "sign_in_required"] {
+        for code in ["already_linked", "provider_linked", "sign_in_required", "link_code_invalid", "wrong_user"] {
             #expect(SignInView.message(forFailure: code, fallback: "x") != "x")
         }
         #expect(SignInView.message(forFailure: "nope", fallback: "Linking failed. Try again.") == "Linking failed. Try again.")

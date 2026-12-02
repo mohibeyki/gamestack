@@ -397,12 +397,19 @@ extension APIClient {
     private struct OnlineAccount: Decodable { var onlineId: String?; var username: String?; var nickname: String?; var personaName: String? }
     private struct ItemList: Decodable { let items: [JSONValue] }
 
-    /// The page ASWebAuthenticationSession opens to link a sign-in provider; it ends at `gamestack://auth?linked=...`.
+    /// The page ASWebAuthenticationSession opens to link a sign-in provider; it ends at `gamestack://auth?link_code=...`, which `finishLink` turns into a link.
     func linkLoginURL(provider: String) async throws -> URL {
         let ticket: Ticket = try Self.decode(Ticket.self, from: try await send("POST", "/api/auth/link/start"))
         let query = ["link", "native"].map { URLQueryItem(name: $0, value: "1") } + [URLQueryItem(name: "ticket", value: ticket.ticket)]
         guard let url = try makeRequest("GET", "/api/auth/\(provider)/login", query: query).url else { throw APIError.invalidURL }
         return url
+    }
+
+    private struct Linked: Decodable { let linked: String }
+
+    func finishLink(code: String) async throws -> String {
+        let result: Linked = try await call("POST", "/api/auth/link/finish", ["code": code])
+        return result.linked
     }
 
     func rename(to name: String) async throws { try await send("PATCH", "/api/auth/me", body: try json(["display_name": name])) }

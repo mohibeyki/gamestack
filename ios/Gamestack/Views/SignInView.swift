@@ -76,7 +76,7 @@ struct SignInView: View {
             switch AuthCallback(result) {
             case .signIn(let code): try await app.signIn(withCode: code)
             case .failed(let code): error = Self.message(forFailure: code)
-            case .linked: break
+            case .linkCode: break
             }
         } catch ASWebAuthenticationSessionError.canceledLogin {
         } catch {
@@ -92,6 +92,8 @@ struct SignInView: View {
         "denied": "Sign-in was cancelled.",
         "already_linked": "That account already belongs to another Gamestack user, so it can’t be linked to this one.",
         "provider_linked": "You already have an account linked for that service. Unlink it first to use a different one.",
+        "link_code_invalid": "That link expired or was already used. Start linking again.",
+        "wrong_user": "That link was started by a different Gamestack user. Start linking again.",
         "sign_in_required": "Sign in first, then link another account from the Account page.",
         "discord_error": "Discord didn’t answer properly. Try again in a moment.",
         "steam_error": "Steam didn’t confirm the sign-in. Try again in a moment.",
