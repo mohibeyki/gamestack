@@ -28,7 +28,7 @@ from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
@@ -71,7 +71,6 @@ logger = logging.getLogger("gamestack.auth")
 SESSION_COOKIE = "gamestack_session"
 OAUTH_COOKIE = "gamestack_oauth"
 INVITE_COOKIE = "gamestack_invite"
-NATIVE_COOKIE = "gamestack_native"
 NATIVE_SCHEME = "gamestack://auth"
 ONE_TIME_TTL = 60  # seconds a native sign-in code or a link ticket lives
 SESSION_DAYS = 30
@@ -98,7 +97,7 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-_SECRET_QUERY = re.compile(r"([?&](?:code|state|invite|openid\.[\w.]+)=)[^&\s]+")
+_SECRET_QUERY = re.compile(r"([?&](?:code|state|invite|ticket|link_code|openid\.[\w.]+)=)[^&\s]+")
 _SECRET_PATH = re.compile(r"(/invite/)[^/?\s]+")
 
 
@@ -443,6 +442,7 @@ class Pending:
     provider: str
     verifier: str
     link_user_id: int | None  # set when the flow attaches the identity to this signed-in user
+    native: bool
     expires: float
 
 
@@ -451,14 +451,16 @@ _pending_lock = threading.Lock()
 _MAX_PENDING = 1000
 
 
-def _start(state: str, provider: str, verifier: str = "", link_user_id: int | None = None) -> None:
+def _start(
+    state: str, provider: str, verifier: str = "", link_user_id: int | None = None, native: bool = False
+) -> None:
     now = time.monotonic()
     with _pending_lock:
         for key in [k for k, p in _pending.items() if p.expires < now]:
             del _pending[key]
         while len(_pending) >= _MAX_PENDING:
             del _pending[next(iter(_pending))]
-        _pending[state] = Pending(provider, verifier, link_user_id, now + OAUTH_TTL)
+        _pending[state] = Pending(provider, verifier, link_user_id, native, now + OAUTH_TTL)
 
 
 def _take(state: str) -> Pending | None:
@@ -469,15 +471,16 @@ def _take(state: str) -> Pending | None:
 
 @dataclass
 class OneTime:
-    kind: str  # "login": exchanged for a session token; "link": starts a link flow
+    kind: str  # "login": exchanged for a session token; "link": starts a link flow; "link_result": finishes one
     user_id: int
     expires: float
+    ident: "Identity | None" = None
 
 
 _one_time: dict[str, OneTime] = {}
 
 
-def _issue(kind: str, user_id: int) -> str:
+def _issue(kind: str, user_id: int, ident: "Identity | None" = None) -> str:
     now = time.monotonic()
     code = secrets.token_urlsafe(32)
     with _pending_lock:
@@ -485,21 +488,17 @@ def _issue(kind: str, user_id: int) -> str:
             del _one_time[key]
         while len(_one_time) >= _MAX_PENDING:
             del _one_time[next(iter(_one_time))]
-        _one_time[code] = OneTime(kind, user_id, now + ONE_TIME_TTL)
+        _one_time[code] = OneTime(kind, user_id, now + ONE_TIME_TTL, ident)
     return code
 
 
-def _redeem(code: str, kind: str) -> int | None:
-    """The user id behind a code of this kind; a code is good once."""
+def _redeem(code: str, kind: str) -> OneTime | None:
+    """The entry behind a code of this kind; a code is good once."""
     with _pending_lock:
         entry = _one_time.pop(code, None)
     if entry is None or entry.kind != kind or entry.expires < time.monotonic():
         return None
-    return entry.user_id
-
-
-def _is_native(request: Request) -> bool:
-    return request.cookies.get(NATIVE_COOKIE) == "1"
+    return entry
 
 
 def _app_redirect(**query: str) -> RedirectResponse:
@@ -515,12 +514,11 @@ def _http_client() -> httpx.Client:
 def _clear_flow_cookies(response: Response) -> None:
     response.delete_cookie(OAUTH_COOKIE, path="/api/auth")
     response.delete_cookie(INVITE_COOKIE, path="/api/auth")
-    response.delete_cookie(NATIVE_COOKIE, path="/api/auth")
 
 
-def _failure(request: Request, code: str, native: bool | None = None) -> RedirectResponse:
-    """Back to the web page, or to the app when the flow is native (`native` overrides the flow cookie)."""
-    if _is_native(request) if native is None else native:
+def _failure(code: str, native: bool) -> RedirectResponse:
+    """Back to the web page, or to the app when the flow is native."""
+    if native:
         return _app_redirect(error=code)
     response = RedirectResponse(f"/?{urlencode({'auth_error': code})}", status_code=302)
     _clear_flow_cookies(response)
@@ -554,41 +552,39 @@ def _begin(
     link_user_id = None
     if link:
         if native:
-            link_user_id = _redeem(ticket, "link")
+            entry = _redeem(ticket, "link")
+            link_user_id = entry.user_id if entry else None
         else:
             user = authenticate(request, Response(), db)
             link_user_id = user.id if user else None
         if link_user_id is None:
-            return _failure(request, "sign_in_required", native)
+            return _failure("sign_in_required", native)
     elif invite and invites.find_valid(db, invite) is None:
-        return _failure(request, "invite_invalid", native)
+        return _failure("invite_invalid", native)
     state = secrets.token_urlsafe(24)
     verifier = secrets.token_urlsafe(64) if provider in ("discord", "xbox") else ""
-    _start(state, provider, verifier, link_user_id)
+    _start(state, provider, verifier, link_user_id, native)
     response = RedirectResponse(url_for(state, verifier), status_code=302)
     _flow_cookie(response, OAUTH_COOKIE, state)
     if invite and not link:
         _flow_cookie(response, INVITE_COOKIE, invite)
     else:
         response.delete_cookie(INVITE_COOKIE, path="/api/auth")
-    if native:
-        _flow_cookie(response, NATIVE_COOKIE, "1")
-    else:
-        response.delete_cookie(NATIVE_COOKIE, path="/api/auth")
     response.headers["Cache-Control"] = "no-store"
     return response
 
 
-def _check_state(request: Request, state: str, provider: str) -> Pending | None:
-    """The pending flow for a callback, only when the browser's cookie names the same state. A state is good for
-    one callback only, even a failed one."""
+def _check_state(request: Request, state: str, provider: str) -> tuple[Pending | None, bool]:
+    """The pending flow for a callback, only when the browser's cookie names the same state, and whether the
+    browser's own flow is native (for the failure redirect). A state is good for one callback only, even a failed
+    one."""
     cookie_state = request.cookies.get(OAUTH_COOKIE, "")
     pending = _take(state) if state else None
-    if cookie_state:
-        _take(cookie_state)
+    own = _take(cookie_state) if cookie_state and cookie_state != state else pending
+    native = own is not None and own.native
     if not state or not cookie_state or not hmac.compare_digest(state.encode(), cookie_state.encode()):
-        return None
-    return pending if pending is not None and pending.provider == provider else None
+        return None, native
+    return (pending if pending is not None and pending.provider == provider else None), native
 
 
 @dataclass
@@ -635,7 +631,7 @@ def login_discord(
                 "state": state,
                 "code_challenge": pkce_challenge(verifier),
                 "code_challenge_method": "S256",
-                "prompt": "none",
+                "prompt": "consent" if native else "none",
             }
         )
         return f"{settings.discord_auth_url}?{query}"
@@ -682,14 +678,14 @@ def _discord_user(settings: Settings, code: str, verifier: str) -> dict | None:
 @router.get("/discord/callback", dependencies=[Depends(ratelimit.AUTH)])
 def callback_discord(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
     _need_accounts("discord")
-    pending = _check_state(request, state, "discord")
+    pending, native = _check_state(request, state, "discord")
     if pending is None:
-        return _failure(request, "state_mismatch")
+        return _failure("state_mismatch", native)
     if error or not code:
-        return _failure(request, "denied")
+        return _failure("denied", pending.native)
     data = _discord_user(get_settings(), code, pending.verifier)
     if data is None:
-        return _failure(request, "discord_error")
+        return _failure("discord_error", pending.native)
     avatar = data.get("avatar")
     name = str(data.get("global_name") or data.get("username") or data["id"])[:100]
     ident = Identity("discord", data["id"], name, avatar if isinstance(avatar, str) and _AVATAR.match(avatar) else None)
@@ -718,17 +714,17 @@ def login_steam(
 @router.get("/steam/callback", dependencies=[Depends(ratelimit.AUTH)])
 def callback_steam(request: Request, state: str = "", db: Session = Depends(get_db)):
     _need_accounts("steam")
-    pending = _check_state(request, state, "steam")
+    pending, native = _check_state(request, state, "steam")
     if pending is None:
-        return _failure(request, "state_mismatch")
+        return _failure("state_mismatch", native)
     params = dict(request.query_params)
     if params.get("openid.mode") == "cancel":
-        return _failure(request, "denied")
+        return _failure("denied", pending.native)
     settings = get_settings()
     with _http_client() as http:
         steam_id = steam_login.verify(http, settings, params, state)
         if steam_id is None:
-            return _failure(request, "steam_error")
+            return _failure("steam_error", pending.native)
         name, avatar = steam_login.persona(http, settings, steam_id)
     return _complete(request, db, Identity("steam", steam_id, name, avatar), pending)
 
@@ -748,26 +744,33 @@ def login_xbox(
     _need_accounts("xbox")
     uri = xbox_redirect_uri(get_settings())
     return _begin(
-        "xbox", request, db, link, invite, native, ticket, lambda state, verifier: xbox.login_url(uri, state, verifier)
+        "xbox",
+        request,
+        db,
+        link,
+        invite,
+        native,
+        ticket,
+        lambda state, verifier: xbox.login_url(uri, state, verifier, native),
     )
 
 
 @router.get("/xbox/callback", dependencies=[Depends(ratelimit.AUTH)])
 def callback_xbox(request: Request, code: str = "", state: str = "", error: str = "", db: Session = Depends(get_db)):
     _need_accounts("xbox")
-    pending = _check_state(request, state, "xbox")
+    pending, native = _check_state(request, state, "xbox")
     if pending is None:
-        return _failure(request, "state_mismatch")
+        return _failure("state_mismatch", native)
     if error or not code:
-        return _failure(request, "denied")
+        return _failure("denied", pending.native)
     try:
         tokens = xbox.exchange_code(code, xbox_redirect_uri(get_settings()), pending.verifier)
         session = xbox.xbox_session(tokens["access_token"])
     except xbox.XboxError as exc:
         logger.warning("Xbox sign-in failed: %s", exc)
-        return _failure(request, exc.reason or "xbox_error")
+        return _failure(exc.reason or "xbox_error", pending.native)
     if not session.xuid.isdigit():
-        return _failure(request, "xbox_error")
+        return _failure("xbox_error", pending.native)
     name = session.gamertag[:100]
     ident = Identity("xbox", session.xuid, name, None, {**tokens, "gamertag": name})
     return _complete(request, db, ident, pending)
@@ -822,31 +825,38 @@ def after_sign_in(user_id: int, just_linked: str | None = None) -> None:
     """What to do in the background once a user has signed in; main.py sets it to the store sync check."""
 
 
+def _link(db: Session, user_id: int, ident: Identity) -> str | None:
+    """Attach the identity to the user and commit; the reason code when it cannot be linked."""
+    account = find_account(db, ident.provider, ident.id)
+    if account is not None and account.user_id != user_id:
+        return "already_linked"
+    if account is None:
+        if _has_provider(db, user_id, ident.provider):
+            return "provider_linked"
+        add_account(db, user_id, ident)
+    else:
+        _fill_account(account, ident)
+    _save_connection(db, user_id, ident)
+    db.commit()
+    return None
+
+
 def _complete(request: Request, db: Session, ident: Identity, pending: Pending) -> RedirectResponse:
     """The provider vouched for this identity. Link it to the signed-in user, or sign in (creating the account if
     sign-up is open or an invite says so)."""
     settings = get_settings()
     account = find_account(db, ident.provider, ident.id)
     if pending.link_user_id is not None:
-        native = _is_native(request)
-        current = db.get(User, pending.link_user_id) if native else authenticate(request, Response(), db)
+        if pending.native:
+            return _app_redirect(link_code=_issue("link_result", pending.link_user_id, ident))
+        current = authenticate(request, Response(), db)
         if current is None or current.id != pending.link_user_id:
-            return _failure(request, "sign_in_required")
-        if account is not None and account.user_id != current.id:
-            return _failure(request, "already_linked")
-        if account is None:
-            if _has_provider(db, current.id, ident.provider):
-                return _failure(request, "provider_linked")
-            add_account(db, current.id, ident)
-        else:
-            _fill_account(account, ident)
-        _save_connection(db, current.id, ident)
-        db.commit()
-        if native:
-            response = _app_redirect(linked=ident.provider)
-        else:
-            response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
-            _clear_flow_cookies(response)
+            return _failure("sign_in_required", False)
+        failure = _link(db, current.id, ident)
+        if failure is not None:
+            return _failure(failure, False)
+        response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
+        _clear_flow_cookies(response)
         user_id = current.id
         response.background = BackgroundTask(lambda: after_sign_in(user_id, ident.provider))
         return response
@@ -870,7 +880,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
             invite = invites.find_valid(db, token)
             if invite is None:
                 logger.warning("Sign-in refused: %s account %s has no account or invite", ident.provider, ident.id)
-                return _failure(request, "invite_invalid" if token else "invite_required")
+                return _failure("invite_invalid" if token else "invite_required", pending.native)
         user = User(display_name=ident.name, avatar_url=ident.avatar_url, created_at=now)
         db.add(user)
         db.flush()
@@ -879,12 +889,12 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         _save_connection(db, user.id, ident)
         if invite is not None and not invites.consume(db, invite, user.id):
             db.rollback()
-            return _failure(request, "invite_invalid")
+            return _failure("invite_invalid", pending.native)
     user.last_login_at = now
     db.flush()
     db.commit()
 
-    if _is_native(request):
+    if pending.native:
         response = _app_redirect(code=_issue("login", user.id))
     else:
         old = request.cookies.get(SESSION_COOKIE)
@@ -909,8 +919,8 @@ class NativeCode(BaseModel):
 def native_exchange(payload: NativeCode, db: Session = Depends(get_db)):
     """The app trades the one-time code from `gamestack://auth?code=` for a session token (used as a bearer token)."""
     _need_accounts()
-    user_id = _redeem(payload.code, "login")
-    user = db.get(User, user_id) if user_id is not None else None
+    entry = _redeem(payload.code, "login")
+    user = db.get(User, entry.user_id) if entry is not None else None
     if user is None:
         raise HTTPException(400, "That code is invalid or expired")
     return {"token": create_session(db, user)}
@@ -923,6 +933,30 @@ def link_start(user: User | None = Depends(optional_user)):
     if user is None:
         raise _sign_in_required()
     return {"ticket": _issue("link", user.id)}
+
+
+@router.post("/link/finish", dependencies=[Depends(ratelimit.AUTH)])
+def link_finish(
+    payload: NativeCode,
+    background: BackgroundTasks,
+    user: User | None = Depends(optional_user),
+    db: Session = Depends(get_db),
+):
+    """The app finishes a native link with the `link_code` from `gamestack://auth?link_code=`. It links only for
+    the user the link was started for, so a link started by someone else's ticket cannot attach this identity."""
+    _need_accounts()
+    if user is None:
+        raise _sign_in_required()
+    entry = _redeem(payload.code, "link_result")
+    if entry is None:
+        raise HTTPException(400, "link_code_invalid")
+    if entry.user_id != user.id:
+        raise HTTPException(403, "wrong_user")
+    failure = _link(db, user.id, entry.ident)
+    if failure is not None:
+        raise HTTPException(409, failure)
+    background.add_task(after_sign_in, user.id, entry.ident.provider)
+    return {"linked": entry.ident.provider}
 
 
 @router.get("/providers")

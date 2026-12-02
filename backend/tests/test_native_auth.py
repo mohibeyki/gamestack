@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app import auth, ratelimit
-from app.models import AuthSession, XboxAccount, utcnow
+from app.models import AuthSession, IntegrationCredential, XboxAccount, utcnow
 from tests.fakes import XUID
 from tests.helpers import ALICE, BOB, EVE, xbox_sign_in
 
@@ -38,11 +38,28 @@ def token(discord, make_client):
     return make_client().post("/api/auth/native/exchange", json={"code": code}).json()["token"]
 
 
-def test_native_login_sets_a_flow_cookie_and_a_web_login_clears_it(discord, make_client):
+def provider_query(login):
+    return parse_qs(urlsplit(login.headers["location"]).query)
+
+
+def test_native_logins_are_never_silent_and_web_logins_are_unchanged(discord, xbox, make_client):
     client = make_client()
-    assert f"{auth.NATIVE_COOKIE}=1" in client.get("/api/auth/discord/login?native=1").headers["set-cookie"]
-    web = client.get("/api/auth/discord/login")
-    assert any(c.startswith(f'{auth.NATIVE_COOKIE}=""') for c in web.headers.get_list("set-cookie"))
+    assert "gamestack_native" not in client.get("/api/auth/discord/login?native=1").headers["set-cookie"]
+    assert provider_query(client.get("/api/auth/discord/login?native=1"))["prompt"] == ["consent"]
+    assert provider_query(client.get("/api/auth/discord/login"))["prompt"] == ["none"]
+    native_xbox = provider_query(client.get("/api/auth/xbox/login?native=1"))
+    assert native_xbox["prompt"] == ["select_account"]
+    assert "approval_prompt" not in native_xbox
+    web_xbox = provider_query(client.get("/api/auth/xbox/login"))
+    assert web_xbox["approval_prompt"] == ["auto"]
+    assert "prompt" not in web_xbox
+
+
+def test_the_access_log_hides_tickets_and_link_codes():
+    text = "GET /x?ticket=abc&link_code=def&native=1 HTTP/1.1"
+    assert auth._SECRET_QUERY.sub(r"\1<redacted>", text) == (
+        "GET /x?ticket=<redacted>&link_code=<redacted>&native=1 HTTP/1.1"
+    )
 
 
 def test_a_native_sign_in_ends_at_the_app_with_a_code_and_no_session_cookie(discord, make_client, monkeypatch):
@@ -156,17 +173,85 @@ def start_link(client, token, query="&native=1", ticket=None):
     return f"?link=1{query}&ticket={ticket}"
 
 
-def test_the_app_links_an_account_with_a_ticket_and_the_stores_sync(xbox, token, make_client, factory, monkeypatch):
+def finish(client, code, token):
+    return client.post("/api/auth/link/finish", json={"code": code}, headers=bearer(token))
+
+
+def link_code_of(client, token, **kwargs):
+    return app_query(xbox_sign_in(client, start_link(client, token), **kwargs))["link_code"]
+
+
+def xbox_accounts(factory):
+    with factory() as db:
+        return db.scalars(select(XboxAccount)).all()
+
+
+def test_the_app_links_an_account_at_finish_and_the_stores_sync(xbox, token, make_client, factory, monkeypatch):
     synced = []
     monkeypatch.setattr(auth, "after_sign_in", lambda user_id, linked=None: synced.append((user_id, linked)))
     client = make_client()
-    response = xbox_sign_in(client, start_link(client, token))
-    assert app_query(response) == {"linked": "xbox"}
+    code = link_code_of(client, token)
+    assert xbox_accounts(factory) == []
+    assert synced == []
+    response = finish(client, code, token)
+    assert (response.status_code, response.json()) == (200, {"linked": "xbox"})
     me = client.get("/api/auth/me", headers=bearer(token)).json()["user"]
     assert me["providers"]["xbox"]["id"] == XUID
-    with factory() as db:
-        assert db.scalar(select(XboxAccount)).user_id == me["id"]
+    assert [a.user_id for a in xbox_accounts(factory)] == [me["id"]]
     assert synced == [(me["id"], "xbox")]
+    assert finish(client, code, token).status_code == 400
+
+
+def test_the_callback_keeps_no_tokens_until_finish(xbox, token, make_client, factory):
+    client = make_client()
+    code = link_code_of(client, token)
+    with factory() as db:
+        assert db.scalars(select(IntegrationCredential)).all() == []
+    finish(client, code, token)
+    with factory() as db:
+        assert len(db.scalars(select(IntegrationCredential)).all()) == 1
+
+
+def test_a_ticket_minted_by_someone_else_cannot_link_the_victims_identity(xbox, discord, token, make_client, factory):
+    attacker_ticket_query = start_link(make_client(), token)
+    victim_token = (
+        make_client()
+        .post(
+            "/api/auth/native/exchange", json={"code": app_query(native_sign_in(make_client(), discord, BOB))["code"]}
+        )
+        .json()["token"]
+    )
+    victim = make_client()
+    code = app_query(xbox_sign_in(victim, attacker_ticket_query))["link_code"]
+    assert xbox_accounts(factory) == []
+    assert finish(victim, code, victim_token).status_code == 403
+    assert xbox_accounts(factory) == []
+    ratelimit.reset()
+    assert finish(make_client(), code, token).status_code == 400
+
+
+def test_finish_needs_the_user_the_link_was_started_for(xbox, discord, token, make_client, factory):
+    client = make_client()
+    code = link_code_of(client, token)
+    assert client.post("/api/auth/link/finish", json={"code": code}).status_code == 401
+    assert finish(client, "nope", token).status_code == 400
+    assert xbox_accounts(factory) == []
+    assert finish(client, code, token).status_code == 200
+
+
+def test_an_expired_link_code_is_refused(xbox, token, make_client, factory):
+    client = make_client()
+    code = link_code_of(client, token)
+    auth._one_time[code].expires = 0
+    assert finish(client, code, token).status_code == 400
+    assert xbox_accounts(factory) == []
+
+
+def test_a_link_code_is_not_a_login_code_or_a_ticket(xbox, token, make_client):
+    client = make_client()
+    code = link_code_of(client, token)
+    assert client.post("/api/auth/native/exchange", json={"code": code}).status_code == 400
+    assert app_query(link_login(client, f"?link=1&native=1&ticket={code}")) == {"error": "sign_in_required"}
 
 
 def link_login(client, query):
@@ -177,7 +262,7 @@ def test_a_bad_reused_or_missing_ticket_goes_back_to_the_app(xbox, token, make_c
     client = make_client()
     assert app_query(link_login(client, start_link(client, token, ticket="bad"))) == {"error": "sign_in_required"}
     query = start_link(client, token)
-    assert app_query(xbox_sign_in(client, query)) == {"linked": "xbox"}
+    assert "link_code" in app_query(xbox_sign_in(client, query))
     assert app_query(link_login(make_client(), query)) == {"error": "sign_in_required"}
     assert app_query(link_login(client, "?link=1&native=1")) == {"error": "sign_in_required"}
 
@@ -195,13 +280,14 @@ def test_a_ticket_does_not_start_a_web_link_flow(xbox, token, make_client):
     assert response.headers["location"] == "/?auth_error=sign_in_required"
 
 
-def test_a_linking_failure_goes_back_to_the_app(xbox, token, discord, make_client):
+def test_a_linking_failure_is_a_reason_code_at_finish(xbox, token, discord, make_client, factory):
     code = app_query(native_sign_in(make_client(), discord, BOB))["code"]
     bob_token = make_client().post("/api/auth/native/exchange", json={"code": code}).json()["token"]
     client = make_client()
-    assert app_query(xbox_sign_in(client, start_link(client, token))) == {"linked": "xbox"}
+    assert finish(client, link_code_of(client, token), token).status_code == 200
     ratelimit.reset()
-    assert app_query(xbox_sign_in(client, start_link(client, bob_token))) == {"error": "already_linked"}
+    taken = finish(client, link_code_of(client, bob_token), bob_token)
+    assert (taken.status_code, taken.json()["detail"]) == (409, "already_linked")
 
 
 def test_the_exchange_is_rate_limited(discord, make_client):

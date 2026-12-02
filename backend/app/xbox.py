@@ -139,11 +139,11 @@ def _json(response: httpx.Response, what: str) -> Any:
 # sign-in
 
 
-def login_url(redirect_uri: str, state: str, verifier: str) -> str:
+def login_url(redirect_uri: str, state: str, verifier: str, native: bool = False) -> str:
     query = {
         "client_id": get_settings().xbox_client_id,
         "response_type": "code",
-        "approval_prompt": "auto",
+        **({"prompt": "select_account"} if native else {"approval_prompt": "auto"}),
         "scope": SCOPE,
         "redirect_uri": redirect_uri,
         "state": state,
