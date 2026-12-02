@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .models import IntegrationCredential, Profile, SteamAccount, utcnow
 from .security import decrypt_secret, encrypt_secret
-from .util import parse_time
+from .util import column_length, parse_time
 
 PLATFORMS = {"steam", "psn", "gog", "nintendo", "xbox"}
 
@@ -156,7 +156,8 @@ def link_connection(
     db: Session, model: Any, key_column: str, user_id: int, key: str, fields: dict[str, Any], taken: Exception
 ) -> None:
     """Point the user's single link row of `model` at the external account `key` (no commit).
-    Raises `taken` when another user has that account."""
+    Raises `taken` when another user has that account.
+    Text fields are cut to their column's length."""
     owner = db.scalar(select(model.user_id).where(getattr(model, key_column) == key))
     if owner is not None and owner != user_id:
         raise taken
@@ -168,7 +169,7 @@ def link_connection(
         setattr(row, key_column, key)
         row.linked_at = utcnow()
     for name, value in fields.items():
-        setattr(row, name, value)
+        setattr(row, name, value[: column_length(getattr(model, name))] if isinstance(value, str) else value)
     db.flush()
 
 

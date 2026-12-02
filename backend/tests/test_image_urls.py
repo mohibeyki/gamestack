@@ -114,3 +114,30 @@ def test_real_provider_hosts_are_allowed():
     assert https_url("//images.igdb.com/a.jpg") == "https://images.igdb.com/a.jpg"
     assert https_url("http://images.igdb.com/a.jpg") == "https://images.igdb.com/a.jpg"  # older data said http
     assert https_url("HTTP://steamcdn-a.akamaihd.net/i.jpg") == "https://steamcdn-a.akamaihd.net/i.jpg"
+
+
+def test_a_url_longer_than_its_column_is_dropped():
+    from app.util import AVATAR_URL_LENGTH, IMAGE_URL_LENGTH
+
+    assert (IMAGE_URL_LENGTH, AVATAR_URL_LENGTH) == (1000, 500)
+    prefix = "https://images.igdb.com/"
+    assert https_url(prefix + "a" * (IMAGE_URL_LENGTH - len(prefix))) is not None
+    assert https_url(prefix + "a" * (IMAGE_URL_LENGTH - len(prefix) + 1)) is None
+    assert https_url(prefix + "a" * (AVATAR_URL_LENGTH - len(prefix) + 1), AVATAR_URL_LENGTH) is None
+
+
+def test_link_connection_cuts_names_to_their_column(factory):
+    from app.integrations import link_connection
+    from app.models import GogAccount, NintendoAccount, PsnAccount, User
+
+    with factory() as db:
+        user = User(display_name="A")
+        db.add(user)
+        db.flush()
+        for model, key, field in (
+            (PsnAccount, "psn_account_id", "online_id"),
+            (GogAccount, "gog_user_id", "username"),
+            (NintendoAccount, "nintendo_account_id", "nickname"),
+        ):
+            link_connection(db, model, key, user.id, "1", {field: "n" * 150}, RuntimeError())
+            assert getattr(db.query(model).one(), field) == "n" * 100

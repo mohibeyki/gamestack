@@ -42,7 +42,7 @@ from .matching import clean_title, match_by_title, normalized_title
 from .models import Achievement, IGDBGame, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
 from .oauth import access_token, refresh_name
 from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job
-from .util import https_url, parse_time, split_list
+from .util import AVATAR_URL_LENGTH, https_url, parse_time, split_list
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +195,7 @@ def _fetch_profile(access_token: str) -> dict[str, str | None] | None:
         return None
     # Prefer the largest picture; https_url drops anything that is not on an allowed image host.
     avatars.sort(key=lambda a: {"xl": 0, "l": 1, "m": 2, "s": 3}.get(a.get("size"), 9))
-    avatar = next((url for url in (https_url(a.get("avatarUrl")) for a in avatars) if url), None)
+    avatar = next((url for url in (https_url(a.get("avatarUrl"), AVATAR_URL_LENGTH) for a in avatars) if url), None)
     return {
         "online_id": str(online_id) if online_id else None,
         "account_id": str(account_id) if account_id else None,

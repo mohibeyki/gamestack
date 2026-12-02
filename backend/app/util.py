@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
+from .models import PSNLibraryItem, User
+
 # Image CDNs the pages may load from. The Content-Security-Policy img-src (main.py) is built from this list and
 # stored cover URLs are checked against it, so a URL that is stored can always be shown. `*.` matches subdomains.
 IMAGE_HOSTS = (
@@ -39,6 +41,14 @@ def format_exception_scrubbed() -> str:
     return scrub_secrets(traceback.format_exc())
 
 
+def column_length(column: Any) -> int:
+    return column.type.length
+
+
+IMAGE_URL_LENGTH = column_length(PSNLibraryItem.image_url)
+AVATAR_URL_LENGTH = column_length(User.avatar_url)
+
+
 def clip(value: Any, length: int) -> str | None:
     """`str(value)` cut to a column's length; None for an empty value."""
     return str(value)[:length] if value else None
@@ -63,8 +73,9 @@ def image_host_allowed(host: str) -> bool:
     return any(host.endswith(allowed[1:]) if allowed.startswith("*.") else host == allowed for allowed in IMAGE_HOSTS)
 
 
-def https_url(url: Any) -> str | None:
-    """An image URL to store or serve: https on one of IMAGE_HOSTS, else None. `//host/path` and http are upgraded."""
+def https_url(url: Any, limit: int = IMAGE_URL_LENGTH) -> str | None:
+    """An image URL to store or serve: https on one of IMAGE_HOSTS and at most `limit` long, else None.
+    `//host/path` and http are upgraded."""
     if not isinstance(url, str):
         return None
     if url.startswith("//"):
@@ -78,7 +89,7 @@ def https_url(url: Any) -> str | None:
         return None
     if parts.scheme != "https" or not host or parts.username or parts.password or port not in (None, 443):
         return None
-    return url if image_host_allowed(host.lower()) else None
+    return url if len(url) <= limit and image_host_allowed(host.lower()) else None
 
 
 # Steam achievement icons: the API still hands out the legacy path, which the CDNs no longer serve.

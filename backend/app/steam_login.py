@@ -17,7 +17,7 @@ from urllib.parse import urlencode
 import httpx
 
 from .config import Settings
-from .util import image_host_allowed
+from .util import AVATAR_URL_LENGTH, https_url
 
 logger = logging.getLogger("gamestack.auth")
 
@@ -138,9 +138,4 @@ def persona(http: httpx.Client, settings: Settings, steam_id: str) -> tuple[str,
     player = players[0] if players and isinstance(players[0], dict) else {}
     name = player.get("personaname")
     avatar = player.get("avatarfull")
-    if isinstance(avatar, str):
-        host = re.match(r"^https://([^/]+)/", avatar)
-        avatar = avatar[:500] if host and image_host_allowed(host.group(1).lower()) else None
-    else:
-        avatar = None
-    return (name[:100] if isinstance(name, str) and name else steam_id), avatar
+    return (name[:100] if isinstance(name, str) and name else steam_id), https_url(avatar, AVATAR_URL_LENGTH)
