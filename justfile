@@ -24,11 +24,15 @@ migrate:
 rotate-key:
     cd backend && ../.venv/bin/python -m app.rotate_key
 
+# Copy an existing SQLite database into an empty PostgreSQL database (DATABASE_URL must be the PostgreSQL URL): just migrate-to-postgres data/gamestack.db
+migrate-to-postgres sqlite_file:
+    cd backend && ../.venv/bin/python -m app.migrate_to_postgres {{absolute_path(sqlite_file)}}
+
 # Give an unowned profile (made before accounts existed) to an account: just claim discord:<id> | steam:<id> [--profile ID] (a bare number means Discord)
 claim *args:
     cd backend && ../.venv/bin/python -m app.claim {{args}}
 
-# Copy the local database (data/gamestack.db) to data/backups/ while it is in use; prints the path.
+# SQLite only (PostgreSQL: pg_dump). Copy the local database (data/gamestack.db) to data/backups/ while it is in use; prints the path.
 backup:
     cd backend && ../.venv/bin/python -m app.backup
 
