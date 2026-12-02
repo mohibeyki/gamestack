@@ -32,24 +32,26 @@ Acceptance: the app builds for the iOS simulator; unit tests pass; the app runs 
 - Endless target: picker option, label, and an infinity mark on the cover.
 - `uitest_backend.py` seeds one library for `GAMESTACK_AUTH=none`, with a fake Steam key and Steam's URL pointed at a dead port, so nothing leaves the machine.
 
-## Phase 2: sections and navigation like the web
+## Phase 2: sections and navigation like the web (done)
 
 Acceptance: a web user finds Home, Library, Upcoming, Stats, Achievements, Progress, Sync and Account in that order, with the same names.
 
-- Home ("Now playing"): Playing status plus non-wishlist games played in the last 14 days, newest first, "Pinned" mark for Playing; "Endless" section for `target = endless`; PlayStation reconnect notice (dismissible).
-- iPhone: `TabView` with the `sidebarAdaptable` style (tab bar on iPhone, sidebar on iPad and Mac). Library keeps its status list as a second level.
-- Hidden games: a "Hidden" entry in Library from `Board.hidden`; Hide and Unhide in the tile menu, game detail and selection bar (`POST /api/v1/cards/hidden` with `card_ids` and `hidden`).
+- `TabView` with `.sidebarAdaptable` (`MainView`): tab bar on iPhone (the rest under More), sidebar or top bar on iPad and Mac. Tabs: Home, Library, Upcoming, Stats, Achievements, Progress, Sync, Account, then Settings (app only). `AppTab` and `Destination` (`AppModel.swift`) hold the selection; `WindowState.tab` maps between them. Only the open tab is built, so a pushed game does not linger.
+- Home ("Now playing", `HomeView`, rules in `HomeLogic` like `nowPlaying` and `splitEndless` in `cards.ts`): Playing status plus non-wishlist games played in the last 14 days, newest first, "Pinned" mark, "Played 2 days ago" line, an "Endless" section, empty state with "Browse your library", dismissible PlayStation notice (`ReconnectNotices`, the dismissal lasts until the next launch; Reconnect opens Account).
+- Library: a `NavigationSplitView` inside the Library tab. The status list (`StatusListView`: All games, each status, Hidden) is the second level: beside the grid on iPad, behind the back button on iPhone. The Library opens on the grid. Drag onto a status still works on iPad.
+- Hidden games: "Hidden" entry (with a count) while `Board.hidden` has cards; Hidden games grid; Hide and Unhide in the tile menu, the game detail (with the "Hidden: left out of your lists, stats and Home." note) and the selection bar. One card uses `PATCH /cards/{id}`, several use `POST /cards/hidden` (500 per request); a toast offers Undo. A hidden card keeps its status; moving it reloads the board instead of putting it in a column.
+- Pick for me leaves out endless games and no-achievement games count as completed, as on the web.
+- Xbox (sign-in provider and store): sign-in already lists what the server offers; Xbox is in the Sync rows (with the expired warning and the server setup message), the Library filters (Nintendo too), `storeLabel`, Stats (games and playtime per store, Nintendo and Xbox once non-zero), unmatched titles (`/sync/xbox/unmatched`), achievement lists ("Xbox achievements"), unlock rows, the syncing banner, and Account (sign-in method row shows "Expired" when the Xbox sign-in needs renewing).
 - Settings keeps server address, statuses, cache. Account carries everything about the person.
 
-## Phase 3: card and achievement visuals
+## Phase 3: card and achievement visuals (done)
 
 Acceptance: a cover looks like the web tile in light and dark mode, and VoiceOver reads each mark.
 
-- Wishlist fold (corner bookmark) for the Wishlist status.
-- Progress ring: rounded-rectangle stroke around the cover for `achievementPercent`.
-- Platinum tint on the tile (`platinum`), endless tint (`target = endless`), PS Plus badge.
-- No-achievement platinum rule: when `noAchievements` is true show "No achievements: counts as platinum" in the badge label, the game detail and the Achievements screen.
-- PlayStation trophy groups (base game, DLC) with grade pips in the game's trophy list.
+- `CardVisuals.swift`: wishlist fold (gold corner with a bookmark, clipped to the cover; hidden in select mode, where the checkmark takes the corner), progress ring (`CoverRing`, from bottom centre clockwise, for `achievementPercent`, silver when platinum), platinum and endless tint (saturation and a soft-light wash), icon-only platinum badge whose label is "Platinum or 100% complete" or "No achievements: counts as platinum", PS Plus badge, target badge (teal infinity for endless).
+- Tile meta shows `achievementPercent` (else "Store + year"), as the web does. VoiceOver reads name, status, hours, achievements percent, the platinum label, wishlist, PS Plus, pinned, hidden, target and rating.
+- Game detail: "This game has no achievements; it counts as platinumed." when the server says `no_achievements` and there is no list.
+- PlayStation trophy groups: a list with more than one group shows each group (base game, DLC) with its name, a "Complete" badge, earned / total and a progress bar. The grade counts per trophy type (platinum, gold, silver, bronze) stay in the list header.
 
 ## Phase 4: Sync page and connections
 
@@ -64,7 +66,8 @@ Acceptance: from the phone a user can connect, sync and disconnect each store wi
 ## Phase 5: polish and tests
 
 - HIG pass: Dynamic Type at the largest sizes, dark mode, VoiceOver labels, iPad and Mac layouts, haptics where useful.
-- UI tests: sign-in screen against a stub, Home, Hidden, Sync cards. Screenshot tests refreshed.
+- UI tests: Home, Hidden and the tab bar are covered (`HomeTests`, `HiddenTests`); still to add: sign-in screen against a stub, Sync cards. Screenshot tests need a refresh (they were skipped in phases 2 and 3 and still navigate through the old sidebar). The context-menu tests take about two minutes each (`visibleButton` is slow under a context menu); give the tile menu accessibility identifiers or use custom actions to speed them up.
+- iPad: check the Library tab's inner status list beside the outer tab sidebar at the narrow widths (Split View, Slide Over).
 - README rewritten for accounts instead of profiles (partly done in phase 1).
 
 ## Backend changes needed
@@ -84,9 +87,19 @@ Another agent is changing the backend, so none of this was done here. Why it is 
 
 ## Open questions
 
+Decided in phases 2 and 3 (change them if the owner disagrees):
+
+- Status list: inside the Library tab (a `NavigationSplitView`), not a second tab. iPad keeps drag-onto-status. The Library opens on the grid, and Back shows the status list.
+- Settings is a ninth tab (under More on iPhone) because the web has no equivalent page; Account stays the person's page.
+- On iPhone, Achievements, Progress, Sync, Account and Settings sit under More (the tab bar holds five). The More list does not change the `TabView` selection, so those tabs keep their own navigation stack; Home and Library share `WindowState.path`.
+- The Library search field uses `.navigationBarDrawer(displayMode: .always)`: inside a tab the default placement hid it.
+- Reconnect notices open the Account tab, like the web link. Connecting is phase 4.
+- The platinum badge on a cover is icon-only (as on the web); the words "Platinum", "100%" and "No achievements: counts as platinum" stay in the badge label, the game detail and VoiceOver.
+- `Backend.swift` (UI tests) now restores hidden cards; the seeded backend hides Untitled Goose Game (1031), makes Baldur's Gate 3 endless, adds an Xbox row to Dead Cells and a DLC trophy group to Bloodborne. It needs `DATABASE_URL` (PostgreSQL).
+
+Still open:
+
 - Should the `gamestack://` scheme be replaced by a universal link (`https` callback, iOS 17.4+)? It needs an `apple-app-site-association` file served by the server and an Associated Domains entitlement, which a self-hosted server on a LAN cannot count on. The custom scheme is the default here.
 - Token lifetime: the session slides for 30 days on use. Should the app keep a long-lived device token instead? Kept simple for now (same session).
-- Where does the status list live on iPhone once Home exists (a second tab, or inside Library)? Phase 2 proposes inside Library.
 - Home for a server with `auth=none`: the same, with no Account details (the Account screen says there is no sign-in).
-- Xbox: sign-in and store do not exist in the backend yet; nothing was built for it beyond reading the provider list.
 - The old `-profileId` launch argument is gone; UI tests against an `accounts` server would need `-debugSessionToken` (Debug builds), which phase 5 can use with a token minted by the test backend.

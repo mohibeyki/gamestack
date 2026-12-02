@@ -76,6 +76,20 @@ struct Backend {
         }
     }
 
+    /// The cards the owner hid (they are in no column's list).
+    static func hiddenIds() -> Set<Int> {
+        let hidden = (call("GET", "/board").json as? [String: Any])?["hidden"] as? [[String: Any]] ?? []
+        return Set(hidden.compactMap { $0["id"] as? Int })
+    }
+
+    /// Hides or unhides cards until exactly `ids` are hidden again.
+    static func restoreHidden(_ ids: Set<Int>) {
+        let now = hiddenIds()
+        for (cards, hidden) in [(now.subtracting(ids), false), (ids.subtracting(now), true)] where !cards.isEmpty {
+            call("POST", "/cards/hidden", body: ["card_ids": Array(cards), "hidden": hidden])
+        }
+    }
+
     static func column(_ name: String) -> Column? { board().first { $0.name == name } }
     static func card(_ igdbId: Int) -> Card? { board().flatMap(\.cards).first { $0.igdbId == igdbId } }
     static func status(of igdbId: Int) -> String? { board().first { $0.cards.contains { $0.igdbId == igdbId } }?.name }

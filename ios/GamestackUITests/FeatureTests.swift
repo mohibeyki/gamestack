@@ -72,10 +72,7 @@ final class FeatureTests: GamestackUITestCase {
     // MARK: Upcoming
 
     func testUpcomingGroupsByPeriodAndOpensAGame() {
-        launch()
-        expect(tile(1013))
-        showSidebar()
-        element("sidebar-upcoming").tap()
+        launch(destination: "upcoming")
         expect(app.navigationBars["Upcoming"])
         let released = expect(element("upcoming-1015"))
         XCTAssertTrue(released.label.contains("Out now"), released.label)
@@ -139,7 +136,6 @@ final class FeatureTests: GamestackUITestCase {
         try XCTSkipIf(importWishlist() == nil, "The server does not report steam.import_wishlist")
         addTeardownBlock { Backend.call("PUT", "/integrations/steam/settings", body: ["import_wishlist": true]) }
         launch(destination: "sync")
-        expect(app.staticTexts["12 wishlisted on Steam, 7 added · 2 not matched to IGDB"], timeout: 15)
         let toggle = app.switches["wishlist-toggle"]
         expect(toggle)
         XCTAssertEqual(toggle.value as? String, "1")
@@ -149,6 +145,9 @@ final class FeatureTests: GamestackUITestCase {
         XCTAssertEqual(app.switches["wishlist-toggle"].value as? String, "0")
         flip(app.switches["wishlist-toggle"])
         waitUntil { importWishlist() == true }
+        let line = app.staticTexts["12 wishlisted on Steam, 7 added · 2 not matched to IGDB"]
+        reveal(line) // the History section is below the stores and unmatched titles
+        expect(line, timeout: 15)
     }
 
     // MARK: Select, bulk move, undo, remove
@@ -212,7 +211,10 @@ final class FeatureTests: GamestackUITestCase {
         expect(remove)
         reveal(remove)
         remove.tap()
-        expect(visibleButton("Remove from library")).tap()
+        // The confirmation's button sits above the one that opened it (the Hide button now shares the row).
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Remove from library"))
+        expect(buttons.element(boundBy: 1))
+        buttons.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }?.tap()
         waitUntil { Backend.card(id) == nil }
         expect(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to library'")).firstMatch, "The game should offer Add to library again")
     }

@@ -13,10 +13,7 @@ final class ProgressTests: GamestackUITestCase {
             let platinums = (before?["platinums"] as? [String: Any])?["goal"] ?? NSNull()
             Backend.call("PUT", "/goals", body: ["goal_finished_per_year": finished, "goal_platinums_per_year": platinums])
         }
-        launch(destination: "library")
-        expect(tile(1013))
-        showSidebar()
-        element("sidebar-progress").tap()
+        launch(destination: "progress")
         expect(app.navigationBars["Progress"].firstMatch)
 
         expect(element("progress-goals"))

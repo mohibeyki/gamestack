@@ -16,6 +16,8 @@ class GamestackUITestCase: XCTestCase {
         let board = Backend.board()
         try XCTSkipIf(board.isEmpty, "The backend at \(Backend.baseURL) has no board; is it the seeded one?")
         addTeardownBlock { Backend.restore(board) }
+        let hidden = Backend.hiddenIds()
+        addTeardownBlock { Backend.restoreHidden(hidden) } // runs first, so the board compares equal again
         MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
     }
 
@@ -73,7 +75,7 @@ class GamestackUITestCase: XCTestCase {
 
     /// Library toolbar actions that live in the "More" menu: Select, Pick for me, Refresh.
     func chooseFromMore(_ label: String) {
-        app.buttons["More"].tap()
+        app.navigationBars.buttons["More"].tap()
         expect(visibleButton(label)).tap()
     }
 

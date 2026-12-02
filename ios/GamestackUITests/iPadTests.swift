@@ -28,7 +28,7 @@ final class iPadTests: GamestackUITestCase {
         expect(tile(1013))
         app.typeKey("2", modifierFlags: .command)
         expect(app.navigationBars["Owned"].firstMatch)
-        app.typeKey("3", modifierFlags: .command)
+        app.typeKey("4", modifierFlags: .command)
         expect(app.navigationBars["Playlist"].firstMatch)
         app.typeKey("0", modifierFlags: .command)
         expect(app.navigationBars["All games"].firstMatch)
