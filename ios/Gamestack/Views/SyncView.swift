@@ -186,9 +186,9 @@ struct SyncView: View {
         notice = nil
         defer { starting = nil }
         do {
-            _ = try await api.startSync(store)
+            let started = try await api.startSync(store)
             runs = (try? await api.syncRuns()) ?? runs
-            activity.check()
+            if runs.first(where: { $0.id == started.id })?.isActive == false { await finished([started.id]) } else { activity.check() }
         } catch {
             app.handle(error)
             self.error = error.userMessage

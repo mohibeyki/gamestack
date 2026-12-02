@@ -53,7 +53,7 @@ Acceptance: a cover looks like the web tile in light and dark mode, and VoiceOve
 - Game detail: "This game has no achievements; it counts as platinumed." when the server says `no_achievements` and there is no list.
 - PlayStation trophy groups: a list with more than one group shows each group (base game, DLC) with its name, a "Complete" badge, earned / total and a progress bar. The grade counts per trophy type (platinum, gold, silver, bronze) stay in the list header.
 
-## Phase 4: Sync page and connections
+## Phase 4: Sync page and connections (done)
 
 Acceptance: from the phone a user can connect, sync and disconnect each store without the web app.
 
@@ -63,10 +63,27 @@ Acceptance: from the phone a user can connect, sync and disconnect each store wi
 - Account: link and unlink Discord and Steam, rename, delete account (needs the link ticket below).
 - Unmatched titles: add Xbox and Nintendo candidates where the API has them.
 
+Built:
+
+- `StoreCardView` (one card per store, words from the web `StoreCard`): state line, "Linked as" or "Signed in as", expiry warning, "Synced 2 hours ago · N in your library", live stage ("Reading titles 12/40"), run notes (note, wishlist line, skipped sources), "N need a match" (scrolls to Unmatched titles), Steam wishlist switch, and the buttons Sync now, Link, Reconnect, Connect or Configure. State rules live in `StoreCardLogic` (`Models/StoreCards.swift`, unit tested). Sync now is off while the server lacks IGDB keys, as on the web.
+- `SyncActivity` (polls `/sync/runs` every 2 s while a run is queued or running) feeds the cards and the status indicator: "Xbox sync +1" with a ring and "12/40". iOS 26.1+ uses `tabViewBottomAccessory(isEnabled:)`; older systems get a capsule above the tab bar (`SyncStatusInset`). Tapping opens Sync. A run that ends gives a "X sync completed." or "failed" notice.
+- `ConnectionSheet` for PlayStation (NPSSO), GOG (open the login, paste the code), Nintendo (open the link, paste the "Select this account" link; "touch and hold" replaces "right-click") and the SteamID on a server without sign-in. Words in `ConnectionGuide`. Disconnect asks first (`DisconnectConfirmation`).
+- Steam and Xbox link through `POST /api/auth/link/start`, then `ASWebAuthenticationSession` (`AppModel.link`). `AuthCallback` parses `code`, `linked` and `error`; link errors use the web wording.
+- Account: display name (rename), sign-in methods with Link, Unlink and Reconnect (the last one cannot be unlinked), connected accounts (PlayStation, GOG, Nintendo) with Reconnect and Disconnect, sign out, delete account (type the name).
+- Tests: unit tests in `StoreCardTests.swift`; UI tests in `SyncTests.swift` (cards, PlayStation and Nintendo sheets, Sync now off without IGDB, Account without sign-in).
+
+Not done in phase 4:
+
+- Unmatched titles have no Xbox or Nintendo candidates: the server only has candidates for PlayStation.
+- The admin "Invites" panel is not in the app.
+- Link, unlink, rename and delete are untested end to end: the UI test backend runs with `auth=none`. Phase 5 needs a test backend in `accounts` mode with `-debugSessionToken`.
+- Export library (JSON, CSV) is still web only.
+- The `playstation.logo` and `xbox.logo` symbols and the iOS 26 accessory were checked on the simulator only for the card; look at the running indicator on a real run.
+
 ## Phase 5: polish and tests
 
 - HIG pass: Dynamic Type at the largest sizes, dark mode, VoiceOver labels, iPad and Mac layouts, haptics where useful.
-- UI tests: Home, Hidden and the tab bar are covered (`HomeTests`, `HiddenTests`); still to add: sign-in screen against a stub, Sync cards. Screenshot tests need a refresh (they were skipped in phases 2 and 3 and still navigate through the old sidebar). The context-menu tests take about two minutes each (`visibleButton` is slow under a context menu); give the tile menu accessibility identifiers or use custom actions to speed them up.
+- UI tests: Home, Hidden, the tab bar and Sync cards are covered (`HomeTests`, `HiddenTests`, `SyncTests`); still to add: sign-in screen against a stub, Account in `accounts` mode (link, unlink, rename, delete). Screenshot tests need a refresh (they were skipped in phases 2 and 3 and still navigate through the old sidebar). The context-menu tests take about two minutes each (`visibleButton` is slow under a context menu); give the tile menu accessibility identifiers or use custom actions to speed them up.
 - iPad: check the Library tab's inner status list beside the outer tab sidebar at the narrow widths (Split View, Slide Over).
 - README rewritten for accounts instead of profiles (partly done in phase 1).
 
@@ -96,6 +113,12 @@ Decided in phases 2 and 3 (change them if the owner disagrees):
 - Reconnect notices open the Account tab, like the web link. Connecting is phase 4.
 - The platinum badge on a cover is icon-only (as on the web); the words "Platinum", "100%" and "No achievements: counts as platinum" stay in the badge label, the game detail and VoiceOver.
 - `Backend.swift` (UI tests) now restores hidden cards; the seeded backend hides Untitled Goose Game (1031), makes Baldur's Gate 3 endless, adds an Xbox row to Dead Cells and a DLC trophy group to Bloodborne. It needs `DATABASE_URL` (PostgreSQL).
+
+Decided in phase 4:
+
+- "Link Steam" on the Sync card starts the link flow at once; the web sends the person to the Account page.
+- The sync indicator is a tab bar accessory on iOS 26.1+ and a capsule above the tab bar before that; the deployment target stays iOS 18.
+- Connection sheets use a secure field with a Paste button; GOG and Nintendo links open in Safari through a Markdown link, because their redirects do not end at the app's URL scheme.
 
 Still open:
 
