@@ -5,7 +5,7 @@
 
 Needs an empty PostgreSQL database (DATABASE_URL, or --database-url): the backend runs on PostgreSQL only. Every table is
 emptied first, so use a throwaway database. Covers go to DIR (default: a fresh temp directory, never the repo's data/). It makes a fresh
-encryption key, applies the migrations, seeds the one library (sign-in is off: `GAMESTACK_AUTH=none`) with ~30 games across the statuses (covers, store
+encryption key, applies the migrations, seeds the one library (sign-in is off, `GAMESTACK_AUTH=none`, unless `--accounts`) with ~30 games across the statuses (covers, store
 rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, card targets, a gone-cold game, a played-out unfinished game (Control: 25 h played of a 15 h main story), release dates that are upcoming or just
 passed, finish dates in two years, a Steam connection with a wishlist result) then serves the API and the
 cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
@@ -130,7 +130,10 @@ def png(width: int, height: int, hue: float) -> bytes:
             + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
 
 
-def seed(base: str) -> None:
+ACCOUNT_NAME = "Ada Tester"
+
+
+def seed(base: str, accounts: bool = False) -> str | None:
     from sqlalchemy import select
 
     from app.achievements import replace_achievements, replace_trophy_groups
@@ -144,7 +147,15 @@ def seed(base: str) -> None:
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     with SessionLocal() as db:
-        ada = create_profile(db, None)
+        user = None
+        if accounts:
+            from app.models import DiscordAccount, User
+
+            user = User(display_name=ACCOUNT_NAME)
+            db.add(user)
+            db.flush()
+            db.add(DiscordAccount(user_id=user.id, discord_id="100000000000000001", username="ada#0001"))
+        ada = create_profile(db, user.id if user else None)
         db.flush()
         # Yearly goals for the Progress screen: well ahead on finished games, a platinum goal to set the sheet against.
         ada.goal_finished_per_year, ada.goal_platinums_per_year = 8, 3
@@ -268,6 +279,11 @@ def seed(base: str) -> None:
                        summary={"matched": 18, "unmatched": 2, "wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2,
                                 "wishlist_in_library": 3, "wishlist_added": 7}))
         db.commit()
+        if user is None:
+            return None
+        from app.auth import create_session
+
+        return create_session(db, user)
 
 
 def reset_database() -> None:
@@ -286,6 +302,8 @@ def main() -> None:
     parser.add_argument("--dir", help="where the database and covers go (default: a new temp directory)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"), help="a throwaway PostgreSQL database (default: $DATABASE_URL)")
+    parser.add_argument("--accounts", action="store_true", help="GAMESTACK_AUTH=accounts: one user (Discord linked) owns the library; the session token is printed and written to --token-file")
+    parser.add_argument("--token-file", help="where --accounts writes the session token (default: DIR/session-token)")
     parser.add_argument("--seed-only", action="store_true")
     args = parser.parse_args()
 
@@ -308,7 +326,9 @@ def main() -> None:
     os.environ.update({
         "DATABASE_URL": args.database_url, "FRONTEND_DIST": str(work / "web"),
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(), "AUTO_SYNC_HOURS": "0",
-        "GAMESTACK_AUTH": "none", "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1", "GAMESTACK_PUBLIC_ORIGIN": "",
+        "GAMESTACK_AUTH": "accounts" if args.accounts else "none", "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
+        "GAMESTACK_PUBLIC_ORIGIN": f"http://127.0.0.1:{args.port}" if args.accounts else "",
+        "DISCORD_CLIENT_ID": "uitest" if args.accounts else "", "DISCORD_CLIENT_SECRET": "uitest" if args.accounts else "",
         "IGDB_CLIENT_ID": "", "IGDB_CLIENT_SECRET": "", "STEAM_API_KEY": "uitest-key", "STEAM_API_URL": "http://127.0.0.1:9", "ENABLE_DOCS": "false",
     })
     sys.path.insert(0, str(REPO / "backend"))
@@ -317,8 +337,12 @@ def main() -> None:
 
     reset_database()
     migrate()
-    seed(f"http://127.0.0.1:{args.port}")
+    token = seed(f"http://127.0.0.1:{args.port}", accounts=args.accounts)
     print(f"seeded {args.database_url.rsplit('@', 1)[-1]}", flush=True)
+    if token:
+        token_file = Path(args.token_file) if args.token_file else work / "session-token"
+        token_file.write_text(token)
+        print(f"session token in {token_file}", flush=True)
     if args.seed_only:
         return
     import uvicorn

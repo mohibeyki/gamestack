@@ -28,6 +28,7 @@ class GamestackUITestCase: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-serverURL", server, "-debugDestination", destination, "-debugGame", String(game),
                                 "-debugOffline", offline ? "YES" : "NO", "-debugSort", sort, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if let token = Backend.sessionToken { app.launchArguments += ["-debugSessionToken", token] }
         app.launchArguments += ["-debugAppearance", dark ? "dark" : "light"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()

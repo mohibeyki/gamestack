@@ -1,7 +1,6 @@
 import XCTest
 
-/// The Sync store cards, the connection sheets and the Account screen. The seeded server has no sign-in, so the sign-in
-/// links (Steam, Xbox) and the Account actions are covered by unit tests.
+/// The Sync store cards, the connection sheets and the Account screen. The Account actions are in AccountTests.
 @MainActor
 final class SyncTests: GamestackUITestCase {
     func testEveryStoreHasACard() {
@@ -48,7 +47,8 @@ final class SyncTests: GamestackUITestCase {
         XCTAssertFalse(expect(element("sync-steam")).isEnabled, "The seeded server has no IGDB keys, so syncing is off")
     }
 
-    func testAccountWithoutSignIn() {
+    func testAccountWithoutSignIn() throws {
+        try XCTSkipIf(Backend.sessionToken != nil, "This server has accounts; see AccountTests.")
         launch(destination: "account")
         expect(app.staticTexts["No sign-in on this server"])
     }

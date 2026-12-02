@@ -5,6 +5,9 @@ import Foundation
 struct Backend {
     static let baseURL = URL(string: ProcessInfo.processInfo.environment["GAMESTACK_UITEST_SERVER"] ?? "http://127.0.0.1:8765")!
 
+    /// The session of the seeded user when the backend runs with `--accounts` (pass it as `TEST_RUNNER_GAMESTACK_UITEST_TOKEN`).
+    static let sessionToken = ProcessInfo.processInfo.environment["GAMESTACK_UITEST_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
+
     struct Card: Equatable {
         let id: Int
         let igdbId: Int
@@ -27,9 +30,10 @@ struct Backend {
 
     /// A blocking JSON call; tests run on the main actor and the app is a separate process, so this is fine.
     @discardableResult
-    static func call(_ method: String, _ path: String, body: [String: Any]? = nil) -> (status: Int, json: Any?) {
-        var request = URLRequest(url: URL(string: baseURL.absoluteString + "/api/v1" + path)!, timeoutInterval: 5)
+    static func call(_ method: String, _ path: String, api: String = "/api/v1", body: [String: Any]? = nil) -> (status: Int, json: Any?) {
+        var request = URLRequest(url: URL(string: baseURL.absoluteString + api + path)!, timeoutInterval: 5)
         request.httpMethod = method
+        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
