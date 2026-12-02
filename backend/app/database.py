@@ -14,6 +14,21 @@ class Base(DeclarativeBase):
     pass
 
 
+def use_utc_on_postgres(target_engine):
+    """Timestamps are UTC; extract(year ...) and friends use the session time zone. A `connect` event works behind
+    PgBouncer, which refuses the libpq `options` parameter."""
+    if target_engine.dialect.name != "postgresql":
+        return target_engine
+
+    @event.listens_for(target_engine, "connect")
+    def _set_utc(connection, _record):
+        with connection.cursor() as cursor:
+            cursor.execute("SET TIME ZONE 'UTC'")
+        connection.commit()
+
+    return target_engine
+
+
 settings = get_settings()
 url = make_url(settings.database_url)
 IS_SQLITE = url.get_backend_name() == "sqlite"
@@ -34,9 +49,7 @@ if IS_SQLITE:
         cursor.close()
 
 else:
-    # Timestamps are UTC; extract(year ...) and friends use the session time zone.
-    options = " ".join(filter(None, [url.query.get("options"), "-c timezone=UTC"]))
-    engine = create_engine(url.update_query_dict({"options": options}), pool_pre_ping=True)
+    engine = use_utc_on_postgres(create_engine(url, pool_pre_ping=True))
 
 
 def upsert(db: Session, model, values: dict, key: str):

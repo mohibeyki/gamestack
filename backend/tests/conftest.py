@@ -81,6 +81,7 @@ def _app_schema():
     if POSTGRES_URL:
         app_engine.dispose()
         with app_engine.connect() as conn:
+            conn.execute(text("SET lock_timeout = '10s'"))
             conn.execute(text(f"DROP SCHEMA {POSTGRES_SCHEMA} CASCADE"))
             conn.commit()
 
