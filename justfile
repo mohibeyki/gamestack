@@ -89,6 +89,10 @@ igdb-probe *args:
 import-csv *args:
     cd backend && ../.venv/bin/python -m app.import_csv {{args}}
 
+# Run the backend tests (SQLite). With TEST_DATABASE_URL=postgresql+psycopg://... they run on that PostgreSQL server instead.
+test *args:
+    cd backend && ../.venv/bin/python -m pytest -q {{args}}
+
 # Run checks without starting dev servers or contacting providers.
 check:
     .venv/bin/python -m unittest discover -s scripts/tests

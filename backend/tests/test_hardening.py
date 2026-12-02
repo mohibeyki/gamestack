@@ -119,7 +119,7 @@ def test_caching_an_answer_leaves_the_callers_session_alone_and_prunes_old_ones(
         assert igdb._request(db, 1, "fields id; limit 2;") == [{"id": 2}]
         assert pending in db.new  # neither committed nor rolled back by the cache write
         assert db.get(IGDBQueryCache, "old") is None
-        assert db.scalar(select(IGDBQueryCache).where(IGDBQueryCache.raw_data == [{"id": 2}])) is not None
+        assert [row.raw_data for row in db.scalars(select(IGDBQueryCache))] == [[{"id": 2}]]
 
 
 def test_upsert_retries_once_after_losing_an_insert_race(factory, monkeypatch):

@@ -198,7 +198,7 @@ def ach(i, name, *, earned=False, at=None, rarity=None, hidden=False, **extra):
 
 
 def alembic(db_file, *args):
-    """Run an Alembic command (`alembic("upgrade", "head")` style) in-process against a SQLite file."""
+    """Run an Alembic command (`alembic("upgrade", "head")` style) in-process against a SQLite file or a database URL."""
     from alembic.config import Config
 
     from alembic import command
@@ -207,7 +207,7 @@ def alembic(db_file, *args):
     cfg = Config()  # no ini file: Alembic must not reconfigure the test run's logging
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
     previous = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = f"sqlite:///{db_file}"
+    os.environ["DATABASE_URL"] = str(db_file) if "://" in str(db_file) else f"sqlite:///{db_file}"
     get_settings.cache_clear()
     try:
         getattr(command, args[0])(cfg, *args[1:])

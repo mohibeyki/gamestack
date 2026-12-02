@@ -5,13 +5,35 @@ This must run before `app` is imported, because the engine and settings are buil
 
 import os
 import tempfile
+import uuid
 
 from cryptography.fernet import Fernet
+from sqlalchemy.engine import make_url
 
 _tmp = tempfile.mkdtemp(prefix="gamestack-tests-")
+POSTGRES_URL = os.environ.get("TEST_DATABASE_URL")
+POSTGRES_SCHEMA = f"gamestack_test_{uuid.uuid4().hex[:10]}"
+
+
+def _test_database_url() -> str:
+    """SQLite by default; with TEST_DATABASE_URL, PostgreSQL inside a schema made for this run (dropped at the end)."""
+    if not POSTGRES_URL:
+        return f"sqlite:///{_tmp}/app.db"
+    from sqlalchemy import create_engine, text
+
+    base = make_url(POSTGRES_URL)
+    admin = create_engine(base, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f"CREATE SCHEMA {POSTGRES_SCHEMA}"))
+    admin.dispose()
+    return base.update_query_dict({"options": f"-c search_path={POSTGRES_SCHEMA}"}).render_as_string(
+        hide_password=False
+    )
+
+
 os.environ.update(
     {
-        "DATABASE_URL": f"sqlite:///{_tmp}/app.db",
+        "DATABASE_URL": _test_database_url(),
         "FRONTEND_DIST": f"{_tmp}/no-frontend",
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "IGDB_CLIENT_ID": "",
@@ -49,10 +71,33 @@ from tests.helpers import ALICE, BOB, EVE, sign_in  # noqa: E402
 
 @pytest.fixture(autouse=True, scope="session")
 def _app_schema():
+    from sqlalchemy import text
+
     from app.database import Base
     from app.database import engine as app_engine
 
     Base.metadata.create_all(app_engine)
+    yield
+    if POSTGRES_URL:
+        app_engine.dispose()
+        with app_engine.connect() as conn:
+            conn.execute(text(f"DROP SCHEMA {POSTGRES_SCHEMA} CASCADE"))
+            conn.commit()
+
+
+@pytest.fixture(autouse=True)
+def _empty_postgres_tables(_app_schema):
+    """On PostgreSQL every test starts with empty tables and restarted ids (SQLite tests get a fresh in-memory database)."""
+    if POSTGRES_URL:
+        from sqlalchemy import text
+
+        from app.database import Base
+        from app.database import engine as app_engine
+
+        names = ", ".join(table.name for table in Base.metadata.sorted_tables)
+        with app_engine.begin() as conn:
+            conn.execute(text("SET LOCAL lock_timeout = '5s'"))
+            conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
     yield
 
 
@@ -87,9 +132,22 @@ def _empty_steam_wishlist(monkeypatch):
 
 @pytest.fixture
 def factory():
-    """A session factory over a fresh in-memory database."""
+    """A session factory over a fresh in-memory database (the emptied PostgreSQL schema with TEST_DATABASE_URL)."""
     from app.database import Base
 
+    if POSTGRES_URL:
+        from app.database import SessionLocal
+
+        opened = []
+
+        def tracked():
+            opened.append(SessionLocal())
+            return opened[-1]
+
+        yield tracked
+        for session in opened:  # SQLite forgives a session a test never closed; PostgreSQL would keep its locks
+            session.close()
+        return
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

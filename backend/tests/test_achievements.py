@@ -64,8 +64,9 @@ def define(f, app="10"):
 def age_failed_schemas(factory, days=2):
     """Make the failed (empty) definitions older than the one-day retry."""
     with factory() as db:
-        for schema in db.scalars(select(SteamAppSchema).where(SteamAppSchema.achievements == [])):
-            schema.fetched_at = utcnow() - timedelta(days=days)
+        for schema in db.scalars(select(SteamAppSchema)):
+            if schema.achievements == []:
+                schema.fetched_at = utcnow() - timedelta(days=days)
         db.commit()
 
 

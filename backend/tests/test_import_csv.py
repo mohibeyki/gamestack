@@ -144,7 +144,9 @@ def test_a_failed_row_does_not_hide_a_later_duplicate(setup, tmp_path, monkeypat
         attempts.append(igdb_id)
         if len(attempts) == 1:
             raise igdb.IGDBError("IGDB is down")
-        return IGDBGame(igdb_id=igdb_id, name="Alpha", raw_data={})
+        game = IGDBGame(igdb_id=igdb_id, name="Alpha", raw_data={})
+        db.add(game)
+        return game
 
     monkeypatch.setattr(import_csv, "add_game_by_id", flaky)
     path = tmp_path / "dup.csv"
