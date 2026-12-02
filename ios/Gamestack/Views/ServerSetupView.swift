@@ -44,7 +44,7 @@ struct ServerSetupView: View {
                 } footer: {
                     if let error {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Color.errorText)
                     } else {
                         Text("Gamestack runs on your own network. Use its LAN address, a .local name or a Tailscale name.")
                     }

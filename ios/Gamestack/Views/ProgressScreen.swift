@@ -384,7 +384,7 @@ private struct GoalRow: View {
                 .accessibilityHidden(true)
                 HStack {
                     if let status {
-                        Text(status).font(.footnote.weight(.semibold)).foregroundStyle(goal.onTrack == false ? Color.orange : Color.green)
+                        Text(status).font(.footnote.weight(.semibold)).foregroundStyle(goal.onTrack == false ? Color.warningText : Color.successText)
                     }
                     Spacer()
                     if let expected = goal.expectedByNow {
@@ -487,7 +487,7 @@ private struct GoalsSheet: View {
             Form {
                 field("Finished games", text: $finished, id: "goal-finished-field")
                 field("Platinums", text: $platinums, id: "goal-platinums-field")
-                if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+                if let error { Text(error).foregroundStyle(Color.errorText).font(.footnote) }
             }
             .navigationTitle("Goals for \(String(goals.year))")
             .navigationBarTitleDisplayMode(.inline)

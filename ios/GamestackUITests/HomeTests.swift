@@ -42,17 +42,17 @@ final class HomeTests: GamestackUITestCase {
 
     func testTabsFollowTheWeb() {
         launch(destination: "home")
-        let tabs = app.tabBars.firstMatch
+        let tabs = isPad ? app.windows.firstMatch : app.tabBars.firstMatch
         expect(tabs)
         for label in ["Home", "Library", "Upcoming", "Stats"] { XCTAssertTrue(tabs.buttons[label].exists, "No \(label) tab") }
-        tabs.buttons["Library"].tap()
+        tabs.buttons["Library"].firstMatch.tap()
         expect(app.navigationBars["All games"].firstMatch)
-        tabs.buttons["Stats"].tap()
+        tabs.buttons["Stats"].firstMatch.tap()
         expect(app.navigationBars["Stats"].firstMatch)
-        tabs.buttons["Home"].tap()
+        tabs.buttons["Home"].firstMatch.tap()
         expect(app.navigationBars["Now playing"].firstMatch)
         if !isPad { // the rest of the tabs are under More
-            tabs.buttons["More"].tap()
+            tabs.buttons["More"].firstMatch.tap()
             for label in ["Achievements", "Progress", "Sync", "Account", "Settings"] { expect(app.staticTexts[label].firstMatch, "No \(label) under More") }
             app.staticTexts["Sync"].firstMatch.tap()
             expect(app.switches["wishlist-toggle"], "The Sync screen should open")

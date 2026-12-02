@@ -177,7 +177,7 @@ struct GameTile: View {
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
             Label(playtimeText, systemImage: "clock")
-                .foregroundStyle(card.hoursPlayed == 0 ? .orange : .secondary)
+                .foregroundStyle(card.hoursPlayed == 0 ? Color.warningText : .secondary)
                 .layoutPriority(1) // "Unplayed" matters more than the store name next to it
         }
         .font(.caption)

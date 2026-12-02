@@ -76,7 +76,7 @@ private struct UpcomingRow: View {
                     if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
                     VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
                         Text(game.dateLabel).font(.subheadline.weight(.semibold))
-                            .foregroundStyle(game.released ? Color.green : Color.primary)
+                            .foregroundStyle(game.released ? Color.successText : Color.primary)
                         Text(statusLine).font(.caption).foregroundStyle(.secondary)
                     }
                 }

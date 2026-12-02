@@ -110,6 +110,20 @@ Tests:
 - Link flow follows the new contract: the web sheet ends at `gamestack://auth?link_code=`, then `POST /api/auth/link/finish` with the bearer token and `/me` is refreshed (`AuthCallback.linkCode`, `APIClient.finishLink`, unit tested; not tried against a live OAuth provider).
 - Results: full UI suite on iPhone 17 Pro passed (48 tests, 7 skipped: 4 AccountTests need the accounts backend, 3 iPad-only; AccountTests passed 4/4 against `--accounts`). The iPad run was not done. 75 screenshots were written by ScreenshotTests.
 
+## Phase 6: accessibility and correctness polish (done)
+
+From the phase 5 skipped list:
+
+- Sign-in screen scrolls at large text (`ViewThatFits`, falling back to `ScrollView`; centred when it fits).
+- Button rows reflow into a column at accessibility sizes (`ReflowStack` in `Components.swift`): Sync store cards, Account sign-in and connection rows, game detail actions and hidden note, Pick buttons and cover plus text, the Library selection bar.
+- Account load errors show a message with "Try again" (they were swallowed by `try?`).
+- Notices and errors in Sync, Account, connection sheets, Add game and sign-in use `StatusMessage`, which VoiceOver announces.
+- Small green, orange and red text uses `Color.successText`, `.warningText` and `.errorText` (darker in light mode).
+- Connection sheet: the error shows at the top of the form, so it is visible on iPad. The store state label is one VoiceOver element (the icon was read as "Selected" on iPad).
+- First full iPad run (iPad Pro 11-inch M5): 48 tests, 8 skipped, 3 failures: `testTabsFollowTheWeb` (the iPad tab bar is not a `tabBars` element; the test now reads the window and uses `firstMatch`), `testEveryStoreHasACard` and `testPlayStationSheetChecksTheCodeAndCancels` (both fixed in the app as above). Those tests pass on iPad and iPhone 17 Pro after the fixes.
+
+Still left (skipped on purpose): haptics, fixed chart row heights, distinct store icons, "Showing X of Y" after a filter, the skeleton grid while loading.
+
 Left for the owner:
 
 - Sign in for real on a device against an https server (Discord, Steam, Xbox), and check link, unlink and the Safari cookie rules (see "Backend changes needed" item 6).
