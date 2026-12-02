@@ -25,6 +25,7 @@ struct MainView: View {
                     case .achievements: AchievementsScreen()
                     case .upcoming: UpcomingView()
                     case .sync: SyncView()
+                    case .account: AccountView()
                     case .settings: SettingsView()
                     }
                 }
@@ -45,7 +46,7 @@ struct MainView: View {
             window.path = NavigationPath()
             if case .library = new {} else { window.endSelecting() }
         }
-        // A status that no longer exists (deleted, or another profile's) falls back to All games.
+        // A status that no longer exists (deleted, or another account's) falls back to All games.
         .onChange(of: library.columns.map(\.id)) { _, ids in
             if case .library(let id?) = window.destination, !ids.isEmpty, !ids.contains(id) { window.destination = .library(columnId: nil) }
         }
@@ -128,6 +129,8 @@ struct SidebarView: View {
                 .accessibilityIdentifier("sidebar-sync")
             }
             Section {
+                NavigationLink(value: Destination.account) { Label("Account", systemImage: "person.crop.circle") }
+                    .accessibilityIdentifier("sidebar-account")
                 NavigationLink(value: Destination.settings) { Label("Settings", systemImage: "gearshape") }
                     .accessibilityIdentifier("sidebar-settings")
             }

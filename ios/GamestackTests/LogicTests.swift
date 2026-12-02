@@ -23,15 +23,18 @@ struct ServerURLTests {
         #expect(ServerURL.image("  ") == nil)
     }
 
-    @Test func profileHeaderAndEncodedIds() throws {
-        let client = APIClient(baseURL: URL(string: "http://h:1/base")!, profileId: 7)
+    @Test func sessionHeaderAndEncodedIds() throws {
+        let client = APIClient(baseURL: URL(string: "http://h:1/base")!, sessionToken: "tok")
         let request = try client.makeRequest("GET", "/api/v1/board")
-        #expect(request.value(forHTTPHeaderField: "X-Gamestack-Profile") == "7")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
+        #expect(request.value(forHTTPHeaderField: "X-Gamestack-Profile") == nil)
         #expect(request.url?.absoluteString == "http://h:1/base/api/v1/board")
         let item = UnmatchedItem(store: .psn, itemId: "concept:12/3 x", title: "x")
         #expect(client.itemPath(item, "match") == "/api/v1/sync/psn/items/concept:12%2F3%20x/match")
-        let anonymous = try APIClient(baseURL: URL(string: "http://h:1")!, profileId: nil).makeRequest("GET", "/api/v1/profiles")
-        #expect(anonymous.value(forHTTPHeaderField: "X-Gamestack-Profile") == nil)
+        let anonymous = try APIClient(baseURL: URL(string: "http://h:1")!).makeRequest("GET", "/api/v1/board")
+        #expect(anonymous.value(forHTTPHeaderField: "Authorization") == nil)
+        let login = try client.nativeLoginURL(provider: "steam")
+        #expect(login.absoluteString == "http://h:1/base/api/auth/steam/login?native=1")
     }
 }
 

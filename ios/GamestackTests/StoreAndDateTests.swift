@@ -52,7 +52,7 @@ struct ImageURLTests {
 
 struct DestinationTests {
     @Test func storedFormRoundTrips() {
-        for d: Destination in [.library(columnId: nil), .library(columnId: 12), .stats, .progress, .achievements, .sync, .settings] {
+        for d: Destination in [.library(columnId: nil), .library(columnId: 12), .stats, .progress, .achievements, .sync, .account, .settings] {
             #expect(Destination(stored: d.stored) == d)
         }
         #expect(Destination(stored: "nonsense") == nil)
@@ -60,12 +60,13 @@ struct DestinationTests {
 }
 
 struct BoardCacheTests {
-    @Test func roundTripsPerServerAndProfile() throws {
+    @Test func roundTripsPerServerAndUser() throws {
         let dir = URL.temporaryDirectory.appending(path: "gs-cache-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let a = BoardCache.key(server: URL(string: "http://a:1")!, profile: 1)
-        #expect(a != BoardCache.key(server: URL(string: "http://a:1")!, profile: 2))
-        #expect(a != BoardCache.key(server: URL(string: "http://b:1")!, profile: 1))
+        let a = BoardCache.key(server: URL(string: "http://a:1")!, user: 1)
+        #expect(a != BoardCache.key(server: URL(string: "http://a:1")!, user: 2))
+        #expect(a != BoardCache.key(server: URL(string: "http://a:1")!, user: nil))
+        #expect(a != BoardCache.key(server: URL(string: "http://b:1")!, user: 1))
         #expect(BoardCache.load(key: a, in: dir) == nil)
         BoardCache.save(try fixture("board"), key: a, in: dir)
         let loaded = try #require(BoardCache.load(key: a, in: dir))
@@ -149,9 +150,8 @@ struct LibraryStoreTests {
         config.protocolClasses = [StubProtocol.self]
         let defaults = try #require(UserDefaults(suiteName: "gs-test-\(UUID().uuidString)"))
         defaults.set("http://stub:1", forKey: "serverURL")
-        defaults.set(1, forKey: "profileId")
         let dir = URL.temporaryDirectory.appending(path: "gs-store-\(UUID().uuidString)")
-        let app = AppModel(defaults: defaults, session: URLSession(configuration: config))
+        let app = AppModel(defaults: defaults, session: URLSession(configuration: config), tokens: MemoryTokenStore())
         return (LibraryStore(app: app, cacheDirectory: dir), dir)
     }
 
@@ -282,13 +282,74 @@ struct LibraryStoreTests {
 
     @Test func savedBoardShowsWhenOffline() async throws {
         let (store, dir) = try makeStore()
-        let key = BoardCache.key(server: URL(string: "http://stub:1")!, profile: 1)
+        let key = BoardCache.key(server: URL(string: "http://stub:1")!, user: nil)
         BoardCache.save(try fixture("board"), key: key, in: dir)
         StubProtocol.handler = { _ in (0, "") }
         await store.load()
         #expect(store.columns.count == 7)
         #expect(store.isOffline)
         #expect(store.phase == .loaded)
+    }
+
+    // MARK: sign-in
+
+    private func makeApp(token: String?) throws -> AppModel {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubProtocol.self]
+        let defaults = try #require(UserDefaults(suiteName: "gs-test-\(UUID().uuidString)"))
+        defaults.set("http://stub:1", forKey: "serverURL")
+        let tokens = MemoryTokenStore(token.map { [URL(string: "http://stub:1")!: $0] } ?? [:])
+        return AppModel(defaults: defaults, session: URLSession(configuration: config), tokens: tokens)
+    }
+
+    @Test func serverWithoutSignInIsReadyAtOnce() async throws {
+        let app = try makeApp(token: nil)
+        StubProtocol.handler = { _ in (200, #"{"auth":"none","providers":[]}"#) }
+        await app.refreshSession()
+        #expect(app.authState == .ready(nil))
+    }
+
+    @Test func accountsWithoutTokenOfferTheProviders() async throws {
+        let app = try makeApp(token: nil)
+        StubProtocol.handler = { _ in (200, #"{"auth":"accounts","providers":["discord","steam"],"signup":"open"}"#) }
+        await app.refreshSession()
+        #expect(app.authState == .signedOut(providers: ["discord", "steam"]))
+    }
+
+    @Test func tokenShowsTheUserAndIsSentAsBearer() async throws {
+        let app = try makeApp(token: "abc")
+        let me = String(decoding: try fixture("auth_me"), as: UTF8.self)
+        StubProtocol.handler = { request in
+            request.url?.path == "/api/auth/me" && request.value(forHTTPHeaderField: "Authorization") == "Bearer abc"
+                ? (200, me) : (200, #"{"auth":"accounts","providers":["steam"]}"#)
+        }
+        await app.refreshSession()
+        #expect(app.user?.displayName == "Ada")
+        #expect(app.userId == 3)
+    }
+
+    @Test func expiredTokenIsDroppedAndSignInReturns() async throws {
+        let app = try makeApp(token: "old")
+        StubProtocol.handler = { request in
+            request.url?.path == "/api/auth/me" ? (401, #"{"detail":"Sign in required"}"#) : (200, #"{"auth":"accounts","providers":["steam"]}"#)
+        }
+        await app.refreshSession()
+        #expect(app.authState == .signedOut(providers: ["steam"]))
+        #expect(app.sessionToken == nil)
+    }
+
+    @Test func exchangingTheCodeStoresTheToken() async throws {
+        let app = try makeApp(token: nil)
+        StubProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/auth/native/exchange": (200, #"{"token":"fresh"}"#)
+            case "/api/auth/me": (200, String(decoding: (try? fixture("auth_me")) ?? Data(), as: UTF8.self))
+            default: (200, #"{"auth":"accounts","providers":["steam"]}"#)
+            }
+        }
+        try await app.signIn(withCode: "one-time")
+        #expect(app.sessionToken == "fresh")
+        #expect(app.user?.id == 3)
     }
 
     // MARK: bulk moves, undo and removal
@@ -452,7 +513,7 @@ struct LibraryStoreTests {
     @Test func clearingSendsNullAndUntouchedFieldsAreNotSent() throws {
         let body = APIClient.cardUpdateBody(userRating: .some(nil), finishDate: .some(nil))
         #expect(Set(body.keys) == ["user_rating", "finish_date"])
-        let client = APIClient(baseURL: URL(string: "http://x")!, profileId: 1)
+        let client = APIClient(baseURL: URL(string: "http://x")!)
         let json = try JSONSerialization.jsonObject(with: client.json(body)) as? [String: Any]
         #expect(json?["user_rating"] is NSNull)
         #expect(json?["finish_date"] is NSNull)

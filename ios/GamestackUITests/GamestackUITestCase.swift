@@ -1,6 +1,6 @@
 import XCTest
 
-/// Base class: skips when the seeded backend is not running, launches the app against it with profile Ada,
+/// Base class: skips when the seeded backend is not running, launches the app against it (sign-in is off there),
 /// puts the backend back as it was after each test, and offers the navigation helpers the tests share.
 @MainActor
 class GamestackUITestCase: XCTestCase {
@@ -14,17 +14,17 @@ class GamestackUITestCase: XCTestCase {
         continueAfterFailure = false
         try XCTSkipUnless(Backend.isReachable, "No seeded backend at \(Backend.baseURL). Start it with `just ios-uitest` (see ios/Tools/uitest_backend.py).")
         let board = Backend.board()
-        try XCTSkipIf(board.isEmpty, "The backend at \(Backend.baseURL) has no board for profile \(Backend.profileId); is it the seeded one?")
+        try XCTSkipIf(board.isEmpty, "The backend at \(Backend.baseURL) has no board; is it the seeded one?")
         addTeardownBlock { Backend.restore(board) }
         MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
     }
 
-    /// Launches the app signed in as the seeded profile, opened on All games.
+    /// Launches the app against the seeded library, opened on All games.
     @discardableResult
     func launch(destination: String = "library", game: Int = 0, offline: Bool = false, sort: String = "manual", dark: Bool = false, textSize: String? = nil,
-                profile: Int = Backend.profileId, server: String = Backend.baseURL.absoluteString) -> XCUIApplication {
+                server: String = Backend.baseURL.absoluteString) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-serverURL", server, "-profileId", String(profile), "-debugDestination", destination, "-debugGame", String(game),
+        app.launchArguments += ["-serverURL", server, "-debugDestination", destination, "-debugGame", String(game),
                                 "-debugOffline", offline ? "YES" : "NO", "-debugSort", sort, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchArguments += ["-debugAppearance", dark ? "dark" : "light"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }

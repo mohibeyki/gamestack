@@ -1,16 +1,16 @@
 import Foundation
 
-/// The last board JSON per server and profile, kept in Caches so the app opens with something to show
+/// The last board JSON per server and user, kept in Caches so the app opens with something to show
 /// (and keeps showing it when the server is unreachable). The file's modification date is "updated at".
 enum BoardCache {
     static var defaultDirectory: URL {
         URL.cachesDirectory.appending(path: "Boards", directoryHint: .isDirectory)
     }
 
-    /// A stable file name for a server and profile (FNV-1a; not security relevant).
-    static func key(server: URL, profile: Int) -> String {
+    /// A stable file name for a server and signed-in user (FNV-1a; not security relevant). `user` is nil when the server has no sign-in.
+    static func key(server: URL, user: Int?) -> String {
         var hash: UInt64 = 0xcbf29ce484222325
-        for byte in "\(server.absoluteString)|\(profile)".utf8 {
+        for byte in "\(server.absoluteString)|\(user.map(String.init) ?? "")".utf8 {
             hash = (hash ^ UInt64(byte)) &* 0x100000001b3
         }
         return String(hash, radix: 16)

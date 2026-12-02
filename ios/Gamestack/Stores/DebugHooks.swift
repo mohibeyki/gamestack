@@ -31,6 +31,8 @@ enum Debug {
     static var game: Int? { defaults.integer(forKey: "debugGame") > 0 ? defaults.integer(forKey: "debugGame") : nil }
     /// `-debugSort manual|recent|...`: the sort a window starts with (the UI tests ask for `manual`).
     static var sort: SortKey? { defaults.string(forKey: "debugSort").flatMap(SortKey.init(rawValue:)) }
+    /// `-debugSessionToken <token>`: a session to sign in with, for servers that need accounts.
+    static var sessionToken: String? { defaults.string(forKey: "debugSessionToken") }
     /// `-debugOffline YES`: every API call fails as if the network were down (covers still load).
     static var offlineSession: URLSession? { defaults.bool(forKey: "debugOffline") ? DebugOffline.session : nil }
 }
@@ -40,6 +42,7 @@ enum Debug {
     static let destination: Destination? = nil
     static let game: Int? = nil
     static let sort: SortKey? = nil
+    static let sessionToken: String? = nil
     static let offlineSession: URLSession? = nil
 }
 #endif

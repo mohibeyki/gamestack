@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UIKit
 
-/// The profile's board, shared by every window: loading (with an on-disk copy for instant and offline
+/// The signed-in user's board, shared by every window: loading (with an on-disk copy for instant and offline
 /// launches), the single poller, and the edits that change a card. Per-window state (search, filters, sort,
 /// destination) lives in `WindowState` and the views.
 @Observable @MainActor
@@ -114,8 +114,8 @@ final class LibraryStore {
     }
 
     private func run(_ mode: LoadMode, generation g: Int) async {
-        guard let api = app.api, let server = app.serverURL, let profile = app.profileId else { return }
-        let key = BoardCache.key(server: server, profile: profile)
+        guard let api = app.api, let server = app.serverURL else { return }
+        let key = BoardCache.key(server: server, user: app.userId)
         if board == nil {
             let directory = cacheDirectory
             if let saved = await Task.detached(operation: { BoardCache.load(key: key, in: directory) }).value, g == generation, board == nil {
@@ -266,7 +266,7 @@ final class LibraryStore {
                     restored.insert(item.cardId)
                 } catch {
                     failed += 1
-                    if error is CancellationError || error.isConnectionFailure || (error as? APIError) == .profileRequired || (error as? APIError) == .unsupported {
+                    if error is CancellationError || error.isConnectionFailure || (error as? APIError) == .signInRequired || (error as? APIError) == .unsupported {
                         stop = error
                         app.handle(error)
                     }
@@ -369,7 +369,7 @@ final class LibraryStore {
                 stop = CancellationError(); failed += 1
             } catch {
                 failed += 1
-                if error.isConnectionFailure || (error as? APIError) == .profileRequired || (error as? APIError) == .unsupported { stop = error; app.handle(error) }
+                if error.isConnectionFailure || (error as? APIError) == .signInRequired || (error as? APIError) == .unsupported { stop = error; app.handle(error) }
             }
         }
         if failed > 0 {

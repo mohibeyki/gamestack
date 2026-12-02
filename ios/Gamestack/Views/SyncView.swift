@@ -65,17 +65,19 @@ struct SyncView: View {
                 storeRow(.gog, configured: integrations?.gog?.configured == true,
                          detail: integrations?.gog?.username.map { "Signed in as \($0)" },
                          warning: ConnectionNotice.gog(integrations?.gog))
-                HStack {
-                    Label("IGDB", systemImage: "magnifyingglass")
-                    Spacer()
-                    Text(integrations?.igdb.configured == true ? (integrations?.igdb.shared == true ? "Provided by server" : "Connected") : "Not set up")
-                        .foregroundStyle(.secondary)
-                }
+                storeRow(.nintendo, configured: integrations?.nintendo?.configured == true,
+                         detail: integrations?.nintendo?.nickname.map { "Signed in as \($0)" },
+                         warning: integrations?.nintendo?.needsReconnect == true ? "Your Nintendo sign-in has expired." : nil)
             } header: { Text("Stores") } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Connecting a store (Steam API key, PlayStation NPSSO, GOG code) and exporting your library are done in the web app.")
                     if let url = app.serverURL { Link("Open Gamestack on the web", destination: url) }
                 }
+            }
+            if let setup = serverSetupMessages, !setup.isEmpty {
+                Section {
+                    ForEach(setup, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+                } header: { Text("Server setup") }
             }
             Section("Unmatched titles") {
                 if unmatched.isEmpty {
@@ -113,6 +115,11 @@ struct SyncView: View {
                 ForEach(runs) { RunRow(run: $0) }
             }
         }
+    }
+
+    private var serverSetupMessages: [String]? {
+        guard let service = integrations?.service else { return nil }
+        return [service.igdb, service.steam].filter { !$0.configured }.compactMap(\.message)
     }
 
     private func storeRow(_ store: UnmatchedItem.Store, configured: Bool, detail: String?, warning: String? = nil) -> some View {

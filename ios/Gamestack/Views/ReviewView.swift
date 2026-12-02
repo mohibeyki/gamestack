@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The profile's year in numbers and covers (`GET /review/{year}`), reached from Stats.
+/// The year in numbers and covers (`GET /review/{year}`), reached from Stats.
 struct ReviewView: View {
     @Environment(AppModel.self) private var app
     @ScaledMetric(relativeTo: .body) private var bigMinimum: CGFloat = 150
