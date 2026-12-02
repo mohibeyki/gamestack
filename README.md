@@ -1,13 +1,13 @@
 # Gamestack
 
-A self-hosted game backlog that helps you actually finish games. Every game is an [IGDB](https://www.igdb.com) record in a cover grid organised by status. Steam, PlayStation and GOG libraries sync in with playtime, achievements and platinums, and the Progress page turns your backlog into goals, per-game targets and badges. It comes as a web app and a native iOS/iPadOS/Mac app, with a JSON API underneath.
+A self-hosted game backlog that helps you actually finish games. Every game is an [IGDB](https://www.igdb.com) record in a cover grid organised by status. Steam, PlayStation, GOG, Nintendo and Xbox libraries sync in with playtime, achievements and platinums, and the Progress page turns your backlog into goals, per-game targets and badges. It comes as a web app and a native iOS/iPadOS/Mac app, with a JSON API underneath.
 
-Several people can share one install: everyone signs in with Discord or Steam (open sign-up, or by invite only), and each account has its own library (see [Security](docs/DEPLOYMENT.md#security)).
+Several people can share one install: everyone signs in with Discord, Steam or Xbox (open sign-up, or by invite only), and each account has its own library (see [Security](docs/DEPLOYMENT.md#security)).
 
 ## Features
 
 - Cover grid with custom statuses, search, filters, sorting, drag and drop, bulk move and undo
-- Steam, PlayStation and GOG sync with automatic IGDB matching, a Steam wishlist import and an unmatched-titles queue
+- Steam, PlayStation, GOG, Nintendo and Xbox sync with automatic IGDB matching, a Steam wishlist import and an unmatched-titles queue
 - Achievements and trophies per game, with rarity, plus Platinum / 100% badges
 - Progress: yearly goals, targets (Beat it or 100% it), quick wins, "gone cold" games, backlog hours and badges
 - Stats, playtime history and a year in review; an Upcoming page for releases
@@ -51,7 +51,7 @@ The iOS app lives in `ios/` (`just ios-build`, `just ios-test`).
 
 ## Security
 
-Every API call needs a sign-in (Discord or Steam) from an account, and each library belongs to its account. Serve it over HTTPS if it is reachable beyond your own machine. Saved store credentials are encrypted at rest with `APP_ENCRYPTION_KEY`. Details: [Security](docs/DEPLOYMENT.md#security).
+Every API call needs a sign-in (Discord, Steam or Xbox) from an account, and each library belongs to its account. Serve it over HTTPS if it is reachable beyond your own machine. Saved store credentials are encrypted at rest with `APP_ENCRYPTION_KEY`. Details: [Security](docs/DEPLOYMENT.md#security).
 
 ## License
 
