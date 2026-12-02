@@ -3,7 +3,8 @@
 DATABASE_URL names the PostgreSQL target. A target without tables gets the current schema first. The SQLite file
 must be at the newest revision (run `just migrate` against it first) and the target must have no rows. Ids are kept,
 sequences continue after the highest id, and the row counts of every table are compared before the copy is committed.
-The SQLite file is only read.
+The SQLite file is only read, in one transaction, so every table comes from the same moment. Before anything is copied,
+rows that point to a missing parent row and values longer than their PostgreSQL column are listed and the move refuses.
 """
 
 from __future__ import annotations
@@ -14,13 +15,15 @@ from pathlib import Path
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection, Table, create_engine, func, inspect, select, text
+from sqlalchemy import Connection, String, Table, create_engine, func, inspect, select, text
+from sqlalchemy.exc import DatabaseError
 
 from . import models  # noqa: F401  (registers tables on Base.metadata)
 from .database import IS_SQLITE, Base, engine
 from .migrate import BACKEND, migrate
 
 BATCH_SIZE = 1000
+MAX_REPORTED_PROBLEMS = 20
 
 
 def head_revision() -> str:
@@ -39,6 +42,50 @@ def require_revision(conn: Connection, where: str) -> None:
         raise SystemExit(
             f"{where} is at revision {current}, not {head_revision()}. Run `just migrate` against it first."
         )
+
+
+def row_label(source: Connection, table: Table, rowid: int | None) -> str:
+    key = [column.name for column in table.primary_key.columns]
+    if rowid is None or not key:
+        return f"{table.name} (row {rowid})"
+    values = source.execute(text(f"SELECT {', '.join(key)} FROM {table.name} WHERE rowid = :rowid"), {"rowid": rowid})
+    found = values.first()
+    return f"{table.name} {', '.join(f'{name} {value}' for name, value in zip(key, found or [rowid]))}"
+
+
+def find_problems(source: Connection, tables: list[Table]) -> list[str]:
+    tables_by_name = {table.name: table for table in tables}
+    problems = [
+        f"{row_label(source, tables_by_name[table], rowid)}: points to a row in {parent} that does not exist"
+        for table, rowid, parent, _ in source.exec_driver_sql("PRAGMA foreign_key_check")
+    ]
+    for table in tables:
+        key = ", ".join(column.name for column in table.primary_key.columns)
+        for column in table.columns:
+            if not isinstance(column.type, String) or column.type.length is None:
+                continue
+            size = f"length({column.name})"
+            too_long = source.exec_driver_sql(
+                f"SELECT {key}, {size} FROM {table.name} WHERE {size} > {column.type.length}"
+            )
+            problems += [
+                f"{table.name} {', '.join(f'{name} {value}' for name, value in zip(key.split(', '), found))}: "
+                f"column {column.name} has {found[-1]} characters, the most PostgreSQL allows is {column.type.length}"
+                for found in too_long
+            ]
+    return problems
+
+
+def refuse_problems(problems: list[str]) -> None:
+    if not problems:
+        return
+    shown = problems[:MAX_REPORTED_PROBLEMS]
+    more = len(problems) - len(shown)
+    raise SystemExit(
+        "The SQLite file has problems. Nothing was copied and no data was changed. Fix them and run again:\n- "
+        + "\n- ".join(shown)
+        + (f"\n- and {more} more" if more else "")
+    )
 
 
 def copy_table(source: Connection, target: Connection, table: Table) -> int:
@@ -62,6 +109,17 @@ def reset_sequence(target: Connection, table: Table) -> None:
     )
 
 
+def open_snapshot(source: Connection) -> None:
+    try:
+        source.exec_driver_sql("BEGIN")
+        source.exec_driver_sql("SELECT count(*) FROM sqlite_master").close()
+    except DatabaseError as error:
+        raise SystemExit(
+            f"Cannot open the SQLite file read-only ({error.orig}). SQLite in WAL mode needs a readable file and a "
+            "writable folder. Copy the file to a folder you can write to and run the command on that copy."
+        ) from error
+
+
 def move(sqlite_file: Path) -> dict[str, int]:
     if IS_SQLITE:
         raise SystemExit("DATABASE_URL must be the PostgreSQL target (postgresql+psycopg://...).")
@@ -76,6 +134,7 @@ def move(sqlite_file: Path) -> dict[str, int]:
     counts: dict[str, int] = {}
     try:
         with source_engine.connect() as source, engine.begin() as target:
+            open_snapshot(source)
             require_revision(source, "The SQLite file")
             require_revision(target, "The PostgreSQL database")
             filled = [table.name for table in tables if row_count(target, table)]
@@ -83,6 +142,7 @@ def move(sqlite_file: Path) -> dict[str, int]:
                 raise SystemExit(
                     f"The PostgreSQL database is not empty ({', '.join(filled)}). Use a new, empty database."
                 )
+            refuse_problems(find_problems(source, tables))
             for table in tables:
                 counts[table.name] = copy_table(source, target, table)
                 reset_sequence(target, table)
