@@ -21,7 +21,7 @@ struct GamestackApp: App {
     }
 }
 
-/// Server first, then profile, then the library.
+/// Server first, then sign-in (when the server needs it), then the library.
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
@@ -30,15 +30,19 @@ struct RootView: View {
         Group {
             if !app.hasServer {
                 ServerSetupView(onDone: nil)
-            } else if !app.hasProfile {
-                ProfilePickerView()
             } else {
-                MainView()
+                switch app.authState {
+                case .checking: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .signedOut(let providers): SignInView(providers: providers)
+                case .failed(let message): SessionErrorView(message: message)
+                case .ready: MainView()
+                }
             }
         }
         .animation(.default, value: app.hasServer)
-        .animation(.default, value: app.hasProfile)
-        .onChange(of: app.profileId) { library.reset() }
+        .animation(.default, value: app.authState)
+        .task(id: app.serverURL) { await app.refreshSession() }
+        .onChange(of: app.userId) { library.reset() }
         .onChange(of: app.serverURL) { library.reset() }
     }
 }

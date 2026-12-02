@@ -87,6 +87,10 @@ enum ConnectionNotice {
         return days <= 0 ? "Your PlayStation sign-in has expired." : "Your PlayStation sign-in expires in \(days) day\(days == 1 ? "" : "s")."
     }
 
+    static func nintendo(_ nintendo: IntegrationStatuses.Nintendo?) -> String? {
+        nintendo?.needsReconnect == true ? "Your Nintendo sign-in has expired." : nil
+    }
+
     static func gog(_ gog: IntegrationStatuses.GOG?) -> String? {
         gog?.needsReconnect == true ? "Your GOG sign-in has expired." : nil
     }

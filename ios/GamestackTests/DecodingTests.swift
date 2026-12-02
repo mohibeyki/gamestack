@@ -16,7 +16,12 @@ func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
 }
 
 private let fixtureTypes: [String: any (Decodable & Sendable).Type] = [
-    "profiles": ProfileList.self, "board": Board.self, "game_detail": GameDetail.self, "stats": Stats.self,
+    "auth_providers": AuthProviders.self, "auth_me": AuthMe.self, "live_board": Board.self, "live_integrations": IntegrationStatuses.self,
+    "live_stats": Stats.self, "live_sync_runs": SyncRunList.self, "live_achievements_psn": GameAchievements.self,
+    "live_game_detail": GameDetail.self, "live_completion": Completion.self, "live_upcoming": Upcoming.self,
+    "live_activity": Activity.self, "live_review": YearReview.self, "live_goals": Goals.self, "live_badges": BadgeList.self,
+    "live_achievements_recent": RecentUnlocks.self,
+    "board": Board.self, "game_detail": GameDetail.self, "stats": Stats.self,
     "stats_backlog": Stats.self, "integrations": IntegrationStatuses.self, "integrations_steam": IntegrationStatuses.self,
     "sync_runs": SyncRunList.self, "sync_runs_wishlist": SyncRunList.self, "steam_unmatched": SteamUnmatchedResponse.self,
     "psn_unmatched": PSNUnmatchedResponse.self, "gog_unmatched": GOGUnmatchedResponse.self, "card_update": CardUpdateResult.self,

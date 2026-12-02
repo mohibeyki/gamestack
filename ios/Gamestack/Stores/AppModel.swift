@@ -10,6 +10,7 @@ enum Destination: Hashable {
     case achievements
     case upcoming
     case sync
+    case account
     case settings
 
     /// A string form for `@SceneStorage`, so each window reopens where it was.
@@ -21,6 +22,7 @@ enum Destination: Hashable {
         case .achievements: "achievements"
         case .upcoming: "upcoming"
         case .sync: "sync"
+        case .account: "account"
         case .settings: "settings"
         }
     }
@@ -33,6 +35,7 @@ enum Destination: Hashable {
         case "achievements": self = .achievements
         case "upcoming": self = .upcoming
         case "sync": self = .sync
+        case "account": self = .account
         case "settings": self = .settings
         default:
             guard stored.hasPrefix("library:"), let id = Int(stored.dropFirst("library:".count)) else { return nil }
@@ -65,71 +68,123 @@ final class WindowState {
     }
 }
 
-/// App-wide state: which server, which profile, and where the user is. Persisted in UserDefaults.
+enum AuthState: Equatable {
+    case checking
+    /// The server answers requests: sign-in is off (no user) or the session is valid.
+    case ready(AuthUser?)
+    case signedOut(providers: [String])
+    case failed(String)
+}
+
+/// App-wide state: which server, who is signed in, and where the user is. The server is kept in UserDefaults, the session token in the Keychain.
 @Observable @MainActor
 final class AppModel {
     private enum Key {
         static let server = "serverURL"
-        static let profile = "profileId"
+        static let user = "userId"
     }
 
     private let defaults: UserDefaults
     private let session: URLSession
+    private let tokens: any SessionTokenStore
 
     private(set) var serverURL: URL?
-    private(set) var profileId: Int?
-    /// Set when a request says the profile is gone (401); the UI then shows the picker.
+    private(set) var authState: AuthState = .checking
+    /// Set when a request says the session ended (401); the sign-in screen shows it.
     var notice: String?
 
-    init(defaults: UserDefaults = .standard, session: URLSession = AppSession.shared) {
+    init(defaults: UserDefaults = .standard, session: URLSession = AppSession.shared, tokens: any SessionTokenStore = KeychainTokenStore()) {
         self.defaults = defaults
         self.session = Debug.offlineSession ?? session
+        self.tokens = tokens
         serverURL = defaults.string(forKey: Key.server).flatMap(ServerURL.normalize)
-        let id = defaults.integer(forKey: Key.profile)
-        profileId = id > 0 ? id : nil
+        if let token = Debug.sessionToken, let serverURL { tokens.save(token, for: serverURL) }
     }
+
+    var sessionToken: String? { serverURL.flatMap(tokens.token(for:)) }
 
     var api: APIClient? {
         guard let serverURL else { return nil }
-        return APIClient(baseURL: serverURL, profileId: profileId, session: session)
+        return APIClient(baseURL: serverURL, sessionToken: sessionToken, session: session)
     }
 
     var hasServer: Bool { serverURL != nil }
-    var hasProfile: Bool { profileId != nil }
+
+    var user: AuthUser? {
+        if case .ready(let user) = authState { return user }
+        return nil
+    }
+
+    /// The signed-in user's id, remembered across launches so the offline board copy is found while the server is out of reach.
+    var userId: Int? {
+        guard case .ready = authState else { return nil }
+        return user?.id ?? (defaults.object(forKey: Key.user) as? Int)
+    }
 
     /// Validates the address against `/api/v1/health` and stores it only if the server answers.
     func connect(to input: String) async throws {
         guard let url = ServerURL.normalize(input) else { throw APIError.invalidURL }
-        try await APIClient(baseURL: url, profileId: nil, session: session).health()
-        if url != serverURL { profileId = nil; defaults.removeObject(forKey: Key.profile) }
+        try await APIClient(baseURL: url, session: session).health()
         serverURL = url
         defaults.set(url.absoluteString, forKey: Key.server)
+        await refreshSession()
     }
 
     func disconnect() {
+        if let serverURL { tokens.remove(for: serverURL) }
         serverURL = nil
-        profileId = nil
+        authState = .checking
         defaults.removeObject(forKey: Key.server)
-        defaults.removeObject(forKey: Key.profile)
+        defaults.removeObject(forKey: Key.user)
     }
 
-    func select(profile: Profile) {
-        profileId = profile.id
-        defaults.set(profile.id, forKey: Key.profile)
-        notice = nil
-    }
-
-    func switchProfile() {
-        profileId = nil
-        defaults.removeObject(forKey: Key.profile)
-    }
-
-    /// Call from any failed request: a stale profile sends the user back to the picker.
-    func handle(_ error: Error) {
-        if let api = error as? APIError, api == .profileRequired, profileId != nil {
-            switchProfile()
-            notice = "That profile is gone. Choose who's playing."
+    /// Asks the server whether sign-in is needed and, with a token, who is signed in.
+    func refreshSession() async {
+        guard let api else { return }
+        do {
+            let providers = try await api.authProviders()
+            guard providers.needsSignIn else { return setReady(nil) }
+            guard sessionToken != nil else { return authState = .signedOut(providers: providers.providers) }
+            setReady(try await api.me())
+        } catch APIError.signInRequired {
+            await endSession(message: nil)
+        } catch let error as APIError where error.isUnreachable {
+            let canShowCopy = sessionToken != nil && defaults.object(forKey: Key.user) != nil
+            authState = canShowCopy ? .ready(nil) : .failed(error.userMessage)
+        } catch {
+            authState = .failed(error.userMessage)
         }
+    }
+
+    func signIn(withCode code: String) async throws {
+        guard let api, let serverURL else { return }
+        tokens.save(try await api.exchangeNativeCode(code), for: serverURL)
+        notice = nil
+        await refreshSession()
+    }
+
+    func signOut() async {
+        try? await api?.logout()
+        await endSession(message: nil)
+    }
+
+    /// Call from any failed request: a 401 means the session ended, so the sign-in screen comes back.
+    func handle(_ error: Error) {
+        guard let api = error as? APIError, api == .signInRequired, case .ready = authState else { return }
+        Task { await endSession(message: "Your session ended. Sign in again.") }
+    }
+
+    private func setReady(_ user: AuthUser?) {
+        if let user { defaults.set(user.id, forKey: Key.user) } else { defaults.removeObject(forKey: Key.user) }
+        authState = .ready(user)
+    }
+
+    private func endSession(message: String?) async {
+        if let serverURL { tokens.remove(for: serverURL) }
+        defaults.removeObject(forKey: Key.user)
+        notice = message
+        let providers = (try? await api?.authProviders())?.providers ?? []
+        authState = .signedOut(providers: providers)
     }
 }
 

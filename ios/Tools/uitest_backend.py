@@ -4,9 +4,9 @@
     .venv/bin/python ios/Tools/uitest_backend.py [--dir DIR] [--port 8765]
 
 Creates a brand new SQLite database in DIR (default: a fresh temp directory, never the repo's data/), with a fresh
-encryption key, applies the migrations, seeds one profile ("Ada") with ~30 games across the statuses (covers, store
+encryption key, applies the migrations, seeds the one library (sign-in is off: `GAMESTACK_AUTH=none`) with ~30 games across the statuses (covers, store
 rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, card targets, a gone-cold game, a played-out unfinished game (Control: 25 h played of a 15 h main story), release dates that are upcoming or just
-passed, finish dates in two years, a Steam connection with a wishlist result) plus a second profile, then serves the API and the
+passed, finish dates in two years, a Steam connection with a wishlist result) then serves the API and the
 cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
 
 The UI tests (ios/GamestackUITests) skip themselves when http://127.0.0.1:8765 does not answer. Restart this script to
@@ -124,23 +124,18 @@ def seed(base: str) -> None:
     from sqlalchemy import select
 
     from app.achievements import replace_achievements
-    from app.board import seed_profile_board
+    from app.board import create_profile
     from app.database import SessionLocal
     from app.security import encrypt_secret
     from app.models import (
-        BoardCard, BoardColumn, GameRelationship, GOGLibraryItem, IGDBGame, IntegrationCredential, PlaytimeSnapshot, Profile,
+        BoardCard, BoardColumn, GameRelationship, GOGLibraryItem, IGDBGame, IntegrationCredential, PlaytimeSnapshot,
         PSNLibraryItem, SteamLibraryItem, SyncRun,
     )
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     with SessionLocal() as db:
-        for name in ("Ada", "Grace"):
-            profile = Profile(name=name, name_key=name.casefold())
-            db.add(profile)
-            db.flush()
-            seed_profile_board(db, profile.id)
+        ada = create_profile(db, None)
         db.flush()
-        ada = db.scalar(select(Profile).where(Profile.name_key == "ada"))
         # Yearly goals for the Progress screen: well ahead on finished games, a platinum goal to set the sheet against.
         ada.goal_finished_per_year, ada.goal_platinums_per_year = 8, 3
         columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == ada.id))}
@@ -279,6 +274,7 @@ def main() -> None:
     os.environ.update({
         "DATABASE_URL": f"sqlite:///{db_file}", "FRONTEND_DIST": str(work / "web"),
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(), "AUTO_SYNC_HOURS": "0",
+        "GAMESTACK_AUTH": "none", "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1", "GAMESTACK_PUBLIC_ORIGIN": "",
         "IGDB_CLIENT_ID": "", "IGDB_CLIENT_SECRET": "", "STEAM_API_KEY": "", "ENABLE_DOCS": "false",
     })
     sys.path.insert(0, str(REPO / "backend"))

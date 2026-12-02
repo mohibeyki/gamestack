@@ -4,8 +4,8 @@ import Foundation
 enum APIError: LocalizedError, Equatable {
     /// The server could not be reached at all (offline, wrong address, server down).
     case unreachable(String)
-    /// 401: no profile chosen, or the chosen one no longer exists.
-    case profileRequired
+    /// 401: there is no session, or it ended.
+    case signInRequired
     case notFound(String)
     case server(status: Int, message: String)
     case decoding(String)
@@ -18,7 +18,7 @@ enum APIError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .unreachable: "Can't reach your Gamestack server. Check that you're on the right network and the server is running."
-        case .profileRequired: "Choose a profile to continue."
+        case .signInRequired: "Sign in to continue."
         case .notFound(let message): message
         case .server(_, let message): message
         case .decoding: "The server sent a response this app doesn't understand. Is the app up to date?"
@@ -80,16 +80,16 @@ enum AppSession {
         config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
         config.requestCachePolicy = .useProtocolCachePolicy
         config.waitsForConnectivity = false
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
         return URLSession(configuration: config)
     }()
 }
 
-/// Talks to the Gamestack REST API. A value type: build a new one when the server or profile changes.
+/// Talks to the Gamestack REST API. A value type: build a new one when the server or the session changes.
 struct APIClient: Sendable {
-    static let profileHeader = "X-Gamestack-Profile"
-
     let baseURL: URL
-    var profileId: Int?
+    var sessionToken: String?
     var session: URLSession = AppSession.shared
 
     private static let decoder: JSONDecoder = {
@@ -115,7 +115,7 @@ struct APIClient: Sendable {
         var request = URLRequest(url: url, timeoutInterval: 20)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let profileId { request.setValue(String(profileId), forHTTPHeaderField: Self.profileHeader) }
+        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -137,7 +137,7 @@ struct APIClient: Sendable {
         guard (200..<300).contains(http.statusCode) else {
             let message = Self.detail(from: data) ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode).capitalized
             switch http.statusCode {
-            case 401: throw APIError.profileRequired
+            case 401: throw APIError.signInRequired
             case 404: throw APIError.notFound(message)
             default: throw APIError.server(status: http.statusCode, message: message)
             }
@@ -176,14 +176,26 @@ struct APIClient: Sendable {
         guard result.ok else { throw APIError.server(status: 200, message: "That server is not a healthy Gamestack.") }
     }
 
-    func profiles() async throws -> [Profile] {
-        let list: ProfileList = try await get("/api/v1/profiles")
-        return list.profiles
+    func authProviders() async throws -> AuthProviders { try await get("/api/auth/providers") }
+
+    func me() async throws -> AuthUser? {
+        let response: AuthMe = try await get("/api/auth/me")
+        return response.user
     }
 
-    func createProfile(name: String) async throws -> Profile { try await call("POST", "/api/v1/profiles", ["name": name]) }
-    func renameProfile(id: Int, name: String) async throws -> Profile { try await call("PATCH", "/api/v1/profiles/\(id)", ["name": name]) }
-    func deleteProfile(id: Int) async throws { try await send("DELETE", "/api/v1/profiles/\(id)") }
+    func unlink(provider: String) async throws { try await send("DELETE", "/api/auth/\(provider)") }
+    func logout() async throws { try await send("POST", "/api/auth/logout") }
+
+    /// The page ASWebAuthenticationSession opens: the provider's sign-in, which ends at `gamestack://auth?code=...`.
+    func nativeLoginURL(provider: String) throws -> URL {
+        guard let url = try makeRequest("GET", "/api/auth/\(provider)/login", query: [URLQueryItem(name: "native", value: "1")]).url else { throw APIError.invalidURL }
+        return url
+    }
+
+    func exchangeNativeCode(_ code: String) async throws -> String {
+        let result: NativeSession = try await call("POST", "/api/auth/native/exchange", ["code": code])
+        return result.token
+    }
 
     // MARK: board and cards
 
@@ -251,10 +263,12 @@ struct APIClient: Sendable {
         async let steam: SteamUnmatchedResponse = get("/api/v1/sync/steam/unmatched")
         async let psn: PSNUnmatchedResponse = get("/api/v1/sync/psn/unmatched")
         async let gog: GOGUnmatchedResponse = get("/api/v1/sync/gog/unmatched")
-        let (s, p, g) = try await (steam, psn, gog)
+        async let nintendo: NintendoUnmatchedResponse = get("/api/v1/sync/nintendo/unmatched")
+        let (s, p, g, n) = try await (steam, psn, gog, nintendo)
         return s.items.map { UnmatchedItem(store: .steam, itemId: $0.appId, title: $0.title, playtimeMinutes: $0.playtimeForever) }
             + p.items.map { UnmatchedItem(store: .psn, itemId: $0.titleId, title: $0.title, imageUrl: $0.imageUrl, playtimeMinutes: $0.playtimeForever) }
             + g.items.map { UnmatchedItem(store: .gog, itemId: $0.productId, title: $0.title, imageUrl: $0.imageUrl) }
+            + n.items.map { UnmatchedItem(store: .nintendo, itemId: $0.titleId, title: $0.title, imageUrl: $0.imageUrl, playtimeMinutes: $0.playtimeForever) }
     }
 
     func itemPath(_ item: UnmatchedItem, _ suffix: String) -> String {
