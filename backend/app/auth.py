@@ -71,6 +71,9 @@ logger = logging.getLogger("gamestack.auth")
 SESSION_COOKIE = "gamestack_session"
 OAUTH_COOKIE = "gamestack_oauth"
 INVITE_COOKIE = "gamestack_invite"
+NATIVE_COOKIE = "gamestack_native"
+NATIVE_SCHEME = "gamestack://auth"
+ONE_TIME_TTL = 60  # seconds a native sign-in code or a link ticket lives
 SESSION_DAYS = 30
 SESSION_TOUCH = timedelta(hours=1)  # last_seen_at (and the sliding expiry) are written at most this often
 OAUTH_TTL = 600  # seconds a started sign-in may take
@@ -292,6 +295,15 @@ def create_session(db: Session, user: User) -> str:
     return token
 
 
+def _request_token(request: Request) -> tuple[str, bool]:
+    """The session token of a request and whether it came from the cookie. The cookie wins over a bearer header."""
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if cookie:
+        return cookie, True
+    scheme, _, value = request.headers.get("authorization", "").partition(" ")
+    return (value.strip() if scheme.lower() == "bearer" else ""), False
+
+
 def authenticate(request: Request, response: Response, db: Session) -> User | None:
     """The signed-in user of this request, or None. In `none` mode there is no user (and none is needed).
 
@@ -304,7 +316,7 @@ def authenticate(request: Request, response: Response, db: Session) -> User | No
     if cached is not False:
         return cached
     user = None
-    token = request.cookies.get(SESSION_COOKIE)
+    token, from_cookie = _request_token(request)
     if token:
         session = db.scalar(select(AuthSession).where(AuthSession.token_hash == _hash(token)))
         now = utcnow()
@@ -317,7 +329,8 @@ def authenticate(request: Request, response: Response, db: Session) -> User | No
                 session.last_seen_at = now
                 session.expires_at = now + timedelta(days=SESSION_DAYS)
                 db.commit()
-                _set_session_cookie(response, token)
+                if from_cookie:
+                    _set_session_cookie(response, token)
     request.state.auth_user = user
     return user
 
@@ -454,6 +467,47 @@ def _take(state: str) -> Pending | None:
     return pending if pending is not None and pending.expires >= time.monotonic() else None
 
 
+@dataclass
+class OneTime:
+    kind: str  # "login": exchanged for a session token; "link": starts a link flow
+    user_id: int
+    expires: float
+
+
+_one_time: dict[str, OneTime] = {}
+
+
+def _issue(kind: str, user_id: int) -> str:
+    now = time.monotonic()
+    code = secrets.token_urlsafe(32)
+    with _pending_lock:
+        for key in [k for k, o in _one_time.items() if o.expires < now]:
+            del _one_time[key]
+        while len(_one_time) >= _MAX_PENDING:
+            del _one_time[next(iter(_one_time))]
+        _one_time[code] = OneTime(kind, user_id, now + ONE_TIME_TTL)
+    return code
+
+
+def _redeem(code: str, kind: str) -> int | None:
+    """The user id behind a code of this kind; a code is good once."""
+    with _pending_lock:
+        entry = _one_time.pop(code, None)
+    if entry is None or entry.kind != kind or entry.expires < time.monotonic():
+        return None
+    return entry.user_id
+
+
+def _is_native(request: Request) -> bool:
+    return request.cookies.get(NATIVE_COOKIE) == "1"
+
+
+def _app_redirect(**query: str) -> RedirectResponse:
+    response = RedirectResponse(f"{NATIVE_SCHEME}?{urlencode(query)}", status_code=302)
+    _clear_flow_cookies(response)
+    return response
+
+
 def _http_client() -> httpx.Client:
     return httpx.Client(timeout=10)
 
@@ -461,9 +515,13 @@ def _http_client() -> httpx.Client:
 def _clear_flow_cookies(response: Response) -> None:
     response.delete_cookie(OAUTH_COOKIE, path="/api/auth")
     response.delete_cookie(INVITE_COOKIE, path="/api/auth")
+    response.delete_cookie(NATIVE_COOKIE, path="/api/auth")
 
 
-def _failure(code: str) -> RedirectResponse:
+def _failure(request: Request, code: str, native: bool | None = None) -> RedirectResponse:
+    """Back to the web page, or to the app when the flow is native (`native` overrides the flow cookie)."""
+    if _is_native(request) if native is None else native:
+        return _app_redirect(error=code)
     response = RedirectResponse(f"/?{urlencode({'auth_error': code})}", status_code=302)
     _clear_flow_cookies(response)
     return response
@@ -489,16 +547,21 @@ def _flow_cookie(response: Response, name: str, value: str) -> None:
     )
 
 
-def _begin(provider: str, request: Request, db: Session, link: bool, invite: str, url_for) -> Response:
+def _begin(
+    provider: str, request: Request, db: Session, link: bool, invite: str, native: bool, ticket: str, url_for
+) -> Response:
     """Start a flow: remember the state, then send the browser to the provider. `url_for(state)` builds that URL."""
     link_user_id = None
     if link:
-        user = authenticate(request, Response(), db)
-        if user is None:
-            return _failure("sign_in_required")
-        link_user_id = user.id
+        if native:
+            link_user_id = _redeem(ticket, "link")
+        else:
+            user = authenticate(request, Response(), db)
+            link_user_id = user.id if user else None
+        if link_user_id is None:
+            return _failure(request, "sign_in_required", native)
     elif invite and invites.find_valid(db, invite) is None:
-        return _failure("invite_invalid")
+        return _failure(request, "invite_invalid", native)
     state = secrets.token_urlsafe(24)
     verifier = secrets.token_urlsafe(64) if provider in ("discord", "xbox") else ""
     _start(state, provider, verifier, link_user_id)
@@ -508,6 +571,10 @@ def _begin(provider: str, request: Request, db: Session, link: bool, invite: str
         _flow_cookie(response, INVITE_COOKIE, invite)
     else:
         response.delete_cookie(INVITE_COOKIE, path="/api/auth")
+    if native:
+        _flow_cookie(response, NATIVE_COOKIE, "1")
+    else:
+        response.delete_cookie(NATIVE_COOKIE, path="/api/auth")
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -547,7 +614,14 @@ def discord_avatar_url(discord_id: str, avatar: str | None) -> str | None:
 
 
 @router.get("/discord/login", dependencies=[Depends(ratelimit.AUTH)])
-def login_discord(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+def login_discord(
+    request: Request,
+    link: bool = False,
+    invite: str = "",
+    native: bool = False,
+    ticket: str = "",
+    db: Session = Depends(get_db),
+):
     _need_accounts("discord")
     settings = get_settings()
 
@@ -566,7 +640,7 @@ def login_discord(request: Request, link: bool = False, invite: str = "", db: Se
         )
         return f"{settings.discord_auth_url}?{query}"
 
-    return _begin("discord", request, db, link, invite, url)
+    return _begin("discord", request, db, link, invite, native, ticket, url)
 
 
 def _discord_user(settings: Settings, code: str, verifier: str) -> dict | None:
@@ -610,12 +684,12 @@ def callback_discord(request: Request, code: str = "", state: str = "", error: s
     _need_accounts("discord")
     pending = _check_state(request, state, "discord")
     if pending is None:
-        return _failure("state_mismatch")
+        return _failure(request, "state_mismatch")
     if error or not code:
-        return _failure("denied")
+        return _failure(request, "denied")
     data = _discord_user(get_settings(), code, pending.verifier)
     if data is None:
-        return _failure("discord_error")
+        return _failure(request, "discord_error")
     avatar = data.get("avatar")
     name = str(data.get("global_name") or data.get("username") or data["id"])[:100]
     ident = Identity("discord", data["id"], name, avatar if isinstance(avatar, str) and _AVATAR.match(avatar) else None)
@@ -626,10 +700,19 @@ def callback_discord(request: Request, code: str = "", state: str = "", error: s
 
 
 @router.get("/steam/login", dependencies=[Depends(ratelimit.AUTH)])
-def login_steam(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+def login_steam(
+    request: Request,
+    link: bool = False,
+    invite: str = "",
+    native: bool = False,
+    ticket: str = "",
+    db: Session = Depends(get_db),
+):
     _need_accounts("steam")
     settings = get_settings()
-    return _begin("steam", request, db, link, invite, lambda state, _: steam_login.login_url(settings, state))
+    return _begin(
+        "steam", request, db, link, invite, native, ticket, lambda state, _: steam_login.login_url(settings, state)
+    )
 
 
 @router.get("/steam/callback", dependencies=[Depends(ratelimit.AUTH)])
@@ -637,15 +720,15 @@ def callback_steam(request: Request, state: str = "", db: Session = Depends(get_
     _need_accounts("steam")
     pending = _check_state(request, state, "steam")
     if pending is None:
-        return _failure("state_mismatch")
+        return _failure(request, "state_mismatch")
     params = dict(request.query_params)
     if params.get("openid.mode") == "cancel":
-        return _failure("denied")
+        return _failure(request, "denied")
     settings = get_settings()
     with _http_client() as http:
         steam_id = steam_login.verify(http, settings, params, state)
         if steam_id is None:
-            return _failure("steam_error")
+            return _failure(request, "steam_error")
         name, avatar = steam_login.persona(http, settings, steam_id)
     return _complete(request, db, Identity("steam", steam_id, name, avatar), pending)
 
@@ -654,10 +737,19 @@ def callback_steam(request: Request, state: str = "", db: Session = Depends(get_
 
 
 @router.get("/xbox/login", dependencies=[Depends(ratelimit.AUTH)])
-def login_xbox(request: Request, link: bool = False, invite: str = "", db: Session = Depends(get_db)):
+def login_xbox(
+    request: Request,
+    link: bool = False,
+    invite: str = "",
+    native: bool = False,
+    ticket: str = "",
+    db: Session = Depends(get_db),
+):
     _need_accounts("xbox")
     uri = xbox_redirect_uri(get_settings())
-    return _begin("xbox", request, db, link, invite, lambda state, verifier: xbox.login_url(uri, state, verifier))
+    return _begin(
+        "xbox", request, db, link, invite, native, ticket, lambda state, verifier: xbox.login_url(uri, state, verifier)
+    )
 
 
 @router.get("/xbox/callback", dependencies=[Depends(ratelimit.AUTH)])
@@ -665,17 +757,17 @@ def callback_xbox(request: Request, code: str = "", state: str = "", error: str 
     _need_accounts("xbox")
     pending = _check_state(request, state, "xbox")
     if pending is None:
-        return _failure("state_mismatch")
+        return _failure(request, "state_mismatch")
     if error or not code:
-        return _failure("denied")
+        return _failure(request, "denied")
     try:
         tokens = xbox.exchange_code(code, xbox_redirect_uri(get_settings()), pending.verifier)
         session = xbox.xbox_session(tokens["access_token"])
     except xbox.XboxError as exc:
         logger.warning("Xbox sign-in failed: %s", exc)
-        return _failure(exc.reason or "xbox_error")
+        return _failure(request, exc.reason or "xbox_error")
     if not session.xuid.isdigit():
-        return _failure("xbox_error")
+        return _failure(request, "xbox_error")
     name = session.gamertag[:100]
     ident = Identity("xbox", session.xuid, name, None, {**tokens, "gamertag": name})
     return _complete(request, db, ident, pending)
@@ -736,21 +828,25 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
     settings = get_settings()
     account = find_account(db, ident.provider, ident.id)
     if pending.link_user_id is not None:
-        current = authenticate(request, Response(), db)
+        native = _is_native(request)
+        current = db.get(User, pending.link_user_id) if native else authenticate(request, Response(), db)
         if current is None or current.id != pending.link_user_id:
-            return _failure("sign_in_required")
+            return _failure(request, "sign_in_required")
         if account is not None and account.user_id != current.id:
-            return _failure("already_linked")
+            return _failure(request, "already_linked")
         if account is None:
             if _has_provider(db, current.id, ident.provider):
-                return _failure("provider_linked")
+                return _failure(request, "provider_linked")
             add_account(db, current.id, ident)
         else:
             _fill_account(account, ident)
         _save_connection(db, current.id, ident)
         db.commit()
-        response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
-        _clear_flow_cookies(response)
+        if native:
+            response = _app_redirect(linked=ident.provider)
+        else:
+            response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
+            _clear_flow_cookies(response)
         user_id = current.id
         response.background = BackgroundTask(lambda: after_sign_in(user_id, ident.provider))
         return response
@@ -774,7 +870,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
             invite = invites.find_valid(db, token)
             if invite is None:
                 logger.warning("Sign-in refused: %s account %s has no account or invite", ident.provider, ident.id)
-                return _failure("invite_invalid" if token else "invite_required")
+                return _failure(request, "invite_invalid" if token else "invite_required")
         user = User(display_name=ident.name, avatar_url=ident.avatar_url, created_at=now)
         db.add(user)
         db.flush()
@@ -783,24 +879,50 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         _save_connection(db, user.id, ident)
         if invite is not None and not invites.consume(db, invite, user.id):
             db.rollback()
-            return _failure("invite_invalid")
+            return _failure(request, "invite_invalid")
     user.last_login_at = now
     db.flush()
     db.commit()
 
-    old = request.cookies.get(SESSION_COOKIE)
-    if old:
-        db.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(old)))
-    token = create_session(db, user)
-    response = RedirectResponse("/", status_code=302)
-    _clear_flow_cookies(response)
-    _set_session_cookie(response, token)
+    if _is_native(request):
+        response = _app_redirect(code=_issue("login", user.id))
+    else:
+        old = request.cookies.get(SESSION_COOKIE)
+        if old:
+            db.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(old)))
+        response = RedirectResponse("/", status_code=302)
+        _clear_flow_cookies(response)
+        _set_session_cookie(response, create_session(db, user))
     user_id = user.id
     response.background = BackgroundTask(lambda: after_sign_in(user_id))
     return response
 
 
 # -- who am I, which methods exist, unlink, sign out ----------------------------------------------------
+
+
+class NativeCode(BaseModel):
+    code: str
+
+
+@router.post("/native/exchange", dependencies=[Depends(ratelimit.AUTH)])
+def native_exchange(payload: NativeCode, db: Session = Depends(get_db)):
+    """The app trades the one-time code from `gamestack://auth?code=` for a session token (used as a bearer token)."""
+    _need_accounts()
+    user_id = _redeem(payload.code, "login")
+    user = db.get(User, user_id) if user_id is not None else None
+    if user is None:
+        raise HTTPException(400, "That code is invalid or expired")
+    return {"token": create_session(db, user)}
+
+
+@router.post("/link/start", dependencies=[Depends(ratelimit.AUTH)])
+def link_start(user: User | None = Depends(optional_user)):
+    """A one-time ticket that lets the app start `/{provider}/login?link=1&native=1&ticket=...` without a cookie."""
+    _need_accounts()
+    if user is None:
+        raise _sign_in_required()
+    return {"ticket": _issue("link", user.id)}
 
 
 @router.get("/providers")
@@ -955,7 +1077,7 @@ def unlink(provider: str, user: User | None = Depends(optional_user), db: Sessio
 @router.post("/logout", status_code=204)
 def logout(request: Request, db: Session = Depends(get_db)):
     _need_accounts()
-    token = request.cookies.get(SESSION_COOKIE)
+    token, _ = _request_token(request)
     if token:
         db.execute(delete(AuthSession).where(AuthSession.token_hash == _hash(token)))
         db.commit()
