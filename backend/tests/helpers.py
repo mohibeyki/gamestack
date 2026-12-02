@@ -1,11 +1,12 @@
 """Small helpers shared by the test modules: profiles, board seeds, playtime and achievement rows."""
 
 import os
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from sqlalchemy import func, select
+from sqlalchemy import create_engine, func, inspect, select
 
 from app import activity
 from app.board import create_profile
@@ -197,8 +198,8 @@ def ach(i, name, *, earned=False, at=None, rarity=None, hidden=False, **extra):
             "earned_at": at, "rarity": rarity, **extra}  # fmt: skip
 
 
-def alembic(db_file, *args):
-    """Run an Alembic command (`alembic("upgrade", "head")` style) in-process against a SQLite file or a database URL."""
+def alembic(database_url, *args):
+    """Run an Alembic command (`alembic(url, "upgrade", "head")` style) in-process against a database URL."""
     from alembic.config import Config
 
     from alembic import command
@@ -207,13 +208,49 @@ def alembic(db_file, *args):
     cfg = Config()  # no ini file: Alembic must not reconfigure the test run's logging
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
     previous = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = str(db_file) if "://" in str(db_file) else f"sqlite:///{db_file}"
+    os.environ["DATABASE_URL"] = database_url
     get_settings.cache_clear()
     try:
         getattr(command, args[0])(cfg, *args[1:])
     finally:
         os.environ["DATABASE_URL"] = previous
         get_settings.cache_clear()
+
+
+class RawConnection:
+    """Plain SQL for migration tests, with `?` placeholders. The transaction commits when the block ends."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, params=()):
+        return self.connection.exec_driver_sql(sql.replace("?", "%s"), tuple(params))
+
+
+@contextmanager
+def raw(database_url):
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            yield RawConnection(connection)
+    finally:
+        engine.dispose()
+
+
+def column_names(database_url, table):
+    engine = create_engine(database_url)
+    try:
+        return {column["name"] for column in inspect(engine).get_columns(table)}
+    finally:
+        engine.dispose()
+
+
+def table_exists(database_url, table):
+    engine = create_engine(database_url)
+    try:
+        return inspect(engine).has_table(table)
+    finally:
+        engine.dispose()
 
 
 # --- accounts mode ---

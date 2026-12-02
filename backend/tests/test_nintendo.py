@@ -3,19 +3,19 @@
 import base64
 import hashlib
 import json
-import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from fakehttp import Router
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app import nintendo, util
 from app.integrations import credentials_for
 from app.models import BoardCard, IntegrationCredential, NintendoAccount, NintendoLibraryItem, SyncRun
 from tests.fakes import gog_fake_igdb
-from tests.helpers import alembic, profile_of
+from tests.helpers import alembic, profile_of, raw, table_exists
 
 SESSION = "session-token-aaaa1111"
 CODE = "code-cccc3333"
@@ -197,28 +197,28 @@ def test_the_nickname_is_optional(client, fake):
     assert connect(client).json() == {"configured": True, "nickname": None}
 
 
-def test_the_migration_adds_the_tables_to_a_populated_database(tmp_path):
-    db_file = tmp_path / "pop.db"
-    alembic(db_file, "upgrade", "0030_gog_accounts")
-    with sqlite3.connect(db_file) as con:
+def test_the_migration_adds_the_tables_to_a_populated_database(new_schema):
+    url = new_schema()
+    alembic(url, "upgrade", "0030_gog_accounts")
+    with raw(url) as con:
         con.execute("INSERT INTO users (id, display_name, created_at) VALUES (1, 'Me', '2026-01-01')")
-    alembic(db_file, "upgrade", "head")
+    alembic(url, "upgrade", "head")
     insert = (
         "INSERT INTO nintendo_accounts (user_id, nintendo_account_id, nickname, linked_at) "
         "VALUES (?, ?, 'me', '2026-01-01')"
     )
-    with sqlite3.connect(db_file) as con:
-        con.execute("PRAGMA foreign_keys=ON")
+    with raw(url) as con:
         con.execute(insert, (1, "9"))
-        with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
+        with raw(url) as con:
             con.execute(insert, (1, "8"))
+    with raw(url) as con:
         con.execute("DELETE FROM users WHERE id = 1")
         assert con.execute("SELECT COUNT(*) FROM nintendo_accounts").fetchone() == (0,)  # ON DELETE CASCADE
         assert con.execute("SELECT COUNT(*) FROM nintendo_library_items").fetchone() == (0,)
-    alembic(db_file, "downgrade", "0030_gog_accounts")
-    with sqlite3.connect(db_file) as con:
-        names = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE name LIKE 'nintendo%'")}
-        assert names == set()
+    alembic(url, "downgrade", "0030_gog_accounts")
+    assert not table_exists(url, "nintendo_accounts")
+    assert not table_exists(url, "nintendo_library_items")
 
 
 # ---------------------------------------------------------------------------------------------------

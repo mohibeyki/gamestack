@@ -1,11 +1,8 @@
 """A game without achievements counts as platinumed, but only when a store said so for sure."""
 
-import sqlite3
-
 from app.models import GOGLibraryItem, PSNLibraryItem, SteamLibraryItem
-from tests.helpers import new_profile, utc
+from tests.helpers import alembic, column_names, new_profile, raw, utc
 from tests.test_completion import on_board, psn_list, steam_list
-from tests.test_migrations import alembic
 
 
 def steam_none(factory, pid, igdb_id, app="570", *, none=True, app_type="game"):
@@ -119,10 +116,10 @@ def test_hidden_and_removed_games_stay_excluded(client, factory):
     assert hidden[0]["no_achievements"] is True  # the Hidden tab still shows it as it is
 
 
-def test_migration_adds_the_flag_and_queues_unflagged_games_for_one_more_check(tmp_path):
-    db_file = tmp_path / "none.db"
-    alembic(db_file, "upgrade", "0028_hidden_cards")
-    with sqlite3.connect(db_file) as con:
+def test_migration_adds_the_flag_and_queues_unflagged_games_for_one_more_check(new_schema):
+    url = new_schema()
+    alembic(url, "upgrade", "0028_hidden_cards")
+    with raw(url) as con:
         con.execute("INSERT INTO profiles (id, created_at) VALUES (1, '2026-01-01')")
         for app, total, marker in (("570", None, 60), ("10", 5, 60), ("20", None, None)):
             con.execute(
@@ -131,11 +128,11 @@ def test_migration_adds_the_flag_and_queues_unflagged_games_for_one_more_check(t
                 "VALUES (1,?,'x',60,?,?,'game','2026-01-01','2026-01-01','2026-01-01','{}')",
                 (app, marker, total),
             )
-    alembic(db_file, "upgrade", "0029_steam_no_achievements")
-    with sqlite3.connect(db_file) as con:
+    alembic(url, "upgrade", "0029_steam_no_achievements")
+    with raw(url) as con:
         rows = con.execute("SELECT app_id, no_achievements, achievements_playtime FROM steam_library_items").fetchall()
-        assert sorted(rows) == [("10", 0, 60), ("20", 0, None), ("570", 0, None)]
-    alembic(db_file, "downgrade", "0028_hidden_cards")
-    with sqlite3.connect(db_file) as con:
-        assert "no_achievements" not in [r[1] for r in con.execute("PRAGMA table_info(steam_library_items)")]
+        assert sorted(rows) == [("10", False, 60), ("20", False, None), ("570", False, None)]
+    alembic(url, "downgrade", "0028_hidden_cards")
+    assert "no_achievements" not in column_names(url, "steam_library_items")
+    with raw(url) as con:
         assert con.execute("SELECT count(*) FROM steam_library_items").fetchone() == (3,)

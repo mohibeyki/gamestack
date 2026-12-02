@@ -52,7 +52,7 @@ def record_snapshots(
     items = [(key, igdb_id, minutes) for key, igdb_id, minutes in items if minutes is not None]
     if not items:
         return 0
-    now = aware(now or utcnow()).astimezone(timezone.utc)  # SQLite would store the wall clock of another offset
+    now = aware(now or utcnow()).astimezone(timezone.utc)
     last_capture = db.scalar(
         select(func.max(PlaytimeSnapshot.captured_at)).where(
             PlaytimeSnapshot.profile_id == profile_id, PlaytimeSnapshot.store == store

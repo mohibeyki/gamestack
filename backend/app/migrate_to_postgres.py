@@ -1,7 +1,8 @@
-"""Copy a SQLite database into an empty PostgreSQL database. Run with: python -m app.migrate_to_postgres SQLITE_FILE
+"""Copy an old SQLite file into an empty PostgreSQL database. Run with: python -m app.migrate_to_postgres SQLITE_FILE
+SQLite is read here only.
 
 DATABASE_URL names the PostgreSQL target. A target without tables gets the current schema first. The SQLite file
-must be at the newest revision (run `just migrate` against it first) and the target must have no rows. Ids are kept,
+must be at the newest revision and the target must have no rows. Ids are kept,
 sequences continue after the highest id, and the row counts of every table are compared before the copy is committed.
 The SQLite file is only read, in one transaction, so every table comes from the same moment. Before anything is copied,
 rows that point to a missing parent row and values longer than their PostgreSQL column are listed and the move refuses.
@@ -19,7 +20,7 @@ from sqlalchemy import Connection, String, Table, create_engine, func, inspect, 
 from sqlalchemy.exc import DatabaseError
 
 from . import models  # noqa: F401  (registers tables on Base.metadata)
-from .database import IS_SQLITE, Base, engine
+from .database import Base, engine
 from .migrate import BACKEND, migrate
 
 BATCH_SIZE = 1000
@@ -36,12 +37,10 @@ def row_count(conn: Connection, table: Table) -> int:
     return conn.scalar(select(func.count()).select_from(table))
 
 
-def require_revision(conn: Connection, where: str) -> None:
+def require_revision(conn: Connection, where: str, fix: str) -> None:
     current = MigrationContext.configure(conn).get_current_revision()
     if current != head_revision():
-        raise SystemExit(
-            f"{where} is at revision {current}, not {head_revision()}. Run `just migrate` against it first."
-        )
+        raise SystemExit(f"{where} is at revision {current}, not {head_revision()}. {fix}")
 
 
 def row_label(source: Connection, table: Table, rowid: int | None) -> str:
@@ -121,8 +120,6 @@ def open_snapshot(source: Connection) -> None:
 
 
 def move(sqlite_file: Path) -> dict[str, int]:
-    if IS_SQLITE:
-        raise SystemExit("DATABASE_URL must be the PostgreSQL target (postgresql+psycopg://...).")
     if not sqlite_file.is_file():
         raise SystemExit(f"No SQLite file at {sqlite_file}")
     if "alembic_version" not in inspect(engine).get_table_names():
@@ -135,8 +132,12 @@ def move(sqlite_file: Path) -> dict[str, int]:
     try:
         with source_engine.connect() as source, engine.begin() as target:
             open_snapshot(source)
-            require_revision(source, "The SQLite file")
-            require_revision(target, "The PostgreSQL database")
+            require_revision(
+                source,
+                "The SQLite file",
+                "Start the Gamestack version that used the file once to migrate it, then run this again.",
+            )
+            require_revision(target, "The PostgreSQL database", "Run `just migrate` first.")
             filled = [table.name for table in tables if row_count(target, table)]
             if filled:
                 raise SystemExit(

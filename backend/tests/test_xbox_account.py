@@ -1,10 +1,10 @@
 """Xbox as a sign-in method and a connected store: login state, linking, reconnect, unlink and the server setup."""
 
-import sqlite3
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app import auth, service
 from app.auth import ConfigError, validate_auth_config
@@ -12,7 +12,7 @@ from app.config import Settings
 from app.integrations import credentials_for
 from app.models import IntegrationCredential, User, XboxAccount
 from tests.fakes import GAMERTAG, XBOX_REDIRECT, XUID
-from tests.helpers import alembic, error_of, profile_of, xbox_sign_in
+from tests.helpers import alembic, error_of, profile_of, raw, table_exists, xbox_sign_in
 
 
 def xbox_rows(factory):
@@ -198,21 +198,22 @@ def test_deleting_the_account_removes_the_xbox_link(xbox, alice, factory):
     assert xbox_rows(factory) == []
 
 
-def test_the_migration_adds_the_tables_to_a_populated_database(tmp_path):
-    db_file = tmp_path / "pop.db"
-    alembic(db_file, "upgrade", "0032_service_credentials")
-    with sqlite3.connect(db_file) as con:
+def test_the_migration_adds_the_tables_to_a_populated_database(new_schema):
+    url = new_schema()
+    alembic(url, "upgrade", "0032_service_credentials")
+    with raw(url) as con:
         con.execute("INSERT INTO users (id, display_name, created_at) VALUES (1, 'Me', '2026-01-01')")
-    alembic(db_file, "upgrade", "head")
+    alembic(url, "upgrade", "head")
     insert = "INSERT INTO xbox_accounts (user_id, xuid, gamertag, linked_at) VALUES (?, ?, 'me', '2026-01-01')"
-    with sqlite3.connect(db_file) as con:
-        con.execute("PRAGMA foreign_keys=ON")
+    with raw(url) as con:
         con.execute(insert, (1, "9"))
-        with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
+        with raw(url) as con:
             con.execute(insert, (1, "8"))
+    with raw(url) as con:
         con.execute("DELETE FROM users WHERE id = 1")
         assert con.execute("SELECT COUNT(*) FROM xbox_accounts").fetchone() == (0,)
         assert con.execute("SELECT COUNT(*) FROM xbox_library_items").fetchone() == (0,)
-    alembic(db_file, "downgrade", "0032_service_credentials")
-    with sqlite3.connect(db_file) as con:
-        assert not {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE name LIKE 'xbox%'")}
+    alembic(url, "downgrade", "0032_service_credentials")
+    assert not table_exists(url, "xbox_accounts")
+    assert not table_exists(url, "xbox_library_items")

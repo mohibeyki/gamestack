@@ -1,6 +1,5 @@
-"""PostgreSQL specifics. The schema and data-move tests run only with TEST_DATABASE_URL (see docs/DEVELOPMENT.md)."""
+"""PostgreSQL specifics and the move of SQLite data (the SQLite file is only ever the source)."""
 
-import uuid
 from datetime import date, datetime, timezone
 
 import pytest
@@ -9,15 +8,10 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
-from app import backup, migrate, migrate_to_postgres
+from app import migrate, migrate_to_postgres
 from app.config import Settings
-from app.database import Base, use_utc_on_postgres
+from app.database import Base, use_utc
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun, User
-from tests.conftest import POSTGRES_URL
-from tests.helpers import alembic
-from tests.test_migrations import schema
-
-needs_postgres = pytest.mark.skipif(not POSTGRES_URL, reason="TEST_DATABASE_URL is not set")
 
 
 def test_postgresql_urls_are_accepted_and_use_psycopg():
@@ -25,52 +19,16 @@ def test_postgresql_urls_are_accepted_and_use_psycopg():
     assert Settings(database_url="postgres://u:p@db/gs").database_url == "postgresql+psycopg://u:p@db/gs"
     with pytest.raises(ValidationError):
         Settings(database_url="mysql://u:p@db/gs")
-
-
-def test_backup_refuses_postgresql(settings_env):
-    settings_env(database_url="postgresql+psycopg://u:p@db/gs")
-    with pytest.raises(SystemExit, match="pg_dump"):
-        backup.backup()
-
-
-@pytest.fixture
-def new_schema():
-    """Makes new, empty PostgreSQL schemas and returns a URL into each; they are dropped afterwards."""
-    base = make_url(POSTGRES_URL)
-    admin = create_engine(base, isolation_level="AUTOCOMMIT")
-    names = []
-
-    def make() -> str:
-        names.append(f"gamestack_extra_{uuid.uuid4().hex[:10]}")
-        with admin.connect() as conn:
-            conn.execute(text(f"CREATE SCHEMA {names[-1]}"))
-        return base.update_query_dict({"options": f"-c search_path={names[-1]}"}).render_as_string(hide_password=False)
-
-    yield make
-    with admin.connect() as conn:
-        for name in names:
-            conn.execute(text(f"DROP SCHEMA {name} CASCADE"))
-    admin.dispose()
-
-
-@needs_postgres
-def test_the_migration_chain_builds_the_schema_of_the_models_on_postgresql(new_schema):
-    migrated_url, created_url = new_schema(), new_schema()
-    alembic(migrated_url, "upgrade", "head")
-    migrated, created = create_engine(migrated_url), create_engine(created_url)
-    Base.metadata.create_all(created)
-    got, want = schema(migrated), schema(created)
-    migrated.dispose()
-    created.dispose()
-    assert got.keys() == want.keys()
-    for table in want:
-        assert got[table] == want[table], table
+    with pytest.raises(ValidationError):
+        Settings(database_url="sqlite:///gamestack.db")
 
 
 def _seed_sqlite(path):
-    url = f"sqlite:///{path}"
-    alembic(path, "upgrade", "head")
-    source = create_engine(url)
+    source = create_engine(f"sqlite:///{path}")
+    Base.metadata.create_all(source)
+    with source.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
+        conn.exec_driver_sql("INSERT INTO alembic_version VALUES (?)", (migrate_to_postgres.head_revision(),))
     with Session(source) as db:
         user = User(display_name="A", created_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
         db.add(user)
@@ -101,7 +59,6 @@ def _seed_sqlite(path):
     source.dispose()
 
 
-@needs_postgres
 def test_moving_a_sqlite_database_keeps_ids_values_and_sequences(new_schema, tmp_path, monkeypatch, settings_env):
     sqlite_file = tmp_path / "source.db"
     _seed_sqlite(sqlite_file)
@@ -109,7 +66,6 @@ def test_moving_a_sqlite_database_keeps_ids_values_and_sequences(new_schema, tmp
     settings_env(database_url=schema_url)
     target = create_engine(schema_url)
     monkeypatch.setattr(migrate_to_postgres, "engine", target)
-    monkeypatch.setattr(migrate_to_postgres, "IS_SQLITE", False)
     monkeypatch.setattr(migrate, "engine", target)
     monkeypatch.setattr("logging.config.fileConfig", lambda *args, **kwargs: None)  # alembic.ini would mute loggers
 
@@ -156,7 +112,6 @@ def test_an_unreadable_sqlite_file_gets_a_plain_hint(tmp_path):
         migrate_to_postgres.open_snapshot(source)
 
 
-@needs_postgres
 def test_a_move_with_problems_copies_nothing(new_schema, tmp_path, monkeypatch, settings_env):
     sqlite_file = tmp_path / "source.db"
     _seed_sqlite(sqlite_file)
@@ -168,7 +123,6 @@ def test_a_move_with_problems_copies_nothing(new_schema, tmp_path, monkeypatch, 
     settings_env(database_url=schema_url)
     target = create_engine(schema_url)
     monkeypatch.setattr(migrate_to_postgres, "engine", target)
-    monkeypatch.setattr(migrate_to_postgres, "IS_SQLITE", False)
     monkeypatch.setattr(migrate, "engine", target)
     monkeypatch.setattr("logging.config.fileConfig", lambda *args, **kwargs: None)
     with pytest.raises(SystemExit, match="display_name has 101 characters"):
@@ -178,14 +132,13 @@ def test_a_move_with_problems_copies_nothing(new_schema, tmp_path, monkeypatch, 
     target.dispose()
 
 
-@needs_postgres
 def test_connections_use_utc_whatever_the_server_default_is(new_schema):
     url = make_url(new_schema()).update_query_dict({"options": "-c search_path=public -c timezone=Asia/Tokyo"})
     plain = create_engine(url)
     with plain.connect() as conn:
         assert conn.scalar(text("SHOW TIME ZONE")) == "Asia/Tokyo"
     plain.dispose()
-    engine = use_utc_on_postgres(create_engine(url))
+    engine = use_utc(create_engine(url))
     with engine.connect() as conn:
         assert conn.scalar(text("SHOW TIME ZONE")) == "UTC"
         stamp = datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc)

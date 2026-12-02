@@ -1,16 +1,15 @@
 """GOG as a connected (not sign-in) account: the gog_accounts link, the 409 for a taken account, disconnect,
 /api/auth/me connections, none mode, links made for older connections, and the migration."""
 
-import sqlite3
-
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app import auth
 from app.integrations import credentials_for, save_credentials
 from app.models import GogAccount, IntegrationCredential
 from tests.fakes import CODE, LOGIN_TOKEN
-from tests.helpers import alembic, profile_of
+from tests.helpers import alembic, profile_of, raw, table_exists
 
 TAKEN = "This GOG account is already connected to another Gamestack account"
 
@@ -141,20 +140,20 @@ def test_none_mode_connects_without_a_link(client, factory, fake):
     assert client.get("/api/v1/integrations").json()["gog"]["configured"] is False
 
 
-def test_the_migration_adds_the_table_to_a_populated_database(tmp_path):
-    db_file = tmp_path / "pop.db"
-    alembic(db_file, "upgrade", "0029_steam_no_achievements")
-    with sqlite3.connect(db_file) as con:
+def test_the_migration_adds_the_table_to_a_populated_database(new_schema):
+    url = new_schema()
+    alembic(url, "upgrade", "0029_steam_no_achievements")
+    with raw(url) as con:
         con.execute("INSERT INTO users (id, display_name, created_at) VALUES (1, 'Me', '2026-01-01')")
-    alembic(db_file, "upgrade", "head")
+    alembic(url, "upgrade", "head")
     insert = "INSERT INTO gog_accounts (user_id, gog_user_id, username, linked_at) VALUES (?, ?, 'me', '2026-01-01')"
-    with sqlite3.connect(db_file) as con:
-        con.execute("PRAGMA foreign_keys=ON")
+    with raw(url) as con:
         con.execute(insert, (1, "9"))
-        with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
+        with raw(url) as con:
             con.execute(insert, (1, "8"))
+    with raw(url) as con:
         con.execute("DELETE FROM users WHERE id = 1")
         assert con.execute("SELECT COUNT(*) FROM gog_accounts").fetchone() == (0,)  # ON DELETE CASCADE
-    alembic(db_file, "downgrade", "0029_steam_no_achievements")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT name FROM sqlite_master WHERE name='gog_accounts'").fetchall() == []
+    alembic(url, "downgrade", "0029_steam_no_achievements")
+    assert not table_exists(url, "gog_accounts")

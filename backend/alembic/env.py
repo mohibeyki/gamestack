@@ -9,7 +9,7 @@ from alembic import context
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import models  # noqa: F401,E402
 from app.config import get_settings  # noqa: E402
-from app.database import Base, use_utc_on_postgres  # noqa: E402
+from app.database import Base, use_utc  # noqa: E402
 
 config = context.config
 if config.config_file_name:
@@ -31,7 +31,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = use_utc_on_postgres(
+    connectable = use_utc(
         engine_from_config(
             config.get_section(config.config_ini_section, {}), prefix="sqlalchemy.", poolclass=pool.NullPool
         )

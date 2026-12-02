@@ -1,18 +1,18 @@
 """PlayStation as a connected (not sign-in) account: the psn_accounts link, the 409 for a taken account,
 disconnect, /api/auth/me connections, none mode, the migration and auto-sync skipping an expired connection."""
 
-import sqlite3
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from app import auth, main
 from app.config import get_settings
 from app.integrations import credentials_for, save_credentials
 from app.models import IntegrationCredential, PsnAccount, SyncRun
 from tests.fakes import NPSSO
-from tests.helpers import alembic, profile_of
+from tests.helpers import alembic, profile_of, raw, table_exists
 
 TAKEN = "This PlayStation account is already connected to another Gamestack account"
 
@@ -138,30 +138,30 @@ def test_none_mode_connects_without_a_link(client, factory, fake):
     assert client.get("/api/v1/integrations").json()["psn"]["configured"] is False
 
 
-def test_the_migration_adds_the_table_to_a_populated_database(tmp_path):
-    db_file = tmp_path / "pop.db"
-    alembic(db_file, "upgrade", "0025_playing_status")
-    with sqlite3.connect(db_file) as con:
+def test_the_migration_adds_the_table_to_a_populated_database(new_schema):
+    url = new_schema()
+    alembic(url, "upgrade", "0025_playing_status")
+    with raw(url) as con:
         con.execute("INSERT INTO users (id, display_name, created_at) VALUES (1, 'Me', '2026-01-01')")
         con.execute(
             "INSERT INTO discord_accounts (user_id, discord_id, username, linked_at) VALUES (1,'5','me','2026-01-01')"
         )
-    alembic(db_file, "upgrade", "head")
-    with sqlite3.connect(db_file) as con:
-        con.execute("PRAGMA foreign_keys=ON")
+    alembic(url, "upgrade", "head")
+    with raw(url) as con:
         assert con.execute("SELECT COUNT(*) FROM discord_accounts").fetchone() == (1,)
         con.execute(
             "INSERT INTO psn_accounts (user_id, psn_account_id, online_id, linked_at) VALUES (1,'9','Me','2026-01-01')"
         )
-        with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
+        with raw(url) as con:
             con.execute(
-                "INSERT INTO psn_accounts (user_id, psn_account_id, online_id, linked_at) VALUES (1,'8','x','y')"
+                "INSERT INTO psn_accounts (user_id, psn_account_id, online_id, linked_at) VALUES (1,'8','x','2026-01-01')"
             )
+    with raw(url) as con:
         con.execute("DELETE FROM users WHERE id = 1")
         assert con.execute("SELECT COUNT(*) FROM psn_accounts").fetchone() == (0,)  # ON DELETE CASCADE
-    alembic(db_file, "downgrade", "0025_playing_status")
-    with sqlite3.connect(db_file) as con:
-        assert con.execute("SELECT name FROM sqlite_master WHERE name='psn_accounts'").fetchall() == []
+    alembic(url, "downgrade", "0025_playing_status")
+    assert not table_exists(url, "psn_accounts")
 
 
 def test_auto_sync_skips_an_expired_playstation_connection(factory, monkeypatch):

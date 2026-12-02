@@ -1,26 +1,17 @@
 import pytest
 from fakehttp import Router
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app import database, igdb
-from app.database import Base
+from app import igdb
 from app.models import IGDBQueryCache
 from probes import igdb_probe
 
 SECRET = "twitch-secret-abcdef"
 
 
-@pytest.fixture
-def factory(monkeypatch, settings_env):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    factory = sessionmaker(bind=engine, expire_on_commit=False)
-    monkeypatch.setattr(database, "SessionLocal", factory)
+@pytest.fixture(autouse=True)
+def _igdb_settings(monkeypatch, settings_env):
     monkeypatch.setattr(igdb, "_MIN_INTERVAL", 0)
     settings_env(igdb_client_id="client-id-1234", igdb_client_secret=SECRET)
-    return factory
 
 
 def games(*names):

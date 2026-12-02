@@ -3,12 +3,7 @@ from datetime import timedelta
 import httpx
 import pytest
 from fakehttp import Router
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app import database
-from app.database import Base
 from app.integrations import _stored, save_credentials
 from app.models import Profile, utcnow
 from probes import gog_probe
@@ -17,11 +12,7 @@ ACCESS, REFRESH, USER = "acc-token-1111", "ref-token-2222", "5555555555"
 
 
 @pytest.fixture
-def profile(monkeypatch):
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    factory = sessionmaker(bind=engine, expire_on_commit=False)
-    monkeypatch.setattr(database, "SessionLocal", factory)
+def profile(factory):
     with factory() as db:
         db.add(
             Profile(
