@@ -82,12 +82,39 @@ Not done in phase 4:
 - Export library (JSON, CSV) is still web only.
 - The `playstation.logo` and `xbox.logo` symbols and the iOS 26 accessory were checked on the simulator only for the card; look at the running indicator on a real run.
 
-## Phase 5: polish and tests
+## Phase 5: polish and tests (done)
 
-- HIG pass: Dynamic Type at the largest sizes, dark mode, VoiceOver labels, iPad and Mac layouts, haptics where useful.
-- UI tests: Home, Hidden, the tab bar and Sync cards are covered (`HomeTests`, `HiddenTests`, `SyncTests`); still to add: sign-in screen against a stub, Account in `accounts` mode (link, unlink, rename, delete). Screenshot tests need a refresh (they were skipped in phases 2 and 3 and still navigate through the old sidebar). The context-menu tests take about two minutes each (`visibleButton` is slow under a context menu); give the tile menu accessibility identifiers or use custom actions to speed them up.
-- iPad: check the Library tab's inner status list beside the outer tab sidebar at the narrow widths (Split View, Slide Over).
-- README rewritten for accounts instead of profiles (partly done in phase 1).
+An Opus review of the views against the HIG and the web UX gave 15 findings. Applied:
+
+- Grids no longer exceed the screen at accessibility sizes or in Slide Over: tile and stat minimums are capped (170 pt), panel minimum 280 pt.
+- The Target picker is a menu (the four segments truncated at large text).
+- Section titles in the game detail and Stats panels are VoiceOver headings; tiles and the Year in review link are buttons, not "links".
+- The Year in review number scales with Dynamic Type.
+- The Library status column has a width range (200 to 300 pt) so the grid keeps the room beside the tab sidebar on iPad.
+
+Skipped (worth doing later):
+
+- Sign-in screen in a `ScrollView` (the spacers need a layout that keeps it centred).
+- Reflow of button rows at accessibility sizes (Sync cards, game detail, Account, Pick, selection bar), and cover-plus-text layouts in Pick and store rows.
+- Account load errors are swallowed (`try?`); Sync and Account notices are not announced to VoiceOver.
+- Haptics (`sensoryFeedback`) for selection, sync end and drops.
+- Contrast of small green or orange text in light mode; fixed chart row heights; distinct store icons (Steam and Nintendo differ only by fill; GOG shares the Owned icon).
+- Web parity: "Showing X of Y" after a filter and a skeleton grid while loading.
+
+Tests:
+
+- `AccountTests` run against `uitest_backend.py --accounts` (user "Ada Tester" with Discord linked, library, session token written to `DIR/session-token`). Start the app with `TEST_RUNNER_GAMESTACK_UITEST_TOKEN=<token>`; the tests pass it as `-debugSessionToken` and skip without it. They cover the signed-in user and providers, the last sign-in method (Unlink disabled), rename, and the delete confirmation (the name must be typed; Cancel). The real OAuth sheet, link, and actual delete are not covered. The whole suite also passes against an accounts backend, except `testAccountWithoutSignIn`, which skips there.
+- `ScreenshotTests` run with `SHOTS=<dir>`; see README.
+- The context-menu tests are still slow.
+
+- Link flow follows the new contract: the web sheet ends at `gamestack://auth?link_code=`, then `POST /api/auth/link/finish` with the bearer token and `/me` is refreshed (`AuthCallback.linkCode`, `APIClient.finishLink`, unit tested; not tried against a live OAuth provider).
+- Results: full UI suite on iPhone 17 Pro passed (48 tests, 7 skipped: 4 AccountTests need the accounts backend, 3 iPad-only; AccountTests passed 4/4 against `--accounts`). The iPad run was not done. 75 screenshots were written by ScreenshotTests.
+
+Left for the owner:
+
+- Sign in for real on a device against an https server (Discord, Steam, Xbox), and check link, unlink and the Safari cookie rules (see "Backend changes needed" item 6).
+- Look at the running sync indicator during a real sync.
+- Decide on the open questions below (universal link, device token).
 
 ## Backend changes needed
 
