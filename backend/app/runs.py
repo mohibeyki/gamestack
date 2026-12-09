@@ -21,18 +21,25 @@ from sqlalchemy.orm import Session, aliased
 
 from . import igdb
 from .achievements import delete_item
-from .models import SyncRun, utcnow
+from .models import Profile, SyncRun, utcnow
 from .util import format_exception_scrubbed, scrub_secrets
 
 logger = logging.getLogger(__name__)
 
 TTB_BACKFILL_LIMIT = 500  # games per sync; IGDB answers 200 per request
 PROGRESS_INTERVAL = 1.0  # seconds between two progress writes of the same stage
-LEASE_SECONDS = 120
+VERCEL_MAX_DURATION_SECONDS = 300  # the function limit; a step never outlives it
+LEASE_SECONDS = VERCEL_MAX_DURATION_SECONDS + 30  # so a live step never loses its lease to a second driver
+STALE_RUN_HOURS = 6  # an undriven run older than this is given up
 SYNC_STEP_SECONDS = 20  # how long one step from the client keeps driving a run
 MAX_ATTEMPTS = 3  # claims of a run without a clean hand-over before it is given up
 GIVE_UP_MESSAGE = "Sync stopped after repeated interruptions"
 UNEXPECTED_MESSAGE = "Sync failed unexpectedly; check server logs."
+STALE_MESSAGE = "Sync stopped: nobody resumed it"
+
+
+class LeaseLost(BaseException):
+    """The step no longer holds its run. A BaseException, so a phase's own `except Exception` cannot swallow it."""
 
 
 def lease_deadline():
@@ -44,7 +51,7 @@ class Progress:
 
     A new stage is written at once; counts within a stage are written at most once per `PROGRESS_INTERVAL`.
     Each write commits, so call it only where the sync has just committed its own work. A failed write is ignored:
-    progress is a nicety and must never fail a sync. A write of a step that lost its lease changes nothing.
+    progress is a nicety and must never fail a sync. A write of a step that lost its lease raises `LeaseLost`.
     """
 
     def __init__(
@@ -63,14 +70,18 @@ class Progress:
     def _write(self, **values: Any) -> None:
         self._last = self.clock()
         try:
-            self.db.execute(
+            result = self.db.execute(
                 update(SyncRun)
                 .where(SyncRun.id == self.run_id, *([SyncRun.lease_token == self.token] if self.token else []))
                 .values(lease_until=lease_deadline(), **values)
             )
             self.db.commit()
+            lost = result.rowcount == 0
         except Exception:
             logger.debug("Progress write for run %s skipped", self.run_id, exc_info=True)
+            return
+        if lost:
+            raise LeaseLost
 
 
 _progress: ContextVar[Progress | None] = ContextVar("sync_progress", default=None)
@@ -177,6 +188,10 @@ class Claim:
 def claim(db: Session, profile_id: int | None = None, run_id: int | None = None) -> Claim | None:
     """Take the next run that nobody is driving: a queued one, or a running one whose lease ended. One statement, so
     of two callers only one gets a run. A profile with a live running run gets no other one."""
+    if profile_id is None and run_id is not None:
+        profile_id = db.scalar(select(SyncRun.profile_id).where(SyncRun.id == run_id))
+    if profile_id is not None:  # one claim at a time per profile, so two platforms never run together
+        db.execute(select(Profile.id).where(Profile.id == profile_id).with_for_update())
     now = utcnow()
     other = aliased(SyncRun)
     busy = exists().where(
@@ -187,7 +202,7 @@ def claim(db: Session, profile_id: int | None = None, run_id: int | None = None)
     )
     free = or_(
         SyncRun.status == "queued",
-        and_(SyncRun.status == "running", or_(SyncRun.lease_until.is_(None), SyncRun.lease_until < now)),
+        and_(SyncRun.status == "running", _lease_ended(now)),
     )
     candidate = select(SyncRun.id).where(free, ~busy)
     if profile_id is not None:
@@ -205,6 +220,27 @@ def claim(db: Session, profile_id: int | None = None, run_id: int | None = None)
     ).first()
     db.commit()
     return Claim(row[0], token) if row else None
+
+
+def fail_stale_runs(db: Session, profile_id: int | None = None) -> None:
+    """Fail the runs that nobody drives (queued, or running without a live lease) and are older than
+    `STALE_RUN_HOURS`, so they stop blocking new syncs."""
+    now = utcnow()
+    db.execute(
+        update(SyncRun)
+        .where(
+            SyncRun.started_at < now - timedelta(hours=STALE_RUN_HOURS),
+            or_(SyncRun.status == "queued", and_(SyncRun.status == "running", _lease_ended(now))),
+            *([SyncRun.profile_id == profile_id] if profile_id is not None else []),
+        )
+        .values(status="failed", error_message=STALE_MESSAGE, finished_at=now, lease_until=None)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
+
+
+def _lease_ended(now):
+    return or_(SyncRun.lease_until.is_(None), SyncRun.lease_until < now)
 
 
 def _guarded_update(db: Session, run_id: int, token: str, **values: Any) -> bool:
@@ -252,22 +288,26 @@ def advance(
     from .stores import STORES_BY_NAME  # stores import this module
 
     platform = run.platform
-    spec = STORES_BY_NAME[platform].sync
-    phases = [*spec.phases, TIME_TO_BEAT_PHASE]
-    saved = run.state or {}
-    counts = {**dict.fromkeys(spec.count_keys, 0), **saved.get("counts", {})}
-    skipped = saved.get("skipped", [])
-    if run.attempts > MAX_ATTEMPTS:
-        _fail(db, run_id, token, GIVE_UP_MESSAGE, _summary(counts, skipped))
-        return
-    deadline = float("inf") if budget_seconds is None else clock() + budget_seconds
-    ctx = StepContext(
-        db, run, run.profile_id, counts, skipped, saved.get("data", {}), saved.get("cursor"), deadline, clock
-    )
-    index = saved.get("phase", 0)
-    reporter = Progress(db, run_id, token)
-    reset = _progress.set(reporter)
+    spec: SyncSpec | None = None
+    counts: dict[str, Any] = {}
+    skipped: list[dict[str, str]] = []
+    reset = None
     try:
+        spec = STORES_BY_NAME[platform].sync
+        phases = [*spec.phases, TIME_TO_BEAT_PHASE]
+        saved = run.state or {}
+        counts.update({**dict.fromkeys(spec.count_keys, 0), **saved.get("counts", {})})
+        skipped.extend(saved.get("skipped", []))
+        if run.attempts > MAX_ATTEMPTS:
+            _fail(db, run_id, token, GIVE_UP_MESSAGE, _summary(counts, skipped))
+            return
+        deadline = float("inf") if budget_seconds is None else clock() + budget_seconds
+        ctx = StepContext(
+            db, run, run.profile_id, counts, skipped, saved.get("data", {}), saved.get("cursor"), deadline, clock
+        )
+        index = saved.get("phase", 0)
+        reporter = Progress(db, run_id, token)
+        reset = _progress.set(reporter)
         while index < len(phases):
             phase = phases[index]
             if ctx.cursor is None:
@@ -288,14 +328,19 @@ def advance(
                 return
             if last or ctx.time_left() <= 0:
                 return
+    except LeaseLost:
+        db.rollback()
     except Exception as exc:
         # An httpx error can carry the request URL, and the Steam key is in its query string.
         logger.error("%s sync run %s failed\n%s", platform, run_id, format_exception_scrubbed())
         db.rollback()
-        message = scrub_secrets(str(exc)) if isinstance(exc, spec.user_errors) else UNEXPECTED_MESSAGE
+        message = (
+            scrub_secrets(str(exc)) if spec is not None and isinstance(exc, spec.user_errors) else UNEXPECTED_MESSAGE
+        )
         _fail(db, run_id, token, message, _summary(counts, skipped))
     finally:
-        _progress.reset(reset)
+        if reset is not None:
+            _progress.reset(reset)
 
 
 def run_sync(db: Session, run_id: int) -> None:

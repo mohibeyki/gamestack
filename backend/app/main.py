@@ -984,6 +984,7 @@ def _start_sync(profile: Profile, db: Session, store: Store) -> dict[str, Any]:
     """Queue a sync for one store. The database allows one queued or running run per profile and store."""
     if not integration_status(db, profile.id)[store.name]["configured"]:
         raise HTTPException(409, store.not_configured)
+    runs.fail_stale_runs(db, profile.id)
     run = SyncRun(profile_id=profile.id, platform=store.name, status="queued", summary={})
     db.add(run)
     try:

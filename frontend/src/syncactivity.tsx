@@ -4,6 +4,7 @@ import { STORE_NAME } from './format';
 import './syncstatus.css';
 
 const POLL_MS = 2000;
+const MAX_BACKOFF_MS = 30_000; // longest wait between steps while the server keeps failing
 const NEXT_STEP_MS = 300; // right after a step that did work, the next one is probably due
 
 type Activity = { running: SyncRun[]; check: () => void };
@@ -32,7 +33,7 @@ export function progressText(run: SyncRun): string {
 
 /**
  * Drives the syncs. On open and whenever `check()` is called it asks the server for one sync step (a few seconds of work on
- * the next queued run), and keeps asking while a sync is queued or running: after 300 ms when the step did work, else every 2 s.
+ * the next queued run), and keeps asking while a sync is queued or running: after 300 ms when the step did work, else every 2 s (doubling up to 30 s while steps fail).
  */
 export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const [running, setRunning] = useState<SyncRun[]>([]);
@@ -41,19 +42,26 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const busy = useRef(false);
   const inFlight = useRef(false);
   const askedAgain = useRef(false);
+  const failureDelay = useRef(0);
   const check = useCallback(() => {
     window.clearTimeout(timer.current);
     if (inFlight.current) { askedAgain.current = true; return; }
     inFlight.current = true;
+    // A step can take minutes; meanwhile the progress bar reads the run list.
+    const progressPoll = window.setInterval(() => {
+      api.syncRuns().then(({ runs }) => { if (alive.current && inFlight.current) setRunning(runs.filter(isRunning)); }, () => undefined);
+    }, POLL_MS);
     api.syncStep().then(reply => reply, () => null).then(reply => {
       inFlight.current = false;
+      window.clearInterval(progressPoll);
       if (!alive.current) return;
-      if (reply) { setRunning((reply.runs ?? []).filter(isRunning)); busy.current = reply.pending; }
-      // Keep going while something is pending, also after a failed step.
-      if (askedAgain.current || busy.current) {
+      if (reply) { setRunning((reply.runs ?? []).filter(isRunning)); busy.current = reply.pending; failureDelay.current = 0; }
+      else failureDelay.current = Math.min(Math.max(failureDelay.current * 2, POLL_MS), MAX_BACKOFF_MS);
+      // A failed step may have left a run unattended, so keep going after a failure whatever `busy` was.
+      if (askedAgain.current || busy.current || !reply) {
         const soon = askedAgain.current || reply?.advanced != null;
         askedAgain.current = false;
-        timer.current = window.setTimeout(check, soon ? NEXT_STEP_MS : POLL_MS);
+        timer.current = window.setTimeout(check, soon ? NEXT_STEP_MS : Math.max(POLL_MS, failureDelay.current));
       }
     });
   }, []);

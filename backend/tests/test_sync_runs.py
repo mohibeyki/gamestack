@@ -235,3 +235,48 @@ def test_a_running_sync_shows_its_progress_through_the_api(client, factory, monk
 def test_a_queued_run_has_empty_progress(client, factory):
     run_id = queue_run(factory)
     assert client.get(f"/api/v1/sync/runs/{run_id}").json()["progress"] == {"stage": None, "done": None, "total": None}
+
+
+def test_a_phase_that_lost_its_lease_stops_without_more_writes(factory, monkeypatch):
+    reached_after_loss = []
+
+    def phase(ctx):
+        with factory() as other:
+            other.execute(update(SyncRun).where(SyncRun.id == ctx.run.id).values(lease_token="someone-else"))
+            other.commit()
+        runs.progress_stage("More work", 5)
+        reached_after_loss.append(True)
+        return True
+
+    fake_store(monkeypatch, phase)
+    run_id = queue_run(factory)
+    with factory() as db:
+        runs.run_sync(db, run_id)
+    assert reached_after_loss == []
+    with factory() as db:
+        run = db.get(SyncRun, run_id)
+        assert (run.status, run.lease_token, run.progress_stage) == ("running", "someone-else", "Phase 0")
+
+
+def test_a_stale_queued_run_is_failed_and_no_longer_blocks_a_new_one(factory):
+    with factory() as db:
+        profile = Profile()
+        db.add(profile)
+        db.commit()
+        profile_id = profile.id
+    old = utcnow() - timedelta(hours=runs.STALE_RUN_HOURS + 1)
+    stale_id = queue_run(factory, profile_id, started_at=old)
+    with factory() as db:
+        runs.fail_stale_runs(db, profile_id)
+        stale = db.get(SyncRun, stale_id)
+        assert (stale.status, stale.error_message) == ("failed", runs.STALE_MESSAGE)
+        db.add(SyncRun(profile_id=profile_id, platform="fake", status="queued", summary={}))
+        db.commit()
+
+
+def test_a_run_of_an_unknown_platform_fails(factory):
+    run_id = queue_run(factory, platform="no-such-store")
+    with factory() as db:
+        runs.run_sync(db, run_id)
+    with factory() as db:
+        assert db.get(SyncRun, run_id).status == "failed"

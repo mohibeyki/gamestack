@@ -165,6 +165,7 @@ export const TIMED_OUT = 'Gamestack took too long to respond. Try again.';
 // Generous: IGDB and store checks run server-side and can be slow. An export of a big library gets longer.
 const TIMEOUT_MS = 60_000;
 const EXPORT_TIMEOUT_MS = 300_000;
+const SYNC_STEP_TIMEOUT_MS = 310_000; // above the server's 300 s function limit, as one step can run that long
 export const UNREACHABLE = 'Could not reach Gamestack. Check your connection and try again.';
 
 // FastAPI sends a string for its own errors and a list of {loc, msg} items for validation (422).
@@ -211,8 +212,8 @@ async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS)
   return response;
 }
 
-export async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await send(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } });
+export async function request<T>(url: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+  const response = await send(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } }, timeoutMs);
   if (!response.ok) {
     // An empty body (or no status text, as over HTTP/2) must not leave a bare number on screen.
     let message = `${response.status >= 500 ? 'Server error' : 'Request failed'} (${response.status})`;
@@ -293,7 +294,7 @@ export const api = {
   setSteamSettings: (settings: { import_wishlist?: boolean }) => request<{ import_wishlist: boolean }>('/api/v1/integrations/steam/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   testSteam: () => request<{ connected: boolean; persona_name: string }>('/api/v1/integrations/steam/test', { method: 'POST' }),
   startSync: (store: Store) => request<{ id: number; status: string }>(`/api/v1/sync/${store}`, { method: 'POST' }),
-  syncStep: () => request<SyncStep>('/api/v1/sync/step', { method: 'POST' }),
+  syncStep: () => request<SyncStep>('/api/v1/sync/step', { method: 'POST' }, SYNC_STEP_TIMEOUT_MS),
   syncRuns: () => request<{ runs: SyncRun[] }>('/api/v1/sync/runs'),
   syncRun: (id: number) => request<SyncRun>(`/api/v1/sync/runs/${id}`),
   savePSN: (npsso: string) => request<{ configured: boolean; online_id: string | null }>('/api/v1/integrations/psn', { method: 'PUT', body: JSON.stringify({ npsso }) }),

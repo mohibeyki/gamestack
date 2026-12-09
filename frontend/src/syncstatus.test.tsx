@@ -67,4 +67,28 @@ describe('sync status in the sidebar', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps stepping after a failed step, backing off up to 30 s and starting over after a success', async () => {
+    vi.useFakeTimers();
+    const outcomes = [500, 500, 500, 200];
+    const fetchMock = vi.fn(async () => outcomes.length > 0 && outcomes[0] === 500
+      ? (outcomes.shift(), new Response('{}', { status: 500 }))
+      : (outcomes.shift(), new Response(JSON.stringify({ runs: [], advanced: null, pending: false }), { status: 200 })));
+    vi.stubGlobal('fetch', fetchMock);
+    render(<SyncActivityProvider><p>app</p></SyncActivityProvider>);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3999); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });

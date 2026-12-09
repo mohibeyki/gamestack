@@ -6,7 +6,7 @@ from datetime import timedelta
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from . import ephemeral
+from . import ephemeral, runs
 from .config import get_settings
 from .models import AuthSession, IGDBQueryCache, utcnow
 from .util import format_exception_scrubbed
@@ -37,12 +37,13 @@ def delete_expired(db: Session) -> None:
 
 
 def run(db: Session) -> None:
-    """Remove expired rows. There is no cron job, so this runs when a person signs in or a sync step has nothing to do.
+    """Remove expired rows and fail stale sync runs. No cron job: runs on sign-in or an idle sync step.
     Cheap, throttled, and it never raises."""
     if not _due():
         return
     try:
         ephemeral.purge()
+        runs.fail_stale_runs(db)
         delete_expired(db)
     except Exception:
         db.rollback()
