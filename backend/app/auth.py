@@ -21,9 +21,7 @@ import ipaddress
 import logging
 import re
 import secrets
-import threading
-import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
 
@@ -36,7 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
-from . import invites, ratelimit, steam_login, xbox
+from . import ephemeral, invites, ratelimit, steam_login, xbox
 from .board import create_profile
 from .config import Settings, get_settings
 from .database import get_db
@@ -75,6 +73,8 @@ NATIVE_SCHEME = "gamestack://auth"
 ONE_TIME_TTL = 60  # seconds a native sign-in code or a link ticket lives
 SESSION_DAYS = 30
 SESSION_TOUCH = timedelta(hours=1)  # last_seen_at (and the sliding expiry) are written at most this often
+OAUTH_KIND = "oauth"
+ONE_TIME_KIND = "one_time"
 OAUTH_TTL = 600  # seconds a started sign-in may take
 AUTH_HEADER = "X-Gamestack-Auth"  # on 401 answers that mean "sign in", so the UI can tell them from other 401s
 OPEN_PATHS = {"/api/v1/health", "/api/v1/ready"}
@@ -433,7 +433,7 @@ async def origin_guard(request: Request, call_next):
 
 
 # ---------------------------------------------------------------------------------------------------
-# Sign-in flows. State (and the PKCE verifier) live in a small in-memory table for ten minutes (one process), and
+# Sign-in flows. State (and the PKCE verifier) live in the ephemeral_state table for ten minutes, and
 # the browser holds the state in an HttpOnly cookie, so a callback only completes in the browser that started it.
 
 
@@ -443,62 +443,46 @@ class Pending:
     verifier: str
     link_user_id: int | None  # set when the flow attaches the identity to this signed-in user
     native: bool
-    expires: float
-
-
-_pending: dict[str, Pending] = {}
-_pending_lock = threading.Lock()
-_MAX_PENDING = 1000
 
 
 def _start(
     state: str, provider: str, verifier: str = "", link_user_id: int | None = None, native: bool = False
 ) -> None:
-    now = time.monotonic()
-    with _pending_lock:
-        for key in [k for k, p in _pending.items() if p.expires < now]:
-            del _pending[key]
-        while len(_pending) >= _MAX_PENDING:
-            del _pending[next(iter(_pending))]
-        _pending[state] = Pending(provider, verifier, link_user_id, native, now + OAUTH_TTL)
+    ephemeral.purge()
+    ephemeral.put(
+        ephemeral.key_for(OAUTH_KIND, state), asdict(Pending(provider, verifier, link_user_id, native)), OAUTH_TTL
+    )
 
 
 def _take(state: str) -> Pending | None:
-    with _pending_lock:
-        pending = _pending.pop(state, None)
-    return pending if pending is not None and pending.expires >= time.monotonic() else None
+    stored = ephemeral.take(ephemeral.key_for(OAUTH_KIND, state))
+    return Pending(**stored) if stored is not None else None
 
 
 @dataclass
 class OneTime:
     kind: str  # "login": exchanged for a session token; "link": starts a link flow; "link_result": finishes one
     user_id: int
-    expires: float
     ident: "Identity | None" = None
 
 
-_one_time: dict[str, OneTime] = {}
-
-
 def _issue(kind: str, user_id: int, ident: "Identity | None" = None) -> str:
-    now = time.monotonic()
     code = secrets.token_urlsafe(32)
-    with _pending_lock:
-        for key in [k for k, o in _one_time.items() if o.expires < now]:
-            del _one_time[key]
-        while len(_one_time) >= _MAX_PENDING:
-            del _one_time[next(iter(_one_time))]
-        _one_time[code] = OneTime(kind, user_id, now + ONE_TIME_TTL, ident)
+    ephemeral.put(
+        ephemeral.key_for(ONE_TIME_KIND, code),
+        {"kind": kind, "user_id": user_id, "ident": asdict(ident) if ident else None},
+        ONE_TIME_TTL,
+    )
     return code
 
 
 def _redeem(code: str, kind: str) -> OneTime | None:
-    """The entry behind a code of this kind; a code is good once."""
-    with _pending_lock:
-        entry = _one_time.pop(code, None)
-    if entry is None or entry.kind != kind or entry.expires < time.monotonic():
+    """The entry behind a code of this kind; a code is good once, even when redeemed with the wrong kind."""
+    stored = ephemeral.take(ephemeral.key_for(ONE_TIME_KIND, code))
+    if stored is None or stored["kind"] != kind:
         return None
-    return entry
+    ident = Identity(**stored["ident"]) if stored["ident"] else None
+    return OneTime(stored["kind"], stored["user_id"], ident)
 
 
 def _app_redirect(**query: str) -> RedirectResponse:

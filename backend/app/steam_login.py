@@ -9,13 +9,12 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
-import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 import httpx
 
+from . import ephemeral
 from .config import Settings
 from .util import AVATAR_URL_LENGTH, https_url
 
@@ -28,10 +27,6 @@ CLAIMED_ID = re.compile(r"^https://steamcommunity\.com/openid/id/(\d{17})$")
 REQUIRED_SIGNED = {"op_endpoint", "claimed_id", "identity", "return_to", "response_nonce"}
 NONCE_TTL = 600  # seconds a seen nonce is remembered
 NONCE_SKEW = timedelta(minutes=5)
-
-_seen: dict[str, float] = {}
-_seen_lock = threading.Lock()
-_MAX_SEEN = 5000
 
 
 def public_origin(settings: Settings) -> str:
@@ -67,21 +62,7 @@ def _fresh_nonce(nonce: str) -> bool:
 
 def _remember_nonce(nonce: str) -> bool:
     """False if this nonce was already used within the last few minutes."""
-    now = time.monotonic()
-    with _seen_lock:
-        for key in [k for k, expires in _seen.items() if expires < now]:
-            del _seen[key]
-        if nonce in _seen:
-            return False
-        while len(_seen) >= _MAX_SEEN:
-            del _seen[next(iter(_seen))]
-        _seen[nonce] = now + NONCE_TTL
-    return True
-
-
-def reset() -> None:
-    with _seen_lock:
-        _seen.clear()
+    return ephemeral.add_once(ephemeral.key_for("steam_nonce", nonce), NONCE_TTL)
 
 
 def verify(http: httpx.Client, settings: Settings, params: dict[str, str], state: str) -> str | None:

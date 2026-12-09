@@ -8,7 +8,7 @@ import httpx
 import pytest
 from sqlalchemy import delete, select
 
-from app import auth, main, ratelimit, steam_login
+from app import auth, main, ratelimit
 from app.claim import ClaimError, claim
 from app.claim import main as claim_main
 from app.config import Settings
@@ -60,7 +60,6 @@ def steam(discord, monkeypatch, settings_env):
         return (discord if request.url.host == "discord.com" else fake).handler(request)
 
     monkeypatch.setattr(auth, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(route)))
-    steam_login.reset()
     return fake
 
 

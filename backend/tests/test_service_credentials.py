@@ -9,6 +9,7 @@ from app import igdb, service
 from app.integrations import save_credentials
 from app.models import IntegrationCredential, Profile
 from app.security import encrypt_secret
+from tests.helpers import expire_ephemeral_state
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +80,8 @@ def test_the_twitch_token_is_fetched_once_and_cached_until_it_nears_expiry(twitc
     assert igdb._token() == ("server-id", "token-1")
     assert igdb._token() == ("server-id", "token-1")
     assert len(twitch["tokens"]) == 1
-    igdb._token_cache["server-id"] = ("token-1", time.monotonic() + 30)  # less than a minute left
+    igdb._token_cache["server-id"] = ("token-1", time.monotonic() - 1)
+    expire_ephemeral_state()
     assert igdb._token() == ("server-id", "token-2")
 
 
@@ -131,3 +133,10 @@ def test_with_sign_in_off_the_steam_id_is_typed_and_a_key_is_refused(client, set
     assert saved.status_code == 200
     status = client.get("/api/v1/integrations").json()["steam"]
     assert status["configured"] is True and status["linked"] is False
+
+
+def test_a_second_instance_reads_the_token_from_the_table(twitch):
+    assert igdb._token() == ("server-id", "token-1")
+    igdb._token_cache.clear()
+    assert igdb._token() == ("server-id", "token-1")
+    assert len(twitch["tokens"]) == 1

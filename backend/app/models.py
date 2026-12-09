@@ -532,3 +532,12 @@ class IGDBQueryCache(Base):
     query_text: Mapped[str] = mapped_column(Text)
     raw_data: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class EphemeralState(Base):
+    __tablename__ = "ephemeral_state"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[str | None] = mapped_column(Text)
+    hits: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)

@@ -12,6 +12,7 @@ from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from . import ephemeral
 from .config import get_settings
 from .models import GameRelationship, IGDBGame, IGDBQueryCache, utcnow
 from .util import clip, from_timestamp, https_url
@@ -23,6 +24,7 @@ class IGDBError(RuntimeError):
     pass
 
 
+TOKEN_SAFETY_SECONDS = 60
 _token_cache: dict[str, tuple[str, float]] = {}
 _token_lock = threading.Lock()
 # IGDB allows 4 requests/second per client; all users of an instance may share one client.
@@ -51,17 +53,30 @@ def is_configured() -> bool:
     return bool(settings.igdb_client_id and settings.igdb_client_secret)
 
 
+def _token_key(client_id: str) -> str:
+    return ephemeral.key_for("igdb_token", client_id)
+
+
 def _cached_token(client_id: str) -> str | None:
-    """The service-wide Twitch app token while it is still good. In memory: this app runs as one process.
-    Swap this and `_remember_token` to keep the token in the database instead."""
+    """The service-wide Twitch app token while it is still good: this process first, then the shared table."""
     with _token_lock:
         cached = _token_cache.get(client_id)
-    return cached[0] if cached and cached[1] > time.monotonic() + 60 else None
+    if cached and cached[1] > time.monotonic():
+        return cached[0]
+    shared = ephemeral.peek(_token_key(client_id))
+    if shared is None:
+        return None
+    token, seconds_left = shared
+    with _token_lock:
+        _token_cache[client_id] = (token, time.monotonic() + seconds_left)
+    return token
 
 
 def _remember_token(client_id: str, token: str, lifetime_seconds: int) -> None:
+    usable_seconds = max(1, lifetime_seconds - TOKEN_SAFETY_SECONDS)
     with _token_lock:
-        _token_cache[client_id] = (token, time.monotonic() + max(60, lifetime_seconds))
+        _token_cache[client_id] = (token, time.monotonic() + usable_seconds)
+    ephemeral.put(_token_key(client_id), token, usable_seconds)
 
 
 def _token() -> tuple[str, str]:

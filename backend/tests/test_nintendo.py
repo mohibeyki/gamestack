@@ -15,7 +15,7 @@ from app import nintendo, util
 from app.integrations import credentials_for
 from app.models import BoardCard, IntegrationCredential, NintendoAccount, NintendoLibraryItem, SyncRun
 from tests.fakes import gog_fake_igdb
-from tests.helpers import alembic, profile_of, raw, table_exists
+from tests.helpers import alembic, expire_ephemeral_state, profile_of, raw, table_exists
 
 SESSION = "session-token-aaaa1111"
 CODE = "code-cccc3333"
@@ -134,10 +134,9 @@ def test_the_login_is_used_once_and_needs_a_started_login(alice, fake):
     assert again.status_code == 502 and "expired" in again.json()["detail"]
 
 
-def test_a_login_expires(alice, fake, monkeypatch):
+def test_a_login_expires(alice, fake):
     alice.get("/api/v1/integrations/nintendo/login")
-    clock = nintendo.time.monotonic() + nintendo.LOGIN_TTL + 1
-    monkeypatch.setattr(nintendo.time, "monotonic", lambda: clock)
+    expire_ephemeral_state()
     assert alice.put("/api/v1/integrations/nintendo", json={"link": link_for()}).status_code == 502
 
 

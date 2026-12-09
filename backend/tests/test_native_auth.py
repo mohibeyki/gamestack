@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app import auth, ratelimit
 from app.models import AuthSession, IntegrationCredential, XboxAccount, utcnow
 from tests.fakes import XUID
-from tests.helpers import ALICE, BOB, EVE, xbox_sign_in
+from tests.helpers import ALICE, BOB, EVE, expire_ephemeral_state, xbox_sign_in
 
 
 def native_sign_in(client, discord, discord_id=ALICE, params="", state=None):
@@ -114,7 +114,7 @@ def test_an_unknown_or_expired_code_is_refused(discord, make_client):
     client = make_client()
     assert client.post("/api/auth/native/exchange", json={"code": "made-up"}).status_code == 400
     code = app_query(native_sign_in(make_client(), discord))["code"]
-    auth._one_time[code].expires = 0
+    expire_ephemeral_state()
     assert client.post("/api/auth/native/exchange", json={"code": code}).status_code == 400
 
 
@@ -242,7 +242,7 @@ def test_finish_needs_the_user_the_link_was_started_for(xbox, discord, token, ma
 def test_an_expired_link_code_is_refused(xbox, token, make_client, factory):
     client = make_client()
     code = link_code_of(client, token)
-    auth._one_time[code].expires = 0
+    expire_ephemeral_state()
     assert finish(client, code, token).status_code == 400
     assert xbox_accounts(factory) == []
 
@@ -270,7 +270,7 @@ def test_a_bad_reused_or_missing_ticket_goes_back_to_the_app(xbox, token, make_c
 def test_an_expired_ticket_is_refused(xbox, token, make_client):
     client = make_client()
     query = start_link(client, token)
-    auth._one_time[query.rsplit("=", 1)[1]].expires = 0
+    expire_ephemeral_state()
     assert app_query(link_login(client, query)) == {"error": "sign_in_required"}
 
 
@@ -294,3 +294,8 @@ def test_the_exchange_is_rate_limited(discord, make_client):
     client = make_client()
     codes = [client.post("/api/auth/native/exchange", json={"code": "x"}).status_code for _ in range(11)]
     assert codes[-1] == 429
+
+
+def test_the_native_flow_needs_no_state_in_the_process(discord, make_client):
+    code = app_query(native_sign_in(make_client(), discord))["code"]
+    assert make_client().post("/api/auth/native/exchange", json={"code": code}).status_code == 200

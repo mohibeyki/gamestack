@@ -281,7 +281,6 @@ def discord(settings_env, monkeypatch):
     )
     fake = FakeDiscord()
     monkeypatch.setattr(auth, "_http_client", lambda: httpx.Client(transport=httpx.MockTransport(fake.handler)))
-    auth._pending.clear()
     return fake
 
 

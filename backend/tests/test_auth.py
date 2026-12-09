@@ -12,7 +12,7 @@ from app import auth, main
 from app.auth import ConfigError, validate_auth_config
 from app.config import Settings, get_settings
 from app.models import AuthSession, BoardCard, BoardColumn, DiscordAccount, IGDBGame, Profile, User, utcnow
-from tests.helpers import ALICE, EVE, error_of, profile_of, sign_in
+from tests.helpers import ALICE, EVE, error_of, expire_ephemeral_state, profile_of, sign_in
 
 # --- the sign-in flow --------------------------------------------------------------------------
 
@@ -119,12 +119,11 @@ def test_a_state_works_once(discord, make_client):
     assert error_of(client.get("/api/auth/discord/callback", params={"code": "c", "state": state})) == "state_mismatch"
 
 
-def test_an_expired_sign_in_attempt_is_refused(discord, make_client, monkeypatch):
+def test_an_expired_sign_in_attempt_is_refused(discord, make_client):
     client = make_client()
     login = client.get("/api/auth/discord/login")
     state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
-    clock = auth.time.monotonic() + auth.OAUTH_TTL + 1
-    monkeypatch.setattr(auth.time, "monotonic", lambda: clock)
+    expire_ephemeral_state()
     assert error_of(client.get("/api/auth/discord/callback", params={"code": "c", "state": state})) == "state_mismatch"
 
 

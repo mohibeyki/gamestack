@@ -282,3 +282,16 @@ def profile_of(factory, client):
     user_id = client.get("/api/auth/me").json()["user"]["id"]
     with factory() as db:
         return db.scalar(select(Profile.id).where(Profile.user_id == user_id))
+
+
+def expire_ephemeral_state(key_prefix: str = "") -> None:
+    from sqlalchemy import text
+
+    from app.database import SessionLocal
+
+    with SessionLocal() as db:
+        db.execute(
+            text("UPDATE ephemeral_state SET expires_at = now() - interval '1 second' WHERE key LIKE :prefix"),
+            {"prefix": f"{key_prefix}%"},
+        )
+        db.commit()

@@ -13,8 +13,6 @@ import hashlib
 import json
 import logging
 import secrets
-import threading
-import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
@@ -25,6 +23,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from . import ephemeral
 from .igdb import SWITCH_PLATFORM_IDS, IGDBError
 from .integrations import (
     credentials_for,
@@ -270,24 +269,22 @@ def played_titles(minutes: dict[tuple[str, str], int], titles: dict[str, str]) -
 # connecting
 #
 # The login link carries a PKCE challenge, so the matching verifier must still be known when the user pastes
-# the "Select this account" link. It is kept in memory, one per profile, for LOGIN_TTL seconds, and is used once.
-# This is a single-process app, like the Discord and Steam sign-in states.
+# the "Select this account" link. It is kept in the database, one per profile, for LOGIN_TTL seconds, and is used once.
 
-_pending_logins: dict[int, tuple[str, float]] = {}
-_pending_lock = threading.Lock()
+
+def _login_key(profile_id: int) -> str:
+    return ephemeral.key_for("nintendo_login", str(profile_id))
 
 
 def start_login(profile_id: int) -> str:
     url, verifier = login_request()
-    with _pending_lock:
-        _pending_logins[profile_id] = (verifier, time.monotonic() + LOGIN_TTL)
+    ephemeral.put(_login_key(profile_id), verifier, LOGIN_TTL)
     return url
 
 
 def _take_verifier(profile_id: int) -> str:
-    with _pending_lock:
-        verifier, expires = _pending_logins.pop(profile_id, ("", 0.0))
-    if not verifier or expires < time.monotonic():
+    verifier = ephemeral.take(_login_key(profile_id))
+    if not verifier:
         raise NintendoError("The login link expired. Open a new login link and sign in again.")
     return verifier
 
