@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from .board import ensure_card, link_item
 from .igdb import IGDBError, add_game_by_id, games_for_store_ids, search_games
 from .models import IGDBGame
-from .runs import Phase, StepContext, among, keyset_order, keyset_phase, planned_phase, progress_stage, progress_step
+from .runs import Phase, StepContext, among, keyset_order, keyset_phase, planned_phase
 from .util import from_timestamp, https_url
 
 
@@ -71,6 +71,9 @@ def _names(record: dict[str, Any]) -> set[str]:
     return names - {""}
 
 
+TitleMatcher = Callable[[Session, str, list[int] | None], tuple[IGDBGame | None, str]]
+
+
 def match_by_title(db: Session, title: str, platforms: list[int] | None = None) -> tuple[IGDBGame | None, str]:
     """(game, method) for the title and then for the title without an edition suffix; only a single exact hit counts.
 
@@ -91,33 +94,7 @@ def match_by_title(db: Session, title: str, platforms: list[int] | None = None) 
     return None, ""
 
 
-def match_rows(
-    db: Session,
-    profile_id: int,
-    rows: list[Any],
-    counts: dict[str, int],
-    platforms: Callable[[Any], list[int]],
-    default_column: Callable[[Any], str],
-) -> None:
-    """Match each unmatched game row by title, link it and give it a card. A failed IGDB lookup is counted and the
-    row stays for the next sync."""
-    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
-    progress_stage("Matching titles", len(pending))
-    for number, row in enumerate(pending):
-        progress_step(number)
-        try:
-            game, method = match_by_title(db, row.source_title, platforms(row))
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
-            continue
-        if game:
-            link_item(db, row, game, method)
-            ensure_card(db, profile_id, game, default_column=default_column(row), promote_wishlist=True)
-            counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
-            db.commit()
-
-
-def _unmatched_present(ctx: StepContext, model: Any, key: str, where: tuple[Any, ...] = ()) -> list[Any]:
+def unmatched_present(ctx: StepContext, model: Any, key: str, where: tuple[Any, ...] = ()) -> list[Any]:
     """Filter for the game rows of this sync (`data["present"]` holds their keys) that have no match yet."""
     return [
         model.igdb_id.is_(None),
@@ -127,7 +104,7 @@ def _unmatched_present(ctx: StepContext, model: Any, key: str, where: tuple[Any,
     ]
 
 
-def _link_match(ctx: StepContext, row: Any, game: IGDBGame, method: str, default_column: str) -> None:
+def link_match(ctx: StepContext, row: Any, game: IGDBGame, method: str, default_column: str) -> None:
     link_item(ctx.db, row, game, method)
     ensure_card(ctx.db, ctx.profile_id, game, default_column=default_column, promote_wishlist=True)
     ctx.db.commit()
@@ -143,7 +120,7 @@ def match_ids_phase(
         column = getattr(model, key)
         keys = ctx.db.scalars(
             select(column)
-            .where(model.profile_id == ctx.profile_id, *_unmatched_present(ctx, model, key))
+            .where(model.profile_id == ctx.profile_id, *unmatched_present(ctx, model, key))
             .order_by(keyset_order(column))
         ).all()
         try:
@@ -158,7 +135,7 @@ def match_ids_phase(
         row = ctx.db.scalar(select(model).where(model.profile_id == ctx.profile_id, getattr(model, key) == item_key))
         game = ctx.db.get(IGDBGame, igdb_id)
         if row is not None and game is not None and row.igdb_id is None:
-            _link_match(ctx, row, game, method, default_column(row))
+            link_match(ctx, row, game, method, default_column(row))
             ctx.counts[count_key] += 1
 
     return planned_phase("match_ids", "Matching games by store id", plan, link)
@@ -170,19 +147,20 @@ def match_titles_phase(
     default_column: Callable[[Any], str],
     platforms: Callable[[Any], list[int]] | None = None,
     where: tuple[Any, ...] = (),
+    match: TitleMatcher = match_by_title,
 ) -> Phase:
     """Match the unmatched game rows of this sync by title, in key order, 50 rows per query. `platforms(row)` limits
-    the search to IGDB platforms; `where` narrows the rows. A failed lookup is counted in `igdb_lookup_errors` and the
-    row stays for the next sync."""
+    the search to IGDB platforms; `where` narrows the rows; `match` finds the game. A failed lookup is counted in
+    `igdb_lookup_errors` and the row stays for the next sync."""
 
-    def match(ctx: StepContext, row: Any) -> None:
+    def match_row(ctx: StepContext, row: Any) -> None:
         try:
-            game, method = match_by_title(ctx.db, row.source_title, platforms(row) if platforms else None)
+            game, method = match(ctx.db, row.source_title, platforms(row) if platforms else None)
         except IGDBError:
             ctx.counts["igdb_lookup_errors"] += 1
             return
         if game:
-            _link_match(ctx, row, game, method, default_column(row))
+            link_match(ctx, row, game, method, default_column(row))
             ctx.counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
 
     return keyset_phase(
@@ -190,8 +168,8 @@ def match_titles_phase(
         "Matching titles",
         model,
         key,
-        lambda ctx: _unmatched_present(ctx, model, key, where),
-        match,
+        lambda ctx: unmatched_present(ctx, model, key, where),
+        match_row,
     )
 
 

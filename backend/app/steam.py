@@ -20,7 +20,7 @@ from .igdb import (
     games_for_store_ids,
 )
 from .integrations import credentials_for
-from .matching import match_ids_phase, match_titles_phase
+from .matching import match_exact_title, match_ids_phase, match_titles_phase
 from .models import (
     BoardCard,
     IGDBGame,
@@ -270,7 +270,7 @@ def _read_achievements(ctx: StepContext, planned: list[Any]) -> None:
     if not (cached and cached.achievements) and not (_schema_due(cached) and len(fetched) < SCHEMA_CALL_LIMIT):
         return
     creds = credentials_for(db, ctx.profile_id, "steam")
-    previous = row.achievements_playtime
+    previous = data.setdefault("original_markers", {}).setdefault(app_id, row.achievements_playtime)
     try:
         player = fetch_player_achievements(creds, app_id)
     except SteamError as exc:
@@ -312,7 +312,7 @@ def _read_achievements_phase(ctx: StepContext) -> bool:
     if not _ACHIEVEMENT_READING.fn(ctx):
         return False
     reason = ctx.data.pop("achievements_stopped", None)
-    for name in ("failure_streak", "schema_apps"):
+    for name in ("failure_streak", "schema_apps", "original_markers"):
         ctx.data.pop(name, None)
     if reason:
         ctx.skipped.append({"source": "achievements", "error": reason})
@@ -543,6 +543,12 @@ def _default_column(row: SteamLibraryItem) -> str:
     return "completed" if all_earned(row) else "owned"
 
 
+def _match_exact_title(db: Session, title: str, _platforms: list[int] | None) -> tuple[IGDBGame | None, str]:
+    """Steam matches only a whole title that equals one IGDB name; the rest stays for manual review."""
+    game = match_exact_title(db, title)
+    return (game, "exact_title") if game else (None, "")
+
+
 def _fetch_library(ctx: StepContext) -> bool:
     creds = credentials_for(ctx.db, ctx.profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
@@ -586,7 +592,7 @@ SYNC = SyncSpec(
         match_ids_phase(
             SteamLibraryItem, "app_id", EXTERNAL_STEAM, "steam_app_id", "matched_by_app_id", _default_column
         ),
-        match_titles_phase(SteamLibraryItem, "app_id", _default_column),
+        match_titles_phase(SteamLibraryItem, "app_id", _default_column, match=_match_exact_title),
         remove_absent_phase(SteamLibraryItem, "app_id", "steam"),
         count_rows_phase(
             SteamLibraryItem,

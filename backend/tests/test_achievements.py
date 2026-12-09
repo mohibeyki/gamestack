@@ -21,7 +21,8 @@ from app.models import (
     utcnow,
 )
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync, trophy
-from tests.helpers import ach, assert_steps_equal_one_run, new_profile, other_profile, put, seed_library, t
+from tests.helpers import ach, new_profile, other_profile, put, seed_library, t
+from tests.resume import assert_resumed_sync_equals_one_run
 
 
 @pytest.fixture
@@ -783,14 +784,21 @@ def test_a_steam_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory
     pid, _ = new_profile(client)
     apps = [
         {"appid": str(app), "name": name, "playtime_forever": 60 + app}
-        for app, name in ((10, "Hades"), (20, "Celeste"), (30, "Steamworks Common Redistributables"), (40, "Mystery"))
+        for app, name in (
+            (10, "Hades"),
+            (20, "Celeste"),
+            (30, "Steamworks Common Redistributables"),
+            (40, "Mystery"),
+            (70, "Tunic"),
+            (80, "Gone Game"),
+        )
     ]
-    for app in ("10", "20"):
+    for app in ("10", "20", "70"):
         define(steam_fake, app)
     steam_fake.player["40"] = []
     monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (apps, len(apps)))
     monkeypatch.setattr(steam, "fetch_wishlist", lambda _creds: [{"appid": "50", "priority": 1}, {"appid": "60"}])
-    igdb_ids = {"10": 1, "20": 2, "50": 5}
+    igdb_ids = {"10": 1, "20": 2, "50": 5, "70": 7, "80": 8}
     monkeypatch.setattr(
         igdb_module, "external_game_map", lambda _db, ids, _source: {a: igdb_ids[a] for a in ids if a in igdb_ids}
     )
@@ -801,4 +809,26 @@ def test_a_steam_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory
     )
     monkeypatch.setattr(igdb_module, "search_games", lambda *_, **__: [])
     monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
-    assert_steps_equal_one_run(factory, "steam", pid, SteamLibraryItem, SteamWishlistItem)
+    failing_apps: set[str] = set()
+    read_player = steam.fetch_player_achievements
+
+    def fetch_or_fail(creds, app_id):
+        if app_id in failing_apps:
+            raise steam.SteamError("Steam is busy")
+        return read_player(creds, app_id)
+
+    monkeypatch.setattr(steam, "fetch_player_achievements", fetch_or_fail)
+
+    first_apps = list(apps)
+
+    def set_store(changed):
+        apps[:] = (
+            [{**app, "playtime_forever": app["playtime_forever"] + 5} for app in first_apps if app["appid"] != "80"]
+            if changed
+            else first_apps
+        )
+        failing_apps.clear()
+        if changed:
+            failing_apps.update({"10", "20", "40"})  # three in a row: the streak spans steps of one item
+
+    assert_resumed_sync_equals_one_run(factory, "steam", pid, set_store, SteamLibraryItem, SteamWishlistItem)

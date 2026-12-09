@@ -60,8 +60,8 @@ class Progress:
         self.db, self.run_id, self.token, self.clock = db, run_id, token, clock
         self._last = float("-inf")
 
-    def stage(self, label: str, total: int | None = None) -> None:
-        self._write(progress_stage=label, progress_done=0 if total is not None else None, progress_total=total)
+    def stage(self, label: str, total: int | None = None, done: int = 0) -> None:
+        self._write(progress_stage=label, progress_done=done if total is not None else None, progress_total=total)
 
     def step(self, done: int) -> None:
         if self.clock() - self._last >= PROGRESS_INTERVAL:
@@ -87,10 +87,10 @@ class Progress:
 _progress: ContextVar[Progress | None] = ContextVar("sync_progress", default=None)
 
 
-def progress_stage(label: str, total: int | None = None) -> None:
+def progress_stage(label: str, total: int | None = None, done: int = 0) -> None:
     """Start a stage of the sync being driven by `advance` (nothing happens outside one)."""
     if reporter := _progress.get():
-        reporter.stage(label, total)
+        reporter.stage(label, total, done)
 
 
 def progress_step(done: int) -> None:
@@ -104,7 +104,8 @@ class StepContext:
     """What a phase gets for one step: the database, the run, and the figures it adds to.
 
     `data` and `cursor` are saved with the run, so they must stay JSON. `cursor` belongs to the current phase and
-    starts empty in each phase; `data` lives through all phases of the run.
+    starts empty in each phase; `data` lives through all phases of the run. `done` and `total` count the items of the
+    current phase over all its steps, so progress only moves forward.
     """
 
     db: Session
@@ -118,6 +119,14 @@ class StepContext:
     clock: Callable[[], float] = time.monotonic
     out_of_time: bool = False
     done: int = 0
+    total: int | None = None
+    label: str = ""
+
+    def count_items(self, total: int) -> None:
+        """Say how many items the phase has in all; the first call fixes the number and later calls only show it."""
+        if self.total is None:
+            self.total = total
+        progress_stage(self.label, self.total, self.done)
 
     def time_left(self) -> float:
         return self.deadline - self.clock()
@@ -154,16 +163,6 @@ class SyncSpec:
     phases: tuple[Phase, ...]
 
 
-def legacy_phase(sync: Callable[[Session, int, dict[str, Any], list[dict[str, str]]], dict[str, Any]]) -> Phase:
-    """A store's whole sync as one phase: `sync(db, profile_id, counts, skipped)` returns extra summary figures."""
-
-    def run(ctx: StepContext) -> bool:
-        ctx.counts.update(sync(ctx.db, ctx.profile_id, ctx.counts, ctx.skipped))
-        return True
-
-    return Phase("sync", "Syncing", run)
-
-
 def planned_phase(
     name: str,
     label: str,
@@ -177,6 +176,7 @@ def planned_phase(
     def run(ctx: StepContext) -> bool:
         if "todo" not in ctx.data:
             ctx.data["todo"] = plan(ctx)
+        ctx.count_items(len(ctx.data["todo"]))
         for item in ctx.each(ctx.data["todo"], key):
             work(ctx, item)
         if ctx.out_of_time:
@@ -208,6 +208,10 @@ def keyset_phase(
 
     def run(ctx: StepContext) -> bool:
         column = keyset_order(getattr(model, key))
+        if ctx.total is None:
+            ctx.count_items(count_rows(ctx.db, model, ctx.profile_id, *where(ctx)))
+        else:
+            ctx.count_items(ctx.total)
         while True:
             query = select(model).where(model.profile_id == ctx.profile_id, *where(ctx))
             if ctx.cursor is not None:
@@ -396,19 +400,38 @@ def advance(
             return
         deadline = float("inf") if budget_seconds is None else clock() + budget_seconds
         ctx = StepContext(
-            db, run, run.profile_id, counts, skipped, saved.get("data", {}), saved.get("cursor"), deadline, clock
+            db,
+            run,
+            run.profile_id,
+            counts,
+            skipped,
+            saved.get("data", {}),
+            saved.get("cursor"),
+            deadline,
+            clock,
+            done=saved.get("done", 0),
+            total=saved.get("total"),
         )
         index = saved.get("phase", 0)
         reporter = Progress(db, run_id, token)
         reset = _progress.set(reporter)
         while index < len(phases):
             phase = phases[index]
+            ctx.label = phase.label
             if ctx.cursor is None:
                 reporter.stage(phase.label)
             finished = phase.fn(ctx)
             if finished:
-                index, ctx.cursor, ctx.done, ctx.out_of_time = index + 1, None, 0, False
-            state = {"phase": index, "cursor": ctx.cursor, "data": ctx.data, "counts": counts, "skipped": skipped}
+                index, ctx.cursor, ctx.done, ctx.total, ctx.out_of_time = index + 1, None, 0, None, False
+            state = {
+                "phase": index,
+                "cursor": ctx.cursor,
+                "data": ctx.data,
+                "counts": counts,
+                "skipped": skipped,
+                "done": ctx.done,
+                "total": ctx.total,
+            }
             last = index >= len(phases)
             out_of_budget = ctx.time_left() <= 0
             values: dict[str, Any] = {"state": state, "summary": _summary(counts, skipped)}
@@ -450,18 +473,3 @@ def unmatched_games(model: Any) -> Any:
 
 def count_rows(db: Session, model: Any, profile_id: int, *where: Any) -> int:
     return db.scalar(select(func.count()).select_from(model).where(model.profile_id == profile_id, *where)) or 0
-
-
-def remove_absent(
-    db: Session, profile_id: int, store: str, key: str, rows: Iterable[Any], gone: Callable[[Any], bool]
-) -> int:
-    """Delete the stored items (and their achievements) for which `gone(row)` is true; returns how many.
-    A matched IGDB game and its card always survive."""
-    removed = 0
-    for row in rows:
-        if gone(row):
-            delete_item(db, profile_id, store, getattr(row, key))
-            db.delete(row)
-            removed += 1
-    db.commit()
-    return removed

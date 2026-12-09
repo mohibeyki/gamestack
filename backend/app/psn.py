@@ -38,7 +38,7 @@ from .integrations import (
     psn_status,
     save_credentials,
 )
-from .matching import _link_match, _unmatched_present, clean_title, match_titles_phase, normalized_title
+from .matching import clean_title, link_match, match_titles_phase, normalized_title, unmatched_present
 from .models import Achievement, IGDBGame, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
 from .oauth import access_token, refresh_name
 from .runs import (
@@ -1079,7 +1079,7 @@ def _plan_store_id_matches(ctx: StepContext) -> list[list[Any]]:
         select(PSNLibraryItem)
         .where(
             PSNLibraryItem.profile_id == ctx.profile_id,
-            *_unmatched_present(ctx, PSNLibraryItem, "title_id", (~UNPLAYED_PS_PLUS,)),
+            *unmatched_present(ctx, PSNLibraryItem, "title_id", (~UNPLAYED_PS_PLUS,)),
         )
         .order_by(keyset_order(PSNLibraryItem.title_id))
     ).all()
@@ -1102,7 +1102,7 @@ def _link_store_id_match(ctx: StepContext, planned: list[Any]) -> None:
     row = ctx.db.get(PSNLibraryItem, (ctx.profile_id, title_id))
     game = ctx.db.get(IGDBGame, igdb_id)
     if row is not None and game is not None and row.igdb_id is None:
-        _link_match(ctx, row, game, "store_id", _default_column(row))
+        link_match(ctx, row, game, "store_id", _default_column(row))
         ctx.counts["matched_by_store_id"] += 1
 
 

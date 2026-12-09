@@ -178,9 +178,31 @@ def test_igdb_failing_the_app_id_lookup_is_counted_and_does_not_fail_the_sync(se
             raise steam.IGDBError("IGDB is down")
 
         monkeypatch.setattr(igdb_module, "external_game_map", down)
-        monkeypatch.setattr(matching, "match_exact_title", down)
+        monkeypatch.setattr(steam, "match_exact_title", down)
         runs.run_sync(db, run_id)
         run = db.get(SyncRun, run_id)
         assert run.status == "completed"
         assert run.summary["igdb_lookup_errors"] == 2 and run.summary["unmatched"] == 1
+        assert db.get(SteamLibraryItem, (uid, "5")).igdb_id is None
+
+
+def test_a_steam_title_with_an_edition_name_is_not_matched_to_the_base_game(session_factory, monkeypatch):
+    with session_factory() as db:
+        user = Profile()
+        db.add(user)
+        db.flush()
+        uid = user.id
+        run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
+        db.add(run)
+        db.commit()
+        run_id = run.id
+        monkeypatch.setattr(steam, "credentials_for", lambda *_: {"api_key": "x", "steam_id": "1"})
+        owned = [{"appid": "5", "name": "Foo Definitive Edition"}]
+        monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, 1))
+        monkeypatch.setattr(igdb_module, "external_game_map", lambda *_: {})
+        monkeypatch.setattr(matching, "search_games", lambda *_, **__: [{"id": 9, "name": "Foo"}])
+        runs.run_sync(db, run_id)
+        run = db.get(SyncRun, run_id)
+        assert run.status == "completed"
+        assert run.summary["matched_by_title"] == 0 and run.summary["unmatched"] == 1
         assert db.get(SteamLibraryItem, (uid, "5")).igdb_id is None

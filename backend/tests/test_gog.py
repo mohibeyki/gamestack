@@ -15,7 +15,8 @@ from app.integrations import credentials_for, save_credentials
 from app.models import BoardCard, GOGLibraryItem, IGDBGame, IntegrationCredential, utcnow
 from app.security import decrypt_secret
 from tests.fakes import CODE, LOGIN_TOKEN, gog_connect, gog_fake_igdb, gog_run_sync, product
-from tests.helpers import assert_steps_equal_one_run, new_profile
+from tests.helpers import new_profile
+from tests.resume import assert_resumed_sync_equals_one_run
 
 
 @pytest.fixture
@@ -393,12 +394,17 @@ def test_the_reported_total_is_stored_as_reported(client, factory, fake, monkeyp
 def test_a_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
     gog_connect(client, h)
-    fake.products = [
+    products = [
         product(101, "Alpha"),
         product(102, "Beta Deluxe Edition"),
         product(103, "Gamma Soundtrack", is_game=False),
         product(104, "Mystery Game"),
         product(105, "Delta"),
+        product(106, "Epsilon"),
     ]
-    gog_fake_igdb(monkeypatch, {"Beta": 2, "Delta": 4}, ids={"101": 1})
-    assert_steps_equal_one_run(factory, "gog", pid, GOGLibraryItem)
+    gog_fake_igdb(monkeypatch, {"Beta": 2, "Delta": 4, "Epsilon": 6}, ids={"101": 1})
+
+    def set_store(changed):
+        fake.products = [item for item in products if not changed or item["id"] not in (104, 106)]
+
+    assert_resumed_sync_equals_one_run(factory, "gog", pid, set_store, GOGLibraryItem)
