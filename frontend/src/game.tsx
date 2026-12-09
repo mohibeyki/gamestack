@@ -41,8 +41,10 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
 }
 
 // Find the right IGDB game: search by title, or type an IGDB ID or an igdb.com game link. `onChoose` links the game.
+type PickerTools = { busy: boolean; run: (task: () => Promise<void>, fallback: string) => Promise<void>; choose: (ref: MatchRef) => Promise<void> };
+
 export function MatchPicker({ initialQuery, label, onChoose, actions, beforeResults }: {
-  initialQuery: string; label: string; onChoose: (ref: MatchRef) => Promise<void>; actions?: ReactNode; beforeResults?: ReactNode;
+  initialQuery: string; label: string; onChoose: (ref: MatchRef) => Promise<void>; actions?: (tools: PickerTools) => ReactNode; beforeResults?: (tools: PickerTools) => ReactNode;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [ref, setRef] = useState('');
@@ -50,21 +52,22 @@ export function MatchPicker({ initialQuery, label, onChoose, actions, beforeResu
   const { busy, error, run } = useAction();
   const search = () => run(async () => setResults((await api.searchIGDB(query.trim())).results), 'IGDB search failed');
   const choose = (next: MatchRef) => run(() => onChoose(next), 'Could not save match');
+  const tools: PickerTools = { busy, run, choose };
   return <>
     <form className="unmatched-search" onSubmit={e => { e.preventDefault(); void search(); }}>
       <input value={query} onChange={e => setQuery(e.target.value)} aria-label={`Search IGDB for ${label}`} />
-      <button className="button button-secondary" disabled={busy || !query.trim()}><Search size={15} /> Find match</button>{actions}</form>
+      <button className="button button-secondary" disabled={busy || !query.trim()}><Search size={15} /> Find match</button>{actions?.(tools)}</form>
     <form className="unmatched-search" onSubmit={e => { e.preventDefault(); void choose({ igdb_ref: ref.trim() }); }}>
       <input value={ref} onChange={e => setRef(e.target.value)} aria-label={`IGDB ID or link for ${label}`} placeholder="IGDB ID or igdb.com game link" />
       <button className="button button-secondary" disabled={busy || !ref.trim()}>Use ID or link</button></form>
-    {error && <p className="inline-error">{error}</p>}{beforeResults}
+    {error && <p className="inline-error">{error}</p>}{beforeResults?.(tools)}
     {results.length > 0 && <div className="match-results">
       {results.map(game => <button key={game.igdb_id} className="match-result" disabled={busy} onClick={() => void choose({ igdb_id: game.igdb_id })}>
         <Cover game={game} small /><span>{game.name}<small>IGDB #{game.igdb_id}</small></span><Check size={15} /></button>)}</div>}
   </>;
 }
 
-export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void>; onRemove?: (saveEdits: () => Promise<void>) => void }) {
+export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void>; onMatched?: (igdbId: number) => void; onRemove?: (saveEdits: () => Promise<void>) => void }) {
   const [notes, setNotes] = useState(card.notes ?? '');
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
@@ -120,7 +123,11 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
     {changing && <div className="detail-section"><h3>Change match</h3>
       <p className="muted">Choose the right IGDB game. Your stores, status, rating and notes move to it.</p>
       <MatchPicker initialQuery={card.game.name} label={card.game.name}
-        onChoose={async ref => { await saveEdits(); await api.changeMatch(card.igdb_id, ref); await onSaved(); onClose(); }} /></div>}
+        onChoose={async ref => {
+          await saveEdits();
+          const { game } = await api.changeMatch(card.igdb_id, ref);
+          if (onMatched) onMatched(game.igdb_id); else { await onSaved(); onClose(); }
+        }} /></div>}
     <PlaytimeHistory igdbId={card.igdb_id} />
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}

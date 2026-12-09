@@ -66,5 +66,5 @@ function DetailRoute() {
   if (!data) return <Loading />;
   const card = data.card && { ...data.card, igdb_id: data.game.igdb_id, position: 0, game: data.game, stores: data.stores, dlc: data.dlc };
   return <main className="page"><button className="button button-secondary" onClick={() => navigate(-1)}>← Back</button><h1>{data.game.name}</h1>
-    {card ? <GameDetail card={card} onClose={() => navigate(-1)} onSaved={async () => setSaves(count => count + 1)} /> : <p>This game is not in your library.</p>}</main>;
+    {card ? <GameDetail card={card} onClose={() => navigate(-1)} onSaved={async () => setSaves(count => count + 1)} onMatched={id => navigate(`/games/${id}`, { replace: true })} /> : <p>This game is not in your library.</p>}</main>;
 }

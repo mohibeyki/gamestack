@@ -13,7 +13,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') {
       posts.push({ url, body: JSON.parse(String(init.body)) });
-      return failure ? json({ detail: failure }, 404) : json({ matched: true, game, card_id: 9 });
+      return failure ? json({ detail: failure }, 404) : json({ matched: true, game: url.endsWith('/games/5/match') ? { ...game, igdb_id: 77 } : game, card_id: 9 });
     }
     const empty = { items: [] };
     const responses: Record<string, unknown> = {
@@ -66,6 +66,7 @@ describe('Change match', () => {
     fireEvent.change(screen.getByLabelText('IGDB ID or link for Hades'), { target: { value: '77' } });
     fireEvent.click(screen.getByRole('button', { name: 'Use ID or link' }));
     await waitFor(() => expect(posts).toEqual([{ url: '/api/v1/games/5/match', body: { igdb_ref: '77' } }]));
+    await waitFor(() => expect(window.location.pathname).toBe('/games/77'));
   });
 
   it('moves the game to a search result', async () => {

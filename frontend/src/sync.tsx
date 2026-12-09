@@ -257,9 +257,7 @@ function SteamIdModal({ configured, onClose, onSaved }: { configured: boolean; o
 }
 
 function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () => Promise<void> }) {
-  const { busy, error, run } = useAction();
   const link = async (ref: MatchRef) => { await api.matchItem(item.store, item.id, ref); await onMatched(); };
-  const choose = (game: GameSummary) => run(() => link({ igdb_id: game.igdb_id }), 'Could not save match');
   // Suggestions for PlayStation titles load once the row scrolls into view (straight away without IntersectionObserver).
   const rowRef = useRef<HTMLElement>(null);
   const [candidates, setCandidates] = useState<GameSummary[] | null>(null);
@@ -273,7 +271,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
     observer.observe(node);
     return () => { stopped = true; observer.disconnect(); };
   }, [item.store, item.id]);
-  const markOther = () => run(async () => { await api.classifyItem(item.store, item.id, 'other'); await onMatched(); }, 'Could not classify item');
+  const markOther = (run: (task: () => Promise<void>, fallback: string) => Promise<void>) => run(async () => { await api.classifyItem(item.store, item.id, 'other'); await onMatched(); }, 'Could not classify item');
   const sourceNames: Record<string, string> = { purchased: 'Owned', played: 'Played', trophies: 'Trophies' };
   return <article ref={rowRef} className="unmatched-item"><div className="unmatched-title">
     {item.image && <img className="unmatched-thumb" src={item.image} alt="" loading="lazy" />}<div><strong>{item.title}</strong><small>
@@ -283,10 +281,10 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
       </span>)}{item.psPlus && <span className="pill">PS Plus</span>}{item.trophy != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />
       {item.trophy}%</span>}</span></div>
     <MatchPicker initialQuery={item.title} label={item.title} onChoose={link}
-      actions={<button type="button" className="button button-secondary" disabled={busy} onClick={() => void markOther()}>Not a game / hide</button>}
-      beforeResults={<>{error && <p className="inline-error">{error}</p>}{item.store === 'psn' && candidates != null && (candidates.length > 0
+      actions={({ busy, run }) => <button type="button" className="button button-secondary" disabled={busy} onClick={() => void markOther(run)}>Not a game / hide</button>}
+      beforeResults={({ busy, choose }) => <>{item.store === 'psn' && candidates != null && (candidates.length > 0
         ? <div className="suggestions"><small>Suggestions</small><div className="match-results">
-          {candidates.map(game => <button key={game.igdb_id} className="match-result" aria-label={`Match ${game.name}`} disabled={busy} onClick={() => void choose(game)}>
+          {candidates.map(game => <button key={game.igdb_id} className="match-result" aria-label={`Match ${game.name}`} disabled={busy} onClick={() => void choose({ igdb_id: game.igdb_id })}>
             <Cover game={game} small /><span>{game.name}<small>{game.release_date?.slice(0, 4) ?? `IGDB #${game.igdb_id}`}</small></span><Check size={15} /></button>)}</div></div>
         : <p className="suggestions-empty">No suggestions</p>)}</>} /></article>;
 }

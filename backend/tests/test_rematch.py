@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import main
-from app.models import BoardCard, DismissedGame, GOGLibraryItem, IGDBGame
+from app import main, rematch
+from app.models import BoardCard, BoardColumn, DismissedGame, GOGLibraryItem, IGDBGame
 from tests.fakes import gog_connect, gog_fake_igdb, gog_run_sync, product
 from tests.helpers import new_profile
 
@@ -124,7 +124,7 @@ def test_changing_the_game_of_a_card_without_store_items_swaps_the_game(client, 
     assert response.json()["card_id"] == created["card_id"]
     assert card(factory, 6).notes == "n" and card(factory, 5) is None
     with factory() as db:
-        assert db.scalars(select(DismissedGame)).all() == []
+        assert [d.igdb_id for d in db.scalars(select(DismissedGame))] == [5]
 
 
 def _game(db, igdb_id):
@@ -153,3 +153,130 @@ def test_a_later_sync_keeps_the_manual_match(client, factory, fake, monkeypatch)
     assert status == "completed" and summary["already_matched"] == 1
     assert (item(factory, "10").igdb_id, item(factory, "10").match_method) == (55, "manual")
     assert card(factory, 55) is not None and card(factory, 1) is None
+
+
+def columns_of(factory):
+    with factory() as db:
+        return {c.name: c.id for c in db.scalars(select(BoardColumn))}
+
+
+def put_card(client, card_id, **fields):
+    assert client.patch(f"/api/v1/cards/{card_id}", json=fields).status_code == 200
+
+
+def test_a_merge_keeps_the_old_place_while_the_kept_card_is_in_wishlist_and_joins_notes(
+    client, factory, fake, monkeypatch
+):
+    synced_library(client, factory, fake, monkeypatch, ("Alpha", "Beta"), {"Alpha": 1, "Beta": 2})
+    ids = columns_of(factory)
+    old, kept = card(factory, 1), card(factory, 2)
+    old_id, kept_id = old.id, kept.id
+    client.patch(f"/api/v1/cards/{old_id}/move", json={"target_column_id": ids["Playing"], "position": 0})
+    client.patch(f"/api/v1/cards/{kept_id}/move", json={"target_column_id": ids["Wishlist"], "position": 0})
+    put_card(client, old_id, notes="old")
+    put_card(client, kept_id, notes="kept")
+    with factory() as db:
+        db.get(BoardCard, kept_id).hidden = True
+        db.commit()
+    client.post("/api/v1/games/1/match", json={"igdb_id": 2})
+    merged = card(factory, 2)
+    assert (merged.id, merged.column_id, merged.notes, merged.hidden) == (kept_id, ids["Playing"], "old\n\nkept", False)
+
+
+def test_a_merge_keeps_the_place_of_a_kept_card_that_is_past_wishlist(client, factory, fake, monkeypatch):
+    synced_library(client, factory, fake, monkeypatch, ("Alpha", "Beta"), {"Alpha": 1, "Beta": 2})
+    ids = columns_of(factory)
+    client.patch(f"/api/v1/cards/{card(factory, 2).id}/move", json={"target_column_id": ids["Finished"], "position": 0})
+    client.post("/api/v1/games/1/match", json={"igdb_id": 2})
+    assert card(factory, 2).column_id == ids["Finished"]
+
+
+def test_the_old_game_is_recorded_as_removed_so_a_sync_cannot_bring_it_back(client, factory, fake, monkeypatch):
+    pid, h = synced_library(client, factory, fake, monkeypatch, games={"Alpha": 1})
+    client.post("/api/v1/games/1/match", json={"igdb_id": 55})
+    with factory() as db:
+        assert db.get(DismissedGame, (pid, 1)) is not None
+    client.post("/api/v1/games", json={"igdb_id": 1})
+    with factory() as db:
+        assert db.get(DismissedGame, (pid, 1)) is None
+
+
+def test_matching_store_items_onto_a_removed_game_restores_its_fields(client, factory, fake, monkeypatch):
+    pid, h = synced_library(client, factory, fake, monkeypatch, games={"Alpha": 1})
+    with factory() as db:
+        old = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 1))
+        db.delete(old)
+        db.flush()
+        _game(db, 6)
+        db.add(DismissedGame(profile_id=pid, igdb_id=6, notes="before", user_rating=3))
+        db.commit()
+    client.post("/api/v1/games/1/match", json={"igdb_id": 6})
+    restored = card(factory, 6)
+    assert (restored.notes, restored.user_rating) == ("before", 3)
+
+
+def test_a_removed_game_with_store_items_stays_removed_under_the_new_game(client, factory, fake, monkeypatch):
+    pid, h = synced_library(client, factory, fake, monkeypatch, games={"Alpha": 1})
+    with factory() as db:
+        db.delete(db.scalar(select(BoardCard).where(BoardCard.igdb_id == 1)))
+        db.add(DismissedGame(profile_id=pid, igdb_id=1, notes="gone"))
+        db.commit()
+    client.post("/api/v1/games/1/match", json={"igdb_id": 55})
+    assert card(factory, 55) is None and item(factory, "10").igdb_id == 55
+    with factory() as db:
+        assert db.get(DismissedGame, (pid, 55)).notes == "gone"
+
+
+def test_a_dismissal_of_the_new_game_fills_the_moved_card(client, factory, fake, monkeypatch):
+    pid, h = synced_library(client, factory, fake, monkeypatch, games={"Alpha": 1})
+    with factory() as db:
+        _game(db, 6)
+        db.add(DismissedGame(profile_id=pid, igdb_id=6, notes="n", user_rating=2))
+        db.commit()
+    client.post("/api/v1/games/1/match", json={"igdb_id": 6})
+    moved = card(factory, 6)
+    assert (moved.notes, moved.user_rating) == ("n", 2)
+    with factory() as db:
+        assert db.get(DismissedGame, (pid, 6)) is None
+
+
+def test_losing_the_race_for_the_new_card_merges_instead_of_failing(client, factory, fake, monkeypatch):
+    synced_library(client, factory, fake, monkeypatch, ("Alpha", "Beta"), {"Alpha": 1, "Beta": 2})
+    real = rematch._card_of
+    calls = []
+
+    def stale(db, profile_id, igdb_id):
+        calls.append(igdb_id)
+        return None if igdb_id == 2 and calls.count(2) == 1 else real(db, profile_id, igdb_id)
+
+    monkeypatch.setattr(rematch, "_card_of", stale)
+    assert client.post("/api/v1/games/1/match", json={"igdb_id": 2}).status_code == 200
+    assert card(factory, 1) is None and card(factory, 2) is not None
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("https://www.igdb.com/games/hades/reviews", "hades"),
+        ("https://m.igdb.com/games/hades?x=1#top", "hades"),
+        ("igdb.com/games/Hades/", "hades"),
+        ("42", 42),
+    ],
+)
+def test_igdb_links_with_extra_parts_are_understood(text, expected):
+    assert igdb_module.parse_igdb_ref(text) == expected
+
+
+def test_a_link_name_is_looked_up_at_igdb_first_and_the_stored_row_is_the_fallback(factory, monkeypatch):
+    with factory() as db:
+        _game(db, 400).slug = "stale"
+        db.commit()
+        monkeypatch.setattr(igdb_module, "_request", lambda *a, **k: [{"id": 401}])
+        monkeypatch.setattr(igdb_module, "add_game_by_id", lambda db, i: db.get(IGDBGame, i) or _game(db, i))
+        assert igdb_module.add_game_by_slug(db, "stale").igdb_id == 401
+
+        def down(*a, **k):
+            raise igdb_module.IGDBError("down")
+
+        monkeypatch.setattr(igdb_module, "_request", down)
+        assert igdb_module.add_game_by_slug(db, "stale").igdb_id == 400
