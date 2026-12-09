@@ -22,7 +22,6 @@ from sqlalchemy.orm import Session
 
 from . import activity
 from .achievements import replace_achievements, replace_trophy_groups
-from .board import ensure_card, link_item
 from .config import get_settings
 from .igdb import (
     EXTERNAL_PLAYSTATION_STORE_US,
@@ -38,10 +37,20 @@ from .integrations import (
     psn_status,
     save_credentials,
 )
-from .matching import clean_title, match_by_title, normalized_title
+from .matching import _link_match, _unmatched_present, clean_title, match_titles_phase, normalized_title
 from .models import Achievement, IGDBGame, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
 from .oauth import access_token, refresh_name
-from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, progress_step, remove_absent
+from .runs import (
+    Phase,
+    StepContext,
+    SyncSpec,
+    among,
+    count_rows,
+    count_rows_phase,
+    keyset_order,
+    planned_phase,
+    remove_absent_phase,
+)
 from .util import AVATAR_URL_LENGTH, https_url, parse_time, split_list
 
 logger = logging.getLogger(__name__)
@@ -291,6 +300,8 @@ LINK_BATCH = 5  # the trophy API takes at most five title ids per request
 MAX_LINK_REQUESTS = 40  # per sync; the rest are linked on later syncs or by name
 RETRIES = 3
 SOURCES = ("purchased", "played", "trophies")
+TROPHIES_STOPPED = "trophies_stopped"
+GROUPS_STOPPED = "groups_stopped"
 _sleep = time.sleep  # replaced in tests
 
 
@@ -639,13 +650,15 @@ def looks_like_non_game(entry: dict[str, Any]) -> bool:
     return name.lower() in _APPS or bool(_NON_GAME_WORDS.search(name))
 
 
-def unplayed_ps_plus(row: PSNLibraryItem) -> bool:
-    """A claimed PS Plus game with no playtime and no earned trophies: kept, but out of the library."""
-    return bool(row.ps_plus) and not (row.playtime_forever or 0) > 0 and not (row.trophy_progress or 0) > 0
+UNPLAYED_PS_PLUS = and_(
+    func.coalesce(PSNLibraryItem.ps_plus, False).is_(True),
+    func.coalesce(PSNLibraryItem.playtime_forever, 0) <= 0,
+    func.coalesce(PSNLibraryItem.trophy_progress, 0) <= 0,
+)  # a claimed PS Plus game with no playtime and no earned trophies: kept, but out of the library
 
 
 def listed_unmatched() -> Any:
-    """SQL filter for rows shown as unmatched games (the counterpart of unplayed_ps_plus)."""
+    """SQL filter for rows shown as unmatched games (everything but UNPLAYED_PS_PLUS)."""
     return and_(
         PSNLibraryItem.igdb_id.is_(None),
         PSNLibraryItem.app_type.in_(["game", "dlc"]),
@@ -750,21 +763,10 @@ def _backed_off(failure: Any) -> bool:
         return False
 
 
-def _sync_trophy_details(
-    db: Session, profile_id: int, token: str, merged: dict[str, dict[str, Any]], counts: dict[str, Any]
-) -> str | None:
-    """Fetch the trophies of lists whose progress changed since they were last read.
-
-    Returns why the rest was skipped, else None. Never raises: a list that fails is remembered on its item
-    (`trophy_failures` in raw_data) and tried again after a day, so lists that keep failing cannot block the
-    others; three failures in a row (or an expired sign-in) end the pass.
-    """
+def _trophy_plan(db: Session, profile_id: int, merged: dict[str, dict[str, Any]]) -> list[list[Any]]:
+    """The trophy lists whose progress changed since they were last read, most recently played first, as
+    [number, item key, list id, service, marker, list ids the item has now]."""
     todo: list[tuple[str, str, dict[str, Any], str]] = []
-    holders: dict[str, set[str]] = {}  # list id -> items of this profile that hold its marker or failure
-    for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)):
-        for field in ("trophy_markers", "trophy_failures"):
-            for np_id in (row.raw_data or {}).get(field) or {}:
-                holders.setdefault(np_id, set()).add(row.title_id)
     for key, entry in merged.items():
         row = db.get(PSNLibraryItem, (profile_id, key))
         known = (row.raw_data or {}).get("trophy_markers") or {} if row else {}
@@ -774,129 +776,152 @@ def _sync_trophy_details(
             if np_id and known.get(np_id) != trophy_marker(title) and not _backed_off(failed.get(np_id)):
                 todo.append((key, np_id, title, trophy_marker(title)))
     todo.sort(key=lambda t: str(t[2].get("lastUpdatedDateTime") or ""), reverse=True)
-    failures = 0
-    batch = todo[:ACHIEVEMENT_LIST_LIMIT]
-    progress_stage("Reading trophy lists", len(batch))
-    for number, (key, np_id, title, marker) in enumerate(batch):
-        progress_step(number)
-        try:
-            items = fetch_trophy_list(token, np_id, trophy_service(title.get("trophyTitlePlatform")))
-        except PSNError as exc:
-            counts["achievements_failed"] += 1
-            logger.warning("PSN trophies for %s skipped: %s", np_id, exc)
-            failures += 1
-            if not isinstance(exc, PSNAuthError):
-                row = db.get(PSNLibraryItem, (profile_id, key))
-                raw = dict(row.raw_data or {})
-                marks = dict(raw.get("trophy_failures") or {})
-                marks[np_id] = {"retry_at": (utcnow() + TROPHY_RETRY).isoformat()}
-                row.raw_data = {**raw, "trophy_failures": marks}
-            if isinstance(exc, PSNAuthError) or failures >= 3:
-                db.commit()
-                return str(exc)
-            db.commit()
-            continue
-        failures = 0
-        replace_achievements(db, profile_id, "psn", key, np_id, items)
-        try:  # names are a nicety: without them groups show as "DLC 1", "DLC 2"; what was stored stays
-            groups = fetch_trophy_groups(token, np_id, trophy_service(title.get("trophyTitlePlatform")))
-        except PSNError as exc:
-            logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
-        else:
-            replace_trophy_groups(db, np_id, groups)
-        # A list can move between items (a new title link, a renamed game): the rows follow it, and the item
-        # it left no longer claims it. Rows of lists this item no longer has are dropped.
-        current = {str(t.get("npCommunicationId") or "").strip() for t in merged[key]["trophies"]}
-        db.execute(
-            delete(Achievement).where(
-                Achievement.profile_id == profile_id,
-                Achievement.store == "psn",
-                Achievement.item_key == key,
-                Achievement.game_key.not_in(current),
-            )
-        )
-        for other_key in holders.get(np_id, set()) - {key}:
-            other = db.get(PSNLibraryItem, (profile_id, other_key))
-            if other is None:
-                continue
-            raw = dict(other.raw_data or {})
-            for field in ("trophy_markers", "trophy_failures"):
-                if np_id in (raw.get(field) or {}):
-                    raw[field] = {k: v for k, v in raw[field].items() if k != np_id}
-            other.raw_data = raw
-        holders[np_id] = {key}
-        row = db.get(PSNLibraryItem, (profile_id, key))
-        raw = dict(row.raw_data or {})
-        marks = {k: v for k, v in (raw.get("trophy_failures") or {}).items() if k != np_id}
-        row.raw_data = {
-            **raw,
-            "trophy_markers": {**(raw.get("trophy_markers") or {}), np_id: marker},
-            "trophy_failures": marks,
-        }
-        counts["achievements_checked"] += 1
+    return [
+        [
+            number,
+            key,
+            np_id,
+            trophy_service(title.get("trophyTitlePlatform")),
+            marker,
+            sorted({str(t.get("npCommunicationId") or "").strip() for t in merged[key]["trophies"]}),
+        ]
+        for number, (key, np_id, title, marker) in enumerate(todo[:ACHIEVEMENT_LIST_LIMIT])
+    ]
+
+
+def _group_candidates(merged: dict[str, dict[str, Any]]) -> list[list[str]]:
+    return [
+        [key, np_id, trophy_service(title.get("trophyTitlePlatform"))]
+        for key, entry in merged.items()
+        for title in entry["trophies"]
+        if (np_id := str(title.get("npCommunicationId") or "").strip())
+    ]
+
+
+def _stop_reading(ctx: StepContext, flag: str, source: str, reason: str) -> None:
+    ctx.data[flag] = True
+    ctx.skipped.append({"source": source, "error": reason})
+
+
+def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
+    """Fetch the trophies of one list. Never raises: a list that fails is remembered on its item (`trophy_failures` in
+    raw_data) and tried again after a day, so lists that keep failing cannot block the others; three failures in a
+    row (or an expired sign-in) end the pass."""
+    _, key, np_id, service, marker, current = item
+    if ctx.data.get(TROPHIES_STOPPED):
+        return
+    db, profile_id = ctx.db, ctx.profile_id
+    try:
+        items = fetch_trophy_list(_access_token(db, profile_id), np_id, service)
+    except PSNError as exc:
+        ctx.counts["achievements_failed"] += 1
+        logger.warning("PSN trophies for %s skipped: %s", np_id, exc)
+        ctx.data["trophy_failure_streak"] = ctx.data.get("trophy_failure_streak", 0) + 1
+        if not isinstance(exc, PSNAuthError):
+            row = db.get(PSNLibraryItem, (profile_id, key))
+            raw = dict(row.raw_data or {})
+            marks = dict(raw.get("trophy_failures") or {})
+            marks[np_id] = {"retry_at": (utcnow() + TROPHY_RETRY).isoformat()}
+            row.raw_data = {**raw, "trophy_failures": marks}
         db.commit()
-    return None
+        if isinstance(exc, PSNAuthError) or ctx.data["trophy_failure_streak"] >= 3:
+            _stop_reading(ctx, TROPHIES_STOPPED, "trophy details", str(exc))
+        return
+    ctx.data["trophy_failure_streak"] = 0
+    replace_achievements(db, profile_id, "psn", key, np_id, items)
+    try:  # names are a nicety: without them groups show as "DLC 1", "DLC 2"; what was stored stays
+        groups = fetch_trophy_groups(_access_token(db, profile_id), np_id, service)
+    except PSNError as exc:
+        logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
+    else:
+        replace_trophy_groups(db, np_id, groups)
+    # A list can move between items (a new title link, a renamed game): the rows follow it, and the item
+    # it left no longer claims it. Rows of lists this item no longer has are dropped.
+    db.execute(
+        delete(Achievement).where(
+            Achievement.profile_id == profile_id,
+            Achievement.store == "psn",
+            Achievement.item_key == key,
+            Achievement.game_key.not_in(current),
+        )
+    )
+    for other in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)):
+        raw = dict(other.raw_data or {})
+        if other.title_id != key and any(
+            np_id in (raw.get(field) or {}) for field in ("trophy_markers", "trophy_failures")
+        ):
+            for field in ("trophy_markers", "trophy_failures"):
+                raw[field] = {k: v for k, v in (raw.get(field) or {}).items() if k != np_id}
+            other.raw_data = raw
+    row = db.get(PSNLibraryItem, (profile_id, key))
+    raw = dict(row.raw_data or {})
+    marks = {k: v for k, v in (raw.get("trophy_failures") or {}).items() if k != np_id}
+    row.raw_data = {
+        **raw,
+        "trophy_markers": {**(raw.get("trophy_markers") or {}), np_id: marker},
+        "trophy_failures": marks,
+    }
+    ctx.counts["achievements_checked"] += 1
+    db.commit()
 
 
 # Trophy lists whose group names are looked up per sync, apart from the lists read in full.
 GROUP_BACKFILL_LIMIT = 100
 
 
-def _backfill_trophy_groups(db: Session, profile_id: int, token: str, merged: dict[str, dict[str, Any]]) -> str | None:
-    """Fetch the group names of lists that have stored trophies but no `trophy_groups` rows.
+def _group_plan(ctx: StepContext) -> list[list[Any]]:
+    """The lists that have stored trophies but no `trophy_groups` rows, as [number, item key, list id, service].
 
-    Lists read before group names were stored are unchanged, so the pass above skips them. Only the groups
-    endpoint is called here, never the trophies. A list whose groups came back empty is marked `done` and one
-    that failed is marked with a `retry_at` a day away (both in the item's `trophy_group_checks` raw_data), so
-    neither is asked again on every sync. Best effort like the fetch it repeats: returns why the pass stopped
-    early (an expired sign-in, or three failures in a row), else None.
-    """
-    have = set(db.scalars(select(TrophyGroup.np_communication_id).distinct()))
-    todo: list[tuple[str, str, str]] = []
+    Lists read before group names were stored are unchanged, so the pass above skips them. A list whose groups came
+    back empty is marked `done` and one that failed is marked with a `retry_at` a day away (both in the item's
+    `trophy_group_checks` raw_data), so neither is asked again on every sync."""
+    candidates = ctx.data.pop("group_candidates", [])
+    if ctx.data.get(TROPHIES_STOPPED):
+        return []
+    have = set(ctx.db.scalars(select(TrophyGroup.np_communication_id).distinct()))
+    todo: list[list[Any]] = []
     queued: set[str] = set()
-    for key, entry in merged.items():
-        row = db.get(PSNLibraryItem, (profile_id, key))
+    for key, np_id, service in candidates:
+        row = ctx.db.get(PSNLibraryItem, (ctx.profile_id, key))
         raw = (row.raw_data or {}) if row else {}
-        known = raw.get("trophy_markers") or {}
-        checks = raw.get("trophy_group_checks") or {}
-        for title in entry["trophies"]:
-            np_id = str(title.get("npCommunicationId") or "").strip()
-            if not np_id or np_id in have or np_id in queued or np_id not in known:
-                continue
-            check = checks.get(np_id)
-            if check and (check.get("done") or _backed_off(check)):
-                continue
-            queued.add(np_id)
-            todo.append((key, np_id, trophy_service(title.get("trophyTitlePlatform"))))
-    batch = todo[:GROUP_BACKFILL_LIMIT]
-    if not batch:
-        return None
-    progress_stage("Reading trophy groups", len(batch))
-    failures = 0
-    for number, (key, np_id, service) in enumerate(batch):
-        progress_step(number)
-        check: dict[str, Any] | None = None
-        try:
-            groups = fetch_trophy_groups(token, np_id, service)
-        except PSNError as exc:
-            logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
-            if isinstance(exc, PSNAuthError):
-                return str(exc)
-            failures += 1
-            check = {"retry_at": (utcnow() + TROPHY_RETRY).isoformat()}
-        else:
-            failures = 0
-            replace_trophy_groups(db, np_id, groups)
-            if not groups:
-                check = {"done": True}
-        if check:
-            row = db.get(PSNLibraryItem, (profile_id, key))
-            raw = dict(row.raw_data or {})
-            row.raw_data = {**raw, "trophy_group_checks": {**(raw.get("trophy_group_checks") or {}), np_id: check}}
-        db.commit()
-        if failures >= 3:
-            return "PlayStation would not give the trophy group names"
-    return None
+        check = (raw.get("trophy_group_checks") or {}).get(np_id)
+        if np_id in have or np_id in queued or np_id not in (raw.get("trophy_markers") or {}):
+            continue
+        if check and (check.get("done") or _backed_off(check)):
+            continue
+        queued.add(np_id)
+        todo.append([len(todo), key, np_id, service])
+    return todo[:GROUP_BACKFILL_LIMIT]
+
+
+def _read_trophy_groups(ctx: StepContext, item: list[Any]) -> None:
+    """Fetch the group names of one list; only the groups endpoint is called, never the trophies. Best effort like
+    the fetch it repeats: an expired sign-in or three failures in a row end the pass."""
+    _, key, np_id, service = item
+    if ctx.data.get(GROUPS_STOPPED):
+        return
+    check: dict[str, Any] | None = None
+    try:
+        groups = fetch_trophy_groups(_access_token(ctx.db, ctx.profile_id), np_id, service)
+    except PSNError as exc:
+        logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
+        if isinstance(exc, PSNAuthError):
+            _stop_reading(ctx, GROUPS_STOPPED, "trophy groups", str(exc))
+            return
+        ctx.data["group_failure_streak"] = ctx.data.get("group_failure_streak", 0) + 1
+        check = {"retry_at": (utcnow() + TROPHY_RETRY).isoformat()}
+    else:
+        ctx.data["group_failure_streak"] = 0
+        replace_trophy_groups(ctx.db, np_id, groups)
+        if not groups:
+            check = {"done": True}
+    if check:
+        row = ctx.db.get(PSNLibraryItem, (ctx.profile_id, key))
+        raw = dict(row.raw_data or {})
+        row.raw_data = {**raw, "trophy_group_checks": {**(raw.get("trophy_group_checks") or {}), np_id: check}}
+    ctx.db.commit()
+    if ctx.data["group_failure_streak"] >= 3:
+        _stop_reading(ctx, GROUPS_STOPPED, "trophy groups", "PlayStation would not give the trophy group names")
 
 
 def attach_trophies(
@@ -1037,60 +1062,48 @@ def is_perfect(platinum: bool | None, trophy_progress: int | None) -> bool:
     return bool(platinum) or (trophy_progress or 0) >= 100
 
 
-def _match_rows(
-    db: Session,
-    profile_id: int,
-    rows: list[PSNLibraryItem],
-    counts: dict[str, int],
-) -> None:
-    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other" and not unplayed_ps_plus(row)]
-    counts["ps_plus_unplayed"] = sum(1 for row in rows if row.igdb_id is None and unplayed_ps_plus(row))
-    progress_stage("Matching games")
-    # 1. PlayStation Store product ids that IGDB knows.
-    product_ids = sorted({pid for row in pending for pid in (row.raw_data or {}).get("product_ids") or []})
-    games: dict[str, IGDBGame] = {}
+def _plan_store_id_matches(ctx: StepContext) -> list[list[Any]]:
+    """[title id, IGDB id] for each game row of this sync whose Store product ids lead to exactly one game."""
+    rows = ctx.db.scalars(
+        select(PSNLibraryItem)
+        .where(
+            PSNLibraryItem.profile_id == ctx.profile_id,
+            *_unmatched_present(ctx, PSNLibraryItem, "title_id", (~UNPLAYED_PS_PLUS,)),
+        )
+        .order_by(keyset_order(PSNLibraryItem.title_id))
+    ).all()
+    product_ids = sorted({pid for row in rows for pid in (row.raw_data or {}).get("product_ids") or []})
     try:
-        games = games_for_store_ids(db, product_ids, EXTERNAL_PLAYSTATION_STORE_US)
+        games = games_for_store_ids(ctx.db, product_ids, EXTERNAL_PLAYSTATION_STORE_US)
     except IGDBError:
-        counts["igdb_lookup_errors"] += 1
-    for row in pending:
-        found = {
-            games[pid].igdb_id: games[pid] for pid in (row.raw_data or {}).get("product_ids") or [] if pid in games
-        }
+        ctx.counts["igdb_lookup_errors"] += 1
+        return []
+    plan = []
+    for row in rows:
+        found = {games[pid].igdb_id for pid in (row.raw_data or {}).get("product_ids") or [] if pid in games}
         if len(found) == 1:
-            game = next(iter(found.values()))
-            link_item(db, row, game, "store_id")
-            ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
-            counts["matched_by_store_id"] += 1
-            db.commit()
-    # 2. Titles.
-    progress_stage("Matching titles", len(pending))
-    for number, row in enumerate(pending):
-        progress_step(number)
-        if row.igdb_id is not None:
-            continue
-        try:
-            game, method = match_by_title(db, row.source_title, igdb_platforms(row))
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
-            continue
-        if game:
-            link_item(db, row, game, method)
-            ensure_card(db, profile_id, game, default_column=_default_column(row), promote_wishlist=True)
-            counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
-            db.commit()
+            plan.append([row.title_id, next(iter(found))])
+    return plan
+
+
+def _link_store_id_match(ctx: StepContext, planned: list[Any]) -> None:
+    title_id, igdb_id = planned
+    row = ctx.db.get(PSNLibraryItem, (ctx.profile_id, title_id))
+    game = ctx.db.get(IGDBGame, igdb_id)
+    if row is not None and game is not None and row.igdb_id is None:
+        _link_match(ctx, row, game, "store_id", _default_column(row))
+        ctx.counts["matched_by_store_id"] += 1
 
 
 # ---------------------------------------------------------------------------------------------------
 # sync
 
 
-def _sync(
-    db: Session,
-    profile_id: int,
-    counts: dict[str, Any],
-    skipped: list[dict[str, str]],
-) -> dict[str, Any]:
+def _fetch_library(ctx: StepContext) -> bool:
+    """Read all lists from Sony, merge them, store the rows and plan the rest of the sync. One call, as the lists are
+    merged as a whole."""
+    started = time.monotonic()
+    db, profile_id, counts = ctx.db, ctx.profile_id, ctx.counts
     token = _access_token(db, profile_id)
     failed: set[str] = set()
     errors: list[PSNError] = []
@@ -1103,27 +1116,27 @@ def _sync(
         except PSNError as exc:
             failed.add(source)
             errors.append(exc)
-            skipped.append({"source": source, "error": str(exc)})
+            ctx.skipped.append({"source": source, "error": str(exc)})
             logger.warning("PSN %s list skipped: %s", source, exc)
             return []
 
-    progress_stage("Reading your library")
     played = optional("played", lambda: fetch_played(token))
     purchased = optional("purchased", lambda: fetch_purchased(token))
     trophies = optional("trophies", lambda: fetch_trophy_titles(token))
     if failed >= set(SOURCES):
         raise errors[0]
-    counts.update(played_items=len(played), purchased_items=len(purchased), trophy_titles=len(trophies))
+    counts.update(
+        played_items=len(played),
+        purchased_items=len(purchased),
+        trophy_titles=len(trophies),
+        psn_reported_count=len(played),
+    )
 
     merged = merge_titles(played, purchased)
-    existing = {
-        row.title_id: row
-        for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
-    }
     if trophies:
         # Title id -> trophy list links are cached on the rows; only ask Sony about new title ids.
         known: dict[str, list[str]] = {}
-        for row in existing.values():
+        for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)):
             known.update((row.raw_data or {}).get("trophy_links") or {})
         unknown = sorted({tid for entry in merged.values() for tid in entry["title_ids"]} - set(known))
         fresh = optional("trophy_links", lambda: fetch_trophy_links(token, unknown)) if unknown else {}
@@ -1133,7 +1146,6 @@ def _sync(
         for entry in merged.values():
             entry["trophy_links"] = {tid: links[tid] for tid in entry["title_ids"] if tid in links}
 
-    # Only reconcile once every list that answered has been validated.
     _store_rows(db, profile_id, merged, failed)
     for key, entry in merged.items():
         if entry.get("trophy_links"):
@@ -1142,33 +1154,17 @@ def _sync(
     counts["psn_items"] = len(merged)
     db.commit()
 
-    if "trophies" not in failed:
-        reason = _sync_trophy_details(db, profile_id, token, merged, counts)
-        if reason:
-            skipped.append({"source": "trophy details", "error": reason})
-        else:
-            reason = _backfill_trophy_groups(db, profile_id, token, merged)
-            if reason:
-                skipped.append({"source": "trophy groups", "error": reason})
-
-    rows = db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)).all()
-    current = [row for row in rows if row.title_id in merged]
-    counts["already_matched"] = sum(1 for row in current if row.igdb_id is not None)
-    _match_rows(db, profile_id, current, counts)
-
-    # Remove items that every list which answered no longer has. An item known only from a list that
-    # failed this time stays. A verified IGDB game/card always survives.
-    counts["removed"] = remove_absent(
-        db,
-        profile_id,
-        "psn",
-        "title_id",
-        rows,
-        lambda row: row.title_id not in merged and not (_sources_of(row) & failed),
+    ctx.data.update(present=sorted(merged), failed_sources=sorted(failed))
+    reading_trophies = "trophies" not in failed
+    ctx.data["trophy_plan"] = _trophy_plan(db, profile_id, merged) if reading_trophies else []
+    ctx.data["group_candidates"] = _group_candidates(merged) if reading_trophies else []
+    in_sync = among(PSNLibraryItem.title_id, ctx.data["present"])
+    counts["already_matched"] = count_rows(db, PSNLibraryItem, profile_id, in_sync, PSNLibraryItem.igdb_id.is_not(None))
+    counts["ps_plus_unplayed"] = count_rows(
+        db, PSNLibraryItem, profile_id, in_sync, PSNLibraryItem.igdb_id.is_(None), UNPLAYED_PS_PLUS
     )
-    counts["unmatched"] = count_rows(db, PSNLibraryItem, profile_id, listed_unmatched())
-    counts["other_items"] = count_rows(db, PSNLibraryItem, profile_id, PSNLibraryItem.app_type == "other")
-    return {"psn_reported_count": counts["played_items"]}
+    logger.info("PSN library fetch took %.1f s", time.monotonic() - started)
+    return True
 
 
 SYNC = SyncSpec(
@@ -1190,5 +1186,23 @@ SYNC = SyncSpec(
         "achievements_failed",
     ),
     user_errors=(IGDBError, PSNError),
-    phases=(legacy_phase(_sync),),
+    phases=(
+        Phase("fetch", "Reading your library", _fetch_library),
+        planned_phase(
+            "trophy_lists",
+            "Reading trophy lists",
+            lambda ctx: ctx.data.pop("trophy_plan"),
+            _read_trophy_list,
+        ),
+        planned_phase("trophy_groups", "Reading trophy groups", _group_plan, _read_trophy_groups),
+        planned_phase("match_ids", "Matching games by store id", _plan_store_id_matches, _link_store_id_match),
+        match_titles_phase(PSNLibraryItem, "title_id", _default_column, igdb_platforms, (~UNPLAYED_PS_PLUS,)),
+        remove_absent_phase(
+            PSNLibraryItem, "title_id", "psn", lambda row, failed_sources: bool(_sources_of(row) & failed_sources)
+        ),
+        count_rows_phase(
+            PSNLibraryItem,
+            {"unmatched": listed_unmatched(), "other_items": PSNLibraryItem.app_type == "other"},
+        ),
+    ),
 )

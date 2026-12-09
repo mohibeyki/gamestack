@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app import matching, psn
 from app.models import BoardCard, BoardColumn, PSNLibraryItem
 from tests.fakes import bought, psn_connect, psn_fake_igdb, psn_run_sync, title, trophy
-from tests.helpers import new_profile
+from tests.helpers import assert_steps_equal_one_run, new_profile
 
 
 @pytest.fixture
@@ -304,3 +304,22 @@ def test_unplayed_ps_plus_games_stay_out_of_the_library(client, factory, fake, m
         cards = {c.igdb_id for c in db.scalars(select(BoardCard).where(BoardCard.profile_id == pid)).all()}
     assert cards == {2, 3}
     assert client.get("/api/v1/sync/psn/unmatched", headers=h).json()["items"] == []
+
+
+def test_a_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {"Played One": 1, "Played Two": 2, "Bought Only": 3, "Claimed Only": 4})
+    fake.titles = [
+        title("PPSA1", "Played One", "ps5_native_game", "PT5H", concept=1),
+        title("PPSA2", "Played Two", "ps5_native_game", "PT2H", concept=2),
+        title("CUSA9", "Never Matched", "ps4_game", "PT1H", concept=9),
+    ]
+    fake.purchased = [
+        bought("PPSA1", "Played One", 1),
+        bought("CUSA3", "Bought Only", 3),
+        bought("CUSA4", "Claimed Only", None, membership="PS_PLUS"),
+    ]
+    fake.trophies = [trophy("NPWR1_00", "Played One", progress=40), trophy("NPWR2_00", "Played Two", progress=100)]
+    fake.links = {"PPSA1": ["NPWR1_00"], "PPSA2": ["NPWR2_00"]}
+    assert_steps_equal_one_run(factory, "psn", pid, PSNLibraryItem)
