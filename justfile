@@ -24,6 +24,20 @@ db:
 migrate:
     cd backend && ../.venv/bin/python -m app.migrate
 
+# Apply database migrations to production (Neon) through its direct, unpooled URL in NEON_DIRECT_URL.
+migrate-prod:
+    #!/usr/bin/env sh
+    set -eu
+    : "${NEON_DIRECT_URL:?Set NEON_DIRECT_URL to the Neon direct (unpooled) connection string}"
+    cd backend && DATABASE_URL="$NEON_DIRECT_URL" MIGRATION_DATABASE_URL= ../.venv/bin/python -m app.migrate
+
+# Once per Neon database: make UTC its default time zone (the pooled URL cannot set it per connection).
+neon-init:
+    #!/usr/bin/env sh
+    set -eu
+    : "${NEON_DIRECT_URL:?Set NEON_DIRECT_URL to the Neon direct (unpooled) connection string}"
+    .venv/bin/python -c "import os, psycopg; c = psycopg.connect(os.environ['NEON_DIRECT_URL'].replace('+psycopg', ''), autocommit=True); db = c.execute('SELECT current_database()').fetchone()[0]; c.execute(psycopg.sql.SQL('ALTER DATABASE {} SET timezone TO \'UTC\'').format(psycopg.sql.Identifier(db))); print('Time zone of', db, 'is now UTC')"
+
 # Re-encrypt stored store credentials with the first key in APP_ENCRYPTION_KEY (see docs/DEPLOYMENT.md, "Rotating the encryption key").
 rotate-key:
     cd backend && ../.venv/bin/python -m app.rotate_key

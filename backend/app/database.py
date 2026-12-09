@@ -3,8 +3,9 @@ from collections.abc import Generator
 from sqlalchemy import create_engine, event
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
-from .config import get_settings
+from .config import Settings, get_settings
 
 
 class Base(DeclarativeBase):
@@ -24,7 +25,14 @@ def use_utc(target_engine):
     return target_engine
 
 
-engine = use_utc(create_engine(get_settings().database_url, pool_pre_ping=True))
+def _engine_kwargs(settings: Settings) -> dict:
+    if settings.serverless:
+        # PgBouncer in transaction mode cannot keep server-side prepared statements.
+        return {"poolclass": NullPool, "connect_args": {"prepare_threshold": None, "connect_timeout": 10}}
+    return {"pool_pre_ping": True}
+
+
+engine = use_utc(create_engine(get_settings().database_url, **_engine_kwargs(get_settings())))
 
 
 def upsert(db: Session, model, values: dict, key: str):

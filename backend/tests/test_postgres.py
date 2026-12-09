@@ -7,11 +7,12 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from alembic import command
 from app import migrate, migrate_to_postgres
 from app.config import Settings
-from app.database import Base, use_utc
+from app.database import Base, _engine_kwargs, use_utc
 from app.models import BoardCard, BoardColumn, IGDBGame, IGDBQueryCache, Profile, SteamLibraryItem, SyncRun, User
 
 
@@ -200,3 +201,23 @@ def test_connections_use_utc_whatever_the_server_default_is(new_schema):
         assert conn.scalar(text("SELECT CAST(:t AS timestamptz)"), {"t": stamp}) == stamp
         assert conn.scalar(text("SELECT extract(day FROM CAST(:t AS timestamptz))"), {"t": stamp}) == 1
     engine.dispose()
+
+
+def test_serverless_engines_use_no_pool_and_no_prepared_statements(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    kwargs = _engine_kwargs(Settings())
+    assert kwargs["poolclass"] is NullPool
+    assert kwargs["connect_args"] == {"prepare_threshold": None, "connect_timeout": 10}
+    assert "pool_pre_ping" not in kwargs
+
+
+def test_other_engines_keep_the_pool_with_pre_ping(monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    assert _engine_kwargs(Settings()) == {"pool_pre_ping": True}
+
+
+def test_the_migration_url_defaults_to_the_database_url(monkeypatch):
+    monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
+    assert Settings(database_url="postgres://u:p@pool/gs").migration_database_url == "postgresql+psycopg://u:p@pool/gs"
+    both = Settings(database_url="postgresql://u:p@pool/gs", migration_database_url="postgresql://u:p@direct/gs")
+    assert both.migration_database_url == "postgresql+psycopg://u:p@direct/gs"

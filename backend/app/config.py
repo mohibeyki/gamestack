@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +20,10 @@ class Settings(BaseSettings):
 
     # postgresql+psycopg://user:pass@host/db. The default is the `db` service of docker-compose.yml on 127.0.0.1:5433.
     database_url: str = DEV_DATABASE_URL
+    # Neon: DATABASE_URL is the pooled URL (PgBouncer); migrations need the direct one. Empty means DATABASE_URL.
+    migration_database_url: str = ""
+    # Vercel functions: one short-lived connection per request, no connection pool.
+    serverless: bool = Field(default_factory=lambda: os.getenv("VERCEL") == "1")
     frontend_dist: str = str(ROOT / "frontend" / "dist")
     app_encryption_key: str = ""
 
@@ -80,15 +84,22 @@ class Settings(BaseSettings):
     # Steam sign-in is OpenID 2.0: no registration or secret. Overridable for tests like the Discord URLs.
     steam_openid_url: str = "https://steamcommunity.com/openid/login"
 
-    @field_validator("database_url")
+    @field_validator("database_url", "migration_database_url")
     @classmethod
     def _postgresql_only(cls, value: str) -> str:
+        if not value:
+            return value
         for plain in ("postgresql://", "postgres://"):
             if value.startswith(plain):
                 value = "postgresql+psycopg://" + value.removeprefix(plain)
         if not value.startswith("postgresql+psycopg://"):
             raise ValueError("DATABASE_URL must be postgresql+psycopg://user:password@host/dbname")
         return value
+
+    @model_validator(mode="after")
+    def _migrate_with_the_main_url_by_default(self):
+        self.migration_database_url = self.migration_database_url or self.database_url
+        return self
 
     @field_validator("cors_origins")
     @classmethod

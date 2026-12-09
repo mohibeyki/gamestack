@@ -9,14 +9,18 @@ from __future__ import annotations
 from pathlib import Path
 
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.pool import NullPool
 
 from alembic import command
 
 from . import models  # noqa: F401  (registers tables on Base.metadata)
-from .database import Base, engine
+from .config import get_settings
+from .database import Base, use_utc
 
 BACKEND = Path(__file__).resolve().parents[1]
+
+engine = use_utc(create_engine(get_settings().migration_database_url, poolclass=NullPool))
 
 
 def migrate() -> None:
