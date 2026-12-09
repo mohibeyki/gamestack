@@ -1,6 +1,6 @@
 # Deploying Gamestack
 
-Gamestack has its own **accounts**. People sign in with **Discord**, **Steam** and/or **Xbox** (an account can link several and sign in with any). Every API call needs a session, and each account has one library of its own and sees nothing of anyone else's. Sign-up is open by default (anyone can create an account with Discord, Steam or Xbox); `GAMESTACK_SIGNUP=invite` closes it to people with an invite link. It is still meant for a handful of people (one process, SQLite); serve it over HTTPS if it is reachable beyond your own machine.
+Gamestack has its own **accounts**. People sign in with **Discord**, **Steam** and/or **Xbox** (an account can link several and sign in with any). Every API call needs a session, and each account has one library of its own and sees nothing of anyone else's. Sign-up is open by default (anyone can create an account with Discord, Steam or Xbox); `GAMESTACK_SIGNUP=invite` closes it to people with an invite link. It is meant for a handful of people. It runs on Vercel (Hobby) with a Neon database, or in Docker Compose. Serve it over HTTPS if it is reachable beyond your own machine.
 
 ## Sign-in and accounts
 
@@ -58,13 +58,13 @@ Settings come from environment variables (or `.env`); see `.env.example`.
 | `GAMESTACK_ALLOWED_HOSTS` | Host names accepted in the `Host` header; default `localhost,127.0.0.1,::1`. |
 | `GAMESTACK_COOKIE_SECURE` | Default `true`. `false` only for plain-http use. |
 | `GAMESTACK_AUTH` | `accounts` (default; `discord` is accepted as the old name) or `none` (loopback development only, see above). |
-| `DATABASE_URL` | `postgresql+psycopg://user:password@host:5432/dbname` (`postgresql://` is accepted too); anything else is rejected at start. The default is the development database of `docker-compose.yml`, `postgresql+psycopg://gamestack:gamestack@127.0.0.1:5433/gamestack`. `docker-compose.yml` sets it for the app container itself; Kubernetes sets it in the Secret (see [PostgreSQL](#postgresql)). The image has no default and refuses to start without it. |
+| `DATABASE_URL` | `postgresql+psycopg://user:password@host:5432/dbname` (`postgresql://` is accepted too); anything else is rejected at start. The default is the development database of `docker-compose.yml`, `postgresql+psycopg://gamestack:gamestack@127.0.0.1:5433/gamestack`. `docker-compose.yml` sets it for the app container itself; on Vercel it is the Neon pooled URL (see [Vercel and Neon](#vercel-and-neon)). The image has no default and refuses to start without it. |
 | `POSTGRES_PASSWORD` | Compose only. The password of the `gamestack` user of the `db` service and in the app's `DATABASE_URL`; default `gamestack`. Set it (letters and digits) in `.env` before the first start of a real install: the database keeps the password it was created with. For development keep the default, which `DATABASE_URL` matches. |
 | `CORS_ORIGINS` | Only needed if a different web origin calls the API (the bundled UI is same-origin). Exact origins only; `*` is refused at start. |
 | `GAMESTACK_HSTS` | Default `false`. `Strict-Transport-Security` is always sent on requests that arrive as https (directly, or through a proxy uvicorn trusts via `--proxy-headers`, which the image enables for loopback proxies; see `FORWARDED_ALLOW_IPS`). Set `true` to send it always, e.g. when TLS ends at a proxy uvicorn does not trust. |
 | `LOG_LEVEL` | `DEBUG`, `INFO` (default), `WARNING`, `ERROR` or `CRITICAL`. Logs carry timestamps and never contain tokens or credentials. |
 | `ENABLE_DOCS` | `true` serves `/docs` and `/openapi.json` (off by default). |
-| `AUTO_SYNC_HOURS` | Any request by an account, and every sign-in or linking of Discord, Steam or Xbox, starts a background sync of each connected store (Steam, PlayStation, GOG, Nintendo, Xbox) whose last sync started longer ago than this, when the server has IGDB credentials; a connection that needs reconnecting is skipped. A store you just linked syncs at once. The syncs run on the server: closing the browser does not stop them, and a restart marks cut-off runs as failed. Default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once per interval, not on every request. |
+| `AUTO_SYNC_HOURS` | Any request by an account, and every sign-in or linking of Discord, Steam or Xbox, queues a sync of each connected store (Steam, PlayStation, GOG, Nintendo, Xbox) whose last sync started longer ago than this, when the server has IGDB credentials; a connection that needs reconnecting is skipped. A store you just linked syncs at once. The open page runs queued syncs in steps (`POST /api/v1/sync/step`); with the page closed they wait. Default `24`, `0` turns it off. Failed syncs count, so a broken connection is retried once per interval, not on every request. |
 | `IGDB_CACHE_TTL_HOURS` | How long IGDB search results are cached; default `168`. |
 | `FRONTEND_DIST` | Folder of the built web app that the API serves; the image sets it up, a source checkout uses `frontend/dist`. |
 | `IGDB_BASE_URL`, `TWITCH_TOKEN_URL`, `STEAM_API_URL`, `PSN_AUTH_URL`, `PSN_API_URL`, `PSN_GRAPHQL_URL`, `PSN_PROFILE_URL`, `GOG_AUTH_URL`, `GOG_EMBED_URL` | Provider endpoints. The defaults are the real services; override only for tests or a proxy. |
@@ -79,6 +79,43 @@ A SteamID64 and PlayStation and GOG sign-ins are personal and never shared betwe
 To diagnose PSN problems, run the probe from a source checkout (`just psn-probe --verbose`, the probes are not in the image; it asks for an NPSSO, or reads `$PSN_NPSSO`). It signs in, calls each endpoint and prints counts and a sample, never tokens. `--save DIR` writes the responses with account ids removed; review them before sharing.
 
 The other integrations have probes too: `just steam-probe --profile ID`, `just gog-probe --profile ID` and `just igdb-probe` (the profile id is the library's row in the `profiles` table; the Steam and GOG probes read its saved connection from the database, so point `DATABASE_URL` at a copy of yours; the IGDB probe uses `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` from the environment). Use them when achievements are missing, GOG matches nothing, time-to-beat values look wrong or store images are blocked (see [DEVELOPMENT.md](DEVELOPMENT.md#checking-the-live-apis); CHANGELOG, "Needs live verification"). They store nothing and print no secrets.
+
+## Vercel and Neon
+
+Production runs as one Vercel Function (`server.py`, region `pdx1`) that serves the API and the web app, with a Neon database in `aws-us-west-2`. `vercel.json` sets the build, the region, the 300 second limit and the files left out of the function. There is no cron job and no `CRON_SECRET`: the open page drives syncs, and housekeeping runs as part of normal requests.
+
+**One-time setup**
+
+1. Create a Neon project in `aws-us-west-2` (Postgres 17). Note the pooled URL (host has `-pooler`) and the direct URL.
+2. Import the repository in Vercel (Hobby). Leave the framework on "Other". Add Neon through the Vercel Marketplace, or paste the URLs yourself.
+3. Set these variables for **Production only**. Preview builds then never reach the production database.
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | The Neon **pooled** URL, as `postgresql+psycopg://user:password@HOST-pooler/neondb?sslmode=require` |
+| `APP_ENCRYPTION_KEY` | The same key as in your local `.env` (the saved connections are encrypted with it) |
+| `GAMESTACK_PUBLIC_ORIGIN` | `https://gamestack.biook.me` |
+| `GAMESTACK_ALLOWED_HOSTS` | `gamestack.biook.me` (on Vercel, `VERCEL_PROJECT_PRODUCTION_URL` is allowed as well) |
+| `GAMESTACK_AUTH` | `accounts` |
+| `GAMESTACK_HSTS` | `true` |
+| `GAMESTACK_ADMINS` | Your identity, e.g. `discord:<id>` |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `STEAM_API_KEY` | As in `.env` |
+| `XBOX_CLIENT_ID`, `XBOX_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | As in `.env`, for the sign-ins you use |
+
+4. In `.env` on your machine set `NEON_DIRECT_URL` to the Neon direct (unpooled) URL. The `just` commands below read it. The app does not.
+5. `just neon-init` once. It makes UTC the default time zone of the database, because the pooled URL cannot set it per connection.
+6. Copy your local data, if you have any: `just copy-to-neon`. It dumps the local compose database (without the IGDB query cache and the ephemeral state), restores it into Neon in one transaction, and refuses a Neon database that already has tables. Run it before `just migrate-prod`.
+7. `just migrate-prod`. It applies the migrations through the direct URL. Run it again before every deploy that has a new migration.
+8. Add the domain `gamestack.biook.me` to the Vercel project and create the DNS record Vercel shows (a `CNAME` to the value Vercel gives). The Discord and Azure redirect URIs stay as they are: they use the same domain.
+9. Deploy (push to the production branch).
+
+**Things to know**
+
+* Syncs run in steps of about 20 seconds that the open page requests (`POST /api/v1/sync/step`). A sync does not progress while nobody has the app open.
+* The pooled Neon URL cannot hold session state, so the app uses no advisory locks or session settings. Migrations and `neon-init` use the direct URL.
+* Responses over 4.5 MB fail on Vercel. A very large library can reach this with `GET /board` or the JSON export.
+* `vercel.json` `maxDuration` and `VERCEL_MAX_DURATION_SECONDS` in `backend/app/runs.py` must match. A test checks it.
+* `requirements.txt` in the repository root only says `-r backend/requirements.lock`. Run `just lock` to refresh the lock.
 
 ## Docker / Compose
 
@@ -98,59 +135,40 @@ docker compose up --build -d    # http://127.0.0.1:8080, data in the `gamestack-
 ### Backup and restore
 
 ```sh
-just backup               # writes backups/gamestack-<time>.dump (pg_dump -Fc, run in the db container)
+just backup               # production: dumps NEON_DIRECT_URL to backups/gamestack-neon-<time>.dump
+just backup local         # the local compose database: backups/gamestack-local-<time>.dump
 ```
 
-Without `just`: `docker compose exec -T db pg_dump -U gamestack -Fc gamestack > backups/gamestack-<time>.dump`. Keep `.env` (it holds `APP_ENCRYPTION_KEY`) with the dump; saved connections cannot be decrypted without it. The dump is readable by its owner only. Nothing deletes old dumps.
+Both use `pg_dump -Fc` from the compose `postgres:17` image, so no local PostgreSQL tools are needed (the local dump needs `just db` first). Keep the `APP_ENCRYPTION_KEY` with the dump; saved connections cannot be decrypted without it. The dump is readable by its owner only. Nothing deletes old dumps. Use Postgres 17 or older in Neon: `pg_dump` 17 refuses a newer server.
 
-**Restore** (Compose), replacing the current database with a dump:
+**Restore** into an empty database (the local compose one here; for Neon use `NEON_DIRECT_URL`):
 
 ```sh
 docker compose stop gamestack
 docker compose exec -T db dropdb -U gamestack gamestack
 docker compose exec -T db createdb -U gamestack gamestack
-docker compose exec -T db pg_restore -U gamestack -d gamestack --no-owner < backups/gamestack-<time>.dump
+docker compose exec -T db pg_restore -U gamestack -d gamestack --no-owner < backups/gamestack-local-<time>.dump
 docker compose up -d
 ```
 
 * **Export library** (Sync page) downloads your library as JSON or CSV. It complements the database backup and does not replace it: it holds games, statuses, ratings, notes, store progress and achievement data, but not IGDB metadata, sync history, saved connections or `.env`. It never includes credentials, so it is safe to keep alongside other files, though it does contain your notes.
 
-## Kubernetes
-
-```sh
-kubectl create namespace gamestack
-kubectl -n gamestack create secret generic gamestack-secrets --from-literal=APP_ENCRYPTION_KEY=... \
-  --from-literal=DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@postgres-host:5432/gamestack?sslmode=require' \
-  --from-literal=DISCORD_CLIENT_ID=... --from-literal=DISCORD_CLIENT_SECRET=... \
-  --from-literal=GAMESTACK_PUBLIC_ORIGIN=https://gamestack.example.com --from-literal=GAMESTACK_ADMINS=discord:...,steam:...
-# edit deploy/k8s/base/kustomization.yaml (image)
-kubectl -n gamestack apply -k deploy/k8s/base
-```
-
-* `base`: one replica, `Recreate` strategy, no volume (the data is in PostgreSQL; only an in-memory `/tmp` is writable), `ClusterIP` service, a `NetworkPolicy` admitting only `ingress-nginx`, and restricted pod security (non-root, read-only rootfs, no capabilities, seccomp).
-* `ingress.example.yaml`: an ingress-nginx example (TLS, optionally also restricted by source IP). Not applied by the base. `GAMESTACK_PUBLIC_ORIGIN` is required (the pod exits without it); the probes send `Host: localhost`, which the host check allows. With `kubectl port-forward` use `GAMESTACK_PUBLIC_ORIGIN=http://localhost:8000`, `GAMESTACK_COOKIE_SECURE=false` and, for Discord, that origin's redirect URI registered in Discord.
-* **Exactly one pod.** Do not raise `replicas` or switch to a rolling update: syncs and their lock live in the process, and startup marks every run still active as failed.
-* Migrations run in the container entrypoint before the server starts. If PostgreSQL is unreachable the pod exits and Kubernetes retries.
-
 ### Rotating the encryption key
 
 `APP_ENCRYPTION_KEY` takes a comma-separated list: the first key encrypts, all of them decrypt. To rotate:
 
-1. Generate a new key (the command in [Docker / Compose](#docker--compose)) and set `APP_ENCRYPTION_KEY=<new>,<old>` in `.env`; restart.
+1. Generate a new key (the command in [Docker / Compose](#docker--compose)) and set `APP_ENCRYPTION_KEY=<new>,<old>` in `.env` (on Vercel: in the project variables, then redeploy).
 2. Re-encrypt what is stored: `just rotate-key` (source checkout) or `docker compose exec gamestack python -m app.rotate_key`. It rewrites every saved connection with the new key, and changes nothing if any of them cannot be read. (Saving a connection again in the Sync tab also re-encrypts that one.)
 3. Remove the old key: `APP_ENCRYPTION_KEY=<new>`, restart. Keep the old key until you have a database backup made after step 2, because older backups need it.
 
 ## PostgreSQL
 
-Gamestack needs PostgreSQL (any recent version; 17 is what Compose and CI use). Compose and development bring their own container. Kubernetes uses your cluster's server:
+Gamestack needs PostgreSQL (any recent version; 17 is what Compose and CI use). Compose and development bring their own container. Production uses Neon (see above). Any other server works too:
 
-1. On the server, create an empty database and a user that owns it: `CREATE ROLE gamestack LOGIN PASSWORD '...'; CREATE DATABASE gamestack OWNER gamestack;`
-2. Put the URL in the Secret (`deploy/k8s/base/secret.example.yaml`): `postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack`. `postgresql://` is accepted too. Percent-encode special characters in the password.
-3. TLS: libpq options go in the URL, e.g. `?sslmode=require`, or `?sslmode=verify-full&sslrootcert=/path/ca.crt` (mount the CA into the pod). Without `sslmode` the connection is plain unless the server insists. In-cluster servers often need none.
-4. If you have SQLite data, move it now (below), before the first deploy.
-5. Deploy. The first start creates the schema (migrations run on every start).
-
-**Backups.** Compose: `just backup` (above). Elsewhere use `pg_dump -Fc` or the server's backup tooling, and keep `APP_ENCRYPTION_KEY` with the dump. Restore into an empty database with `pg_restore`.
+1. Create an empty database and a user that owns it: `CREATE ROLE gamestack LOGIN PASSWORD '...'; CREATE DATABASE gamestack OWNER gamestack;`
+2. Set `DATABASE_URL=postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack` (`postgresql://` is accepted too). Percent-encode special characters in the password.
+3. TLS: libpq options go in the URL, e.g. `?sslmode=require`.
+4. If you have SQLite data, move it now (below), before the first start. The first start creates the schema (the image migrates on every start).
 
 ## Moving from SQLite
 
@@ -167,14 +185,14 @@ just dev
 
 Keep `data/gamestack.db` as a backup until you are sure the move worked. The commands use the default `DATABASE_URL`; if your `.env` sets another one, that one is the target. Do not start the app (`just dev`) before the move: the first request creates rows, and the move refuses a database that has rows. If that happened, remove the volume with `docker compose down -v` (this deletes the development database) and start again.
 
-**Another target** (a Compose install on a server, or Kubernetes). Run the move from the workstation, on a source checkout, with the app that uses the SQLite file stopped, and before the first deploy:
+**Another target** (a Compose install on a server). Run the move from the workstation, on a source checkout, with the app that uses the SQLite file stopped, and before the first deploy:
 
 ```sh
 DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack' just migrate
 DATABASE_URL='postgresql+psycopg://gamestack:PASSWORD@HOST:5432/gamestack' just migrate-to-postgres data/gamestack.db
 ```
 
-Reach a server inside the cluster with `kubectl port-forward` and use `127.0.0.1:<port>` in the URL. If the Deployment already ran, scale it to 0 first (`kubectl scale deployment/gamestack --replicas=0`) and scale it back up after the move. For an old Compose install, copy the file out of the volume first: `docker compose cp gamestack:/app/data/gamestack.db ./gamestack-old.db` (before you update, while the old container still exists).
+For an old Compose install, copy the file out of the volume first: `docker compose cp gamestack:/app/data/gamestack.db ./gamestack-old.db` (before you update, while the old container still exists).
 
 **What it checks.** If the SQLite file is behind the newest schema revision (for example `0033_xbox`), the command copies it to a temporary folder, runs the migrations on the copy, copies from the copy and deletes it; your file is never changed. It reads the file in one transaction, so all tables come from the same moment. Before it copies, it checks for rows that point to a missing parent row and for values longer than their PostgreSQL column. If it finds any, it lists them (table, id, column) and stops; nothing is copied and nothing is changed, so fix the data and run it again. Keep `APP_ENCRYPTION_KEY` the same: saved connections stay encrypted with it.
 
@@ -182,7 +200,7 @@ The file is opened read-only, but SQLite in WAL mode still needs a readable file
 
 ## What CI covers
 
-CI runs the backend and frontend tests, audits the locked Python dependencies (`pip-audit`) and the production npm dependencies (`pnpm audit --prod`), and builds the Docker image (which installs Python packages from the hashed `backend/requirements.lock` only). Dependabot proposes updates weekly. The tests cover the application, the database migrations and profile isolation; the whole suite runs on a PostgreSQL service container. The Kubernetes manifests are not exercised by CI.
+CI runs the backend and frontend tests, audits the locked Python dependencies (`pip-audit`) and the production npm dependencies (`pnpm audit --prod`), and builds the Docker image (which installs Python packages from the hashed `backend/requirements.lock` only). Dependabot proposes updates weekly. The tests cover the application, the database migrations and profile isolation; the whole suite runs on a PostgreSQL service container. Vercel builds from the repository itself; CI does not run that build.
 
 ## Security
 
@@ -194,7 +212,7 @@ CI runs the backend and frontend tests, audits the locked Python dependencies (`
 - Every library, card, status, sync and credential query is scoped to the caller's library; IDs from another account's library return 404.
 - Account identifiers and PlayStation, GOG, Nintendo and Xbox tokens are encrypted at rest (Fernet) with `APP_ENCRYPTION_KEY`, masked in the UI and never returned to the browser. The IGDB credentials and the Steam key live only in the server environment.
 - IGDB credentials are a Twitch Client ID and Client Secret, set in the environment. IGDB, Steam, PlayStation and GOG data and images are subject to the providers' terms; review them before sharing an install with other people.
-- **Rate limits.** A small in-process limiter (per client IP) answers `429` with `Retry-After` beyond about 10 requests a minute on sign-in (`/api/auth/<provider>/login` and `/callback`) and on sync start, connection tests and saving a connection, and about 60 a minute on IGDB search and add-game. The IP is the one uvicorn reports; behind a reverse proxy it is the visitor's address only if uvicorn's `--proxy-headers` trusts the proxy (the image passes it; set `FORWARDED_ALLOW_IPS` to the proxy's address if it is not on loopback), otherwise every visitor shares the proxy's bucket.
+- **Rate limits.** A small limiter (per client IP, counted in the database so every Vercel instance shares the counts) answers `429` with `Retry-After` beyond about 10 requests a minute on sign-in (`/api/auth/<provider>/login` and `/callback`) and on sync start, connection tests and saving a connection, and about 60 a minute on IGDB search and add-game. On Vercel the IP is the `X-Real-IP` header that Vercel sets. In Docker it is the one uvicorn reports; behind a reverse proxy it is the visitor's address only if uvicorn's `--proxy-headers` trusts the proxy (the image passes it; set `FORWARDED_ALLOW_IPS` to the proxy's address if it is not on loopback), otherwise every visitor shares the proxy's bucket.
 - **Headers.** Every answer carries a CSP (`default-src 'self'`, images only from the known cover CDNs, `object-src 'none'`, `base-uri` and `form-action` `'self'`, no framing), `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy: same-origin`, a restrictive `Permissions-Policy`, and HSTS over https. Stored cover URLs must be https on one of the image hosts in the CSP, otherwise none is stored.
 - **Files.** The process runs with `umask 077`: files it creates are owner-only. Run `chmod 600 .env` on the host, since it holds the encryption key and the Discord secret. The container's user (uid 10001) owns its volume and is unaffected.
 - **Logs.** `key=` query values (the Steam API key) are scrubbed from logged tracebacks and stored sync errors.

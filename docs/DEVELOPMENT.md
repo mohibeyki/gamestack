@@ -31,7 +31,7 @@ TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/gamestack_te
 
 ## Python dependencies
 
-`backend/requirements.txt` lists the direct dependencies with version ranges. `backend/requirements.lock` is the hashed, fully pinned set generated from it; the Docker image installs only from the lock (`pip install --require-hashes`), and CI runs `pip-audit` against it. Refresh it after changing `requirements.txt`, or to pick up newer releases:
+`backend/requirements.txt` lists the direct dependencies with version ranges. `backend/requirements.lock` is the hashed, fully pinned set generated from it; the Docker image and Vercel (through the root `requirements.txt`, which only says `-r backend/requirements.lock`) install only from the lock (`pip install --require-hashes`), and CI runs `pip-audit` against it. Refresh it after changing `requirements.txt`, or to pick up newer releases:
 
 ```sh
 just lock                     # re-resolve within the ranges, keeping current pins where possible

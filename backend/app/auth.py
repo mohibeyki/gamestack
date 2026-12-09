@@ -191,6 +191,9 @@ def allowed_hosts(settings: Settings) -> list[str]:
         host = urlsplit(url).hostname
         if host and host not in hosts:
             hosts.append(host)
+    production_host = settings.vercel_project_production_url.strip().lower()
+    if settings.serverless and production_host and production_host not in hosts:
+        hosts.append(production_host)
     return hosts
 
 

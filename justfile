@@ -50,15 +50,41 @@ migrate-to-postgres sqlite_file:
 claim *args:
     cd backend && ../.venv/bin/python -m app.claim {{args}}
 
-# Dump the database (pg_dump -Fc, through the compose Postgres) to backups/gamestack-<time>.dump. Keep APP_ENCRYPTION_KEY with it.
-backup:
+pg_tool := "docker compose run --rm --no-deps -T --entrypoint"
+local_dump := "docker compose exec -T db pg_dump -U gamestack -Fc --no-owner --no-privileges"
+neon_dump := pg_tool + " pg_dump db -Fc --no-owner --no-privileges"
+skip_cache_data := "--exclude-table-data=igdb_query_cache --exclude-table-data=ephemeral_state"
+
+# The Neon direct URL in NEON_DIRECT_URL as libpq reads it (without the +psycopg driver suffix).
+_neon-url:
+    #!/usr/bin/env sh
+    set -eu
+    : "${NEON_DIRECT_URL:?Set NEON_DIRECT_URL to the Neon direct (unpooled) connection string}"
+    printf %s "$NEON_DIRECT_URL" | sed 's/^postgresql+psycopg:/postgresql:/'
+
+# Dump production (Neon, the default) or the local compose database to backups/gamestack-<target>-<time>.dump. pg_dump 17 runs in the compose image. Keep APP_ENCRYPTION_KEY with it.
+backup target='neon':
     #!/usr/bin/env sh
     set -eu
     umask 077
     mkdir -p backups
-    file="backups/gamestack-$(date +%Y%m%d-%H%M%S).dump"
-    docker compose exec -T db pg_dump -U gamestack -Fc gamestack > "$file"
+    file="backups/gamestack-{{target}}-$(date +%Y%m%d-%H%M%S).dump"
+    case "{{target}}" in
+        neon) {{neon_dump}} "$(just _neon-url)" > "$file" ;;
+        local) {{local_dump}} gamestack > "$file" ;;
+        *) echo "Target must be neon or local" >&2; exit 1 ;;
+    esac
     echo "Saved $file"
+
+# Copy the local compose database once into an empty Neon database (run after neon-init, before migrate-prod). Skips the IGDB query cache and ephemeral state data. Refuses a target that has tables.
+copy-to-neon:
+    #!/usr/bin/env sh
+    set -eu
+    url="$(just _neon-url)"
+    tables=$({{pg_tool}} psql db "$url" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")
+    if [ "$tables" != "0" ]; then echo "Refusing: the Neon database already has $tables tables" >&2; exit 1; fi
+    {{local_dump}} {{skip_cache_data}} gamestack | {{pg_tool}} pg_restore db --no-owner --no-privileges --exit-on-error --single-transaction -d "$url"
+    echo "Copied the local database to Neon"
 
 # Run just the API in this terminal, after starting the database and applying migrations. Local development on loopback skips the
 # sign-in (GAMESTACK_AUTH=none) unless GAMESTACK_AUTH is already set in your shell.

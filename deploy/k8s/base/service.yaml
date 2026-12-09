@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Service
-metadata:
-  name: gamestack
-spec:
-  type: ClusterIP # never LoadBalancer/NodePort: there is no login, so keep it private
-  selector: {app.kubernetes.io/name: gamestack}
-  ports:
-    - {name: http, port: 80, targetPort: http}

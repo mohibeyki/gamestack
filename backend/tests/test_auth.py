@@ -361,6 +361,14 @@ def test_allowed_hosts_include_the_redirect_uri_and_public_origin():
 # --- startup refusals and modes ----------------------------------------------------------------
 
 
+def test_the_vercel_production_host_is_allowed_only_on_vercel():
+    values = {"gamestack_public_origin": "https://games.example.com", "vercel_project_production_url": "app.vercel.app"}
+    assert auth.allowed_hosts(Settings(serverless=True, **values))[-1] == "app.vercel.app"
+    assert "app.vercel.app" not in auth.allowed_hosts(Settings(serverless=False, **values))
+    own_origin = Settings(serverless=True, **{**values, "gamestack_public_origin": "https://app.vercel.app"})
+    assert auth.allowed_hosts(own_origin).count("app.vercel.app") == 1
+
+
 def settings(**values):
     base = {"gamestack_auth": "none"}
     return Settings(**{**base, **values})

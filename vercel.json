@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["pdx1"],
+  "buildCommand": "cd frontend && corepack pnpm install --frozen-lockfile && corepack pnpm build",
+  "functions": {
+    "server.py": {
+      "maxDuration": 300,
+      "includeFiles": "frontend/dist/**",
+      "excludeFiles": "{ios,docs,deploy,scripts,backups,.github,frontend/node_modules,frontend/src,backend/tests,backend/probes}/**"
+    }
+  }
+}

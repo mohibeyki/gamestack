@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     migration_database_url: str = ""
     # Vercel functions: one short-lived connection per request, no connection pool.
     serverless: bool = Field(default_factory=lambda: os.getenv("VERCEL") == "1")
+    # Vercel sets this (a bare host name) on every deployment; it is allowed as a Host on Vercel only.
+    vercel_project_production_url: str = ""
     frontend_dist: str = str(ROOT / "frontend" / "dist")
     app_encryption_key: str = ""
 

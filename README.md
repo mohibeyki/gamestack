@@ -43,7 +43,7 @@ The iOS app lives in `ios/` (`just ios-build`, `just ios-test`).
 ## Documentation
 
 - [docs/FEATURES.md](docs/FEATURES.md): what the app does, store by store
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configuration, Docker, Kubernetes, PostgreSQL, moving from SQLite, backups, security
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): configuration, Vercel and Neon, Docker, PostgreSQL, backups, security
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): local setup, tests, live API probes
 - [docs/API.md](docs/API.md): the HTTP API
 - [ios/README.md](ios/README.md): the iOS, iPad and Mac app
