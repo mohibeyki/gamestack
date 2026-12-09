@@ -1,3 +1,5 @@
+migrate_python := env("MIGRATE_PYTHON", "../.venv/bin/python")
+
 # Show available project commands.
 default:
     @just --list
@@ -24,12 +26,16 @@ db:
 migrate:
     cd backend && ../.venv/bin/python -m app.migrate
 
+# Release X.Y.Z from a clean main: set the version, date the changelog, commit and tag (no push).
+release version:
+    python3 scripts/release.py {{version}}
+
 # Apply database migrations to production (Neon) through its direct, unpooled URL in NEON_DIRECT_URL.
 migrate-prod:
     #!/usr/bin/env sh
     set -eu
     : "${NEON_DIRECT_URL:?Set NEON_DIRECT_URL to the Neon direct (unpooled) connection string}"
-    cd backend && DATABASE_URL="$NEON_DIRECT_URL" MIGRATION_DATABASE_URL= ../.venv/bin/python -m app.migrate
+    cd backend && DATABASE_URL="$NEON_DIRECT_URL" MIGRATION_DATABASE_URL= {{migrate_python}} -m app.migrate
 
 # Once per Neon database: make UTC its default time zone (the pooled URL cannot set it per connection).
 neon-init:

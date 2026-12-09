@@ -90,6 +90,7 @@ from .steam import SteamError
 from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
 from .util import IMAGE_HOSTS, format_exception_scrubbed, https_url
+from .version import __version__
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("gamestack")
@@ -116,7 +117,7 @@ async def lifespan(_: FastAPI):
 settings = get_settings()
 app = FastAPI(
     title="Gamestack",
-    version="0.2.0",
+    version=__version__,
     lifespan=lifespan,
     docs_url="/docs" if settings.enable_docs else None,
     redoc_url=None,
