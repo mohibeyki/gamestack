@@ -10,12 +10,13 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer, joinedload
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -24,7 +25,7 @@ from . import activity as activity_data
 from . import auth as auth_module
 from . import badges as badge_data
 from . import completion as completion_data
-from . import gog, igdb, nintendo, psn, ratelimit
+from . import gog, housekeeping, igdb, nintendo, psn, ratelimit, runs
 from . import progress as progress_data
 from . import review as review_data
 from . import upcoming as upcoming_data
@@ -109,14 +110,6 @@ async def lifespan(_: FastAPI):
     except CredentialError as exc:
         logger.critical("%s. Set it to a Fernet key (or a comma-separated list, newest first).", exc)
         raise
-    # One process: any run still marked active belongs to a previous, dead process.
-    with SessionLocal() as db:
-        db.execute(
-            update(SyncRun)
-            .where(SyncRun.status.in_(["queued", "running"]))
-            .values(status="failed", error_message="Interrupted by a server restart", finished_at=utcnow())
-        )
-        db.commit()
     yield
 
 
@@ -321,13 +314,6 @@ def _reindex(db: Session, profile_id: int, column_id: int) -> None:
         card.position = i * 1024
 
 
-def _run_sync_task(run_id: int) -> None:
-    with SessionLocal() as db:
-        run = db.get(SyncRun, run_id)
-        if run:
-            STORES_BY_NAME[run.platform].run_sync(db, run_id)
-
-
 def _run_out(run: SyncRun) -> dict[str, Any]:
     return {
         "id": run.id,
@@ -369,16 +355,14 @@ def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
     return [store.name for store in STORES if store.name in platforms]
 
 
-def maybe_auto_sync(background_tasks: BackgroundTasks, profile: Profile, db: Session) -> list[str]:
+def maybe_auto_sync(profile: Profile, db: Session) -> list[str]:
     """queue_due_syncs, looked at no more than once per AUTO_SYNC_CHECK_EVERY seconds for a profile."""
     if get_settings().auto_sync_hours <= 0 or not _throttle(_auto_sync_checked, profile.id, AUTO_SYNC_CHECK_EVERY):
         return []
-    return queue_due_syncs(background_tasks, profile, db)
+    return queue_due_syncs(profile, db)
 
 
-def queue_due_syncs(
-    background_tasks: BackgroundTasks, profile: Profile, db: Session, just_linked: str | None = None
-) -> list[str]:
+def queue_due_syncs(profile: Profile, db: Session, just_linked: str | None = None) -> list[str]:
     """Queue a sync for each connected store whose last sync started more than AUTO_SYNC_HOURS ago.
 
     Failed runs count too, so a broken connection is retried once a day rather than on every request. A store that
@@ -404,7 +388,7 @@ def queue_due_syncs(
             if store.name != just_linked and last is not None and aware(last) > cutoff:
                 continue
             try:
-                _start_sync(background_tasks, profile, db, store)
+                _start_sync(profile, db, store)
                 queued.append(store.name)
             except HTTPException:
                 pass  # one is already running
@@ -415,29 +399,24 @@ def queue_due_syncs(
 
 
 def sync_after_sign_in(user_id: int, just_linked: str | None = None) -> None:
-    """Runs in the background after a sign-in: the same overdue-store check as automatic sync, then the queued syncs
-    one after the other (as automatic sync runs them)."""
-    with SessionLocal() as db:
-        profile = db.scalar(select(Profile).where(Profile.user_id == user_id))
-        if profile is None:
-            return
-        queued = BackgroundTasks()
-        queue_due_syncs(queued, profile, db, just_linked)
-    for task in queued.tasks:
-        try:
-            task.func(*task.args, **task.kwargs)
-        except Exception:
-            logger.error("Sync after sign-in failed for user %s\n%s", user_id, format_exception_scrubbed())
+    """Right after a sign-in: queue the syncs of the overdue stores (the web page then drives them, step by step) and
+    clean up expired rows. Only quick inserts; never raises."""
+    try:
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.user_id == user_id))
+            if profile is not None:
+                queue_due_syncs(profile, db, just_linked)
+            housekeeping.run(db)
+    except Exception:
+        logger.error("Sync check after sign-in failed for user %s\n%s", user_id, format_exception_scrubbed())
 
 
 auth_module.after_sign_in = sync_after_sign_in
 
 
-def active_profile(
-    background_tasks: BackgroundTasks, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)
-) -> Profile:
-    """The chosen profile, plus a cheap check that kicks off any overdue store syncs in the background."""
-    maybe_auto_sync(background_tasks, profile, db)
+def active_profile(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)) -> Profile:
+    """The chosen profile, plus a cheap check that queues any overdue store syncs."""
+    maybe_auto_sync(profile, db)
     return profile
 
 
@@ -1001,27 +980,29 @@ def disconnect_nintendo(profile: Profile = Depends(active_profile), db: Session 
 # sync
 
 
-_start_sync_lock = threading.Lock()  # the check for an active run and the insert of the new one are one step
-
-
-def _start_sync(
-    background_tasks: BackgroundTasks,
-    profile: Profile,
-    db: Session,
-    store: Store,
-) -> dict[str, Any]:
-    """Queue a sync for one store, refusing a second one while another is queued or running."""
-    platform = store.name
-    with _start_sync_lock:
-        if platform in _syncing_platforms(db, profile.id):
-            raise HTTPException(409, f"A {store.label} sync is already in progress")
-        if not integration_status(db, profile.id)[platform]["configured"]:
-            raise HTTPException(409, store.not_configured)
-        run = SyncRun(profile_id=profile.id, platform=platform, status="queued", summary={})
-        db.add(run)
+def _start_sync(profile: Profile, db: Session, store: Store) -> dict[str, Any]:
+    """Queue a sync for one store. The database allows one queued or running run per profile and store."""
+    if not integration_status(db, profile.id)[store.name]["configured"]:
+        raise HTTPException(409, store.not_configured)
+    run = SyncRun(profile_id=profile.id, platform=store.name, status="queued", summary={})
+    db.add(run)
+    try:
         db.commit()
-    background_tasks.add_task(_run_sync_task, run.id)
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, f"A {store.label} sync is already in progress") from exc
     return {"id": run.id, "status": run.status}
+
+
+def _recent_runs(db: Session, profile: Profile, limit: int = 20) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(SyncRun)
+        .where(SyncRun.profile_id == profile.id)
+        .order_by(SyncRun.id.desc())
+        .limit(limit)
+        .execution_options(populate_existing=True)
+    ).all()
+    return [_run_out(run) for run in rows]
 
 
 @app.get("/api/v1/sync/runs")
@@ -1030,10 +1011,22 @@ def list_sync_runs(
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    runs = db.scalars(
-        select(SyncRun).where(SyncRun.profile_id == profile.id).order_by(SyncRun.id.desc()).limit(limit)
-    ).all()
-    return {"runs": [_run_out(run) for run in runs]}
+    return {"runs": _recent_runs(db, profile, limit)}
+
+
+@app.post("/api/v1/sync/step")
+def sync_step(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Drive the profile's next unattended sync for a few seconds. The web page calls this while `pending` is true."""
+    claimed = runs.claim(db, profile.id)
+    if claimed:
+        runs.advance(db, claimed.run_id, claimed.token, runs.SYNC_STEP_SECONDS)
+    else:
+        housekeeping.run(db)
+    return {
+        "runs": _recent_runs(db, profile),
+        "advanced": claimed.run_id if claimed else None,
+        "pending": bool(_syncing_platforms(db, profile.id)),
+    }
 
 
 @app.get("/api/v1/sync/runs/{run_id}")
@@ -1042,13 +1035,8 @@ def get_sync_run(run_id: int, profile: Profile = Depends(active_profile), db: Se
 
 
 @app.post("/api/v1/sync/{store}", status_code=202, dependencies=[Depends(ratelimit.STORE_ACTION)])
-def start_sync(
-    store: str,
-    background_tasks: BackgroundTasks,
-    profile: Profile = Depends(current_profile),
-    db: Session = Depends(get_db),
-):
-    return _start_sync(background_tasks, profile, db, _store_or_404(store))
+def start_sync(store: str, profile: Profile = Depends(current_profile), db: Session = Depends(get_db)):
+    return _start_sync(profile, db, _store_or_404(store))
 
 
 def _store_or_404(name: str) -> Store:

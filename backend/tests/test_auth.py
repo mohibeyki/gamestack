@@ -260,7 +260,7 @@ def test_an_unowned_profile_is_not_reachable_and_a_missing_profile_is_created(al
 
 def test_auto_sync_only_runs_for_the_owner(alice, bob, monkeypatch, factory):
     seen = []
-    monkeypatch.setattr(main, "maybe_auto_sync", lambda tasks, profile, db: seen.append(profile.id) or [])
+    monkeypatch.setattr(main, "maybe_auto_sync", lambda profile, db: seen.append(profile.id) or [])
     assert alice.get("/api/v1/board").status_code == 200
     assert seen == [profile_of(factory, alice)]
 

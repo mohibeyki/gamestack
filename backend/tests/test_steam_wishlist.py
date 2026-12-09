@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import steam
+from app import runs, steam
 from app.models import (
     BoardCard,
     BoardColumn,
@@ -185,7 +185,7 @@ def test_an_igdb_failure_while_matching_is_a_skipped_source(session_factory, mon
         monkeypatch.setattr(steam, "fetch_wishlist", lambda _c: [wish(10)])
         monkeypatch.setattr(steam, "_fetch_owned", lambda *_: ([], 0))
         monkeypatch.setattr(steam, "credentials_for", lambda *_: WISHLIST_CREDS)
-        steam.run_sync(db, run.id)
+        runs.run_sync(db, run.id)
         db.expire_all()
         done = db.get(SyncRun, run.id)
         assert done.status == "completed"

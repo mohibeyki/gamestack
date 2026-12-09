@@ -1,7 +1,6 @@
 from datetime import timedelta
 
 import pytest
-from fastapi import BackgroundTasks
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -14,11 +13,14 @@ from app.models import Profile, SyncRun, utcnow
 
 
 @pytest.fixture
-def started(monkeypatch):
-    """Record queued sync runs instead of running them (no network)."""
-    runs: list[int] = []
-    monkeypatch.setattr(main, "_run_sync_task", runs.append)
-    return runs
+def started(factory):
+    """The ids of the queued sync runs (nothing runs them: the web page drives them through /sync/step)."""
+
+    def queued_ids() -> list[int]:
+        with factory() as db:
+            return list(db.scalars(select(SyncRun.id).where(SyncRun.status == "queued").order_by(SyncRun.id)))
+
+    return queued_ids
 
 
 @pytest.fixture
@@ -87,13 +89,13 @@ def test_opening_the_app_starts_a_first_sync_when_none_exists(client, factory, s
     pid, h = new_profile(client, factory, **creds)
     assert client.get("/api/v1/board", headers=h).status_code == 200
     assert [(r.platform, r.status) for r in runs(factory, pid)] == [(store, "queued")]
-    assert started == [runs(factory, pid)[0].id]
+    assert started() == [runs(factory, pid)[0].id]
 
 
 def test_a_nintendo_connection_that_needs_reconnecting_is_skipped(client, factory, started):
     pid, h = new_profile(client, factory, steam=False, nintendo={"needs_reconnect": True})
     client.get("/api/v1/board", headers=h)
-    assert started == [] and runs(factory, pid) == []
+    assert started() == [] and runs(factory, pid) == []
 
 
 @pytest.mark.parametrize("status", ["completed", "failed"])
@@ -101,7 +103,7 @@ def test_a_recent_sync_is_left_alone(client, factory, started, status):
     pid, h = new_profile(client, factory)
     add_run(factory, pid, hours_ago=3, status=status)
     client.get("/api/v1/board", headers=h)
-    assert len(runs(factory, pid)) == 1 and started == []
+    assert len(runs(factory, pid)) == 1 and started() == []
 
 
 def test_a_just_linked_store_is_queued_though_its_last_run_failed_recently(client, factory, started):
@@ -109,8 +111,8 @@ def test_a_just_linked_store_is_queued_though_its_last_run_failed_recently(clien
     add_run(factory, pid, hours_ago=1, status="failed")
     with factory() as db:
         profile = db.get(Profile, pid)
-        assert main.queue_due_syncs(BackgroundTasks(), profile, db) == []
-        assert main.queue_due_syncs(BackgroundTasks(), profile, db, "steam") == ["steam"]
+        assert main.queue_due_syncs(profile, db) == []
+        assert main.queue_due_syncs(profile, db, "steam") == ["steam"]
 
 
 @pytest.mark.parametrize("status", ["completed", "failed"])
@@ -119,27 +121,27 @@ def test_a_sync_older_than_a_day_is_refreshed(client, factory, started, status):
     add_run(factory, pid, hours_ago=25, status=status)
     client.get("/api/v1/integrations", headers=h)
     assert [r.status for r in runs(factory, pid)] == [status, "queued"]
-    assert len(started) == 1
+    assert len(started()) == 1
 
 
 def test_nothing_starts_without_a_connected_store(client, factory, started):
     _, h = new_profile(client, factory, steam=False)
     client.get("/api/v1/board", headers=h)
-    assert started == []
+    assert started() == []
 
 
 def test_nothing_starts_while_the_server_has_no_igdb_credentials(client, factory, started, settings_env):
     settings_env(igdb_client_id="", igdb_client_secret="")
     _, h = new_profile(client, factory)
     client.get("/api/v1/board", headers=h)
-    assert started == []
+    assert started() == []
 
 
 def test_nothing_starts_for_steam_while_the_server_has_no_steam_key(client, factory, started, settings_env):
     settings_env(steam_api_key="")
     _, h = new_profile(client, factory)
     client.get("/api/v1/board", headers=h)
-    assert started == []
+    assert started() == []
 
 
 def test_a_running_sync_is_not_duplicated(client, factory, started):
@@ -148,7 +150,7 @@ def test_a_running_sync_is_not_duplicated(client, factory, started):
     add_run(factory, pid, hours_ago=0.1, status="running")
     main._auto_sync_checked.clear()
     client.get("/api/v1/board", headers=h)
-    assert started == []
+    assert started() == []
 
 
 def test_the_database_is_checked_at_most_every_few_minutes(client, factory, started):
@@ -159,10 +161,10 @@ def test_the_database_is_checked_at_most_every_few_minutes(client, factory, star
         db.get(SyncRun, runs(factory, pid)[0].id).started_at = utcnow() - timedelta(hours=30)
         db.commit()
     client.get("/api/v1/board", headers=h)
-    assert started == []
+    assert started() == []
     main._auto_sync_checked.clear()
     client.get("/api/v1/board", headers=h)
-    assert len(started) == 1
+    assert len(started()) == 1
 
 
 def test_zero_hours_turns_it_off(client, factory, started, monkeypatch):
@@ -170,7 +172,7 @@ def test_zero_hours_turns_it_off(client, factory, started, monkeypatch):
     get_settings.cache_clear()
     _, h = new_profile(client, factory)
     client.get("/api/v1/board", headers=h)
-    assert started == []
+    assert started() == []
 
 
 def test_manual_sync_is_not_blocked_by_the_automatic_check(client, factory, started):
@@ -195,12 +197,13 @@ def test_board_reports_the_stores_it_queued_and_the_ones_still_running(client, f
     pid, h = new_profile(client, factory)
     # The very request that queues the auto-sync already says so, with no race against /sync/runs.
     assert client.get("/api/v1/board", headers=h).json()["syncing"] == ["steam"]
+    run_id = started()[0]
     with factory() as db:
-        db.get(SyncRun, started[0]).status = "running"
+        db.get(SyncRun, run_id).status = "running"
         db.commit()
     assert client.get("/api/v1/board", headers=h).json()["syncing"] == ["steam"]
     with factory() as db:
-        db.get(SyncRun, started[0]).status = "completed"
+        db.get(SyncRun, run_id).status = "completed"
         db.commit()
     assert client.get("/api/v1/board", headers=h).json()["syncing"] == []
 

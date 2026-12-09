@@ -29,7 +29,7 @@ from .models import (
     SteamWishlistItem,
     utcnow,
 )
-from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job, unmatched_games
+from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, progress_step, remove_absent, unmatched_games
 from .util import from_timestamp, steam_image_url
 
 logger = logging.getLogger(__name__)
@@ -493,25 +493,6 @@ def _default_column(row: SteamLibraryItem) -> str:
     return "completed" if all_earned(row) else "owned"
 
 
-def run_sync(db: Session, run_id: int) -> None:
-    defaults = dict.fromkeys(
-        (
-            "steam_items",
-            "already_matched",
-            "matched_by_app_id",
-            "matched_by_title",
-            "igdb_lookup_errors",
-            "unmatched",
-            "removed",
-            "achievements_checked",
-            "achievements_failed",
-            "achievement_details_failed",
-        ),
-        0,
-    )
-    run_job(db, run_id, (IGDBError, SteamError), defaults, lambda *args: _sync(db, *args))
-
-
 def _sync(
     db: Session,
     profile_id: int,
@@ -601,3 +582,21 @@ def _sync(
             logger.warning("Steam wishlist skipped: %s", exc)
             skipped.append({"source": "wishlist", "error": str(exc)})
     return {"steam_reported_count": reported_count}
+
+
+SYNC = SyncSpec(
+    count_keys=(
+        "steam_items",
+        "already_matched",
+        "matched_by_app_id",
+        "matched_by_title",
+        "igdb_lookup_errors",
+        "unmatched",
+        "removed",
+        "achievements_checked",
+        "achievements_failed",
+        "achievement_details_failed",
+    ),
+    user_errors=(IGDBError, SteamError),
+    phases=(legacy_phase(_sync),),
+)

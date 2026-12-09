@@ -6,8 +6,8 @@ import httpx
 from fakehttp import Router
 from sqlalchemy import select
 
-from app import gog, matching, psn, steam
 from app import igdb as igdb_module
+from app import matching, psn, runs, steam
 from app.models import BoardColumn, IGDBGame, Profile, SyncRun
 
 NPSSO = "a" * 64
@@ -76,7 +76,7 @@ def steam_sync(factory, pid, owned, monkeypatch, igdb=None):
         run = SyncRun(profile_id=pid, platform="steam", status="queued", summary={})
         db.add(run)
         db.commit()
-        steam.run_sync(db, run.id)
+        runs.run_sync(db, run.id)
         db.expire_all()
         run = db.get(SyncRun, run.id)
         assert run.status == "completed", run.error_message
@@ -241,7 +241,7 @@ def psn_run_sync(client, factory, headers):
     response = client.post("/api/v1/sync/psn", headers=headers)
     assert response.status_code == 202, response.text
     with factory() as db:
-        psn.run_sync(db, response.json()["id"])
+        runs.run_sync(db, response.json()["id"])
         run = db.get(SyncRun, response.json()["id"])
         return run.status, run.summary, run.error_message
 
@@ -378,7 +378,7 @@ def gog_run_sync(client, factory, headers):
     response = client.post("/api/v1/sync/gog", headers=headers)
     assert response.status_code == 202, response.text
     with factory() as db:
-        gog.run_sync(db, response.json()["id"])
+        runs.run_sync(db, response.json()["id"])
         run = db.get(SyncRun, response.json()["id"])
         return run.status, run.summary, run.error_message
 
@@ -426,7 +426,7 @@ def wishlist_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_
         lambda _db, ids: [{"id": i, "name": (games or {}).get(i, f"Game {i}"), "game_type": 0} for i in ids],
     )
     monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
-    steam.run_sync(db, run.id)
+    runs.run_sync(db, run.id)
     db.expire_all()
     return db.get(SyncRun, run.id), calls
 

@@ -41,7 +41,7 @@ from .integrations import (
 from .matching import clean_title, match_by_title, normalized_title
 from .models import Achievement, IGDBGame, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
 from .oauth import access_token, refresh_name
-from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job
+from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, progress_step, remove_absent
 from .util import AVATAR_URL_LENGTH, https_url, parse_time, split_list
 
 logger = logging.getLogger(__name__)
@@ -1085,30 +1085,6 @@ def _match_rows(
 # sync
 
 
-def run_sync(db: Session, run_id: int) -> None:
-    defaults = dict.fromkeys(
-        (
-            "psn_items",
-            "purchased_items",
-            "played_items",
-            "trophy_titles",
-            "linked_trophies",
-            "already_matched",
-            "matched_by_store_id",
-            "matched_by_platform_search",
-            "matched_by_title",
-            "igdb_lookup_errors",
-            "unmatched",
-            "ps_plus_unplayed",
-            "removed",
-            "achievements_checked",
-            "achievements_failed",
-        ),
-        0,
-    )
-    run_job(db, run_id, (IGDBError, PSNError), defaults, lambda *args: _sync(db, *args))
-
-
 def _sync(
     db: Session,
     profile_id: int,
@@ -1193,3 +1169,26 @@ def _sync(
     counts["unmatched"] = count_rows(db, PSNLibraryItem, profile_id, listed_unmatched())
     counts["other_items"] = count_rows(db, PSNLibraryItem, profile_id, PSNLibraryItem.app_type == "other")
     return {"psn_reported_count": counts["played_items"]}
+
+
+SYNC = SyncSpec(
+    count_keys=(
+        "psn_items",
+        "purchased_items",
+        "played_items",
+        "trophy_titles",
+        "linked_trophies",
+        "already_matched",
+        "matched_by_store_id",
+        "matched_by_platform_search",
+        "matched_by_title",
+        "igdb_lookup_errors",
+        "unmatched",
+        "ps_plus_unplayed",
+        "removed",
+        "achievements_checked",
+        "achievements_failed",
+    ),
+    user_errors=(IGDBError, PSNError),
+    phases=(legacy_phase(_sync),),
+)

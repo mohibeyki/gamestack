@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import steam
+from app import runs, steam
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
 from tests.helpers import seed_board
 
@@ -117,7 +117,7 @@ def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
             "get_games_by_ids",
             lambda *_: [{"id": i, "name": f"Game {i}", "game_type": 0} for i in set(igdb.values())],
         )
-        steam.run_sync(db, run_id)
+        runs.run_sync(db, run_id)
         db.expire_all()
         run = db.get(SyncRun, run_id)
         assert run.status == "completed", run.error_message
@@ -131,7 +131,7 @@ def sync_again(factory, monkeypatch, uid, owned):
         db.add(run)
         db.commit()
         monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (owned, len(owned)))
-        steam.run_sync(db, run.id)
+        runs.run_sync(db, run.id)
 
 
 def column_of(db, uid, igdb_id):

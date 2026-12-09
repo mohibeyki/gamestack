@@ -31,7 +31,7 @@ from .integrations import credentials_for, xbox_status
 from .matching import match_rows
 from .models import PlaytimeSnapshot, XboxLibraryItem, utcnow
 from .oauth import access_token
-from .runs import count_rows, progress_stage, progress_step, run_job, unmatched_games
+from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, progress_step, unmatched_games
 from .util import https_url, parse_time, pkce_challenge
 
 logger = logging.getLogger(__name__)
@@ -533,23 +533,6 @@ def igdb_platforms(row: XboxLibraryItem) -> list[int]:
     return ids or CONSOLE_PLATFORMS
 
 
-def run_sync(db: Session, run_id: int) -> None:
-    defaults = dict.fromkeys(
-        (
-            "xbox_items",
-            "already_matched",
-            "matched_by_platform_search",
-            "matched_by_title",
-            "igdb_lookup_errors",
-            "unmatched",
-            "achievements_checked",
-            "achievements_failed",
-        ),
-        0,
-    )
-    run_job(db, run_id, (IGDBError, XboxError), defaults, lambda *args: _sync(db, *args))
-
-
 def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[dict[str, str]]) -> dict[str, Any]:
     progress_stage("Signing in to Xbox")
     session = _session(db, profile_id)
@@ -576,3 +559,19 @@ def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[di
     match_rows(db, profile_id, rows, counts, igdb_platforms, lambda row: "completed" if all_earned(row) else "owned")
     counts["unmatched"] = count_rows(db, XboxLibraryItem, profile_id, unmatched_games(XboxLibraryItem))
     return {} if rows else {"note": NO_DATA_NOTE}
+
+
+SYNC = SyncSpec(
+    count_keys=(
+        "xbox_items",
+        "already_matched",
+        "matched_by_platform_search",
+        "matched_by_title",
+        "igdb_lookup_errors",
+        "unmatched",
+        "achievements_checked",
+        "achievements_failed",
+    ),
+    user_errors=(IGDBError, XboxError),
+    phases=(legacy_phase(_sync),),
+)

@@ -201,14 +201,6 @@ def settings_env(monkeypatch):
 
 
 @pytest.fixture
-def no_background(monkeypatch):
-    """Queued sync runs stay queued; the test runs them itself."""
-    from app import main
-
-    monkeypatch.setattr(main, "_run_sync_task", lambda run_id: None)
-
-
-@pytest.fixture
 def fake_psn(monkeypatch):
     from app import psn
     from tests.fakes import FakePSN

@@ -11,7 +11,7 @@ from fakehttp import Router
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import nintendo, util
+from app import nintendo, runs, util
 from app.integrations import credentials_for
 from app.models import BoardCard, IntegrationCredential, NintendoAccount, NintendoLibraryItem, SyncRun
 from tests.fakes import gog_fake_igdb
@@ -228,7 +228,7 @@ def run(client, factory):
     response = client.post("/api/v1/sync/nintendo")
     assert response.status_code == 202, response.text
     with factory() as db:
-        nintendo.run_sync(db, response.json()["id"])
+        runs.run_sync(db, response.json()["id"])
         row = db.get(SyncRun, response.json()["id"])
         return row.status, row.summary, row.error_message
 
@@ -350,7 +350,7 @@ def test_a_rejected_session_token_asks_to_reconnect(alice, factory, fake, monkey
     fake.token_status = 400
     response = alice.post("/api/v1/sync/nintendo")
     with factory() as db:
-        nintendo.run_sync(db, response.json()["id"])
+        runs.run_sync(db, response.json()["id"])
         row = db.get(SyncRun, response.json()["id"])
         assert row.status == "failed" and "link the account again" in row.error_message
     me = nintendo_connection(alice)

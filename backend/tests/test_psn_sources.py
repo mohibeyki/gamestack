@@ -10,8 +10,6 @@ from app.models import BoardCard, BoardColumn, PSNLibraryItem
 from tests.fakes import bought, psn_connect, psn_fake_igdb, psn_run_sync, title, trophy
 from tests.helpers import new_profile
 
-pytestmark = pytest.mark.usefixtures("no_background")
-
 
 @pytest.fixture
 def fake(fake_psn):

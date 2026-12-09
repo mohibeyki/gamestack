@@ -35,7 +35,7 @@ from .integrations import (
 )
 from .matching import match_rows
 from .models import NintendoAccount, NintendoLibraryItem, utcnow
-from .runs import count_rows, progress_stage, run_job, unmatched_games
+from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, unmatched_games
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -467,22 +467,6 @@ def has_name(row: NintendoLibraryItem) -> bool:
     return row.source_title != row.title_id
 
 
-def run_sync(db: Session, run_id: int) -> None:
-    defaults = dict.fromkeys(
-        (
-            "nintendo_items",
-            "unnamed",
-            "already_matched",
-            "matched_by_platform_search",
-            "matched_by_title",
-            "igdb_lookup_errors",
-            "unmatched",
-        ),
-        0,
-    )
-    run_job(db, run_id, (IGDBError, NintendoError), defaults, lambda *args: _sync(db, *args))
-
-
 def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[dict[str, str]]) -> dict[str, Any]:
     progress_stage("Signing in to Nintendo")
     id_token = _id_token(db, profile_id)
@@ -499,3 +483,18 @@ def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[di
     )
     counts["unmatched"] = count_rows(db, NintendoLibraryItem, profile_id, unmatched_games(NintendoLibraryItem))
     return {} if rows else {"note": NO_DATA_NOTE}
+
+
+SYNC = SyncSpec(
+    count_keys=(
+        "nintendo_items",
+        "unnamed",
+        "already_matched",
+        "matched_by_platform_search",
+        "matched_by_title",
+        "igdb_lookup_errors",
+        "unmatched",
+    ),
+    user_errors=(IGDBError, NintendoError),
+    phases=(legacy_phase(_sync),),
+)

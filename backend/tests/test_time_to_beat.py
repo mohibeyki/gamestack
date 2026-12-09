@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app import igdb, runs
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SyncRun, utcnow
+from tests.helpers import fake_store, queue_run
 
 HOUR = 3600
 
@@ -215,12 +216,11 @@ def test_loading_the_board_never_calls_igdb(client, factory, fake):
 def test_a_sync_backfills_the_profiles_due_games_at_its_end(factory, fake, monkeypatch):
     pid, _ = profile_with_games(factory, [(1, "Owned", None), (2, "Owned", {"normally": 2})])
     fake.ttb = [{"game_id": 1, "normally": 7200}]
+    fake_store(monkeypatch, lambda ctx: True)
+    run_id = queue_run(factory, pid)
     with factory() as db:
-        run = SyncRun(profile_id=pid, platform="gog", status="queued", summary={})
-        db.add(run)
-        db.commit()
-        runs.run_job(db, run.id, (), {}, lambda *_: {})
-        db.refresh(run)
+        runs.run_sync(db, run_id)
+        run = db.get(SyncRun, run_id)
         assert run.status == "completed" and "time_to_beat_errors" not in run.summary
     assert game(factory, 1).ttb_normally == 7200 and len(fake.ttb_calls()) == 1
     assert "game_id = (1);" in fake.ttb_calls()[0]  # game 2 has a recent figure
@@ -229,40 +229,37 @@ def test_a_sync_backfills_the_profiles_due_games_at_its_end(factory, fake, monke
 def test_the_backfill_after_a_sync_is_capped(factory, fake, monkeypatch):
     pid, _ = profile_with_games(factory, [(i, "Owned", None) for i in range(1, 8)])
     monkeypatch.setattr(runs, "TTB_BACKFILL_LIMIT", 3)
+    fake_store(monkeypatch, lambda ctx: True)
+    run_id = queue_run(factory, pid)
     with factory() as db:
-        run = SyncRun(profile_id=pid, platform="gog", status="queued", summary={})
-        db.add(run)
-        db.commit()
-        runs.run_job(db, run.id, (), {}, lambda *_: {})
+        runs.run_sync(db, run_id)
     asked = fake.ttb_calls()[0].split("game_id = (")[1].split(")")[0].split(",")
     assert len(asked) == 3
 
 
-def test_an_igdb_error_during_the_backfill_is_counted_and_does_not_fail_the_sync(factory, fake):
+def test_an_igdb_error_during_the_backfill_is_counted_and_does_not_fail_the_sync(factory, fake, monkeypatch):
     pid, _ = profile_with_games(factory, [(1, "Owned", None)])
     fake.fail = True
+    fake_store(monkeypatch, lambda ctx: True)
+    run_id = queue_run(factory, pid)
     with factory() as db:
-        run = SyncRun(profile_id=pid, platform="gog", status="queued", summary={})
-        db.add(run)
-        db.commit()
-        runs.run_job(db, run.id, (), {}, lambda *_: {})
-        db.refresh(run)
+        runs.run_sync(db, run_id)
+        run = db.get(SyncRun, run_id)
         assert run.status == "completed" and run.summary["time_to_beat_errors"] == 1
     assert game(factory, 1).ttb_checked_at is None
 
 
-def test_a_failed_sync_does_not_backfill(factory, fake):
+def test_a_failed_sync_does_not_backfill(factory, fake, monkeypatch):
     pid, _ = profile_with_games(factory, [(1, "Owned", None)])
+
+    def boom(ctx):
+        raise RuntimeError("x")
+
+    fake_store(monkeypatch, boom)
+    run_id = queue_run(factory, pid)
     with factory() as db:
-        run = SyncRun(profile_id=pid, platform="gog", status="queued", summary={})
-        db.add(run)
-        db.commit()
-
-        def boom(*_):
-            raise RuntimeError("x")
-
-        runs.run_job(db, run.id, (), {}, boom)
-        assert db.get(SyncRun, run.id).status == "failed"
+        runs.run_sync(db, run_id)
+        assert db.get(SyncRun, run_id).status == "failed"
     assert fake.ttb_calls() == []
 
 

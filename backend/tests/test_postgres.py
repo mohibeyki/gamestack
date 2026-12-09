@@ -145,6 +145,37 @@ def _source_connection(path):
     return create_engine(f"sqlite:///{path}").connect()
 
 
+def test_a_file_at_0034_gets_the_resumable_sync_columns_and_its_active_runs_are_failed(
+    new_schema, tmp_path, monkeypatch, settings_env
+):
+    sqlite_file = tmp_path / "old.db"
+    old_engine = create_engine(f"sqlite:///{sqlite_file}")
+    with old_engine.begin() as conn:
+        cfg = migrate_to_postgres.alembic_config()
+        cfg.attributes["connection"] = conn
+        monkeypatch.setattr("logging.config.fileConfig", lambda *args, **kwargs: None)
+        command.upgrade(cfg, "0034_ephemeral_state")
+        conn.exec_driver_sql("INSERT INTO profiles (id, created_at) VALUES (1, '2026-01-01 00:00:00')")
+        for status in ("running", "completed"):
+            conn.exec_driver_sql(
+                "INSERT INTO sync_runs (profile_id, platform, status, started_at, summary) "
+                f"VALUES (1, 'steam', '{status}', '2026-01-01 00:00:00', '{{}}')"
+            )
+    old_engine.dispose()
+    schema_url = new_schema()
+    settings_env(database_url=schema_url)
+    target = create_engine(schema_url)
+    monkeypatch.setattr(migrate_to_postgres, "engine", target)
+    monkeypatch.setattr(migrate, "engine", target)
+
+    migrate_to_postgres.move(sqlite_file)
+
+    with Session(target) as db:
+        runs = db.query(SyncRun).order_by(SyncRun.id).all()
+        assert [(r.status, r.attempts, r.state) for r in runs] == [("failed", 0, {}), ("completed", 0, {})]
+    target.dispose()
+
+
 def test_the_move_lists_rows_with_a_missing_parent_and_values_that_are_too_long(tmp_path):
     sqlite_file = tmp_path / "source.db"
     _seed_sqlite(sqlite_file)

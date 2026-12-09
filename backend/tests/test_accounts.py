@@ -795,12 +795,15 @@ def test_every_account_has_a_linked_provider(discord, steam, make_client, factor
 
 @pytest.fixture
 def started(factory, monkeypatch, settings_env):
-    """Automatic syncing on, the server set up for IGDB and Steam; queued runs are recorded instead of run."""
+    """Automatic syncing on, the server set up for IGDB and Steam; returns the ids of the queued runs."""
     settings_env(auto_sync_hours="24", igdb_client_id="id", igdb_client_secret="secret", steam_api_key="server-key")
-    queued: list[int] = []
     monkeypatch.setattr(main, "SessionLocal", factory)
-    monkeypatch.setattr(main, "_run_sync_task", queued.append)
-    return queued
+
+    def queued_ids() -> list[int]:
+        with factory() as db:
+            return list(db.scalars(select(SyncRun.id).where(SyncRun.status == "queued")))
+
+    return queued_ids
 
 
 def connect_gog(factory, client, **extra):
@@ -815,30 +818,28 @@ def run_platforms(factory):
         return [(run.platform, run.status) for run in db.scalars(select(SyncRun).order_by(SyncRun.id))]
 
 
-def test_signing_in_with_discord_syncs_the_connected_stores_in_the_background(
-    alice, discord, make_client, factory, started
-):
+def test_signing_in_with_discord_queues_the_connected_stores(alice, discord, make_client, factory, started):
     connect_gog(factory, alice)
     assert sign_in(make_client(), discord).headers["location"] == "/"
-    assert run_platforms(factory) == [("gog", "queued")] and len(started) == 1
+    assert run_platforms(factory) == [("gog", "queued")] and len(started()) == 1
 
 
 def test_signing_in_again_soon_does_not_sync_what_was_just_synced(alice, discord, factory, started):
     connect_gog(factory, alice)
     sign_in(alice, discord)
     sign_in(alice, discord)
-    assert run_platforms(factory) == [("gog", "queued")] and len(started) == 1
+    assert run_platforms(factory) == [("gog", "queued")] and len(started()) == 1
 
 
 def test_a_store_that_needs_reconnecting_is_not_synced_on_sign_in(alice, discord, make_client, factory, started):
     connect_gog(factory, alice, needs_reconnect=True)
     sign_in(make_client(), discord)
-    assert run_platforms(factory) == [] and started == []
+    assert run_platforms(factory) == [] and started() == []
 
 
 def test_a_new_steam_account_syncs_steam_on_its_first_sign_in(steam, make_client, factory, started):
     assert sign_in_steam(make_client(), steam).headers["location"] == "/"
-    assert run_platforms(factory) == [("steam", "queued")] and len(started) == 1
+    assert run_platforms(factory) == [("steam", "queued")] and len(started()) == 1
 
 
 def test_an_existing_steam_user_syncs_every_connected_store_when_signing_in_with_steam(
@@ -861,7 +862,7 @@ def test_nothing_syncs_on_sign_in_when_automatic_sync_is_off_or_igdb_is_missing(
     sign_in(make_client(), discord)
     settings_env(auto_sync_hours="24", igdb_client_id="", igdb_client_secret="")
     sign_in(make_client(), discord)
-    assert started == []
+    assert started() == []
 
 
 def test_linking_an_account_syncs_the_due_stores(alice, steam, factory, started):

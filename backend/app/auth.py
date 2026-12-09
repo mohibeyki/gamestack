@@ -26,13 +26,12 @@ from datetime import timedelta
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from starlette.background import BackgroundTask
 
 from . import ephemeral, invites, ratelimit, steam_login, xbox
 from .board import create_profile
@@ -806,7 +805,7 @@ def add_account(db: Session, user_id: int, ident: Identity) -> None:
 
 
 def after_sign_in(user_id: int, just_linked: str | None = None) -> None:
-    """What to do in the background once a user has signed in; main.py sets it to the store sync check."""
+    """What to do right after a user has signed in (quick, never raises); main.py sets it to the store sync check."""
 
 
 def _link(db: Session, user_id: int, ident: Identity) -> str | None:
@@ -841,8 +840,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
             return _failure(failure, False)
         response = RedirectResponse(f"/?{urlencode({'linked': ident.provider})}", status_code=302)
         _clear_flow_cookies(response)
-        user_id = current.id
-        response.background = BackgroundTask(lambda: after_sign_in(user_id, ident.provider))
+        after_sign_in(current.id, ident.provider)
         return response
 
     now = utcnow()
@@ -887,8 +885,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
         response = RedirectResponse("/", status_code=302)
         _clear_flow_cookies(response)
         _set_session_cookie(response, create_session(db, user))
-    user_id = user.id
-    response.background = BackgroundTask(lambda: after_sign_in(user_id))
+    after_sign_in(user.id)
     return response
 
 
@@ -922,7 +919,6 @@ def link_start(user: User | None = Depends(optional_user)):
 @router.post("/link/finish", dependencies=[Depends(ratelimit.AUTH)])
 def link_finish(
     payload: NativeCode,
-    background: BackgroundTasks,
     user: User | None = Depends(optional_user),
     db: Session = Depends(get_db),
 ):
@@ -939,7 +935,7 @@ def link_finish(
     failure = _link(db, user.id, entry.ident)
     if failure is not None:
         raise HTTPException(409, failure)
-    background.add_task(after_sign_in, user.id, entry.ident.provider)
+    after_sign_in(user.id, entry.ident.provider)
     return {"linked": entry.ident.provider}
 
 

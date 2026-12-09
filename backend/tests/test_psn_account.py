@@ -164,14 +164,17 @@ def test_the_migration_adds_the_table_to_a_populated_database(new_schema):
     assert not table_exists(url, "psn_accounts")
 
 
+def queued_count(factory):
+    with factory() as db:
+        return db.query(SyncRun).count()
+
+
 def test_auto_sync_skips_an_expired_playstation_connection(factory, monkeypatch):
     from fastapi.testclient import TestClient
 
     from app.board import create_profile
     from app.database import get_db
 
-    queued = []
-    monkeypatch.setattr(main, "_run_sync_task", queued.append)
     monkeypatch.setenv("AUTO_SYNC_HOURS", "24")
     monkeypatch.setenv("IGDB_CLIENT_ID", "id")
     monkeypatch.setenv("IGDB_CLIENT_SECRET", "secret")
@@ -196,7 +199,7 @@ def test_auto_sync_skips_an_expired_playstation_connection(factory, monkeypatch)
     try:
         with TestClient(main.app, base_url="http://localhost") as c:
             c.get("/api/v1/board")
-            assert queued == []  # rejected by Sony: needs a new NPSSO
+            assert queued_count(factory) == 0  # rejected by Sony: needs a new NPSSO
             for creds in ({**live, "refresh_expires_at": (now - timedelta(days=1)).isoformat()}, live):
                 with factory() as db:
                     save_credentials(db, pid, "psn", creds)
@@ -204,7 +207,7 @@ def test_auto_sync_skips_an_expired_playstation_connection(factory, monkeypatch)
                 c.get("/api/v1/board")
                 if creds is live:
                     break
-                assert queued == []  # refresh token ran out
+                assert queued_count(factory) == 0  # refresh token ran out
     finally:
         main.app.dependency_overrides.clear()
         get_settings.cache_clear()

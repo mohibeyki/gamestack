@@ -16,6 +16,7 @@ from sqlalchemy import (
     and_,
     false,
     select,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -499,6 +500,9 @@ class PlaytimeSnapshot(Base):
     playtime_minutes: Mapped[int] = mapped_column(Integer)
 
 
+ACTIVE_RUN_FILTER = "status IN ('queued', 'running')"
+
+
 class SyncRun(Base):
     __tablename__ = "sync_runs"
 
@@ -514,6 +518,22 @@ class SyncRun(Base):
     progress_stage: Mapped[str | None] = mapped_column(String(80))
     progress_done: Mapped[int | None] = mapped_column(Integer)
     progress_total: Mapped[int | None] = mapped_column(Integer)
+    # Where a resumable sync stands, and who may drive it now (see runs.py).
+    state: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_token: Mapped[str | None] = mapped_column(String(32))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    __table_args__ = (
+        Index(
+            "uq_sync_runs_active",
+            "profile_id",
+            "platform",
+            unique=True,
+            sqlite_where=text(ACTIVE_RUN_FILTER),
+            postgresql_where=text(ACTIVE_RUN_FILTER),
+        ),
+    )
 
 
 class IntegrationCredential(Base):

@@ -7,12 +7,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy.orm import Session
-
 from . import gog, nintendo, psn, steam, xbox
 from .achievements import all_earned
 from .models import GOGLibraryItem, NintendoLibraryItem, PSNLibraryItem, SteamLibraryItem, XboxLibraryItem, iso_utc
-from .runs import unmatched_games
+from .runs import SyncSpec, unmatched_games
 from .util import https_url, split_list
 
 
@@ -22,7 +20,7 @@ class Store:
     label: str  # shown to people; also the "platform" of a store entry on a card
     model: type
     key: str  # the column holding the store's own id of an item
-    run_sync: Callable[[Session, int], None]
+    sync: SyncSpec
     unmatched: Callable[[], Any]  # SQL filter for the items listed as unmatched games
     item_out: Callable[[Any], dict[str, Any]]
     unmatched_out: Callable[[Any], dict[str, Any]]
@@ -249,7 +247,7 @@ STORES = (
         "Steam",
         SteamLibraryItem,
         "app_id",
-        steam.run_sync,
+        steam.SYNC,
         lambda: unmatched_games(SteamLibraryItem),
         _steam_item_out,
         _steam_unmatched_out,
@@ -261,7 +259,7 @@ STORES = (
         "PlayStation",
         PSNLibraryItem,
         "title_id",
-        psn.run_sync,
+        psn.SYNC,
         psn.listed_unmatched,
         _psn_item_out,
         _psn_unmatched_out,
@@ -274,7 +272,7 @@ STORES = (
         "GOG",
         GOGLibraryItem,
         "product_id",
-        gog.run_sync,
+        gog.SYNC,
         lambda: unmatched_games(GOGLibraryItem),
         _gog_item_out,
         _gog_item_out,
@@ -286,7 +284,7 @@ STORES = (
         "Nintendo",
         NintendoLibraryItem,
         "title_id",
-        nintendo.run_sync,
+        nintendo.SYNC,
         lambda: unmatched_games(NintendoLibraryItem),
         _nintendo_item_out,
         _nintendo_item_out,
@@ -298,7 +296,7 @@ STORES = (
         "Xbox",
         XboxLibraryItem,
         "title_id",
-        xbox.run_sync,
+        xbox.SYNC,
         lambda: unmatched_games(XboxLibraryItem),
         _xbox_item_out,
         _xbox_item_out,

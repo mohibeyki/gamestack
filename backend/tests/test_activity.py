@@ -10,8 +10,6 @@ from app.models import PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync
 from tests.helpers import NOW, at, game, new_profile, other_profile, record, steam_item
 
-pytestmark = pytest.mark.usefixtures("no_background")
-
 
 @pytest.fixture
 def fake(fake_psn):

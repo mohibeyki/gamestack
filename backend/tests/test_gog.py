@@ -17,8 +17,6 @@ from app.security import decrypt_secret
 from tests.fakes import CODE, LOGIN_TOKEN, gog_connect, gog_fake_igdb, gog_run_sync, product
 from tests.helpers import new_profile
 
-pytestmark = pytest.mark.usefixtures("no_background")
-
 
 @pytest.fixture
 def fake(fake_gog):

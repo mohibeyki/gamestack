@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import steam
+from app import runs, steam
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
 from tests.helpers import seed_board
 
@@ -125,7 +125,7 @@ def test_successful_sync_removes_missing_source_rows_but_keeps_igdb_cards(sessio
         monkeypatch.setattr(
             igdb_module, "get_games_by_ids", lambda *_: [{"id": 701, "name": "New Game", "game_type": 0}]
         )
-        steam.run_sync(db, run_id)
+        runs.run_sync(db, run_id)
 
         assert db.get(SyncRun, run_id).status == "completed"
         assert db.get(SteamLibraryItem, (uid, "old-matched")) is None
@@ -156,7 +156,7 @@ def test_failed_sync_does_not_remove_existing_rows(session_factory, monkeypatch)
             raise steam.SteamError("simulated incomplete response")
 
         monkeypatch.setattr(steam, "_fetch_owned", fail_fetch)
-        steam.run_sync(db, run_id)
+        runs.run_sync(db, run_id)
         assert db.get(SyncRun, run_id).status == "failed"
         assert db.get(SteamLibraryItem, (uid, "keep-me")) is not None
 
@@ -179,7 +179,7 @@ def test_igdb_failing_the_app_id_lookup_is_counted_and_does_not_fail_the_sync(se
 
         monkeypatch.setattr(igdb_module, "external_game_map", down)
         monkeypatch.setattr(steam, "match_exact_title", down)
-        steam.run_sync(db, run_id)
+        runs.run_sync(db, run_id)
         run = db.get(SyncRun, run_id)
         assert run.status == "completed"
         assert run.summary["igdb_lookup_errors"] == 2 and run.summary["unmatched"] == 1

@@ -41,7 +41,7 @@ from .integrations import (
 from .matching import match_by_title
 from .models import GogAccount, GOGLibraryItem, IGDBGame, utcnow
 from .oauth import access_token, refresh_name
-from .runs import count_rows, progress_stage, progress_step, remove_absent, run_job, unmatched_games
+from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, progress_step, remove_absent, unmatched_games
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -376,22 +376,6 @@ def _match_rows(
 # sync
 
 
-def run_sync(db: Session, run_id: int) -> None:
-    defaults = dict.fromkeys(
-        (
-            "gog_items",
-            "already_matched",
-            "matched_by_gog_id",
-            "matched_by_title",
-            "igdb_lookup_errors",
-            "unmatched",
-            "removed",
-        ),
-        0,
-    )
-    run_job(db, run_id, (IGDBError, GOGError), defaults, lambda *args: _sync(db, *args))
-
-
 def _sync(
     db: Session,
     profile_id: int,
@@ -417,3 +401,18 @@ def _sync(
     counts["unmatched"] = count_rows(db, GOGLibraryItem, profile_id, unmatched_games(GOGLibraryItem))
     counts["other_items"] = count_rows(db, GOGLibraryItem, profile_id, GOGLibraryItem.app_type == "other")
     return {"gog_reported_count": reported_count, "gog_unique_count": len(current)}
+
+
+SYNC = SyncSpec(
+    count_keys=(
+        "gog_items",
+        "already_matched",
+        "matched_by_gog_id",
+        "matched_by_title",
+        "igdb_lookup_errors",
+        "unmatched",
+        "removed",
+    ),
+    user_errors=(IGDBError, GOGError),
+    phases=(legacy_phase(_sync),),
+)

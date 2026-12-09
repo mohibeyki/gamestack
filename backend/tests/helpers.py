@@ -4,6 +4,7 @@ import os
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import create_engine, func, inspect, select
@@ -18,7 +19,10 @@ from app.models import (
     IGDBGame,
     Profile,
     SteamLibraryItem,
+    SyncRun,
 )
+from app.runs import Phase, SyncSpec
+from app.stores import STORES_BY_NAME
 
 BACKEND = Path(__file__).resolve().parents[1]
 ALICE, BOB, EVE = "111111111111111111", "222222222222222222", "333333333333333333"  # Discord user ids
@@ -295,3 +299,23 @@ def expire_ephemeral_state(key_prefix: str = "") -> None:
             {"prefix": f"{key_prefix}%"},
         )
         db.commit()
+
+
+def fake_store(monkeypatch, *phase_fns, user_errors=(), count_keys=()):
+    """Register the platform "fake", whose sync is the given phases (functions of a StepContext)."""
+    phases = tuple(Phase(f"phase{i}", f"Phase {i}", fn) for i, fn in enumerate(phase_fns))
+    monkeypatch.setitem(STORES_BY_NAME, "fake", SimpleNamespace(sync=SyncSpec(count_keys, user_errors, phases)))
+
+
+def queue_run(factory, profile_id=None, platform="fake", **fields):
+    """A queued SyncRun (of a new profile unless one is given); returns its id."""
+    with factory() as db:
+        if profile_id is None:
+            profile = Profile()
+            db.add(profile)
+            db.flush()
+            profile_id = profile.id
+        run = SyncRun(profile_id=profile_id, platform=platform, status="queued", summary={}, **fields)
+        db.add(run)
+        db.commit()
+        return run.id

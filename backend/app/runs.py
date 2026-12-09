@@ -1,15 +1,23 @@
-"""Sync run bookkeeping shared by the Steam, PlayStation and GOG syncs."""
+"""The resumable sync engine.
+
+A sync is a list of phases. One request ("step") drives a run for a few seconds, saves where it stands in
+`SyncRun.state`, and lets go. The next step picks the run up again, in the same or in another process. A step owns a run
+only through a lease, so a step that died is replaced once its lease runs out.
+"""
 
 from __future__ import annotations
 
 import logging
+import secrets
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy.orm import Session, aliased
 
 from . import igdb
 from .achievements import delete_item
@@ -20,18 +28,29 @@ logger = logging.getLogger(__name__)
 
 TTB_BACKFILL_LIMIT = 500  # games per sync; IGDB answers 200 per request
 PROGRESS_INTERVAL = 1.0  # seconds between two progress writes of the same stage
+LEASE_SECONDS = 120
+SYNC_STEP_SECONDS = 20  # how long one step from the client keeps driving a run
+MAX_ATTEMPTS = 3  # claims of a run without a clean hand-over before it is given up
+GIVE_UP_MESSAGE = "Sync stopped after repeated interruptions"
+UNEXPECTED_MESSAGE = "Sync failed unexpectedly; check server logs."
+
+
+def lease_deadline():
+    return utcnow() + timedelta(seconds=LEASE_SECONDS)
 
 
 class Progress:
-    """Reports what a running sync is doing on its SyncRun row.
+    """Reports what a running sync is doing on its SyncRun row, and keeps the run's lease alive.
 
     A new stage is written at once; counts within a stage are written at most once per `PROGRESS_INTERVAL`.
     Each write commits, so call it only where the sync has just committed its own work. A failed write is ignored:
-    progress is a nicety and must never fail a sync.
+    progress is a nicety and must never fail a sync. A write of a step that lost its lease changes nothing.
     """
 
-    def __init__(self, db: Session, run_id: int, clock: Callable[[], float] = time.monotonic) -> None:
-        self.db, self.run_id, self.clock = db, run_id, clock
+    def __init__(
+        self, db: Session, run_id: int, token: str | None = None, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.db, self.run_id, self.token, self.clock = db, run_id, token, clock
         self._last = float("-inf")
 
     def stage(self, label: str, total: int | None = None) -> None:
@@ -44,7 +63,11 @@ class Progress:
     def _write(self, **values: Any) -> None:
         self._last = self.clock()
         try:
-            self.db.execute(update(SyncRun).where(SyncRun.id == self.run_id).values(**values))
+            self.db.execute(
+                update(SyncRun)
+                .where(SyncRun.id == self.run_id, *([SyncRun.lease_token == self.token] if self.token else []))
+                .values(lease_until=lease_deadline(), **values)
+            )
             self.db.commit()
         except Exception:
             logger.debug("Progress write for run %s skipped", self.run_id, exc_info=True)
@@ -54,7 +77,7 @@ _progress: ContextVar[Progress | None] = ContextVar("sync_progress", default=Non
 
 
 def progress_stage(label: str, total: int | None = None) -> None:
-    """Start a stage of the sync being run by `run_job` (nothing happens outside one)."""
+    """Start a stage of the sync being driven by `advance` (nothing happens outside one)."""
     if reporter := _progress.get():
         reporter.stage(label, total)
 
@@ -65,78 +88,220 @@ def progress_step(done: int) -> None:
         reporter.step(done)
 
 
-def claim_run(db: Session, run_id: int) -> SyncRun | None:
-    """Atomically move a queued run to running; None when it is gone or no longer queued.
+@dataclass
+class StepContext:
+    """What a phase gets for one step: the database, the run, and the figures it adds to.
 
-    A run that already failed (the server restarted) or is already running must not start again.
+    `data` and `cursor` are saved with the run, so they must stay JSON. `cursor` belongs to the current phase and
+    starts empty in each phase; `data` lives through all phases of the run.
     """
+
+    db: Session
+    run: SyncRun
+    profile_id: int
+    counts: dict[str, Any]
+    skipped: list[dict[str, str]]
+    data: dict[str, Any]
+    cursor: Any
+    deadline: float
+    clock: Callable[[], float] = time.monotonic
+    out_of_time: bool = False
+    done: int = 0
+
+    def time_left(self) -> float:
+        return self.deadline - self.clock()
+
+    def each(self, items: Iterable[Any], key: Callable[[Any], Any]) -> Iterator[Any]:
+        """The items after the cursor, which must be in the order of their keys. The cursor moves and progress is
+        reported once the loop body has finished with an item. At the deadline it stops and sets `out_of_time`."""
+        for item in items:
+            item_key = key(item)
+            if self.cursor is not None and item_key <= self.cursor:
+                continue
+            if self.time_left() <= 0:
+                self.out_of_time = True
+                return
+            yield item
+            self.cursor = item_key
+            self.done += 1
+            progress_step(self.done)
+
+
+@dataclass(frozen=True)
+class Phase:
+    name: str
+    label: str  # shown to people while the phase runs
+    fn: Callable[[StepContext], bool]  # True when the phase is finished; False to be called again in the next step
+
+
+@dataclass(frozen=True)
+class SyncSpec:
+    """What a store adds to the engine."""
+
+    count_keys: tuple[str, ...]  # summary figures that start at 0
+    user_errors: tuple[type[Exception], ...]  # errors whose message is shown on the failed run
+    phases: tuple[Phase, ...]
+
+
+def legacy_phase(sync: Callable[[Session, int, dict[str, Any], list[dict[str, str]]], dict[str, Any]]) -> Phase:
+    """A store's whole sync as one phase: `sync(db, profile_id, counts, skipped)` returns extra summary figures."""
+
+    def run(ctx: StepContext) -> bool:
+        ctx.counts.update(sync(ctx.db, ctx.profile_id, ctx.counts, ctx.skipped))
+        return True
+
+    return Phase("sync", "Syncing", run)
+
+
+def _backfill_time_to_beat(ctx: StepContext) -> bool:
+    """After a successful sync, look up the time to beat of the stored games that are due (a service-wide job, not per
+    profile). IGDB errors are only counted."""
+    try:
+        igdb.backfill_time_to_beat(ctx.db, TTB_BACKFILL_LIMIT)
+    except Exception as exc:
+        ctx.db.rollback()
+        ctx.counts["time_to_beat_errors"] = ctx.counts.get("time_to_beat_errors", 0) + 1
+        logger.warning("Time-to-beat backfill after a sync skipped: %s", exc)
+    return True
+
+
+TIME_TO_BEAT_PHASE = Phase("time_to_beat", "Looking up time to beat", _backfill_time_to_beat)
+
+
+@dataclass(frozen=True)
+class Claim:
+    run_id: int
+    token: str
+
+
+def claim(db: Session, profile_id: int | None = None, run_id: int | None = None) -> Claim | None:
+    """Take the next run that nobody is driving: a queued one, or a running one whose lease ended. One statement, so
+    of two callers only one gets a run. A profile with a live running run gets no other one."""
     now = utcnow()
-    claimed = db.execute(
-        update(SyncRun).where(SyncRun.id == run_id, SyncRun.status == "queued").values(status="running", started_at=now)
+    other = aliased(SyncRun)
+    busy = exists().where(
+        other.profile_id == SyncRun.profile_id,
+        other.status == "running",
+        other.lease_until > now,
+        other.id != SyncRun.id,
+    )
+    free = or_(
+        SyncRun.status == "queued",
+        and_(SyncRun.status == "running", or_(SyncRun.lease_until.is_(None), SyncRun.lease_until < now)),
+    )
+    candidate = select(SyncRun.id).where(free, ~busy)
+    if profile_id is not None:
+        candidate = candidate.where(SyncRun.profile_id == profile_id)
+    if run_id is not None:
+        candidate = candidate.where(SyncRun.id == run_id)
+    candidate = candidate.order_by(SyncRun.id).limit(1).with_for_update(skip_locked=True)
+    token = secrets.token_hex(16)
+    row = db.execute(
+        update(SyncRun)
+        .where(SyncRun.id == candidate.scalar_subquery())
+        .values(status="running", lease_token=token, lease_until=lease_deadline(), attempts=SyncRun.attempts + 1)
+        .returning(SyncRun.id)
+        .execution_options(synchronize_session=False)
+    ).first()
+    db.commit()
+    return Claim(row[0], token) if row else None
+
+
+def _guarded_update(db: Session, run_id: int, token: str, **values: Any) -> bool:
+    """Change the run only while this token still holds its lease; False when the lease is lost."""
+    result = db.execute(
+        update(SyncRun)
+        .where(SyncRun.id == run_id, SyncRun.lease_token == token, SyncRun.status == "running")
+        .values(**values)
+        .execution_options(synchronize_session=False)
     )
     db.commit()
-    if claimed.rowcount != 1:
-        return None
-    return db.get(SyncRun, run_id, populate_existing=True)
+    db.expire_all()
+    return result.rowcount == 1
 
 
-def run_job(
+def _summary(counts: dict[str, Any], skipped: list[dict[str, str]]) -> dict[str, Any]:
+    return {**counts, "skipped_sources": skipped}
+
+
+def _fail(db: Session, run_id: int, token: str, message: str, summary: dict[str, Any]) -> None:
+    _guarded_update(
+        db,
+        run_id,
+        token,
+        status="failed",
+        error_message=message,
+        summary=summary,
+        finished_at=utcnow(),
+        lease_until=None,
+    )
+
+
+def advance(
     db: Session,
     run_id: int,
-    user_errors: tuple[type[Exception], ...],
-    defaults: dict[str, int],
-    work: Callable[[int, dict[str, Any], list[dict[str, str]]], dict[str, Any]],
+    token: str,
+    budget_seconds: float | None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
-    """Run one queued sync and record how it ended.
-
-    `work(profile_id, counts, skipped)` does the sync, fills `counts` (starting from `defaults`) and `skipped`,
-    and returns extra summary figures. An exception of a type in `user_errors` shows its message on the failed run;
-    any other one only says to check the server logs.
-    """
-    run = claim_run(db, run_id)
-    if not run:
+    """Drive a claimed run: call its phases, save the state after each call, and hand the run back when the budget is
+    spent (`budget_seconds` None means no limit). Errors end the run as failed, like a failed sync always did."""
+    run = db.get(SyncRun, run_id, populate_existing=True)
+    if run is None or run.lease_token != token:
         return
-    platform, profile_id = run.platform, run.profile_id
-    counts: dict[str, Any] = dict(defaults)
-    skipped: list[dict[str, str]] = []
-    token = _progress.set(Progress(db, run_id))
+    from .stores import STORES_BY_NAME  # stores import this module
+
+    platform = run.platform
+    spec = STORES_BY_NAME[platform].sync
+    phases = [*spec.phases, TIME_TO_BEAT_PHASE]
+    saved = run.state or {}
+    counts = {**dict.fromkeys(spec.count_keys, 0), **saved.get("counts", {})}
+    skipped = saved.get("skipped", [])
+    if run.attempts > MAX_ATTEMPTS:
+        _fail(db, run_id, token, GIVE_UP_MESSAGE, _summary(counts, skipped))
+        return
+    deadline = float("inf") if budget_seconds is None else clock() + budget_seconds
+    ctx = StepContext(
+        db, run, run.profile_id, counts, skipped, saved.get("data", {}), saved.get("cursor"), deadline, clock
+    )
+    index = saved.get("phase", 0)
+    reporter = Progress(db, run_id, token)
+    reset = _progress.set(reporter)
     try:
-        extra = work(profile_id, counts, skipped)
-        progress_stage("Looking up time to beat")
-        _backfill_time_to_beat(db, counts)
-        run = db.get(SyncRun, run_id)
-        run.status = "completed"
-        run.summary = {**counts, **extra, "skipped_sources": skipped}
-        run.finished_at = utcnow()
-        db.commit()
+        while index < len(phases):
+            phase = phases[index]
+            if ctx.cursor is None:
+                reporter.stage(phase.label)
+            finished = phase.fn(ctx)
+            if finished:
+                index, ctx.cursor, ctx.done, ctx.out_of_time = index + 1, None, 0, False
+            state = {"phase": index, "cursor": ctx.cursor, "data": ctx.data, "counts": counts, "skipped": skipped}
+            last = index >= len(phases)
+            values: dict[str, Any] = {"state": state, "summary": _summary(counts, skipped)}
+            if last:
+                values.update(status="completed", finished_at=utcnow(), lease_until=None)
+            elif ctx.time_left() <= 0:
+                values.update(lease_until=None, attempts=0)
+            else:
+                values.update(lease_until=lease_deadline())
+            if not _guarded_update(db, run_id, token, **values):
+                return
+            if last or ctx.time_left() <= 0:
+                return
     except Exception as exc:
         # An httpx error can carry the request URL, and the Steam key is in its query string.
         logger.error("%s sync run %s failed\n%s", platform, run_id, format_exception_scrubbed())
         db.rollback()
-        run = db.get(SyncRun, run_id)
-        if run:
-            run.status = "failed"
-            run.error_message = (
-                scrub_secrets(str(exc))
-                if isinstance(exc, user_errors)
-                else "Sync failed unexpectedly; check server logs."
-            )
-            run.summary = {**counts, "skipped_sources": skipped}
-            run.finished_at = utcnow()
-            db.commit()
+        message = scrub_secrets(str(exc)) if isinstance(exc, spec.user_errors) else UNEXPECTED_MESSAGE
+        _fail(db, run_id, token, message, _summary(counts, skipped))
     finally:
-        _progress.reset(token)
+        _progress.reset(reset)
 
 
-def _backfill_time_to_beat(db: Session, counts: dict[str, Any]) -> None:
-    """After a successful sync, look up the time to beat of the stored games that are due (a service-wide job, not per
-    profile). IGDB errors are only counted."""
-    try:
-        igdb.backfill_time_to_beat(db, TTB_BACKFILL_LIMIT)
-    except Exception as exc:
-        db.rollback()
-        counts["time_to_beat_errors"] = counts.get("time_to_beat_errors", 0) + 1
-        logger.warning("Time-to-beat backfill after a sync skipped: %s", exc)
+def run_sync(db: Session, run_id: int) -> None:
+    """Claim one run and drive it to its end without a time limit (tests and scripts)."""
+    if claimed := claim(db, run_id=run_id):
+        advance(db, claimed.run_id, claimed.token, None)
 
 
 def unmatched_games(model: Any) -> Any:

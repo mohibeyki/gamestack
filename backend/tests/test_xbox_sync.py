@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from app import xbox
+from app import runs, xbox
 from app.integrations import credentials_for, merge_credentials
 from app.models import Achievement, BoardCard, BoardColumn, PlaytimeSnapshot, SyncRun, XboxLibraryItem, utcnow
 from tests.fakes import gog_fake_igdb, xbox_legacy_achievement, xbox_one_achievement, xbox_title
@@ -41,7 +41,7 @@ def run(client, factory):
     response = client.post("/api/v1/sync/xbox")
     assert response.status_code == 202, response.text
     with factory() as db:
-        xbox.run_sync(db, response.json()["id"])
+        runs.run_sync(db, response.json()["id"])
         row = db.get(SyncRun, response.json()["id"])
         return row.status, row.summary, row.error_message
 

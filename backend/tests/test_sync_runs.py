@@ -1,66 +1,15 @@
-"""Sync run bookkeeping: the atomic claim, and the startup cleanup."""
+"""The resumable sync engine: claims and leases, steps that resume, and progress."""
+
+from datetime import timedelta
 
 import pytest
+from sqlalchemy import update
 
 from app import runs
-from app.models import Profile, SyncRun
+from app.models import Profile, SyncRun, utcnow
+from tests.helpers import fake_store, queue_run
 
-
-@pytest.fixture
-def fake(fake_gog):
-    return fake_gog
-
-
-def make_run(factory, platform="gog", status="queued", **fields):
-    with factory() as db:
-        profile = db.query(Profile).first() or Profile()
-        db.add(profile)
-        db.flush()
-        run = SyncRun(profile_id=profile.id, platform=platform, status=status, summary={}, **fields)
-        db.add(run)
-        db.commit()
-        return run.id
-
-
-def test_only_one_claim_wins(factory):
-    run_id = make_run(factory)
-    with factory() as db1, factory() as db2:
-        first = runs.claim_run(db1, run_id)
-        assert first is not None and first.status == "running"
-        assert runs.claim_run(db2, run_id) is None
-    assert runs.claim_run(factory(), 999) is None
-
-
-def test_startup_fails_runs_left_over_from_a_dead_process(factory, monkeypatch):
-    import asyncio
-
-    from app import main
-
-    monkeypatch.setattr(main, "SessionLocal", factory)
-
-    queued, running, done = (
-        make_run(factory),
-        make_run(factory, status="running"),
-        make_run(factory, status="completed"),
-    )
-
-    async def start():
-        async with main.lifespan(main.app):
-            pass
-
-    asyncio.run(start())
-    with factory() as db:
-        assert [db.get(SyncRun, i).status for i in (queued, running, done)] == ["failed", "failed", "completed"]
-        assert db.get(SyncRun, running).error_message == "Interrupted by a server restart"
-
-
-def test_a_run_that_already_failed_does_not_start(factory):
-    run_id = make_run(factory, status="failed")
-    with factory() as db:
-        assert runs.claim_run(db, run_id) is None
-
-
-# --- progress ---------------------------------------------------------------------------------------------------
+ITEMS = list(range(10))
 
 
 class Clock:
@@ -70,6 +19,170 @@ class Clock:
         return self.now
 
 
+def three_phase_store(monkeypatch, clock=None):
+    """Three phases over the same 10 items; each item takes one tick of `clock` and adds to its phase's count."""
+
+    def phase(name):
+        def work(ctx):
+            for item in ctx.each(ITEMS, key=lambda i: i):
+                ctx.counts[name] = ctx.counts.get(name, 0) + item
+                if clock:
+                    clock.now += 1
+            return not ctx.out_of_time
+
+        return work
+
+    fake_store(monkeypatch, phase("a"), phase("b"), phase("c"))
+
+
+def summary_of(factory, run_id):
+    with factory() as db:
+        run = db.get(SyncRun, run_id)
+        return run.status, run.summary
+
+
+def drive(factory, run_id, clock, budget):
+    """Steps until the run ends; returns how many steps it took."""
+    steps = 0
+    with factory() as db:
+        while db.get(SyncRun, run_id, populate_existing=True).status in ("queued", "running"):
+            claimed = runs.claim(db, run_id=run_id)
+            assert claimed
+            runs.advance(db, claimed.run_id, claimed.token, budget, clock)
+            steps += 1
+    return steps
+
+
+def test_a_run_resumed_in_steps_ends_with_the_summary_of_an_unlimited_run(factory, monkeypatch):
+    clock = Clock()
+    three_phase_store(monkeypatch, clock)
+    unlimited = queue_run(factory)
+    with factory() as db:
+        runs.run_sync(db, unlimited)
+    stepped = queue_run(factory)
+    assert drive(factory, stepped, clock, budget=3) > 3
+    assert summary_of(factory, stepped) == summary_of(factory, unlimited)
+    status, summary = summary_of(factory, stepped)
+    assert status == "completed" and summary["a"] == summary["b"] == summary["c"] == sum(ITEMS)
+
+
+def test_each_step_stops_at_the_deadline_and_hands_the_run_back(factory, monkeypatch):
+    clock = Clock()
+    three_phase_store(monkeypatch, clock)
+    run_id = queue_run(factory)
+    with factory() as db:
+        claimed = runs.claim(db)
+        runs.advance(db, claimed.run_id, claimed.token, 3, clock)
+        run = db.get(SyncRun, run_id, populate_existing=True)
+    assert run.status == "running" and run.lease_until is None and run.attempts == 0
+    assert run.state["phase"] == 0 and run.state["cursor"] == 2 and run.summary["a"] == 0 + 1 + 2
+
+
+def test_two_claims_of_one_run_have_one_winner(factory):
+    run_id = queue_run(factory)
+    with factory() as db1, factory() as db2:
+        first = runs.claim(db1, run_id=run_id)
+        assert first and first.run_id == run_id
+        assert runs.claim(db2, run_id=run_id) is None
+    assert runs.claim(factory(), run_id=999) is None
+
+
+def test_a_profile_with_a_live_run_gets_no_second_one(factory):
+    first = queue_run(factory, platform="fake")
+    with factory() as db:
+        profile_id = db.get(SyncRun, first).profile_id
+    queue_run(factory, profile_id, platform="other")
+    with factory() as db:
+        assert runs.claim(db, profile_id).run_id == first
+        assert runs.claim(db, profile_id) is None
+
+
+def expire_lease(factory, run_id):
+    with factory() as db:
+        db.execute(update(SyncRun).where(SyncRun.id == run_id).values(lease_until=utcnow() - timedelta(seconds=1)))
+        db.commit()
+
+
+def test_a_run_whose_lease_ended_is_claimed_again_with_more_attempts(factory):
+    run_id = queue_run(factory)
+    with factory() as db:
+        assert runs.claim(db).run_id == run_id
+        assert runs.claim(db) is None  # the lease is alive
+    expire_lease(factory, run_id)
+    with factory() as db:
+        assert runs.claim(db).run_id == run_id
+        assert db.get(SyncRun, run_id, populate_existing=True).attempts == 2
+
+
+def test_a_run_interrupted_again_and_again_fails(factory, monkeypatch):
+    fake_store(monkeypatch, lambda ctx: True)
+    run_id = queue_run(factory)
+    for _ in range(runs.MAX_ATTEMPTS):
+        with factory() as db:
+            assert runs.claim(db)
+        expire_lease(factory, run_id)
+    with factory() as db:
+        claimed = runs.claim(db)
+        runs.advance(db, claimed.run_id, claimed.token, None)
+        run = db.get(SyncRun, run_id, populate_existing=True)
+    assert run.status == "failed" and run.error_message == runs.GIVE_UP_MESSAGE and run.finished_at
+
+
+def test_a_step_that_lost_its_lease_writes_nothing_more(factory, monkeypatch):
+    seen = []
+
+    def slow(ctx):
+        expire_lease(factory, ctx.run.id)
+        with factory() as other:
+            seen.append(runs.claim(other))
+        ctx.counts["late"] = 1
+        runs.progress_stage("late stage")
+        return True
+
+    fake_store(monkeypatch, slow, lambda ctx: pytest.fail("the lost step went on"))
+    run_id = queue_run(factory)
+    with factory() as db:
+        claimed = runs.claim(db)
+        runs.advance(db, claimed.run_id, claimed.token, None)
+    assert seen[0].run_id == run_id
+    with factory() as db:
+        run = db.get(SyncRun, run_id)
+        assert run.status == "running" and run.lease_token == seen[0].token
+        assert run.state == {} and run.summary == {} and run.progress_stage != "late stage"
+
+
+def test_starting_a_sync_twice_gives_409_and_a_finished_one_can_start_again(client, factory):
+    from app.integrations import save_credentials
+
+    with factory() as db:
+        save_credentials(db, client_profile(factory, client), "gog", {"refresh_token": "r"})
+    assert client.post("/api/v1/sync/gog").status_code == 202
+    second = client.post("/api/v1/sync/gog")
+    assert second.status_code == 409 and "already in progress" in second.json()["detail"]
+    with factory() as db:
+        db.execute(update(SyncRun).values(status="completed"))
+        db.commit()
+    assert client.post("/api/v1/sync/gog").status_code == 202
+
+
+def test_a_step_drives_the_next_run_and_reports_what_is_pending(client, factory, monkeypatch):
+    fake_store(monkeypatch, lambda ctx: True)
+    run_id = queue_run(factory, client_profile(factory, client))
+    body = client.post("/api/v1/sync/step").json()
+    assert body["advanced"] == run_id and body["pending"] is False
+    assert body["runs"][0]["id"] == run_id and body["runs"][0]["status"] == "completed"
+    assert client.post("/api/v1/sync/step").json() == {"runs": body["runs"], "advanced": None, "pending": False}
+
+
+def client_profile(factory, client):
+    client.get("/api/v1/board")
+    with factory() as db:
+        return db.query(Profile).first().id
+
+
+# --- progress ---------------------------------------------------------------------------------------------------
+
+
 def progress_of(factory, run_id):
     with factory() as db:
         run = db.get(SyncRun, run_id)
@@ -77,10 +190,10 @@ def progress_of(factory, run_id):
 
 
 def test_progress_writes_a_stage_at_once_and_counts_at_most_once_a_second(factory):
-    run_id = make_run(factory, status="running")
+    run_id = queue_run(factory)
     clock = Clock()
     with factory() as db:
-        progress = runs.Progress(db, run_id, clock)
+        progress = runs.Progress(db, run_id, clock=clock)
         progress.stage("Reading trophy lists", 100)
         assert progress_of(factory, run_id) == ("Reading trophy lists", 0, 100)
         progress.step(1)  # too soon after the stage write
@@ -100,17 +213,18 @@ def test_progress_writes_a_stage_at_once_and_counts_at_most_once_a_second(factor
         assert progress_of(factory, run_id) == ("Matching games", None, None)
 
 
-def test_a_running_sync_shows_its_progress_through_the_api(client, factory):
-    run_id = make_run(factory, status="queued")
+def test_a_running_sync_shows_its_progress_through_the_api(client, factory, monkeypatch):
     seen = []
 
-    def work(profile_id, counts, skipped):
+    def work(ctx):
         runs.progress_stage("Reading trophy lists", 4)
-        seen.append(client.get(f"/api/v1/sync/runs/{run_id}").json())
-        return {}
+        seen.append(client.get(f"/api/v1/sync/runs/{ctx.run.id}").json())
+        return True
 
+    fake_store(monkeypatch, work)
+    run_id = queue_run(factory)
     with factory() as db:
-        runs.run_job(db, run_id, (), {}, work)
+        runs.run_sync(db, run_id)
         runs.progress_stage("outside a run")  # no sync in this context: ignored
     assert seen[0]["status"] == "running"
     assert seen[0]["progress"] == {"stage": "Reading trophy lists", "done": 0, "total": 4}
@@ -119,50 +233,5 @@ def test_a_running_sync_shows_its_progress_through_the_api(client, factory):
 
 
 def test_a_queued_run_has_empty_progress(client, factory):
-    run_id = make_run(factory)
+    run_id = queue_run(factory)
     assert client.get(f"/api/v1/sync/runs/{run_id}").json()["progress"] == {"stage": None, "done": None, "total": None}
-
-
-def test_syncs_queued_after_sign_in_run_in_order_and_one_failure_does_not_stop_the_rest(factory, monkeypatch):
-    from app import main
-    from app.models import User
-
-    with factory() as db:
-        user = User(display_name="Ann")
-        db.add(user)
-        db.flush()
-        db.add(Profile(user_id=user.id))
-        db.commit()
-        user_id = user.id
-    order = []
-
-    def broken(_):
-        order.append("steam")
-        raise RuntimeError("boom")
-
-    def queue_two(background_tasks, profile, db, linked):
-        background_tasks.add_task(broken, 1)
-        background_tasks.add_task(order.append, "psn")
-
-    monkeypatch.setattr(main, "SessionLocal", factory)
-    monkeypatch.setattr(main, "queue_due_syncs", queue_two)
-    main.sync_after_sign_in(user_id)
-    assert order == ["steam", "psn"]
-
-
-def test_the_provider_just_linked_is_passed_to_the_due_sync_check(factory, monkeypatch):
-    from app import main
-    from app.models import User
-
-    with factory() as db:
-        user = User(display_name="Ann")
-        db.add(user)
-        db.flush()
-        db.add(Profile(user_id=user.id))
-        db.commit()
-        user_id = user.id
-    seen = []
-    monkeypatch.setattr(main, "SessionLocal", factory)
-    monkeypatch.setattr(main, "queue_due_syncs", lambda tasks, profile, db, linked: seen.append(linked))
-    main.sync_after_sign_in(user_id, "xbox")
-    assert seen == ["xbox"]

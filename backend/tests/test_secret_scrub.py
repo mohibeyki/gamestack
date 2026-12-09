@@ -4,7 +4,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from app import steam
+from app import runs, steam
 from app.models import Profile, SyncRun
 from app.util import scrub_secrets
 
@@ -26,7 +26,7 @@ def _run_steam_sync(factory, monkeypatch, failure):
         run = SyncRun(profile_id=profile.id, platform="steam", status="queued", summary={})
         db.add(run)
         db.commit()
-        steam.run_sync(db, run.id)
+        runs.run_sync(db, run.id)
         db.expire_all()
         return db.scalar(select(SyncRun))
 
