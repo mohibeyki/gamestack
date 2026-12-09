@@ -5,11 +5,12 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from app import runs, xbox
+from app import ephemeral, runs, xbox
 from app.integrations import credentials_for, merge_credentials
 from app.models import Achievement, BoardCard, BoardColumn, PlaytimeSnapshot, SyncRun, XboxLibraryItem, utcnow
 from tests.fakes import gog_fake_igdb, xbox_legacy_achievement, xbox_one_achievement, xbox_title
-from tests.helpers import assert_steps_equal_one_run, profile_of, xbox_sign_in
+from tests.helpers import assert_steps_equal_one_run, profile_of, run_in_steps, xbox_sign_in
+from tests.resume import assert_resumed_sync_equals_one_run
 
 HALO, FABLE, NETFLIX = "219630713", "1297290392", "55"
 EARNED = "2026-11-01T12:00:00.0000000Z"
@@ -368,3 +369,51 @@ def test_an_empty_achievement_list_over_a_stored_one_is_read_again_later(alice, 
 
 def test_a_sync_in_one_item_steps_equals_an_unlimited_sync(alice, factory, library):
     assert_steps_equal_one_run(factory, "xbox", profile_of(factory, alice), XboxLibraryItem)
+
+
+def test_a_resumed_sync_in_one_item_steps_equals_an_unlimited_one(alice, factory, library):
+    before = list(library.titles)
+
+    def set_store(changed):
+        library.failing.pop(f"achievements:{HALO}", None)
+        library.titles = before
+        if changed:
+            library.titles = [
+                xbox_title(HALO, "Halo 5: Guardians", total=1000, current=3, played="2026-12-01T10:00:00.5Z"),
+                xbox_title("77", "Forza", total=100, current=1, played="2026-11-25T10:00:00.5Z"),
+                xbox_title(NETFLIX, "Netflix", kind="App", played="2026-11-15T10:00:00.5Z"),
+            ]
+            library.achievements["77"] = [xbox_one_achievement(1, "Lap", earned_at=EARNED)]
+            library.minutes["scid-77"] = 60
+            library.failing[f"achievements:{HALO}"] = 500
+
+    assert_resumed_sync_equals_one_run(factory, "xbox", profile_of(factory, alice), set_store, XboxLibraryItem)
+
+
+def sign_ins(fake):
+    return sum("xsts.auth.xboxlive.com" in url for _, url, _ in fake.calls)
+
+
+def test_the_steps_of_a_sync_sign_in_once(alice, factory, library):
+    signed_in_before = sign_ins(library)
+    steps = run_in_steps(factory, alice.post("/api/v1/sync/xbox").json()["id"], 1.5)
+    assert steps > 3 and sign_ins(library) == signed_in_before + 1
+
+
+def test_a_rejected_cached_sign_in_is_replaced_once(alice, factory, library, monkeypatch):
+    assert run(alice, factory)[0] == "completed"
+    signed_in = sign_ins(library)
+    ephemeral_key = xbox._session_key(profile_of(factory, alice))
+    assert ephemeral.peek(ephemeral_key)
+    real_get = xbox.api_get
+    rejected = []
+
+    def reject_first_cached_call(session, *args, **kwargs):
+        if not rejected:
+            rejected.append(session)
+            raise xbox.XboxHttpError("rejected", 401)
+        return real_get(session, *args, **kwargs)
+
+    monkeypatch.setattr(xbox, "api_get", reject_first_cached_call)
+    assert run(alice, factory)[0] == "completed"
+    assert sign_ins(library) == signed_in + 1

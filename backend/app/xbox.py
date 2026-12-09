@@ -14,7 +14,7 @@ stat of userstats.xboxlive.com.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import timedelta
 from operator import itemgetter
 from typing import Any
@@ -24,7 +24,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import activity
+from . import activity, ephemeral
 from .achievements import all_earned, replace_achievements
 from .config import get_settings
 from .igdb import XBOX_PLATFORM_IDS, IGDBError
@@ -101,12 +101,17 @@ class XboxHttpError(XboxError):
         return 400 <= self.status < 500 and self.status != 401
 
 
+DEFAULT_SESSION_SECONDS = 900
+SESSION_MARGIN_SECONDS = 300
+
+
 @dataclass(frozen=True)
 class XboxSession:
     xuid: str
     gamertag: str
     user_hash: str
     token: str
+    valid_seconds: float = DEFAULT_SESSION_SECONDS
 
     @property
     def authorization(self) -> str:
@@ -246,7 +251,11 @@ def xbox_session(access_token: str) -> XboxSession:
     body = _json(response, "Xbox authorization")
     try:
         claims = body["DisplayClaims"]["xui"][0]
-        return XboxSession(str(claims["xid"]), str(claims["gtg"]), str(claims["uhs"]), str(body["Token"]))
+        expires_at = parse_time(body.get("NotAfter"))
+        valid_seconds = (expires_at - utcnow()).total_seconds() if expires_at else DEFAULT_SESSION_SECONDS
+        return XboxSession(
+            str(claims["xid"]), str(claims["gtg"]), str(claims["uhs"]), str(body["Token"]), valid_seconds
+        )
     except (KeyError, IndexError, TypeError) as exc:
         raise XboxError("Xbox returned an unexpected authorization response") from exc
 
@@ -380,11 +389,28 @@ def _session(db: Session, profile_id: int) -> XboxSession:
     creds = credentials_for(db, profile_id, "xbox")
     if not xbox_status(creds)["configured"]:
         raise XboxError("Connect Xbox first")
-    return xbox_session(
+    key = _session_key(profile_id)
+    cached = ephemeral.peek(key)
+    if cached:
+        return XboxSession(**cached[0])
+    session = xbox_session(
         access_token(
             db, profile_id, "xbox", creds, lambda stored: refresh_tokens(stored["refresh_token"]), XboxAuthError
         )
     )
+    cache_seconds = session.valid_seconds - SESSION_MARGIN_SECONDS
+    if cache_seconds > 0:
+        ephemeral.put(key, asdict(session), cache_seconds)
+    return session
+
+
+def _session_key(profile_id: int) -> str:
+    return ephemeral.key_for("xbox-session", str(profile_id))
+
+
+def _sign_in_again(db: Session, profile_id: int) -> XboxSession:
+    ephemeral.take(_session_key(profile_id))
+    return _session(db, profile_id)
 
 
 def _offers_achievements(title: dict[str, Any]) -> bool:
@@ -513,12 +539,19 @@ def _plan_reads(ctx: StepContext) -> list[list[Any]]:
     return [[position, row.title_id] for position, row in enumerate(due[:DETAIL_LIMIT])]
 
 
-def _read_one(ctx: StepContext, session: XboxSession, row: XboxLibraryItem) -> bool:
-    """Read one title and count it. Returns True when the reading must end for this sync."""
+def _is_unauthorized(exc: XboxError) -> bool:
+    return isinstance(exc, XboxHttpError) and exc.status == 401
+
+
+def _read_one(ctx: StepContext, session: XboxSession, row: XboxLibraryItem, retry_unauthorized: bool = True) -> bool:
+    """Read one title and count it. Returns True when the reading must end for this sync. A 401 is raised once, so
+    the caller can sign in again."""
     try:
         read_fully = _read_title(ctx.db, ctx.profile_id, session, row)
     except XboxError as exc:
         ctx.db.rollback()
+        if retry_unauthorized and _is_unauthorized(exc):
+            raise
         ctx.counts["achievements_failed"] += 1
         logger.warning("Xbox title %s skipped: %s", row.title_id, exc)
         if isinstance(exc, XboxRateLimited):
@@ -544,7 +577,13 @@ def _read_titles(ctx: StepContext) -> bool:
     if ctx.data["todo"]:
         session = _session(ctx.db, ctx.profile_id)
         for _, title_id in ctx.each(ctx.data["todo"], itemgetter(0)):
-            if _read_one(ctx, session, ctx.db.get(XboxLibraryItem, (ctx.profile_id, title_id))):
+            row = ctx.db.get(XboxLibraryItem, (ctx.profile_id, title_id))
+            try:
+                stop = _read_one(ctx, session, row)
+            except XboxHttpError:
+                session = _sign_in_again(ctx.db, ctx.profile_id)
+                stop = _read_one(ctx, session, row, retry_unauthorized=False)
+            if stop:
                 break
     if ctx.out_of_time:
         return False
@@ -560,7 +599,13 @@ def igdb_platforms(row: XboxLibraryItem) -> list[int]:
 
 def _fetch_library(ctx: StepContext) -> bool:
     session = _session(ctx.db, ctx.profile_id)
-    rows = _store_rows(ctx.db, ctx.profile_id, fetch_title_history(session))
+    try:
+        history = fetch_title_history(session)
+    except XboxHttpError as exc:
+        if not _is_unauthorized(exc):
+            raise
+        history = fetch_title_history(_sign_in_again(ctx.db, ctx.profile_id))
+    rows = _store_rows(ctx.db, ctx.profile_id, history)
     ctx.db.commit()
     ctx.data["present"] = sorted(row.title_id for row in rows)
     ctx.counts["xbox_items"] = len(rows)

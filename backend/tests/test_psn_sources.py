@@ -9,6 +9,7 @@ from app import matching, psn
 from app.models import BoardCard, BoardColumn, PSNLibraryItem
 from tests.fakes import bought, psn_connect, psn_fake_igdb, psn_run_sync, title, trophy
 from tests.helpers import assert_steps_equal_one_run, new_profile
+from tests.resume import assert_resumed_sync_equals_one_run
 
 
 @pytest.fixture
@@ -323,3 +324,21 @@ def test_a_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory, fake
     fake.trophies = [trophy("NPWR1_00", "Played One", progress=40), trophy("NPWR2_00", "Played Two", progress=100)]
     fake.links = {"PPSA1": ["NPWR1_00"], "PPSA2": ["NPWR2_00"]}
     assert_steps_equal_one_run(factory, "psn", pid, PSNLibraryItem)
+
+
+def test_a_resumed_sync_in_one_item_steps_equals_an_unlimited_one(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    psn_connect(client, h)
+    psn_fake_igdb(monkeypatch, {"One": 1, "Two": 2, "Three": 3})
+    frozen_now = psn.utcnow()
+    monkeypatch.setattr(psn, "utcnow", lambda: frozen_now)
+    names = ["One", "Two", "Three"]
+
+    def set_store(changed):
+        kept = names[:2] if changed else names
+        fake.titles = [title(f"PPSA{n}", name, "ps5_native_game", "PT1H", concept=n) for n, name in enumerate(kept, 1)]
+        fake.trophies = [trophy(f"NPWR{n}_00", name, progress=50 if changed else 10) for n, name in enumerate(kept, 1)]
+        fake.links = {f"PPSA{n}": [f"NPWR{n}_00"] for n in range(1, len(kept) + 1)}
+        fake.trophy_list_fails = {"NPWR1_00"} if changed else set()
+
+    assert_resumed_sync_equals_one_run(factory, "psn", pid, set_store, PSNLibraryItem)

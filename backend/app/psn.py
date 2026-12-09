@@ -16,7 +16,8 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, cast, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -803,6 +804,19 @@ def _stop_reading(ctx: StepContext, flag: str, source: str, reason: str) -> None
     ctx.skipped.append({"source": source, "error": reason})
 
 
+TROPHY_FIELDS = ("trophy_markers", "trophy_failures")
+
+
+def _other_holders(profile_id: int, key: str, np_id: str):
+    """The items other than `key` that still hold the trophy list, as a marker or as a failure."""
+    raw = cast(PSNLibraryItem.raw_data, JSONB)
+    return select(PSNLibraryItem).where(
+        PSNLibraryItem.profile_id == profile_id,
+        PSNLibraryItem.title_id != key,
+        or_(*(raw[field].has_key(np_id) for field in TROPHY_FIELDS)),
+    )
+
+
 def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
     """Fetch the trophies of one list. Never raises: a list that fails is remembered on its item (`trophy_failures` in
     raw_data) and tried again after a day, so lists that keep failing cannot block the others; three failures in a
@@ -845,14 +859,11 @@ def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
             Achievement.game_key.not_in(current),
         )
     )
-    for other in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)):
+    for other in db.scalars(_other_holders(profile_id, key, np_id)):
         raw = dict(other.raw_data or {})
-        if other.title_id != key and any(
-            np_id in (raw.get(field) or {}) for field in ("trophy_markers", "trophy_failures")
-        ):
-            for field in ("trophy_markers", "trophy_failures"):
-                raw[field] = {k: v for k, v in (raw.get(field) or {}).items() if k != np_id}
-            other.raw_data = raw
+        for field in TROPHY_FIELDS:
+            raw[field] = {k: v for k, v in (raw.get(field) or {}).items() if k != np_id}
+        other.raw_data = raw
     row = db.get(PSNLibraryItem, (profile_id, key))
     raw = dict(row.raw_data or {})
     marks = {k: v for k, v in (raw.get("trophy_failures") or {}).items() if k != np_id}
