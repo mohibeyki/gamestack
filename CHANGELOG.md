@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 — 2026-12-09
+
 Everything since 0.1.0. Run `just migrate` (Docker does it on start) before using it: new migrations are included (see Migrations below).
 
 - **Vercel and Neon replace Kubernetes.** Production runs as one Vercel Function (`server.py`, region `pdx1`, 300 second limit) with Neon Postgres in `aws-us-west-2`; see docs/DEPLOYMENT.md, "Vercel and Neon". New: root `server.py`, `requirements.txt` (`-r backend/requirements.lock`), `vercel.json`, `.vercelignore`; on Vercel `VERCEL_PROJECT_PRODUCTION_URL` is an allowed host. `deploy/k8s` is deleted (the Dockerfile, `docker-compose.yml` and the CI image build stay). Syncs no longer run in the background: the open page drives them in steps with `POST /api/v1/sync/step`, so a queued sync waits until the app is open; there is no cron job. `just backup` now dumps Neon (`NEON_DIRECT_URL`) through the compose `postgres:17` image; `just backup local` dumps the local database. New `just copy-to-neon` copies the local database once into an empty Neon database. GitHub Actions deploys every push to `main` after the tests pass (migrations first); Vercel's own Git deploys are off. **Action needed:** follow the setup steps in docs/DEPLOYMENT.md.
