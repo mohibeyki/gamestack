@@ -1,4 +1,7 @@
+from starlette.requests import Request
+
 from app import ratelimit
+from app.config import get_settings
 
 
 def test_login_is_limited_with_retry_after(client):
@@ -23,20 +26,24 @@ def test_store_actions_and_igdb_have_their_own_groups(client):
     assert client.get("/api/v1/board").status_code != 429
 
 
-def test_window_slides_and_other_clients_are_independent():
-    assert [ratelimit.check("1.1.1.1", "g", 2, now=t) for t in (0, 1, 2)] == [0, 0, 60 - 0 - 2]
-    assert ratelimit.check("2.2.2.2", "g", 2, now=2) == 0
-    assert ratelimit.check("1.1.1.1", "other", 2, now=2) == 0
-    assert ratelimit.check("1.1.1.1", "g", 2, now=60.5) == 0  # the first hit has left the window
+def test_fixed_window_resets_and_other_clients_are_independent():
+    start = 1200.0
+    assert [ratelimit.check("1.1.1.1", "g", 2, now=start + t) for t in (0, 1, 2)] == [0, 0, 58]
+    assert ratelimit.check("2.2.2.2", "g", 2, now=start + 2) == 0
+    assert ratelimit.check("1.1.1.1", "other", 2, now=start + 2) == 0
+    assert ratelimit.check("1.1.1.1", "g", 2, now=start + 60) == 0  # the next window starts empty
 
 
-def test_buckets_are_pruned(monkeypatch):
-    for i in range(50):
-        ratelimit.check(f"10.0.0.{i}", "g", 5, now=0)
-    assert len(ratelimit._hits) == 50
-    ratelimit.check("9.9.9.9", "g", 5, now=1000)
-    assert list(ratelimit._hits) == [("9.9.9.9", "g")]
-    monkeypatch.setattr(ratelimit, "_MAX_BUCKETS", 20)
-    for i in range(100):
-        ratelimit.check(f"10.1.0.{i}", "g", 5, now=1000 + i * 0.001)
-    assert len(ratelimit._hits) <= 20
+def request_with(headers: dict[str, str], host: str = "10.0.0.1") -> Request:
+    return Request(
+        {"type": "http", "headers": [(k.encode(), v.encode()) for k, v in headers.items()], "client": (host, 1)}
+    )
+
+
+def test_client_ip_headers_are_read_only_when_serverless(monkeypatch):
+    request = request_with({"x-real-ip": "3.3.3.3", "x-forwarded-for": "4.4.4.4, 5.5.5.5"})
+    assert ratelimit.client_ip(request) == "10.0.0.1"
+    monkeypatch.setattr(get_settings(), "serverless", True)
+    assert ratelimit.client_ip(request) == "3.3.3.3"
+    assert ratelimit.client_ip(request_with({"x-forwarded-for": "4.4.4.4, 5.5.5.5"})) == "4.4.4.4"
+    assert ratelimit.client_ip(request_with({})) == "10.0.0.1"

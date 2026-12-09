@@ -60,5 +60,20 @@ def add_once(key: str, ttl_seconds: float) -> bool:
     return row is not None
 
 
+def incr(key: str, ttl_seconds: float) -> int:
+    """Count one more hit on the key (it starts at 1 and lives `ttl_seconds`); returns the new count."""
+    row = _execute(
+        f"""INSERT INTO ephemeral_state (key, value, hits, expires_at) VALUES (:key, NULL, 1, {_EXPIRY})
+        ON CONFLICT (key) DO UPDATE SET hits = ephemeral_state.hits + 1 RETURNING hits""",
+        key=key,
+        ttl=ttl_seconds,
+    )
+    return int(row[0])
+
+
+def delete_prefix(prefix: str) -> None:
+    _execute("DELETE FROM ephemeral_state WHERE key LIKE :pattern", pattern=f"{prefix}%")
+
+
 def purge() -> None:
     _execute("DELETE FROM ephemeral_state WHERE expires_at <= now()")
