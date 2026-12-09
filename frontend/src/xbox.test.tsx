@@ -27,6 +27,7 @@ beforeEach(() => {
       '/api/v1/integrations': integrations,
       '/api/v1/board': { columns: [{ id: 1, name: 'Owned', position: 1, cards: [card] }] },
       '/api/v1/sync/runs': { runs: [] },
+      '/api/v1/sync/step': { runs: [], advanced: null, pending: false },
       '/api/v1/sync/xbox/unmatched': { items: [{ title_id: '99', title: 'Forza', app_type: 'game', igdb_id: null, playtime_forever: 30, achievements_earned: 1, achievements_total: 4, trophy_progress: 25 }] },
       '/api/v1/sync/xbox/items': { items: [{ title_id: '99', title: 'Forza' }, { title_id: '1234', title: 'Halo Infinite' }] },
     };

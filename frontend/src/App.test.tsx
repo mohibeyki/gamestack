@@ -18,6 +18,7 @@ beforeEach(() => {
       '/api/v1/board': board,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/runs': { runs: [] },
+      '/api/v1/sync/step': { runs: [], advanced: null, pending: false },
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/steam/items': { items: [{ app_id: '1091500', title: 'Cyberpunk 2077' }] },
       '/api/v1/sync/gog/unmatched': { items: [] },
@@ -109,6 +110,7 @@ describe('Gamestack workspace', () => {
     const base = (fetch as unknown as { getMockImplementation: () => (url: string) => Promise<Response> }).getMockImplementation();
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url === '/api/v1/sync/runs') return new Response(JSON.stringify({ runs: [run] }), { status: 200 });
+      if (url === '/api/v1/sync/step') return new Response(JSON.stringify({ runs: [run], advanced: null, pending: false }), { status: 200 });
       if (url === '/api/v1/sync/runs/7') return new Response(JSON.stringify(run), { status: 200 });
       return base(url);
     }));

@@ -29,6 +29,7 @@ beforeEach(() => {
       '/api/v1/board': boardData,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn },
       '/api/v1/sync/runs': { runs: runList },
+      '/api/v1/sync/step': { runs: [], advanced: null, pending: false },
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/steam/items': { items: [] },
       '/api/v1/sync/gog/unmatched': { items: [] },

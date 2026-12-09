@@ -24,6 +24,7 @@ beforeEach(() => {
     const responses: Record<string, unknown> = {
       '/api/v1/board': board,
       '/api/v1/sync/runs': { runs: runList },
+      '/api/v1/sync/step': { runs: [], advanced: null, pending: false },
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true, import_wishlist: wishlistOn }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/gog/unmatched': { items: [] },

@@ -4,6 +4,7 @@ import { STORE_NAME } from './format';
 import './syncstatus.css';
 
 const POLL_MS = 2000;
+const NEXT_STEP_MS = 300; // right after a step that did work, the next one is probably due
 
 type Activity = { running: SyncRun[]; check: () => void };
 const SyncActivity = createContext<Activity>({ running: [], check: () => undefined });
@@ -30,21 +31,30 @@ export function progressText(run: SyncRun): string {
 }
 
 /**
- * Looks at the sync runs when the app opens and whenever `check()` is called, and keeps polling every 2 s only while one is
- * queued or running. It only reads the server's sync runs; the server runs the syncs.
+ * Drives the syncs. On open and whenever `check()` is called it asks the server for one sync step (a few seconds of work on
+ * the next queued run), and keeps asking while a sync is queued or running: after 300 ms when the step did work, else every 2 s.
  */
 export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const [running, setRunning] = useState<SyncRun[]>([]);
   const timer = useRef<number | undefined>(undefined);
   const alive = useRef(true);
   const busy = useRef(false);
+  const inFlight = useRef(false);
+  const askedAgain = useRef(false);
   const check = useCallback(() => {
     window.clearTimeout(timer.current);
-    api.syncRuns().then(reply => (reply.runs ?? []).filter(isRunning), () => null).then(active => {
+    if (inFlight.current) { askedAgain.current = true; return; }
+    inFlight.current = true;
+    api.syncStep().then(reply => reply, () => null).then(reply => {
+      inFlight.current = false;
       if (!alive.current) return;
-      if (active) { setRunning(active); busy.current = active.length > 0; }
-      // Keep looking while something runs, also after a failed look.
-      if (busy.current) timer.current = window.setTimeout(check, POLL_MS);
+      if (reply) { setRunning((reply.runs ?? []).filter(isRunning)); busy.current = reply.pending; }
+      // Keep going while something is pending, also after a failed step.
+      if (askedAgain.current || busy.current) {
+        const soon = askedAgain.current || reply?.advanced != null;
+        askedAgain.current = false;
+        timer.current = window.setTimeout(check, soon ? NEXT_STEP_MS : POLL_MS);
+      }
     });
   }, []);
   useEffect(() => {

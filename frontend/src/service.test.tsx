@@ -22,6 +22,7 @@ beforeEach(() => {
     if (url === '/api/auth/me') return new Response(JSON.stringify(session), { status: 200 });
     if (url === '/api/v1/integrations') return new Response(JSON.stringify(integrations), { status: 200 });
     if (url === '/api/v1/sync/runs') return new Response(JSON.stringify({ runs: [] }), { status: 200 });
+    if (url === '/api/v1/sync/step') return new Response(JSON.stringify({ runs: [], advanced: null, pending: false }), { status: 200 });
     if (url === '/api/v1/sync/steam' && init?.method === 'POST') return new Response(JSON.stringify({ id: 3, status: 'queued' }), { status: 202 });
     if (url.startsWith('/api/v1/sync/')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
     return new Response(JSON.stringify({}), { status: 200 });

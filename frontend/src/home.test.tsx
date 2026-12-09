@@ -91,7 +91,7 @@ describe('Home', () => {
     expect(screen.queryByRole('region', { name: 'Recently played' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Move to Playing/ })).toBeNull();
     expect(calls.map(call => call.url).filter(url => url.includes('/move'))).toEqual([]);
-    expect(calls.every(call => (call.init?.method ?? 'GET') === 'GET')).toBe(true);
+    expect(calls.filter(call => call.url !== '/api/v1/sync/step').every(call => (call.init?.method ?? 'GET') === 'GET')).toBe(true);
   });
 
   it('moves a game with the tile Move menu, the only way a card changes status', async () => {

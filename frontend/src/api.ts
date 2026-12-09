@@ -51,6 +51,8 @@ export type Column = { id: number; name: string; position: number; cards: Card[]
 export type Board = { columns: Column[]; hidden?: (Card & { column_id: number })[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncProgress = { stage: string | null; done: number | null; total: number | null };
+// What one sync step answers: the recent runs, the run it drove (if any) and whether any run is still queued or running.
+export type SyncStep = { runs: SyncRun[]; advanced: number | null; pending: boolean };
 export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; note?: string; [key: string]: number | string | SkippedSource[] | undefined }; error_message?: string | null };
 // Server-wide setup (IGDB, the Steam key) is reported under `service`; `message` tells an admin which setting to make, or others that it is not set up.
 export type ServiceStatus = { configured: boolean; message: string | null };
@@ -291,6 +293,7 @@ export const api = {
   setSteamSettings: (settings: { import_wishlist?: boolean }) => request<{ import_wishlist: boolean }>('/api/v1/integrations/steam/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   testSteam: () => request<{ connected: boolean; persona_name: string }>('/api/v1/integrations/steam/test', { method: 'POST' }),
   startSync: (store: Store) => request<{ id: number; status: string }>(`/api/v1/sync/${store}`, { method: 'POST' }),
+  syncStep: () => request<SyncStep>('/api/v1/sync/step', { method: 'POST' }),
   syncRuns: () => request<{ runs: SyncRun[] }>('/api/v1/sync/runs'),
   syncRun: (id: number) => request<SyncRun>(`/api/v1/sync/runs/${id}`),
   savePSN: (npsso: string) => request<{ configured: boolean; online_id: string | null }>('/api/v1/integrations/psn', { method: 'PUT', body: JSON.stringify({ npsso }) }),

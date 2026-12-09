@@ -18,6 +18,7 @@ beforeEach(() => {
       '/api/v1/board': board,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: false }, psn: { configured: false, online_id: null, expires_at: null }, nintendo },
       '/api/v1/sync/runs': { runs: [{ id: 5, platform: 'nintendo', status: 'completed', started_at: '2026-11-29T10:00:00Z', summary: { nintendo_items: 0, already_matched: 0, matched_by_title: 0, unmatched: 0, note: NOTE } }] },
+      '/api/v1/sync/step': { runs: [], advanced: null, pending: false },
       '/api/v1/sync/steam/unmatched': { items: [] },
       '/api/v1/sync/steam/items': { items: [] },
       '/api/v1/sync/psn/unmatched': { items: [] },

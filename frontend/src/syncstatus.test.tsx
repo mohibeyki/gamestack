@@ -34,31 +34,34 @@ describe('sync status in the sidebar', () => {
     expect(bar.querySelector('.sync-status-fill')?.classList.contains('is-indeterminate')).toBe(true);
   });
 
-  it('polls only while a sync runs, and goes away when it ends', async () => {
+  it('steps while a sync is pending (quickly after work, else every 2 s) and stops when it ends', async () => {
     vi.useFakeTimers();
     const replies = [
-      [run({ progress: { stage: 'Matching titles', done: 1, total: 4 } })],
-      [run({ progress: { stage: 'Matching titles', done: 3, total: 4 } })],
-      [run({ status: 'completed' })],
+      { runs: [run({ progress: { stage: 'Matching titles', done: 1, total: 4 } })], advanced: 1, pending: true },
+      { runs: [run({ progress: { stage: 'Matching titles', done: 3, total: 4 } })], advanced: null, pending: true },
+      { runs: [run({ status: 'completed' })], advanced: 1, pending: false },
     ];
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ runs: replies.shift() ?? [] }), { status: 200 }));
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(replies.shift() ?? { runs: [], advanced: null, pending: false }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     function Probe() { const { running } = useSyncActivity(); return <SyncStatus running={running} />; }
     render(<SyncActivityProvider><Probe /></SyncActivityProvider>);
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/v1/sync/step', expect.objectContaining({ method: 'POST' })]);
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('25');
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('75');
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(screen.queryByRole('progressbar')).toBeNull();
     const calls = fetchMock.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
     expect(fetchMock.mock.calls.length).toBe(calls);
   });
 
-  it('does not poll at all when nothing runs', async () => {
+  it('does not step again when nothing is pending', async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ runs: [] }), { status: 200 }));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ runs: [], advanced: null, pending: false }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     render(<SyncActivityProvider><p>app</p></SyncActivityProvider>);
     await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
