@@ -15,8 +15,8 @@ FROM python:3.12-slim-trixie AS python-deps
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 # Hashed lock (just lock): pip refuses anything that is not pinned and matching.
-COPY backend/requirements.lock /tmp/requirements.lock
-RUN /opt/venv/bin/pip install --require-hashes --no-deps -r /tmp/requirements.lock
+COPY requirements.txt /tmp/requirements.txt
+RUN /opt/venv/bin/pip install --require-hashes --no-deps -r /tmp/requirements.txt
 
 # ---- Runtime: API + static frontend in one non-root container ---------------------------------
 FROM python:3.12-slim-trixie AS app

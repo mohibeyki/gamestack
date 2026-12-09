@@ -10,9 +10,9 @@ setup:
     uv pip install --python .venv/bin/python -r backend/requirements-dev.txt
     cd frontend && corepack pnpm install --frozen-lockfile
 
-# Refresh the hashed Python lock (backend/requirements.lock, used by the Docker image) from backend/requirements.txt. Add --upgrade to pick up newer releases.
+# Refresh the hashed Python lock (root requirements.txt, used by Vercel and the Docker image) from backend/requirements.txt. Add --upgrade to pick up newer releases.
 lock *args:
-    cd backend && uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o requirements.lock {{args}}
+    cd backend && uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o ../requirements.txt {{args}}
 
 # Start the database, migrate and supervise both dev servers. Ctrl-C stops both, including reload workers.
 dev:

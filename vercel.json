@@ -1,13 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "git": {"deploymentEnabled": false},
-  "regions": ["pdx1"],
+  "framework": "fastapi",
+  "git": {
+    "deploymentEnabled": false
+  },
+  "regions": [
+    "pdx1"
+  ],
   "buildCommand": "cd frontend && corepack pnpm install --frozen-lockfile && corepack pnpm build",
   "functions": {
     "server.py": {
       "maxDuration": 300,
       "includeFiles": "frontend/dist/**",
-      "excludeFiles": "{ios,docs,deploy,scripts,backups,.github,frontend/node_modules,frontend/src,backend/tests,backend/probes}/**"
+      "excludeFiles": "{{.venv,.git,.claude,.obsidian,.pi,.github,.vercel/python,ios,data,Games,docs,deploy,scripts,backups,backend/{.venv,tests,probes},frontend/{node_modules,src}}/**,**/.*_cache/**,games.csv,.env*}"
     }
   }
 }

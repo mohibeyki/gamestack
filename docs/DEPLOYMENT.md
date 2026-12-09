@@ -86,7 +86,7 @@ Production runs as one Vercel Function (`server.py`, region `pdx1`) that serves 
 **One-time setup**
 
 1. Create a Neon project in `aws-us-west-2` (Postgres 17). Note the pooled URL (host has `-pooler`) and the direct URL.
-2. Import the repository in Vercel (Hobby). Leave the framework on "Other". Add Neon through the Vercel Marketplace, or paste the URLs yourself.
+2. Import the repository in Vercel (Hobby). `vercel.json` sets the framework to FastAPI. Add Neon through the Vercel Marketplace, or paste the URLs yourself.
 3. Set these variables for **Production only**. Preview builds then never reach the production database.
 
 | Variable | Value |
@@ -129,7 +129,7 @@ Migrations run before the new code goes live, so each migration must work with t
 * The pooled Neon URL cannot hold session state, so the app uses no advisory locks or session settings. Migrations and `neon-init` use the direct URL.
 * Responses over 4.5 MB fail on Vercel. A very large library can reach this with `GET /board` or the JSON export.
 * `vercel.json` `maxDuration` and `VERCEL_MAX_DURATION_SECONDS` in `backend/app/runs.py` must match. A test checks it.
-* `requirements.txt` in the repository root only says `-r backend/requirements.lock`. Run `just lock` to refresh the lock.
+* `requirements.txt` in the repository root is the hashed lock (Vercel does not read nested `-r` includes). Run `just lock` to refresh it.
 
 ## Docker / Compose
 
