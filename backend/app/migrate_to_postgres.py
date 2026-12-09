@@ -31,7 +31,7 @@ from .migrate import BACKEND, migrate
 
 BATCH_SIZE = 1000
 MAX_REPORTED_PROBLEMS = 20
-SKIP_TABLES = {"igdb_query_cache"}
+SKIP_TABLES = {"igdb_query_cache", "ephemeral_state"}
 
 
 def alembic_config() -> Config:
@@ -177,7 +177,7 @@ def copy_into_postgres(sqlite_file: Path) -> dict[str, int]:
     counts: dict[str, int] = {}
     try:
         with source_engine.connect() as source, engine.begin() as target:
-            print(f"Skipping {', '.join(sorted(SKIP_TABLES))}: a cache, it fills again.")
+            print(f"Skipping {', '.join(sorted(SKIP_TABLES))}: cache and short-lived state, they fill again.")
             open_snapshot(source)
             require_revision(
                 source,

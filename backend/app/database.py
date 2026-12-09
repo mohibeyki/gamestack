@@ -25,11 +25,17 @@ def use_utc(target_engine):
     return target_engine
 
 
+WORKER_THREADS = 40
+CONNECTIONS_PER_REQUEST = 2
+POOL_SIZE = 10
+MAX_OVERFLOW = WORKER_THREADS * CONNECTIONS_PER_REQUEST - POOL_SIZE
+
+
 def _engine_kwargs(settings: Settings) -> dict:
     if settings.serverless:
         # PgBouncer in transaction mode cannot keep server-side prepared statements.
         return {"poolclass": NullPool, "connect_args": {"prepare_threshold": None, "connect_timeout": 10}}
-    return {"pool_pre_ping": True}
+    return {"pool_pre_ping": True, "pool_size": POOL_SIZE, "max_overflow": MAX_OVERFLOW}
 
 
 engine = use_utc(create_engine(get_settings().database_url, **_engine_kwargs(get_settings())))

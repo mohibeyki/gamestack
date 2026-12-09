@@ -104,7 +104,7 @@ def test_the_igdb_query_cache_is_not_copied(new_schema, tmp_path, monkeypatch, s
 
     counts = migrate_to_postgres.move(sqlite_file)
 
-    assert "igdb_query_cache" not in counts and counts["igdb_games"] == 1
+    assert {"igdb_query_cache", "ephemeral_state"}.isdisjoint(counts) and counts["igdb_games"] == 1
     with Session(target) as db:
         assert db.query(IGDBQueryCache).count() == 0
     target.dispose()
@@ -213,7 +213,7 @@ def test_serverless_engines_use_no_pool_and_no_prepared_statements(monkeypatch):
 
 def test_other_engines_keep_the_pool_with_pre_ping(monkeypatch):
     monkeypatch.delenv("VERCEL", raising=False)
-    assert _engine_kwargs(Settings()) == {"pool_pre_ping": True}
+    assert _engine_kwargs(Settings()) == {"pool_pre_ping": True, "pool_size": 10, "max_overflow": 70}
 
 
 def test_the_migration_url_defaults_to_the_database_url(monkeypatch):
