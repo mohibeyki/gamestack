@@ -31,6 +31,7 @@ from .migrate import BACKEND, migrate
 
 BATCH_SIZE = 1000
 MAX_REPORTED_PROBLEMS = 20
+SKIP_TABLES = {"igdb_query_cache"}
 
 
 def alembic_config() -> Config:
@@ -172,10 +173,11 @@ def copy_into_postgres(sqlite_file: Path) -> dict[str, int]:
             raise SystemExit("The PostgreSQL database has tables but no Gamestack schema; use an empty database.")
         migrate()
     source_engine = create_engine(f"sqlite:///file:{sqlite_file}?mode=ro&uri=true")
-    tables = Base.metadata.sorted_tables
+    tables = [table for table in Base.metadata.sorted_tables if table.name not in SKIP_TABLES]
     counts: dict[str, int] = {}
     try:
         with source_engine.connect() as source, engine.begin() as target:
+            print(f"Skipping {', '.join(sorted(SKIP_TABLES))}: a cache, it fills again.")
             open_snapshot(source)
             require_revision(
                 source,

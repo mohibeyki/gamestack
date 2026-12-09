@@ -12,7 +12,7 @@ from alembic import command
 from app import migrate, migrate_to_postgres
 from app.config import Settings
 from app.database import Base, use_utc
-from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun, User
+from app.models import BoardCard, BoardColumn, IGDBGame, IGDBQueryCache, Profile, SteamLibraryItem, SyncRun, User
 
 
 def test_postgresql_urls_are_accepted_and_use_psycopg():
@@ -83,6 +83,29 @@ def test_moving_a_sqlite_database_keeps_ids_values_and_sequences(new_schema, tmp
         assert db.query(SyncRun).order_by(SyncRun.id.desc()).first().id == 3
     with pytest.raises(SystemExit, match="not empty"):
         migrate_to_postgres.move(sqlite_file)
+    target.dispose()
+
+
+def test_the_igdb_query_cache_is_not_copied(new_schema, tmp_path, monkeypatch, settings_env):
+    sqlite_file = tmp_path / "source.db"
+    _seed_sqlite(sqlite_file)
+    source = create_engine(f"sqlite:///{sqlite_file}")
+    with Session(source) as db:
+        db.add(IGDBQueryCache(cache_key="k", query_text="q", raw_data=[]))
+        db.commit()
+    source.dispose()
+    schema_url = new_schema()
+    settings_env(database_url=schema_url)
+    target = create_engine(schema_url)
+    monkeypatch.setattr(migrate_to_postgres, "engine", target)
+    monkeypatch.setattr(migrate, "engine", target)
+    monkeypatch.setattr("logging.config.fileConfig", lambda *args, **kwargs: None)
+
+    counts = migrate_to_postgres.move(sqlite_file)
+
+    assert "igdb_query_cache" not in counts and counts["igdb_games"] == 1
+    with Session(target) as db:
+        assert db.query(IGDBQueryCache).count() == 0
     target.dispose()
 
 
