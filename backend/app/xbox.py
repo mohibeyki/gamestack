@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from datetime import timedelta
+from operator import itemgetter
 from typing import Any
 from urllib.parse import urlencode
 
@@ -28,10 +29,10 @@ from .achievements import all_earned, replace_achievements
 from .config import get_settings
 from .igdb import XBOX_PLATFORM_IDS, IGDBError
 from .integrations import credentials_for, xbox_status
-from .matching import match_rows
+from .matching import match_titles_phase
 from .models import PlaytimeSnapshot, XboxLibraryItem, utcnow
 from .oauth import access_token
-from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, progress_step, unmatched_games
+from .runs import Phase, StepContext, SyncSpec, among, count_rows_phase, keyset_order, unmatched_games
 from .util import https_url, parse_time, pkce_challenge
 
 logger = logging.getLogger(__name__)
@@ -490,42 +491,66 @@ def _record_failure(db: Session, row: XboxLibraryItem, exc: XboxError) -> None:
     db.commit()
 
 
-def _read_titles(
-    db: Session,
-    profile_id: int,
-    session: XboxSession,
-    rows: list[XboxLibraryItem],
-    counts: dict[str, Any],
-    skipped: list[dict[str, str]],
-) -> None:
-    due = [row for row in rows if row.app_type != "other" and row.raw_data.get("read") != row.raw_data.get("latest")]
+def _present_rows(ctx: StepContext) -> list[XboxLibraryItem]:
+    return list(
+        ctx.db.scalars(
+            select(XboxLibraryItem)
+            .where(XboxLibraryItem.profile_id == ctx.profile_id, among(XboxLibraryItem.title_id, ctx.data["present"]))
+            .order_by(keyset_order(XboxLibraryItem.title_id))
+        )
+    )
+
+
+def _plan_reads(ctx: StepContext) -> list[list[Any]]:
+    """The titles to read this sync as [position, title_id], in the order they are read: newest first, failed last."""
+    due = [
+        row
+        for row in _present_rows(ctx)
+        if row.app_type != "other" and row.raw_data.get("read") != row.raw_data.get("latest")
+    ]
     due.sort(key=lambda row: row.last_played_at or utcnow(), reverse=True)
     due.sort(key=lambda row: bool(row.raw_data.get("failed")))
-    batch = due[:DETAIL_LIMIT]
-    progress_stage("Reading achievements and playtime", len(batch))
-    failures = 0
-    for number, row in enumerate(batch):
-        progress_step(number)
-        try:
-            read_fully = _read_title(db, profile_id, session, row)
-        except XboxError as exc:
-            db.rollback()
-            counts["achievements_failed"] += 1
-            logger.warning("Xbox title %s skipped: %s", row.title_id, exc)
-            if isinstance(exc, XboxRateLimited):
-                skipped.append({"source": "title details", "error": str(exc)})
-                return
-            _record_failure(db, row, exc)
-            if isinstance(exc, XboxHttpError) and exc.is_final:
-                continue
-            failures += 1
-            if failures >= MAX_FAILURES_IN_A_ROW:
-                skipped.append({"source": "title details", "error": str(exc)})
-                return
-            continue
-        failures = 0
-        counts["achievements_checked" if read_fully else "achievements_failed"] += 1
-        db.commit()
+    return [[position, row.title_id] for position, row in enumerate(due[:DETAIL_LIMIT])]
+
+
+def _read_one(ctx: StepContext, session: XboxSession, row: XboxLibraryItem) -> bool:
+    """Read one title and count it. Returns True when the reading must end for this sync."""
+    try:
+        read_fully = _read_title(ctx.db, ctx.profile_id, session, row)
+    except XboxError as exc:
+        ctx.db.rollback()
+        ctx.counts["achievements_failed"] += 1
+        logger.warning("Xbox title %s skipped: %s", row.title_id, exc)
+        if isinstance(exc, XboxRateLimited):
+            ctx.skipped.append({"source": "title details", "error": str(exc)})
+            return True
+        _record_failure(ctx.db, row, exc)
+        if isinstance(exc, XboxHttpError) and exc.is_final:
+            return False
+        ctx.data["failures"] = ctx.data.get("failures", 0) + 1
+        if ctx.data["failures"] >= MAX_FAILURES_IN_A_ROW:
+            ctx.skipped.append({"source": "title details", "error": str(exc)})
+            return True
+        return False
+    ctx.data["failures"] = 0
+    ctx.counts["achievements_checked" if read_fully else "achievements_failed"] += 1
+    ctx.db.commit()
+    return False
+
+
+def _read_titles(ctx: StepContext) -> bool:
+    if "todo" not in ctx.data:
+        ctx.data["todo"] = _plan_reads(ctx)
+    if ctx.data["todo"]:
+        session = _session(ctx.db, ctx.profile_id)
+        for _, title_id in ctx.each(ctx.data["todo"], itemgetter(0)):
+            if _read_one(ctx, session, ctx.db.get(XboxLibraryItem, (ctx.profile_id, title_id))):
+                break
+    if ctx.out_of_time:
+        return False
+    del ctx.data["todo"]
+    ctx.data.pop("failures", None)
+    return True
 
 
 def igdb_platforms(row: XboxLibraryItem) -> list[int]:
@@ -533,32 +558,33 @@ def igdb_platforms(row: XboxLibraryItem) -> list[int]:
     return ids or CONSOLE_PLATFORMS
 
 
-def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[dict[str, str]]) -> dict[str, Any]:
-    progress_stage("Signing in to Xbox")
-    session = _session(db, profile_id)
-    progress_stage("Reading title history")
-    rows = _store_rows(db, profile_id, fetch_title_history(session))
-    db.commit()
-    _read_titles(db, profile_id, session, rows, counts, skipped)
-    new_keys = {row.title_id for row in rows if row.raw_data.get("starts_from_zero")}
+def _fetch_library(ctx: StepContext) -> bool:
+    session = _session(ctx.db, ctx.profile_id)
+    rows = _store_rows(ctx.db, ctx.profile_id, fetch_title_history(session))
+    ctx.db.commit()
+    ctx.data["present"] = sorted(row.title_id for row in rows)
+    ctx.counts["xbox_items"] = len(rows)
+    ctx.counts["already_matched"] = sum(1 for row in rows if row.igdb_id is not None)
+    if not rows:
+        ctx.counts["note"] = NO_DATA_NOTE
+    return True
+
+
+def _record_playtime(ctx: StepContext) -> bool:
+    rows = _present_rows(ctx)
     activity.record_snapshots(
-        db,
-        profile_id,
+        ctx.db,
+        ctx.profile_id,
         "xbox",
         [(row.title_id, row.igdb_id, row.playtime_forever) for row in rows],
         utcnow(),
-        new_keys,
+        {row.title_id for row in rows if row.raw_data.get("starts_from_zero")},
     )
     for row in rows:
         if row.playtime_forever is not None:
             row.raw_data = {**row.raw_data, "starts_from_zero": False}
-    db.commit()
-
-    counts["xbox_items"] = len(rows)
-    counts["already_matched"] = sum(1 for row in rows if row.igdb_id is not None)
-    match_rows(db, profile_id, rows, counts, igdb_platforms, lambda row: "completed" if all_earned(row) else "owned")
-    counts["unmatched"] = count_rows(db, XboxLibraryItem, profile_id, unmatched_games(XboxLibraryItem))
-    return {} if rows else {"note": NO_DATA_NOTE}
+    ctx.db.commit()
+    return True
 
 
 SYNC = SyncSpec(
@@ -573,5 +599,16 @@ SYNC = SyncSpec(
         "achievements_failed",
     ),
     user_errors=(IGDBError, XboxError),
-    phases=(legacy_phase(_sync),),
+    phases=(
+        Phase("fetch", "Reading title history", _fetch_library),
+        Phase("read_titles", "Reading achievements and playtime", _read_titles),
+        Phase("playtime", "Recording playtime", _record_playtime),
+        match_titles_phase(
+            XboxLibraryItem,
+            "title_id",
+            lambda row: "completed" if all_earned(row) else "owned",
+            platforms=igdb_platforms,
+        ),
+        count_rows_phase(XboxLibraryItem, {"unmatched": unmatched_games(XboxLibraryItem)}),
+    ),
 )

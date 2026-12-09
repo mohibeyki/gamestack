@@ -9,7 +9,7 @@ from app import runs, xbox
 from app.integrations import credentials_for, merge_credentials
 from app.models import Achievement, BoardCard, BoardColumn, PlaytimeSnapshot, SyncRun, XboxLibraryItem, utcnow
 from tests.fakes import gog_fake_igdb, xbox_legacy_achievement, xbox_one_achievement, xbox_title
-from tests.helpers import profile_of, xbox_sign_in
+from tests.helpers import assert_steps_equal_one_run, profile_of, xbox_sign_in
 
 HALO, FABLE, NETFLIX = "219630713", "1297290392", "55"
 EARNED = "2026-11-01T12:00:00.0000000Z"
@@ -364,3 +364,7 @@ def test_an_empty_achievement_list_over_a_stored_one_is_read_again_later(alice, 
     run(alice, factory)
     raw = items(factory)[HALO].raw_data
     assert raw["read"] != raw["latest"] and raw["failed"] is True
+
+
+def test_a_sync_in_one_item_steps_equals_an_unlimited_sync(alice, factory, library):
+    assert_steps_equal_one_run(factory, "xbox", profile_of(factory, alice), XboxLibraryItem)
