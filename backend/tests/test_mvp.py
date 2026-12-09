@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import runs, steam
+from app import matching, runs, steam
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile, SteamLibraryItem, SyncRun
 from tests.helpers import seed_board
 
@@ -178,7 +178,7 @@ def test_igdb_failing_the_app_id_lookup_is_counted_and_does_not_fail_the_sync(se
             raise steam.IGDBError("IGDB is down")
 
         monkeypatch.setattr(igdb_module, "external_game_map", down)
-        monkeypatch.setattr(steam, "match_exact_title", down)
+        monkeypatch.setattr(matching, "match_exact_title", down)
         runs.run_sync(db, run_id)
         run = db.get(SyncRun, run_id)
         assert run.status == "completed"

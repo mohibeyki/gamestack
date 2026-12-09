@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import delete, select
 
+from app import igdb as igdb_module
 from app import psn, steam
 from app.achievements import aware
 from app.models import (
@@ -15,11 +16,12 @@ from app.models import (
     PSNLibraryItem,
     SteamAppSchema,
     SteamLibraryItem,
+    SteamWishlistItem,
     TrophyGroup,
     utcnow,
 )
 from tests.fakes import psn_connect, psn_fake_igdb, psn_run_sync, steam_sync, trophy
-from tests.helpers import ach, new_profile, other_profile, put, seed_library, t
+from tests.helpers import ach, assert_steps_equal_one_run, new_profile, other_profile, put, seed_library, t
 
 
 @pytest.fixture
@@ -775,3 +777,28 @@ def test_rows_of_a_list_the_item_no_longer_has_are_dropped(client, factory, fake
     with factory() as db:
         keys = {(r.item_key, r.game_key) for r in db.scalars(select(Achievement).where(Achievement.store == "psn"))}
     assert keys == {("concept:1", "NPWR1_00")}
+
+
+def test_a_steam_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory, steam_fake, monkeypatch):
+    pid, _ = new_profile(client)
+    apps = [
+        {"appid": str(app), "name": name, "playtime_forever": 60 + app}
+        for app, name in ((10, "Hades"), (20, "Celeste"), (30, "Steamworks Common Redistributables"), (40, "Mystery"))
+    ]
+    for app in ("10", "20"):
+        define(steam_fake, app)
+    steam_fake.player["40"] = []
+    monkeypatch.setattr(steam, "_fetch_owned", lambda *_: (apps, len(apps)))
+    monkeypatch.setattr(steam, "fetch_wishlist", lambda _creds: [{"appid": "50", "priority": 1}, {"appid": "60"}])
+    igdb_ids = {"10": 1, "20": 2, "50": 5}
+    monkeypatch.setattr(
+        igdb_module, "external_game_map", lambda _db, ids, _source: {a: igdb_ids[a] for a in ids if a in igdb_ids}
+    )
+    monkeypatch.setattr(
+        igdb_module,
+        "get_games_by_ids",
+        lambda _db, ids: [{"id": i, "name": f"Game {i}", "game_type": 0} for i in ids],
+    )
+    monkeypatch.setattr(igdb_module, "search_games", lambda *_, **__: [])
+    monkeypatch.setattr(igdb_module, "refresh_time_to_beat", lambda *a, **k: None)
+    assert_steps_equal_one_run(factory, "steam", pid, SteamLibraryItem, SteamWishlistItem)
