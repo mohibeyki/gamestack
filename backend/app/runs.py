@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy import ARRAY, String, and_, any_, bindparam, exists, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from . import igdb
@@ -162,6 +162,99 @@ def legacy_phase(sync: Callable[[Session, int, dict[str, Any], list[dict[str, st
         return True
 
     return Phase("sync", "Syncing", run)
+
+
+def planned_phase(
+    name: str,
+    label: str,
+    plan: Callable[[StepContext], list[Any]],
+    work: Callable[[StepContext, Any], None],
+    key: Callable[[Any], Any] = lambda item: item[0],
+) -> Phase:
+    """Plan once, then work through the plan item by item. The plan (JSON items sorted by `key`) is kept in
+    `data["todo"]`, so a later step carries on with the plan it has and does not ask again."""
+
+    def run(ctx: StepContext) -> bool:
+        if "todo" not in ctx.data:
+            ctx.data["todo"] = plan(ctx)
+        for item in ctx.each(ctx.data["todo"], key):
+            work(ctx, item)
+        if ctx.out_of_time:
+            return False
+        del ctx.data["todo"]
+        return True
+
+    return Phase(name, label, run)
+
+
+def among(column: Any, values: Iterable[Any]) -> Any:
+    """SQL filter: the column holds one of the values (one bound array, however many values there are)."""
+    return column == any_(bindparam("values", list(values), type_=ARRAY(column.type), unique=True))
+
+
+def keyset_order(column: Any) -> Any:
+    """The column in byte order, so SQL and Python agree on which key comes first."""
+    return column.collate("C") if isinstance(column.type, String) else column
+
+
+KEYSET_BATCH = 50
+
+
+def keyset_phase(
+    name: str, label: str, model: Any, key: str, where: Callable[[StepContext], list[Any]], work: Callable
+) -> Phase:
+    """Call `work(ctx, row)` for the rows of the profile that match `where(ctx)`, in key order, `KEYSET_BATCH` rows per
+    query. The cursor is the last key done, so rows that stop matching while the phase runs cost nothing."""
+
+    def run(ctx: StepContext) -> bool:
+        column = keyset_order(getattr(model, key))
+        while True:
+            query = select(model).where(model.profile_id == ctx.profile_id, *where(ctx))
+            if ctx.cursor is not None:
+                query = query.where(column > ctx.cursor)
+            rows = ctx.db.scalars(query.order_by(column).limit(KEYSET_BATCH)).all()
+            if not rows:
+                return True
+            for row in ctx.each(rows, lambda row: getattr(row, key)):
+                work(ctx, row)
+            if ctx.out_of_time:
+                return False
+
+    return Phase(name, label, run)
+
+
+def remove_absent_phase(model: Any, key: str, store: str, kept: Callable[[Any, set[str]], bool] | None = None) -> Phase:
+    """Delete the profile's stored items (and their achievements) whose key is not in `data["present"]`, and count them
+    in `removed`. `kept(row, failed_sources)` can save an item, for example one known only from a source that failed
+    (`data["failed_sources"]`). A matched IGDB game and its card always survive."""
+
+    def work(ctx: StepContext, row: Any) -> None:
+        if kept and kept(row, set(ctx.data.get("failed_sources", []))):
+            return
+        delete_item(ctx.db, ctx.profile_id, store, getattr(row, key))
+        ctx.db.delete(row)
+        ctx.db.commit()
+        ctx.counts["removed"] += 1
+
+    return keyset_phase(
+        "remove_absent",
+        "Removing games you no longer have",
+        model,
+        key,
+        lambda ctx: [~among(getattr(model, key), ctx.data["present"])],
+        work,
+    )
+
+
+def count_rows_phase(model: Any, filters: dict[str, Any]) -> Phase:
+    """Set each count to the number of the profile's rows that match its filter."""
+
+    def run(ctx: StepContext) -> bool:
+        for count_key, where in filters.items():
+            ctx.counts[count_key] = count_rows(ctx.db, model, ctx.profile_id, where)
+        return True
+
+    return Phase("counts", "Counting", run)
 
 
 def _backfill_time_to_beat(ctx: StepContext) -> bool:
@@ -317,16 +410,17 @@ def advance(
                 index, ctx.cursor, ctx.done, ctx.out_of_time = index + 1, None, 0, False
             state = {"phase": index, "cursor": ctx.cursor, "data": ctx.data, "counts": counts, "skipped": skipped}
             last = index >= len(phases)
+            out_of_budget = ctx.time_left() <= 0
             values: dict[str, Any] = {"state": state, "summary": _summary(counts, skipped)}
             if last:
                 values.update(status="completed", finished_at=utcnow(), lease_until=None)
-            elif ctx.time_left() <= 0:
+            elif out_of_budget:
                 values.update(lease_until=None, attempts=0)
             else:
                 values.update(lease_until=lease_deadline())
             if not _guarded_update(db, run_id, token, **values):
                 return
-            if last or ctx.time_left() <= 0:
+            if last or out_of_budget:
                 return
     except LeaseLost:
         db.rollback()

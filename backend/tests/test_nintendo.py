@@ -15,7 +15,15 @@ from app import nintendo, runs, util
 from app.integrations import credentials_for
 from app.models import BoardCard, IntegrationCredential, NintendoAccount, NintendoLibraryItem, SyncRun
 from tests.fakes import gog_fake_igdb
-from tests.helpers import alembic, expire_ephemeral_state, profile_of, raw, table_exists
+from tests.helpers import (
+    alembic,
+    assert_steps_equal_one_run,
+    expire_ephemeral_state,
+    new_profile,
+    profile_of,
+    raw,
+    table_exists,
+)
 
 SESSION = "session-token-aaaa1111"
 CODE = "code-cccc3333"
@@ -387,3 +395,7 @@ def test_an_image_link_outside_the_allowed_hosts_is_not_stored(client, factory, 
     run(client, factory)
     assert items(factory)[ANIMAL].image_url is None
     assert util.https_url("https://evil.example/cover.jpg") is None
+
+
+def test_a_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory, library):
+    assert_steps_equal_one_run(factory, "nintendo", new_profile(client)[0], NintendoLibraryItem)

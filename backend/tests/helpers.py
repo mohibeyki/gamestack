@@ -9,9 +9,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import create_engine, func, inspect, select
 
-from app import activity
+from app import activity, runs
 from app.board import create_profile
 from app.database import get_db
+from app.integrations import credentials_for, save_credentials
 from app.models import (
     Achievement,
     BoardCard,
@@ -319,3 +320,77 @@ def queue_run(factory, profile_id=None, platform="fake", **fields):
         db.add(run)
         db.commit()
         return run.id
+
+
+class TickClock:
+    """A clock that moves one second on every reading, so a budget of 1.5 seconds allows one item per step."""
+
+    now = 0.0
+
+    def __call__(self):
+        self.now += 1
+        return self.now
+
+
+def run_in_steps(factory, run_id, budget):
+    """Drives the run with a `budget` of seconds per step on a `TickClock`; returns the number of steps."""
+    clock, steps = TickClock(), 0
+    with factory() as db:
+        while db.get(SyncRun, run_id, populate_existing=True).status in ("queued", "running"):
+            claimed = runs.claim(db, run_id=run_id)
+            assert claimed
+            runs.advance(db, claimed.run_id, claimed.token, budget, clock)
+            steps += 1
+            assert steps < 1000
+    return steps
+
+
+def library_snapshot(factory, profile_id, *models):
+    """The stored rows of the profile without ids and times, and its cards, in a fixed order."""
+    with factory() as db:
+        rows = [
+            sorted(
+                repr(
+                    {
+                        c.name: getattr(row, c.name)
+                        for c in model.__table__.columns
+                        if c.name != "profile_id" and not c.name.endswith("_at")
+                    }
+                )
+                for row in db.scalars(select(model).where(model.profile_id == profile_id))
+            )
+            for model in models
+        ]
+        cards = db.execute(
+            select(BoardCard.igdb_id, BoardColumn.name)
+            .join(BoardColumn, BoardCard.column_id == BoardColumn.id)
+            .where(BoardCard.profile_id == profile_id)
+            .order_by(BoardCard.igdb_id)
+        ).all()
+    return rows, [tuple(card) for card in cards]
+
+
+def assert_steps_equal_one_run(factory, platform, connected_profile_id, *models):
+    """Syncs two copies of a connected profile, one without a budget and one in one-item steps; the stored rows, the
+    cards and the summary must be the same. Set up the store's fakes first."""
+    outcomes = []
+    for budget in (None, 1.5):
+        with factory() as db:
+            profile_id = create_profile(db, None).id
+            save_credentials(db, profile_id, platform, credentials_for(db, connected_profile_id, platform))
+        run_id = queue_run(factory, profile_id, platform=platform)
+        steps = run_in_steps(factory, run_id, budget) if budget else _run_unlimited(factory, run_id)
+        with factory() as db:
+            run = db.get(SyncRun, run_id)
+            assert run.status == "completed", run.error_message
+            outcomes.append((steps, run.summary, library_snapshot(factory, profile_id, *models)))
+    (_, summary_all, library_all), (steps, summary_steps, library_steps) = outcomes
+    assert steps > 3
+    assert summary_steps == summary_all
+    assert library_steps == library_all
+
+
+def _run_unlimited(factory, run_id):
+    with factory() as db:
+        runs.run_sync(db, run_id)
+    return 1

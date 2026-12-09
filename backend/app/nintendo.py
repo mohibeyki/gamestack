@@ -33,9 +33,9 @@ from .integrations import (
     profile_user_id,
     save_credentials,
 )
-from .matching import match_rows
+from .matching import match_titles_phase
 from .models import NintendoAccount, NintendoLibraryItem, utcnow
-from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, unmatched_games
+from .runs import Phase, StepContext, SyncSpec, count_rows_phase, unmatched_games
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -467,22 +467,20 @@ def has_name(row: NintendoLibraryItem) -> bool:
     return row.source_title != row.title_id
 
 
-def _sync(db: Session, profile_id: int, counts: dict[str, Any], skipped: list[dict[str, str]]) -> dict[str, Any]:
-    progress_stage("Signing in to Nintendo")
-    id_token = _id_token(db, profile_id)
-    progress_stage("Reading play history")
-    _store_rows(db, profile_id, *_read_history(id_token, skipped))
-    db.commit()
-
-    rows = db.scalars(select(NintendoLibraryItem).where(NintendoLibraryItem.profile_id == profile_id)).all()
-    counts["nintendo_items"] = len(rows)
-    counts["unnamed"] = sum(1 for row in rows if not has_name(row))
-    counts["already_matched"] = sum(1 for row in rows if row.igdb_id is not None)
-    match_rows(
-        db, profile_id, [row for row in rows if has_name(row)], counts, lambda _: SWITCH_PLATFORM_IDS, lambda _: "owned"
+def _fetch_history(ctx: StepContext) -> bool:
+    id_token = _id_token(ctx.db, ctx.profile_id)
+    _store_rows(ctx.db, ctx.profile_id, *_read_history(id_token, ctx.skipped))
+    ctx.db.commit()
+    rows = ctx.db.scalars(select(NintendoLibraryItem).where(NintendoLibraryItem.profile_id == ctx.profile_id)).all()
+    ctx.data["present"] = sorted(row.title_id for row in rows)
+    ctx.counts.update(
+        nintendo_items=len(rows),
+        unnamed=sum(1 for row in rows if not has_name(row)),
+        already_matched=sum(1 for row in rows if row.igdb_id is not None),
     )
-    counts["unmatched"] = count_rows(db, NintendoLibraryItem, profile_id, unmatched_games(NintendoLibraryItem))
-    return {} if rows else {"note": NO_DATA_NOTE}
+    if not rows:
+        ctx.counts["note"] = NO_DATA_NOTE
+    return True
 
 
 SYNC = SyncSpec(
@@ -496,5 +494,15 @@ SYNC = SyncSpec(
         "unmatched",
     ),
     user_errors=(IGDBError, NintendoError),
-    phases=(legacy_phase(_sync),),
+    phases=(
+        Phase("fetch", "Reading play history", _fetch_history),
+        match_titles_phase(
+            NintendoLibraryItem,
+            "title_id",
+            lambda _: "owned",
+            lambda _: SWITCH_PLATFORM_IDS,
+            (NintendoLibraryItem.source_title != NintendoLibraryItem.title_id,),
+        ),
+        count_rows_phase(NintendoLibraryItem, {"unmatched": unmatched_games(NintendoLibraryItem)}),
+    ),
 )

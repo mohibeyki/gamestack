@@ -21,12 +21,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .board import ensure_card, link_item
 from .config import get_settings
 from .igdb import (
     EXTERNAL_GOG,
     IGDBError,
-    games_for_store_ids,
 )
 from .integrations import (
     GOG_CLIENT_ID,
@@ -38,10 +36,19 @@ from .integrations import (
     profile_user_id,
     save_credentials,
 )
-from .matching import match_by_title
-from .models import GogAccount, GOGLibraryItem, IGDBGame, utcnow
+from .matching import match_ids_phase, match_titles_phase
+from .models import GogAccount, GOGLibraryItem, utcnow
 from .oauth import access_token, refresh_name
-from .runs import SyncSpec, count_rows, legacy_phase, progress_stage, progress_step, remove_absent, unmatched_games
+from .runs import (
+    Phase,
+    StepContext,
+    SyncSpec,
+    among,
+    count_rows,
+    count_rows_phase,
+    remove_absent_phase,
+    unmatched_games,
+)
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -330,77 +337,28 @@ def _store_rows(db: Session, profile_id: int, products: list[dict[str, Any]]) ->
 
 
 # ---------------------------------------------------------------------------------------------------
-# matching
-
-
-def _match_rows(
-    db: Session,
-    profile_id: int,
-    rows: list[GOGLibraryItem],
-    counts: dict[str, int],
-) -> None:
-    pending = [row for row in rows if row.igdb_id is None and row.app_type != "other"]
-    progress_stage("Matching games")
-    # 1. GOG product ids that IGDB knows.
-    games: dict[str, IGDBGame] = {}
-    try:
-        games = games_for_store_ids(db, [row.product_id for row in pending], EXTERNAL_GOG)
-    except IGDBError:
-        counts["igdb_lookup_errors"] += 1
-    for row in pending:
-        game = games.get(row.product_id)
-        if game is not None:
-            link_item(db, row, game, "gog_id")
-            ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
-            counts["matched_by_gog_id"] += 1
-            db.commit()
-    # 2. Exact titles.
-    progress_stage("Matching titles", len(pending))
-    for number, row in enumerate(pending):
-        progress_step(number)
-        if row.igdb_id is not None:
-            continue
-        try:
-            game, _method = match_by_title(db, row.source_title)
-        except IGDBError:
-            counts["igdb_lookup_errors"] += 1
-            continue
-        if game:
-            link_item(db, row, game, "exact_title")
-            ensure_card(db, profile_id, game, default_column="owned", promote_wishlist=True)
-            counts["matched_by_title"] += 1
-            db.commit()
-
-
-# ---------------------------------------------------------------------------------------------------
 # sync
 
 
-def _sync(
-    db: Session,
-    profile_id: int,
-    counts: dict[str, Any],
-    _skipped: list[dict[str, str]],
-) -> dict[str, Any]:
-    progress_stage("Reading your library")
-    products, reported_count = fetch_owned(_access_token(db, profile_id))
+def _fetch_library(ctx: StepContext) -> bool:
+    products, reported_count = fetch_owned(_access_token(ctx.db, ctx.profile_id))
     # Only reconcile once the complete list has been received and validated.
-    current = _store_rows(db, profile_id, products)
-    counts["gog_items"] = len(current)
-    db.commit()
-
-    rows = db.scalars(select(GOGLibraryItem).where(GOGLibraryItem.profile_id == profile_id)).all()
-    present = [row for row in rows if row.product_id in current]
-    counts["already_matched"] = sum(1 for row in present if row.igdb_id is not None)
-    _match_rows(db, profile_id, present, counts)
-
-    # Remove items absent from a complete response. A verified IGDB game/card survives.
-    counts["removed"] = remove_absent(
-        db, profile_id, "gog", "product_id", rows, lambda row: row.product_id not in current
+    current = _store_rows(ctx.db, ctx.profile_id, products)
+    ctx.db.commit()
+    ctx.data["present"] = sorted(current)
+    ctx.counts.update(
+        gog_items=len(current),
+        gog_reported_count=reported_count,
+        gog_unique_count=len(current),
+        already_matched=count_rows(
+            ctx.db,
+            GOGLibraryItem,
+            ctx.profile_id,
+            GOGLibraryItem.igdb_id.is_not(None),
+            among(GOGLibraryItem.product_id, current),
+        ),
     )
-    counts["unmatched"] = count_rows(db, GOGLibraryItem, profile_id, unmatched_games(GOGLibraryItem))
-    counts["other_items"] = count_rows(db, GOGLibraryItem, profile_id, GOGLibraryItem.app_type == "other")
-    return {"gog_reported_count": reported_count, "gog_unique_count": len(current)}
+    return True
 
 
 SYNC = SyncSpec(
@@ -414,5 +372,14 @@ SYNC = SyncSpec(
         "removed",
     ),
     user_errors=(IGDBError, GOGError),
-    phases=(legacy_phase(_sync),),
+    phases=(
+        Phase("fetch", "Reading your library", _fetch_library),
+        match_ids_phase(GOGLibraryItem, "product_id", EXTERNAL_GOG, "gog_id", "matched_by_gog_id", lambda _: "owned"),
+        match_titles_phase(GOGLibraryItem, "product_id", lambda _: "owned"),
+        remove_absent_phase(GOGLibraryItem, "product_id", "gog"),
+        count_rows_phase(
+            GOGLibraryItem,
+            {"unmatched": unmatched_games(GOGLibraryItem), "other_items": GOGLibraryItem.app_type == "other"},
+        ),
+    ),
 )
