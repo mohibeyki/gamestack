@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {"deploymentEnabled": false},
   "regions": ["pdx1"],
   "buildCommand": "cd frontend && corepack pnpm install --frozen-lockfile && corepack pnpm build",
   "functions": {

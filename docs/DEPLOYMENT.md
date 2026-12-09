@@ -28,7 +28,6 @@ Libraries made before accounts existed have no owner, and **while sign-in is on 
    ```sh
    just claim discord:<your_discord_id>                           # or steam:<your_steamid64>; source checkout
    docker compose exec gamestack python -m app.claim discord:<your_discord_id>   # Compose
-   kubectl -n gamestack exec deploy/gamestack -- python -m app.claim discord:<your_discord_id>
    ```
 
    With exactly one unowned profile that is all; with several, the command lists them (id, number of games, last activity) and you pick one with `--profile ID`. It creates the account if needed. If you already signed in, your account has an empty library made at that first sign-in, and the claim replaces it; if that library has games the command refuses and changes nothing. It never grants admin; that is what `GAMESTACK_ADMINS` is for. Other unowned profiles stay as they are until someone claims them.
@@ -104,10 +103,25 @@ Production runs as one Vercel Function (`server.py`, region `pdx1`) that serves 
 
 4. In `.env` on your machine set `NEON_DIRECT_URL` to the Neon direct (unpooled) URL. The `just` commands below read it. The app does not.
 5. `just neon-init` once. It makes UTC the default time zone of the database, because the pooled URL cannot set it per connection.
-6. Copy your local data, if you have any: `just copy-to-neon`. It dumps the local compose database (without the IGDB query cache and the ephemeral state), restores it into Neon in one transaction, and refuses a Neon database that already has tables. Run it before `just migrate-prod`.
-7. `just migrate-prod`. It applies the migrations through the direct URL. Run it again before every deploy that has a new migration.
+6. Copy your local data, if you have any: `just copy-to-neon`. It dumps the local compose database (without the IGDB query cache and the ephemeral state), restores it into Neon in one transaction, and refuses a Neon database that already has tables. Run it before the first deploy.
+7. Add the GitHub secrets and the `production` environment (see "Deploys from GitHub Actions" below).
 8. Add the domain `gamestack.biook.me` to the Vercel project and create the DNS record Vercel shows (a `CNAME` to the value Vercel gives). The Discord and Azure redirect URIs stay as they are: they use the same domain.
-9. Deploy (push to the production branch).
+9. Push to `main`. GitHub Actions tests, migrates and deploys.
+
+**Deploys from GitHub Actions**
+
+Vercel never deploys by itself (`"git": {"deploymentEnabled": false}` in `vercel.json`). The `deploy` job in `.github/workflows/ci.yml` runs on every push to `main` and on manual runs (workflow_dispatch), after the backend, audit, frontend and image jobs pass. Pull requests only run the tests. There are no preview deploys, because they would have no database.
+
+1. In GitHub, create the environment `production` (Settings > Environments).
+2. Add these secrets to the repository (or the environment): `VERCEL_TOKEN` (a Vercel access token), `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` (both in `.vercel/project.json` after `vercel link`; do not commit that folder), and `NEON_DIRECT_URL` (the Neon direct, unpooled URL).
+3. The job runs `just migrate-prod` against Neon, then `vercel deploy --prod`. Vercel builds remotely with the `buildCommand` of `vercel.json`. Deploys never overlap and are never cancelled.
+
+Migrations run before the new code goes live, so each migration must work with the version that is still running. Add columns and tables first; remove or rename things in a later release. You can still run `just migrate-prod` by hand.
+
+**Releasing**
+
+1. On a clean `main`: `just release X.Y.Z`. It sets the version in `backend/app/version.py`, `backend/pyproject.toml` and `frontend/package.json`, moves the CHANGELOG "Unreleased" entries under `## X.Y.Z`, commits `chore: release X.Y.Z` and creates the annotated tag `vX.Y.Z`.
+2. `git push --follow-tags`. The push to `main` starts the deploy.
 
 **Things to know**
 
