@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Download, LoaderCircle, RefreshCw, Search, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
+import { Check, Download, LoaderCircle, RefreshCw, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { ProviderIcon } from './providerIcons';
-import { api, downloadExport, GameSummary, IntegrationStatuses, linkUrl, Store, STORES, SyncRun } from './api';
+import { api, downloadExport, GameSummary, IntegrationStatuses, linkUrl, MatchRef, Store, STORES, SyncRun } from './api';
 import { errorText, expiryHint, STORE_NAME, syncedAgo } from './format';
 import { useAuth } from './auth';
-import { Cover } from './game';
+import { Cover, MatchPicker } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
 import { GogModal, NintendoModal, PsnModal } from './psnmodal';
@@ -257,11 +257,9 @@ function SteamIdModal({ configured, onClose, onSaved }: { configured: boolean; o
 }
 
 function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () => Promise<void> }) {
-  const [query, setQuery] = useState(item.title);
-  const [results, setResults] = useState<GameSummary[]>([]);
   const { busy, error, run } = useAction();
-  const search = () => run(async () => setResults((await api.searchIGDB(query.trim())).results), 'IGDB search failed');
-  const choose = (game: GameSummary) => run(async () => { await api.matchItem(item.store, item.id, game.igdb_id); await onMatched(); }, 'Could not save match');
+  const link = async (ref: MatchRef) => { await api.matchItem(item.store, item.id, ref); await onMatched(); };
+  const choose = (game: GameSummary) => run(() => link({ igdb_id: game.igdb_id }), 'Could not save match');
   // Suggestions for PlayStation titles load once the row scrolls into view (straight away without IntersectionObserver).
   const rowRef = useRef<HTMLElement>(null);
   const [candidates, setCandidates] = useState<GameSummary[] | null>(null);
@@ -283,16 +281,14 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
       </small></div><span className="unmatched-pills"><span className="pill">{STORE_NAME[item.store]}</span>{item.app_type !== 'game' && <span className="pill">
       {item.app_type === 'dlc' ? 'DLC' : item.app_type}</span>}{(item.sources ?? []).map(source => <span key={source} className="pill">{sourceNames[source] ?? source}
       </span>)}{item.psPlus && <span className="pill">PS Plus</span>}{item.trophy != null && <span className="pill pill-trophy"><Trophy size={11} aria-hidden="true" />
-      {item.trophy}%</span>}</span></div><form className="unmatched-search" onSubmit={e => { e.preventDefault(); void search(); }}><input value={query} 
-      onChange={e => setQuery(e.target.value)} aria-label={`Search IGDB for ${item.title}`} /><button className="button button-secondary" disabled={busy || !query.trim()}>
-      <Search size={15} /> Find match</button><button type="button" className="button button-secondary" disabled={busy} 
-      onClick={() => void markOther()}>Not a game / hide</button></form>{error && <p className="inline-error">{error}</p>}{item.store === 'psn' && candidates != null && (candidates.length > 0
-    ? <div className="suggestions"><small>Suggestions</small><div className="match-results">
-      {candidates.map(game => <button key={game.igdb_id} className="match-result" aria-label={`Match ${game.name}`} disabled={busy} onClick={() => void choose(game)}>
-      <Cover game={game} small /><span>{game.name}<small>{game.release_date?.slice(0, 4) ?? `IGDB #${game.igdb_id}`}</small></span><Check size={15} /></button>)}</div></div>
-    : <p className="suggestions-empty">No suggestions</p>)}{results.length > 0 && <div className="match-results">
-      {results.map(game => <button key={game.igdb_id} className="match-result" disabled={busy} onClick={() => void choose(game)}><Cover game={game} small /><span>{game.name}
-      <small>IGDB #{game.igdb_id}</small></span><Check size={15} /></button>)}</div>}</article>;
+      {item.trophy}%</span>}</span></div>
+    <MatchPicker initialQuery={item.title} label={item.title} onChoose={link}
+      actions={<button type="button" className="button button-secondary" disabled={busy} onClick={() => void markOther()}>Not a game / hide</button>}
+      beforeResults={<>{error && <p className="inline-error">{error}</p>}{item.store === 'psn' && candidates != null && (candidates.length > 0
+        ? <div className="suggestions"><small>Suggestions</small><div className="match-results">
+          {candidates.map(game => <button key={game.igdb_id} className="match-result" aria-label={`Match ${game.name}`} disabled={busy} onClick={() => void choose(game)}>
+            <Cover game={game} small /><span>{game.name}<small>{game.release_date?.slice(0, 4) ?? `IGDB #${game.igdb_id}`}</small></span><Check size={15} /></button>)}</div></div>
+        : <p className="suggestions-empty">No suggestions</p>)}</>} /></article>;
 }
 
 const SOURCE_LABEL: Record<string, string> = { purchased: 'Purchased list', played: 'Played list', trophies: 'Trophy list', achievements: 'Achievements', wishlist: 'Wishlist', 'title details': 'Xbox playtime and achievements' };

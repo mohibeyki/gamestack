@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { Eye, EyeOff, Gamepad2, Plus, Search, Star, Target, Trash2, Trophy, X } from 'lucide-react';
+import { ReactNode, useState } from 'react';
+import { Check, Eye, EyeOff, Gamepad2, Plus, Search, Star, Target, Trash2, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
-import { api, Card, CardTarget, Column, GameSummary, SteamSource } from './api';
+import { api, Card, CardTarget, Column, GameSummary, MatchRef, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
 import { coverUrl } from './format';
@@ -40,6 +40,30 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
   </div>;
 }
 
+// Find the right IGDB game: search by title, or type an IGDB ID or an igdb.com game link. `onChoose` links the game.
+export function MatchPicker({ initialQuery, label, onChoose, actions, beforeResults }: {
+  initialQuery: string; label: string; onChoose: (ref: MatchRef) => Promise<void>; actions?: ReactNode; beforeResults?: ReactNode;
+}) {
+  const [query, setQuery] = useState(initialQuery);
+  const [ref, setRef] = useState('');
+  const [results, setResults] = useState<GameSummary[]>([]);
+  const { busy, error, run } = useAction();
+  const search = () => run(async () => setResults((await api.searchIGDB(query.trim())).results), 'IGDB search failed');
+  const choose = (next: MatchRef) => run(() => onChoose(next), 'Could not save match');
+  return <>
+    <form className="unmatched-search" onSubmit={e => { e.preventDefault(); void search(); }}>
+      <input value={query} onChange={e => setQuery(e.target.value)} aria-label={`Search IGDB for ${label}`} />
+      <button className="button button-secondary" disabled={busy || !query.trim()}><Search size={15} /> Find match</button>{actions}</form>
+    <form className="unmatched-search" onSubmit={e => { e.preventDefault(); void choose({ igdb_ref: ref.trim() }); }}>
+      <input value={ref} onChange={e => setRef(e.target.value)} aria-label={`IGDB ID or link for ${label}`} placeholder="IGDB ID or igdb.com game link" />
+      <button className="button button-secondary" disabled={busy || !ref.trim()}>Use ID or link</button></form>
+    {error && <p className="inline-error">{error}</p>}{beforeResults}
+    {results.length > 0 && <div className="match-results">
+      {results.map(game => <button key={game.igdb_id} className="match-result" disabled={busy} onClick={() => void choose({ igdb_id: game.igdb_id })}>
+        <Cover game={game} small /><span>{game.name}<small>IGDB #{game.igdb_id}</small></span><Check size={15} /></button>)}</div>}
+  </>;
+}
+
 export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void>; onRemove?: (saveEdits: () => Promise<void>) => void }) {
   const [notes, setNotes] = useState(card.notes ?? '');
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
@@ -47,6 +71,7 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
   const [target, setTarget] = useState<CardTarget | null>(card.target ?? null);
   const { busy: saving, error, run } = useAction();
   const { busy: hiding, error: hideError, run: runHide } = useAction();
+  const [changing, setChanging] = useState(false);
   const toggleHidden = () => runHide(async () => { await api.hideCard(card.id, !card.hidden); await onSaved(); }, card.hidden ? 'Could not unhide the game' : 'Could not hide the game');
   const fields = () => ({ notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target });
   const save = () => run(async () => { await api.updateCard(card.id, fields()); await onSaved(); onClose(); }, 'Save failed');
@@ -92,12 +117,16 @@ export function GameDetail({ card, status, onClose, onSaved, onRemove }: { card:
     </div>
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>
       {card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
+    {changing && <div className="detail-section"><h3>Change match</h3>
+      <p className="muted">Choose the right IGDB game. Your stores, status, rating and notes move to it.</p>
+      <MatchPicker initialQuery={card.game.name} label={card.game.name}
+        onChoose={async ref => { await saveEdits(); await api.changeMatch(card.igdb_id, ref); await onSaved(); onClose(); }} /></div>}
     <PlaytimeHistory igdbId={card.igdb_id} />
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="detail-footer">
       {(error || hideError) && <Notice kind="error">{error || hideError}</Notice>}
-      <div className="modal-actions">{!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
+      <div className="modal-actions"><button className="button button-secondary" aria-expanded={changing} onClick={() => setChanging(open => !open)}>Wrong game? Change match</button>{!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
         <EyeOff size={14} aria-hidden="true" /> Hide</button>}{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}>
         <Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button>
         <button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>

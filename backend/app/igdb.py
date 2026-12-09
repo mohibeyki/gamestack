@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -376,6 +377,31 @@ def add_game_by_id(db: Session, igdb_id: int) -> IGDBGame:
         raise IGDBError(f"No IGDB game found with ID {igdb_id}")
     refresh_time_to_beat(db, [igdb_id])
     return game
+
+
+_IGDB_URL = re.compile(r"^(?:https?://)?(?:www\.)?igdb\.com/games/([a-z0-9][a-z0-9_.-]*)/?(?:[?#].*)?$", re.IGNORECASE)
+IGDB_REF_HELP = "Enter an IGDB ID or an IGDB game link like https://www.igdb.com/games/hades"
+
+
+def parse_igdb_ref(text: str) -> int | str:
+    """The IGDB id (an int) or the slug (a str) named by an ID or an igdb.com game link."""
+    text = text.strip()
+    if text.isascii() and text.isdigit() and int(text) > 0:
+        return int(text)
+    match = _IGDB_URL.match(text)
+    if not match:
+        raise ValueError(IGDB_REF_HELP)
+    return match.group(1).lower()
+
+
+def add_game_by_slug(db: Session, slug: str) -> IGDBGame:
+    existing = db.scalar(select(IGDBGame).where(IGDBGame.slug == slug))
+    if existing:
+        return existing
+    records = _request(db, f'fields id; where slug = "{slug}"; limit 1;')
+    if not records or not records[0].get("id"):
+        raise IGDBError(f"No IGDB game found with the link name {slug}")
+    return add_game_by_id(db, int(records[0]["id"]))
 
 
 # ---------------------------------------------------------------------------------------------------

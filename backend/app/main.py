@@ -44,7 +44,7 @@ from .board import ensure_card, is_dlc, link_item
 from .config import get_settings
 from .database import SessionLocal, get_db
 from .export import build_export, export_csv, filename_for
-from .igdb import IGDBError, add_game_by_id, search_games
+from .igdb import IGDBError, add_game_by_id, add_game_by_slug, search_games
 from .integrations import (
     credentials_for,
     integration_status,
@@ -65,6 +65,7 @@ from .models import (
     utcnow,
     visible_cards,
 )
+from .rematch import rematch_game
 from .schemas import (
     AddIGDBGame,
     CardMove,
@@ -770,6 +771,25 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db
     }
 
 
+@app.post("/api/v1/games/{igdb_id}/match", dependencies=[Depends(ratelimit.IGDB)])
+def change_game_match(
+    igdb_id: int, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
+):
+    """The game is not the one the library has: move its store items and card to the chosen IGDB game."""
+    card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.igdb_id == igdb_id))
+    if card is None and not any(
+        db.scalar(select(store.model).where(store.model.profile_id == profile.id, store.model.igdb_id == igdb_id))
+        for store in STORES
+    ):
+        raise HTTPException(404, "Game not found in your library")
+    game = _resolve_game(db, payload)
+    if is_dlc(game):
+        raise HTTPException(400, "That IGDB entry is DLC or an expansion. Choose its main game.")
+    new_card = rematch_game(db, profile.id, igdb_id, game)
+    db.commit()
+    return {"game": _game_summary(game), "card_id": new_card.id if new_card else None}
+
+
 @app.get("/api/v1/games/{igdb_id}/achievements")
 def get_game_achievements(
     igdb_id: int,
@@ -1101,7 +1121,15 @@ def classify_store_item(
     return {store.key: getattr(row, store.key), "app_type": row.app_type}
 
 
-@app.post("/api/v1/sync/{store}/items/{key:path}/match")
+def _resolve_game(db: Session, payload: ManualMatch) -> IGDBGame:
+    try:
+        ref = payload.ref
+        return add_game_by_id(db, ref) if isinstance(ref, int) else add_game_by_slug(db, ref)
+    except IGDBError as exc:
+        raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
+
+
+@app.post("/api/v1/sync/{store}/items/{key:path}/match", dependencies=[Depends(ratelimit.IGDB)])
 def match_store_item(
     store: str,
     key: str,
@@ -1110,10 +1138,7 @@ def match_store_item(
     db: Session = Depends(get_db),
 ):
     row = _item_or_404(db, profile, _store_or_404(store), key)
-    try:
-        game = add_game_by_id(db, payload.igdb_id)
-    except IGDBError as exc:
-        raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
+    game = _resolve_game(db, payload)
     link_item(db, row, game, "manual")
     # Owned games default to Owned; an existing card keeps its placement.
     ensure_card(db, profile.id, game, default_column="owned", explicit=True)

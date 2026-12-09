@@ -10,6 +10,9 @@ export type GameSummary = {
   time_to_beat?: TimeToBeat | null;
 };
 
+// A game chosen from a search (`igdb_id`), or typed as an IGDB ID or an igdb.com game link (`igdb_ref`).
+export type MatchRef = { igdb_id: number } | { igdb_ref: string };
+
 export type UpcomingGame = {
   igdb_id: number; title: string; cover_url: string | null; release_date: string; date_precision: 'day' | 'month' | 'quarter' | 'year';
   date_label: string; released: boolean; platforms: string[]; card_id: number; column_id: number; status: string;
@@ -302,7 +305,8 @@ export const api = {
   disconnectPSN: () => request<void>('/api/v1/integrations/psn', { method: 'DELETE' }),
   storeItems: <S extends Store>(store: S) => request<{ items: StoreItem[S][] }>(`/api/v1/sync/${store}/items`),
   storeUnmatched: <S extends Store>(store: S) => request<{ items: StoreItem[S][] }>(`/api/v1/sync/${store}/unmatched`),
-  matchItem: (store: Store, id: string, igdb_id: number) => request(`/api/v1/sync/${store}/items/${encodeURIComponent(id)}/match`, { method: 'POST', body: JSON.stringify({ igdb_id }) }),
+  matchItem: (store: Store, id: string, ref: MatchRef) => request(`/api/v1/sync/${store}/items/${encodeURIComponent(id)}/match`, { method: 'POST', body: JSON.stringify(ref) }),
+  changeMatch: (igdbId: number, ref: MatchRef) => request<{ game: GameSummary; card_id: number | null }>(`/api/v1/games/${igdbId}/match`, { method: 'POST', body: JSON.stringify(ref) }),
   classifyItem: (store: Store, id: string, app_type: 'game' | 'dlc' | 'other') => request(`/api/v1/sync/${store}/items/${encodeURIComponent(id)}/classification`, { method: 'PATCH', body: JSON.stringify({ app_type }) }),
   psnCandidates: (title_id: string) => request<{ candidates: GameSummary[] }>(`/api/v1/sync/psn/items/${encodeURIComponent(title_id)}/candidates`),
   saveGOG: (code: string) => request<{ configured: boolean; username: string | null }>('/api/v1/integrations/gog', { method: 'PUT', body: JSON.stringify({ code }) }),

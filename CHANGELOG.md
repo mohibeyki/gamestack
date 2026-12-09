@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Link by IGDB ID or link, and change a match.** Unmatched titles accept an IGDB ID or an igdb.com game link next to the search; `POST /sync/{store}/items/{key}/match` takes `igdb_ref` as well as `igdb_id`. A game's dialog has **Wrong game? Change match** (new `POST /games/{igdb_id}/match`): the profile's store items move to the chosen game as a manual match and the card follows, or merges into an existing card of that game. No migration.
+
 ## 0.2.0 — 2026-12-09
 
 Everything since 0.1.0. Run `just migrate` (Docker does it on start) before using it: new migrations are included (see Migrations below).

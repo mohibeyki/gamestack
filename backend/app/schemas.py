@@ -1,7 +1,9 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .igdb import parse_igdb_ref
 
 
 class ColumnCreate(BaseModel):
@@ -49,7 +51,22 @@ class AddIGDBGame(BaseModel):
 
 
 class ManualMatch(BaseModel):
-    igdb_id: int = Field(gt=0)
+    """The IGDB game to link: `igdb_id`, or `igdb_ref` (an IGDB ID or an igdb.com game link as typed)."""
+
+    igdb_id: int | None = Field(default=None, gt=0)
+    igdb_ref: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def _one_game(self):
+        if (self.igdb_id is None) == (self.igdb_ref is None):
+            raise ValueError("Send igdb_id or igdb_ref")
+        if self.igdb_ref is not None:
+            parse_igdb_ref(self.igdb_ref)
+        return self
+
+    @property
+    def ref(self) -> int | str:
+        return self.igdb_id if self.igdb_id is not None else parse_igdb_ref(self.igdb_ref or "")
 
 
 class ItemClassification(BaseModel):
