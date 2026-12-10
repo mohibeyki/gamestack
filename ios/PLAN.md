@@ -130,6 +130,14 @@ Left for the owner:
 - Look at the running sync indicator during a real sync.
 - Decide on the open questions below (universal link, device token).
 
+## Phase 7: catch up with resumable syncs, manual matching and production (done)
+
+- Syncs: the server only runs a sync when a client calls `POST /sync/step`. `SyncActivity` drives it in the foreground (timing in `SyncSchedule`), reads the run list for progress during a step, stops in the background. `startSync` treats 409 "already in progress" as running. Requests take a per-call timeout (20 s default, 310 s for a step).
+- Matching: `IGDBGamePicker` (search or "IGDB ID or link") serves Unmatched titles (`igdb_ref`) and the game's "Wrong game? Change match" (`POST /games/{id}/match`, then the new game opens).
+- Drift: unknown fields never break decoding; a run has `status` (no `state`) and `progress`. The backend `GET /health` now also sends `version`.
+- Server: default `https://gamestack.biook.me`; Settings changes it (https; Debug allows http to localhost and the LAN) and signs out. `MARKETING_VERSION` follows `backend/app/version.py` (`just release` bumps both).
+- Left: Mac ("Designed for iPad") checks; the UI tests need the seeded backend; no TestFlight or App Store work (personal installs).
+
 ## Backend changes needed
 
 Another agent is changing the backend, so none of this was done here. Why it is needed: the session cookie (`gamestack_session`, HttpOnly) is set on the response that ends the browser sign-in and redirects to `/`. `ASWebAuthenticationSession` shares cookies with Safari, not with the app's `URLSession`, and the app cannot read an HttpOnly cookie. The flow also ends on a web page the session cannot detect. So the server must end a native sign-in on a custom-scheme URL with a one-time code, and accept the session as a bearer token.
