@@ -11,6 +11,11 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Gamestack connects to the server on your network that holds your game library.</string>
 </dict>
