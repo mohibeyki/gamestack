@@ -126,8 +126,10 @@ final class FeatureTests: GamestackUITestCase {
 
     // MARK: Sync: Steam wishlist
 
-    /// A switch in a Form row spans the whole row; its knob is at the trailing edge.
-    private func flip(_ toggle: XCUIElement) { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap() }
+    /// A switch in a Form row spans the whole row; its knob sits a fixed distance from the trailing edge, whatever the row width.
+    private func flip(_ toggle: XCUIElement) {
+        toggle.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: toggle.frame.width - 40, dy: toggle.frame.height / 2)).tap()
+    }
 
     func testSyncShowsWishlistResultAndSwitch() throws {
         func importWishlist() -> Bool? {
