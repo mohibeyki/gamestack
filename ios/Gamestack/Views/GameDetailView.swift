@@ -2,11 +2,13 @@ import Charts
 import SwiftUI
 
 struct GameDetailView: View {
-    let igdbId: Int
+    @State private var igdbId: Int
+    @State private var matchedIgdbId: Int?
+
+    init(igdbId: Int) { _igdbId = State(initialValue: igdbId) }
 
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
-    @Environment(WindowState.self) private var window
 
     @State private var detail: GameDetail?
     @State private var loadError: Error?
@@ -57,7 +59,7 @@ struct GameDetailView: View {
             if phase != .active { Task { await saveNotes() } }
         }
         .onDisappear { Task { await saveNotes() } }
-        .sheet(isPresented: $changingMatch) {
+        .sheet(isPresented: $changingMatch, onDismiss: showChangedMatch) {
             IGDBGamePicker(navigationTitle: "Change match", subject: detail?.game.name ?? "This game",
                            detail: "Pick the IGDB game this entry should be. Your status, rating and notes stay.",
                            initialQuery: detail?.game.name ?? "", choose: changeMatch) { _, _ in }
@@ -306,10 +308,16 @@ struct GameDetailView: View {
 
     private func changeMatch(_ ref: MatchRef) async throws {
         guard let api = app.api else { return }
+        await saveNotes()
         let changed = try await api.changeMatch(igdbId: igdbId, ref)
         await library.load(.background)
-        if !window.path.isEmpty { window.path.removeLast() }
-        window.path.append(changed.game.igdbId)
+        matchedIgdbId = changed.game.igdbId
+    }
+
+    private func showChangedMatch() {
+        guard let matchedIgdbId else { return }
+        igdbId = matchedIgdbId
+        self.matchedIgdbId = nil
     }
 
     private func removeFromLibrary(_ cardId: Int) async {
