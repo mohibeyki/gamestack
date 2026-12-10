@@ -23,7 +23,7 @@ private let fixtureTypes: [String: any (Decodable & Sendable).Type] = [
     "live_achievements_recent": RecentUnlocks.self,
     "board": Board.self, "game_detail": GameDetail.self, "stats": Stats.self,
     "stats_backlog": Stats.self, "integrations": IntegrationStatuses.self, "integrations_steam": IntegrationStatuses.self,
-    "sync_runs": SyncRunList.self, "sync_runs_wishlist": SyncRunList.self, "steam_unmatched": SteamUnmatchedResponse.self,
+    "sync_runs": SyncRunList.self, "sync_step": SyncStep.self, "sync_runs_wishlist": SyncRunList.self, "steam_unmatched": SteamUnmatchedResponse.self,
     "psn_unmatched": PSNUnmatchedResponse.self, "gog_unmatched": GOGUnmatchedResponse.self, "card_update": CardUpdateResult.self,
     "activity": Activity.self, "game_activity": GameActivity.self, "review": YearReview.self, "review_empty": YearReview.self,
     "upcoming": Upcoming.self, "bulk_move": BulkMoveResult.self, "achievements_steam": GameAchievements.self,
@@ -79,6 +79,31 @@ struct DecodingTests {
         #expect(DateParsing.date(steam.startedAt) != nil)
         let running = try APIClient.decode(SyncRun.self, from: Data(#"{"id":3,"platform":"gog","status":"running","started_at":"2026-01-01T10:00:00","finished_at":null,"summary":{},"error_message":null}"#.utf8))
         #expect(running.isActive)
+    }
+
+    @Test func syncStepIgnoresUnknownFields() throws {
+        let step = try decode(SyncStep.self, "sync_step")
+        #expect(step.advanced == 7 && step.pending)
+        #expect(step.runs.first?.progress?.done == 3 && step.runs.first?.isActive == true)
+    }
+
+    @Test func syncStepTiming() {
+        let idle = SyncStep(runs: [], advanced: nil, pending: false)
+        let busy = SyncStep(runs: [], advanced: nil, pending: true)
+        let advanced = SyncStep(runs: [], advanced: 1, pending: true)
+        #expect(SyncSchedule.nextDelay(reply: idle, askedAgain: false, failureDelay: .zero) == nil)
+        #expect(SyncSchedule.nextDelay(reply: idle, askedAgain: true, failureDelay: .zero) == .milliseconds(300))
+        #expect(SyncSchedule.nextDelay(reply: busy, askedAgain: false, failureDelay: .zero) == .seconds(2))
+        #expect(SyncSchedule.nextDelay(reply: advanced, askedAgain: false, failureDelay: .zero) == .milliseconds(300))
+        #expect(SyncSchedule.nextDelay(reply: nil, askedAgain: false, failureDelay: .seconds(8)) == .seconds(8))
+        #expect(SyncSchedule.backoff(after: .zero) == .seconds(2))
+        #expect(SyncSchedule.backoff(after: .seconds(20)) == .seconds(30))
+    }
+
+    @Test func syncStepRequestWaitsLongerThanOthers() throws {
+        let client = APIClient(baseURL: URL(string: "https://h")!)
+        #expect(try client.makeRequest("GET", "/api/v1/board").timeoutInterval == 20)
+        #expect(try client.makeRequest("POST", "/api/v1/sync/step", timeout: APIClient.syncStepTimeout).timeoutInterval == 310)
     }
 
     @Test func achievementLists() throws {

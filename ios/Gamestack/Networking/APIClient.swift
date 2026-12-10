@@ -105,14 +105,17 @@ struct APIClient: Sendable {
 
     // MARK: core
 
-    func makeRequest(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) throws -> URLRequest {
+    static let defaultTimeout: TimeInterval = 20
+    static let syncStepTimeout: TimeInterval = 310
+
+    func makeRequest(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval = defaultTimeout) throws -> URLRequest {
         guard var parts = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { throw APIError.invalidURL }
         // Percent-encode here so ids like "concept:123" survive as one path segment.
         let basePath = parts.percentEncodedPath
         parts.percentEncodedPath = basePath + path
         if !query.isEmpty { parts.queryItems = query }
         guard let url = parts.url else { throw APIError.invalidURL }
-        var request = URLRequest(url: url, timeoutInterval: 20)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization") }
@@ -124,8 +127,8 @@ struct APIClient: Sendable {
     }
 
     @discardableResult
-    fileprivate func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
-        let request = try makeRequest(method, path, query: query, body: body)
+    fileprivate func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil, timeout: TimeInterval = defaultTimeout) async throws -> Data {
+        let request = try makeRequest(method, path, query: query, body: body, timeout: timeout)
         let data: Data
         let response: URLResponse
         do { (data, response) = try await session.data(for: request) }
@@ -250,8 +253,18 @@ struct APIClient: Sendable {
 
     // MARK: sync
 
-    func startSync(_ store: UnmatchedItem.Store) async throws -> SyncStarted {
-        try Self.decode(SyncStarted.self, from: try await send("POST", "/api/v1/sync/\(store.rawValue)"))
+    /// `409` with "already in progress" means a run of this store is queued or running: that is not an error. Other `409`s (store not connected) still throw.
+    func startSync(_ store: UnmatchedItem.Store) async throws -> SyncStart {
+        do {
+            return .started(try Self.decode(SyncStarted.self, from: try await send("POST", "/api/v1/sync/\(store.rawValue)")))
+        } catch APIError.server(409, let message) where message.localizedCaseInsensitiveContains("already in progress") {
+            return .alreadyRunning
+        }
+    }
+
+    /// Drives the next queued or running sync for about 20 s on the server; the call can take minutes.
+    func syncStep() async throws -> SyncStep {
+        try Self.decode(SyncStep.self, from: try await send("POST", "/api/v1/sync/step", timeout: Self.syncStepTimeout))
     }
 
     func syncRuns(limit: Int = 20) async throws -> [SyncRun] {

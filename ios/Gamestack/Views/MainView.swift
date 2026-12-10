@@ -42,7 +42,11 @@ struct MainView: View {
             if window.destination == .hidden, !hasHidden { window.destination = .library(columnId: nil) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await library.load(.background) }; activity.check() }
+            switch phase {
+            case .active: Task { await library.load(.background) }; activity.check()
+            case .background: activity.stop()
+            default: break
+            }
         }
         .background { statusShortcuts }
         .alert("Something went wrong", isPresented: Binding(get: { library.actionError != nil }, set: { if !$0 { library.actionError = nil } })) {

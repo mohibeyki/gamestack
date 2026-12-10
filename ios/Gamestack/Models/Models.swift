@@ -418,6 +418,12 @@ struct SyncRun: Codable, Hashable, Identifiable, Sendable {
 
 struct SyncRunList: Codable, Sendable { let runs: [SyncRun] }
 struct SyncStarted: Codable, Sendable { let id: Int; let status: String }
+struct SyncStep: Codable, Sendable { let runs: [SyncRun]; var advanced: Int?; let pending: Bool }
+
+enum SyncStart: Sendable {
+    case started(SyncStarted)
+    case alreadyRunning
+}
 
 /// An unmatched store title, in one shape for the Sync screen.
 struct UnmatchedItem: Hashable, Identifiable, Sendable {
