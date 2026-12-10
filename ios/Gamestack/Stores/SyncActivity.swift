@@ -61,7 +61,7 @@ final class SyncActivity {
                 progress.cancel()
                 if error is CancellationError || Task.isCancelled { return }
                 app.handle(error)
-                if case APIError.signInRequired = error { return }
+                if let apiError = error as? APIError, apiError.isSignInRequired || apiError == .unsupported { return }
                 reply = nil
             }
             progress.cancel()
