@@ -1,7 +1,7 @@
 import XCTest
 
-/// Linking unmatched titles and changing a game's match, by IGDB ID or link (the seeded server has no IGDB keys, so only known IDs work).
 @MainActor
+/// Linking unmatched titles and changing a game's match, by IGDB ID or link (the seeded server has no IGDB keys, so only known IDs work).
 final class MatchTests: GamestackUITestCase {
     private let helpText = "Enter an IGDB ID or an IGDB game link like https://www.igdb.com/games/hades"
 
@@ -13,11 +13,14 @@ final class MatchTests: GamestackUITestCase {
     }
 
     func testUnmatchedTitleLinksByIGDBID() throws {
+        let items = (Backend.call("GET", "/sync/steam/unmatched").json as? [String: Any])?["items"] as? [[String: Any]]
+        let rowId = "unmatched-" + (try XCTUnwrap(items?.first?["app_id"] as? String))
         launch(destination: "sync")
-        let row = element("unmatched-990001")
+        let row = element(rowId)
         reveal(row)
+        expect(row)
         row.tap()
-        expect(app.navigationBars["Link title"])
+        expect(element("igdb-ref-field"))
         enterReference("not a game link")
         XCTAssertTrue(expect(element("picker-error")).label.contains(helpText), "The server's message is not shown")
         shot("match-error")
@@ -25,7 +28,7 @@ final class MatchTests: GamestackUITestCase {
         element("igdb-ref-field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
         enterReference("9001")
         waitUntil { !self.app.navigationBars["Link title"].exists }
-        waitUntil { !self.element("unmatched-990001").exists }
+        waitUntil { !self.element(rowId).exists }
         XCTAssertNotNil(Backend.card(9001), "The linked game has no card")
     }
 

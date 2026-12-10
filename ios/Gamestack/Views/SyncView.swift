@@ -96,9 +96,9 @@ struct SyncView: View {
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .contentShape(Rectangle())
                     .accessibilityIdentifier("unmatched-\(item.itemId)")
                     .accessibilityHint("Link to an IGDB game or hide it")
                     .swipeActions {
