@@ -99,6 +99,7 @@ struct SyncView: View {
                     }
                     .buttonStyle(.plain)
                     .contentShape(Rectangle())
+                    .accessibilityIdentifier("unmatched-\(item.itemId)")
                     .accessibilityHint("Link to an IGDB game or hide it")
                     .swipeActions {
                         Button("Hide", role: .destructive) { Task { await hide(item) } }
@@ -291,98 +292,24 @@ struct MatchSheet: View {
     let onChanged: () async -> Void
 
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var query = ""
-    @State private var results: [GameSummary] = []
-    @State private var suggestions: [GameSummary] = []
-    @State private var searching = false
-    @State private var working = false
-    @State private var error: String?
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text(item.title).font(.headline)
-                    Text(item.store.label).font(.footnote).foregroundStyle(.secondary)
-                }
-                if let error { Section { StatusMessage(error, .error) } }
-                if !suggestions.isEmpty {
-                    Section("Suggestions") { ForEach(suggestions) { candidateRow($0) } }
-                }
-                Section("IGDB search") {
-                    if searching { ProgressView() }
-                    ForEach(results) { candidateRow($0) }
-                    if results.isEmpty && !searching { Text("Search for the right title above.").foregroundStyle(.secondary) }
-                }
-                Section {
-                    Button("Not a game / hide", role: .destructive) { Task { await hide() } }
-                        .disabled(working)
-                } footer: { Text("Hidden titles stay hidden in later syncs.") }
-            }
-            .navigationTitle("Link title")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search IGDB")
-            .onSubmit(of: .search) { Task { await search() } }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task {
-                query = item.title
-                suggestions = (try? await app.api?.candidates(for: item)) ?? []
-                await search()
-            }
+        IGDBGamePicker(navigationTitle: "Link title", subject: item.title, detail: item.store.label, initialQuery: item.title,
+                       loadSuggestions: { (try? await app.api?.candidates(for: item)) ?? [] },
+                       choose: link) { working, run in
+            Section {
+                Button("Not a game / hide", role: .destructive) { Task { await run(hide) } }.disabled(working)
+            } footer: { Text("Hidden titles stay hidden in later syncs.") }
         }
     }
 
-    private func candidateRow(_ game: GameSummary) -> some View {
-        Button { Task { await link(game) } } label: {
-            HStack(spacing: 10) {
-                CoverImage(url: ServerURL.image(game.coverUrl), title: game.name, cornerRadius: 4).frame(width: 36)
-                VStack(alignment: .leading) {
-                    Text(game.name).foregroundStyle(.primary)
-                    if let year = game.releaseDate?.prefix(4) { Text(String(year)).font(.footnote).foregroundStyle(.secondary) }
-                }
-                Spacer()
-            }
-        }
-        .disabled(working)
-        .accessibilityLabel("Link to \(game.name)")
+    private func link(_ ref: MatchRef) async throws {
+        try await app.api?.match(item, ref)
+        await onChanged()
     }
 
-    private func search() async {
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let api = app.api else { return }
-        searching = true
-        defer { searching = false }
-        do {
-            results = try await api.searchIGDB(text).map {
-                GameSummary(igdbId: $0.igdbId, name: $0.name, slug: $0.slug, coverUrl: $0.coverUrl,
-                            aggregatedRating: $0.aggregatedRating, releaseDate: $0.releaseDate)
-            }
-            error = nil
-        } catch is CancellationError {
-        } catch { self.error = error.userMessage }
-    }
-
-    private func link(_ game: GameSummary) async {
-        guard let api = app.api else { return }
-        working = true
-        defer { working = false }
-        do {
-            try await api.match(item, igdbId: game.igdbId)
-            await onChanged()
-            dismiss()
-        } catch { self.error = error.userMessage }
-    }
-
-    private func hide() async {
-        guard let api = app.api else { return }
-        working = true
-        defer { working = false }
-        do {
-            try await api.hide(item)
-            await onChanged()
-            dismiss()
-        } catch { self.error = error.userMessage }
+    private func hide() async throws {
+        try await app.api?.hide(item)
+        await onChanged()
     }
 }

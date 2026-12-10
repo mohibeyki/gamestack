@@ -6,6 +6,7 @@ struct GameDetailView: View {
 
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
 
     @State private var detail: GameDetail?
     @State private var loadError: Error?
@@ -19,6 +20,7 @@ struct GameDetailView: View {
     @State private var adding = false
     @State private var dlcNotice: String?
     @State private var confirmingRemove = false
+    @State private var changingMatch = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -55,6 +57,11 @@ struct GameDetailView: View {
             if phase != .active { Task { await saveNotes() } }
         }
         .onDisappear { Task { await saveNotes() } }
+        .sheet(isPresented: $changingMatch) {
+            IGDBGamePicker(navigationTitle: "Change match", subject: detail?.game.name ?? "This game",
+                           detail: "Pick the IGDB game this entry should be. Your status, rating and notes stay.",
+                           initialQuery: detail?.game.name ?? "", choose: changeMatch) { _, _ in }
+        }
     }
 
     // MARK: content
@@ -206,6 +213,9 @@ struct GameDetailView: View {
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("remove-from-library")
                     .removeConfirmation(of: detail?.game.name ?? "this game", isPresented: $confirmingRemove) { Task { await removeFromLibrary(cardId) } }
+                Button("Wrong game? Change match", systemImage: "arrow.triangle.2.circlepath") { changingMatch = true }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("change-match")
             }
         }
     }
@@ -292,6 +302,14 @@ struct GameDetailView: View {
         } catch {
             library.actionError = error.userMessage
         }
+    }
+
+    private func changeMatch(_ ref: MatchRef) async throws {
+        guard let api = app.api else { return }
+        let changed = try await api.changeMatch(igdbId: igdbId, ref)
+        await library.load(.background)
+        if !window.path.isEmpty { window.path.removeLast() }
+        window.path.append(changed.game.igdbId)
     }
 
     private func removeFromLibrary(_ cardId: Int) async {

@@ -153,7 +153,7 @@ struct APIClient: Sendable {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         if let text = object["detail"] as? String { return text }
         if let list = object["detail"] as? [[String: Any]] {
-            return list.compactMap { $0["msg"] as? String }.joined(separator: " ")
+            return list.compactMap { ($0["msg"] as? String)?.replacingOccurrences(of: "Value error, ", with: "") }.joined(separator: " ")
         }
         return nil
     }
@@ -292,8 +292,13 @@ struct APIClient: Sendable {
         return "/api/v1/sync/\(item.store.rawValue)/items/\(id)/\(suffix)"
     }
 
-    func match(_ item: UnmatchedItem, igdbId: Int) async throws {
-        try await send("POST", itemPath(item, "match"), body: try json(["igdb_id": igdbId]))
+    func match(_ item: UnmatchedItem, _ ref: MatchRef) async throws {
+        try await send("POST", itemPath(item, "match"), body: try json(ref.body))
+    }
+
+    /// `POST /api/v1/games/{igdb_id}/match`: the library entry becomes another IGDB game. Errors keep the server's text (404, 422, 502).
+    func changeMatch(igdbId: Int, _ ref: MatchRef) async throws -> ChangedMatch {
+        try Self.decode(ChangedMatch.self, from: try await send("POST", "/api/v1/games/\(igdbId)/match", body: try json(ref.body)))
     }
 
     /// "Not a game / hide": the choice is kept by later syncs.

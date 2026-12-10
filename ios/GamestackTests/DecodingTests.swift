@@ -106,6 +106,15 @@ struct DecodingTests {
         #expect(try client.makeRequest("POST", "/api/v1/sync/step", timeout: APIClient.syncStepTimeout).timeoutInterval == 310)
     }
 
+    @Test func manualMatchBodiesAndErrors() throws {
+        #expect(MatchRef.id(7).body as NSDictionary == ["igdb_id": 7])
+        #expect(MatchRef.text("https://www.igdb.com/games/hades").body as NSDictionary == ["igdb_ref": "https://www.igdb.com/games/hades"])
+        let changed = try APIClient.decode(ChangedMatch.self, from: Data(#"{"game":{"igdb_id":9001,"name":"Sifu","extra":1},"card_id":null}"#.utf8))
+        #expect(changed.game.igdbId == 9001 && changed.cardId == nil)
+        let validation = Data(#"{"detail":[{"type":"value_error","msg":"Value error, Enter an IGDB ID or an IGDB game link"}]}"#.utf8)
+        #expect(APIClient.detail(from: validation) == "Enter an IGDB ID or an IGDB game link")
+    }
+
     @Test func achievementLists() throws {
         let steam = try #require(try decode(GameAchievements.self, "achievements_steam").stores.first)
         #expect(steam.summary.byType == nil)

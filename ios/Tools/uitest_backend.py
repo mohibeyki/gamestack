@@ -71,6 +71,8 @@ XBOX = {1024: ("1915333333", 600, 10, 30)}
 # igdb_id -> (days from today, IGDB date_format) for games that release soon or just did, plus "Q2 2027" and "2027"
 # entries; shown on the Upcoming screen. date_format: 0 day, 1 month, 2 year, 3-6 Q1-Q4.
 RELEASES = {1014: (9, 0), 1015: (-6, 0), 1028: (45, 1), 1013: (None, 4), 1019: (None, 2)}
+# Steam titles IGDB could not match: they show under "Unmatched titles" on the Sync screen (app id -> title).
+UNMATCHED_STEAM = {"990001": "Mystery Steam Game", "990002": "Another Mystery Game", "990003": "Third Mystery Game"}
 # Known to the database but not in the library: the game detail offers "Add to library".
 NOT_IN_LIBRARY = [(9001, "Sifu"), (9002, "Journey")]
 # Card targets: Hollow Knight is a "beat" still in progress, Celeste (all 32 achievements) is a "complete" already met,
@@ -271,6 +273,8 @@ def seed(base: str, accounts: bool = False) -> str | None:
              "earned": i <= 2, "earned_at": now - timedelta(days=20), "icon_url": f"{base}/covers/1024.png"}
             for i in range(1, 4)
         ])
+        for app_id, title in UNMATCHED_STEAM.items():
+            db.add(SteamLibraryItem(profile_id=ada.id, app_id=app_id, source_title=title, playtime_forever=120))
         # A connected Steam account (the server key is fake and Steam's URL points nowhere: nothing here calls Steam), so the Sync screen has the wishlist switch.
         db.add(IntegrationCredential(profile_id=ada.id, platform="steam", encrypted_payload=encrypt_secret(
             json.dumps({"steam_id": "76561198000000000"}))))

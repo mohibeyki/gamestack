@@ -416,6 +416,24 @@ struct SyncRun: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// What a person picked as the IGDB game: a search result, or typed text (an IGDB ID or an igdb.com link).
+enum MatchRef: Sendable, Equatable {
+    case id(Int)
+    case text(String)
+
+    var body: [String: Any?] {
+        switch self {
+        case .id(let id): ["igdb_id": id]
+        case .text(let text): ["igdb_ref": text]
+        }
+    }
+}
+
+struct ChangedMatch: Codable, Sendable {
+    let game: GameSummary
+    var cardId: Int?
+}
+
 struct SyncRunList: Codable, Sendable { let runs: [SyncRun] }
 struct SyncStarted: Codable, Sendable { let id: Int; let status: String }
 struct SyncStep: Codable, Sendable { let runs: [SyncRun]; var advanced: Int?; let pending: Bool }
