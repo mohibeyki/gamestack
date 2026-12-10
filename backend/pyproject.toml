@@ -10,7 +10,7 @@ dependencies = [
   "alembic>=1.15,<2",
   "pydantic-settings>=2.8,<3",
   "httpx>=0.28,<1",
-  "cryptography>=44,<46",
+  "cryptography>=51.0.0,<52",
   "psycopg[binary]>=3.2,<4",
 ]
 
