@@ -129,6 +129,8 @@ Left for the owner:
 - Sign in for real on a device against an https server (Discord, Steam, Xbox), and check link, unlink and the Safari cookie rules (see "Backend changes needed" item 6).
 - Look at the running sync indicator during a real sync.
 - Decide on the open questions below (universal link, device token).
+- Create `ios/Config/Local.xcconfig` (team id, bundle prefix), run `just ios-install <device>` and `just ios-mac`, and trust the developer profile on the device (see README, "Install on your devices").
+- Look at the Mac window (resize, sidebar, Cmd-F, Cmd-R, context menus) once by eye: the Mac checks so far were code review, a launch and the simulator UI tests.
 
 ## Phase 7: catch up with resumable syncs, manual matching and production (done)
 

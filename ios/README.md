@@ -2,6 +2,13 @@
 
 A native SwiftUI client for a Gamestack server. One app target runs on iPhone, iPad and Apple Silicon Macs (as the iOS app, "Designed for iPad"). No third-party dependencies; iOS 18+, Swift 6, Xcode 16 or later.
 
+## Install on your devices
+
+1. `cp ios/Config/Local.xcconfig.example ios/Config/Local.xcconfig` (git ignores it) and set `DEVELOPMENT_TEAM` (Xcode > Settings > Accounts shows your team id). With a free Apple account also set `GAMESTACK_BUNDLE_PREFIX` to a prefix only you use, for example `me.biook`: the app is then `me.biook.Gamestack`.
+2. Connect the iPhone or iPad (developer mode on) and run `just ios-install` to list devices, then `just ios-install <name or UDID>`. The first time, trust your profile in Settings > General > VPN & Device Management.
+3. A free account signs the app for 7 days. Run the command again to renew it (your data stays).
+4. Mac: `just ios-mac` builds and opens the iPad app on this Apple silicon Mac. Xcode's "My Mac (Designed for iPad)" destination does the same.
+
 ## Run it
 
 1. `open ios/Gamestack.xcodeproj`
@@ -9,7 +16,7 @@ A native SwiftUI client for a Gamestack server. One app target runs on iPhone, i
 3. On the **Mac**, choose **My Mac (Designed for iPad)** as the destination.
 4. The app opens on the default server, `https://gamestack.biook.me`. Settings > Server changes it: the address must be https (Debug builds also take http to localhost and the local network), is checked against `/api/v1/health`, and changing it signs you out. Settings shows the app version and the server version (`version` in `/api/v1/health`). When the server needs accounts the app shows the sign-in screen (Discord, Steam, whatever the server lists) in the system web sign-in sheet; the session is kept in the Keychain. The server is remembered; change it in Settings. See `ios/PLAN.md` for the plan and the backend change that native sign-in needs.
 
-From the command line (from the repo root): `just ios-build`, `just ios-test` (unit tests only), or
+From the command line (from the repo root): `just ios-build` (device build), `just ios-test` (unit tests only), or
 
 ```sh
 xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' build
