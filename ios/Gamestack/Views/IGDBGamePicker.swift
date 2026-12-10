@@ -37,9 +37,9 @@ struct IGDBGamePicker<Extra: View>: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .submitLabel(.go)
-                        .onSubmit { Task { await run { try await choose(.text(trimmedReference)) } } }
+                        .onSubmit { submitReference() }
                         .accessibilityIdentifier("igdb-ref-field")
-                    Button("Use this ID or link") { Task { await run { try await choose(.text(trimmedReference)) } } }
+                    Button("Use this ID or link") { submitReference() }
                         .disabled(trimmedReference.isEmpty || working)
                         .accessibilityIdentifier("igdb-ref-submit")
                 } header: { Text("IGDB ID or link") } footer: { Text("For example 1942, or a link from igdb.com/games.") }
@@ -81,6 +81,12 @@ struct IGDBGamePicker<Extra: View>: View {
         .accessibilityLabel("Link to \(game.name)")
     }
 
+    private func submitReference() {
+        let text = trimmedReference
+        guard !text.isEmpty else { return }
+        Task { await run { try await choose(.text(text)) } }
+    }
+
     private func search() async {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let api = app.api else { return }
@@ -98,6 +104,7 @@ struct IGDBGamePicker<Extra: View>: View {
 
     /// Runs one action; the sheet closes when it works and shows the server's message when it fails.
     private func run(_ action: @escaping () async throws -> Void) async {
+        guard !working else { return }
         working = true
         defer { working = false }
         do {
