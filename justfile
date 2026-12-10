@@ -146,13 +146,34 @@ check: db
     cd backend && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check . && ../.venv/bin/python -m pytest -q
     cd frontend && corepack pnpm test && corepack pnpm build
 
-# Build the iOS/iPadOS/Mac app for the simulator (needs Xcode).
-ios-build:
-    xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ios/DerivedData build
+ios_xcodebuild := "xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -derivedDataPath ios/DerivedData"
+ios_app := "ios/DerivedData/Build/Products/Debug-iphoneos/Gamestack.app"
 
-# Run the iOS unit tests in the simulator.
+[private]
+ios-signing:
+    @test -f ios/Config/Local.xcconfig || { echo "Missing ios/Config/Local.xcconfig: copy ios/Config/Local.xcconfig.example and set DEVELOPMENT_TEAM (and GAMESTACK_BUNDLE_PREFIX for a free account)." >&2; exit 1; }
+
+# Debug build of the app for iPhone and iPad devices (needs ios/Config/Local.xcconfig).
+ios-build: ios-signing
+    {{ios_xcodebuild}} -destination 'generic/platform=iOS' -allowProvisioningUpdates build
+
+# Build, install and launch on a connected iPhone or iPad: just ios-install <name or UDID>. Without a device it lists them.
+ios-install device='': ios-signing
+    #!/usr/bin/env sh
+    set -eu
+    if [ -z "{{device}}" ]; then xcrun devicectl list devices; echo "Run: just ios-install <name or UDID>"; exit 0; fi
+    just ios-build
+    xcrun devicectl device install app --device "{{device}}" {{ios_app}}
+    xcrun devicectl device process launch --device "{{device}}" --terminate-existing "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' {{ios_app}}/Info.plist)"
+
+# Build and run the iPad app on this Apple silicon Mac (Designed for iPad; needs ios/Config/Local.xcconfig).
+ios-mac: ios-signing
+    {{ios_xcodebuild}} -destination 'platform=macOS,variant=Designed for iPad' -allowProvisioningUpdates build
+    open ios/DerivedData/Build/Products/Debug-iphoneos/Gamestack.app
+
+# Run the iOS unit tests on an iPhone simulator.
 ios-test:
-    xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath ios/DerivedData test -only-testing:GamestackTests
+    {{ios_xcodebuild}} -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test -only-testing:GamestackTests
 
 # Start the seeded throwaway backend the iOS UI tests talk to (127.0.0.1:8765, fresh temp database, Ctrl-C to stop). Run `just ios-uitest` in another terminal.
 ios-uitest-backend:
@@ -160,4 +181,4 @@ ios-uitest-backend:
 
 # Run the iOS UI tests (needs `just ios-uitest-backend` running; without it they skip). The screenshot tests run only when SHOTS is set: SHOTS=dir just ios-uitest
 ios-uitest device='iPhone 17 Pro':
-    TEST_RUNNER_GAMESTACK_SHOT_DIR="${SHOTS:-}" xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -destination 'platform=iOS Simulator,name={{device}}' -derivedDataPath ios/DerivedData test -only-testing:GamestackUITests
+    TEST_RUNNER_GAMESTACK_SHOT_DIR="${SHOTS:-}" {{ios_xcodebuild}} -destination 'platform=iOS Simulator,name={{device}}' test -only-testing:GamestackUITests
