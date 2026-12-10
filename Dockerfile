@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build the React app --------------------------------------------------------------------
-FROM node:26.13-alpine AS frontend-build
+FROM node:26.14-alpine AS frontend-build
 WORKDIR /src/frontend
 # Node 25+ no longer ships corepack; keep this version in step with "packageManager" in frontend/package.json.
 RUN npm install -g pnpm@12.6.0
@@ -11,7 +11,7 @@ COPY frontend/ ./
 RUN pnpm build
 
 # ---- Python dependencies in a venv we can copy, so the final image carries no build tooling ----
-FROM python:3.12-slim-trixie AS python-deps
+FROM python:3.13-slim-trixie AS python-deps
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 # Hashed lock (just lock): pip refuses anything that is not pinned and matching.
@@ -19,7 +19,7 @@ COPY requirements.txt /tmp/requirements.txt
 RUN /opt/venv/bin/pip install --require-hashes --no-deps -r /tmp/requirements.txt
 
 # ---- Runtime: API + static frontend in one non-root container ---------------------------------
-FROM python:3.12-slim-trixie AS app
+FROM python:3.13-slim-trixie AS app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
