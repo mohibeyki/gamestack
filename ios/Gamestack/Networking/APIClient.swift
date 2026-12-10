@@ -5,7 +5,7 @@ enum APIError: LocalizedError, Equatable {
     /// The server could not be reached at all (offline, wrong address, server down).
     case unreachable(String)
     /// 401: there is no session, or it ended.
-    case signInRequired
+    case signInRequired(server: URL)
     case notFound(String)
     case server(status: Int, message: String)
     case decoding(String)
@@ -30,6 +30,8 @@ enum APIError: LocalizedError, Equatable {
         case .insecureConnection: "iOS blocked this plain HTTP connection. Use an https:// address for the server, or a private network address."
         }
     }
+
+    var isSignInRequired: Bool { if case .signInRequired = self { return true } else { return false } }
 
     var isUnreachable: Bool { if case .unreachable = self { return true } else { return false } }
 }
@@ -112,6 +114,7 @@ enum AppSession {
         config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
         config.requestCachePolicy = .useProtocolCachePolicy
         config.waitsForConnectivity = false
+        config.timeoutIntervalForRequest = APIClient.syncStepTimeout
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         return URLSession(configuration: config)
@@ -172,7 +175,7 @@ struct APIClient: Sendable {
         guard (200..<300).contains(http.statusCode) else {
             let message = Self.detail(from: data) ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode).capitalized
             switch http.statusCode {
-            case 401: throw APIError.signInRequired
+            case 401: throw APIError.signInRequired(server: baseURL)
             case 404: throw APIError.notFound(message)
             default: throw APIError.server(status: http.statusCode, message: message)
             }
@@ -298,7 +301,8 @@ struct APIClient: Sendable {
 
     /// Drives the next queued or running sync for about 20 s on the server; the call can take minutes.
     func syncStep() async throws -> SyncStep {
-        try Self.decode(SyncStep.self, from: try await send("POST", "/api/v1/sync/step", timeout: Self.syncStepTimeout))
+        do { return try Self.decode(SyncStep.self, from: try await send("POST", "/api/v1/sync/step", timeout: Self.syncStepTimeout)) }
+        catch { throw Self.unsupportedIfMissing(error) }
     }
 
     func syncRuns(limit: Int = 20) async throws -> [SyncRun] {

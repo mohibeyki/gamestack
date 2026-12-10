@@ -141,7 +141,7 @@ final class AppModel {
         self.defaults = defaults
         self.session = Debug.offlineSession ?? session
         self.tokens = tokens
-        serverURL = defaults.string(forKey: Key.server).flatMap(ServerURL.normalize) ?? ServerURL.production
+        serverURL = defaults.string(forKey: Key.server).flatMap { try? ServerURL.validate($0) } ?? ServerURL.production
         if let token = Debug.sessionToken { tokens.save(token, for: serverURL) }
     }
 
@@ -165,7 +165,7 @@ final class AppModel {
         let url = try ServerURL.validate(input)
         guard url != serverURL else { return }
         try await APIClient(baseURL: url, session: session).health()
-        try? await api?.logout()
+        if let oldServer = api { Task { try? await oldServer.logout() } }
         tokens.remove(for: serverURL)
         serverURL = url
         defaults.set(url.absoluteString, forKey: Key.server)
@@ -208,7 +208,7 @@ final class AppModel {
 
     /// Call from any failed request: a 401 means the session ended, so the sign-in screen comes back.
     func handle(_ error: Error) {
-        guard let api = error as? APIError, api == .signInRequired, case .ready = authState else { return }
+        guard case .signInRequired(let server)? = error as? APIError, server == serverURL, case .ready = authState else { return }
         Task { await endSession(message: "Your session ended. Sign in again.") }
     }
 

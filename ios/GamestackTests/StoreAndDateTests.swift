@@ -149,7 +149,7 @@ struct LibraryStoreTests {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubProtocol.self]
         let defaults = try #require(UserDefaults(suiteName: "gs-test-\(UUID().uuidString)"))
-        defaults.set("http://stub:1", forKey: "serverURL")
+        defaults.set("http://localhost:1", forKey: "serverURL")
         let dir = URL.temporaryDirectory.appending(path: "gs-store-\(UUID().uuidString)")
         let app = AppModel(defaults: defaults, session: URLSession(configuration: config), tokens: MemoryTokenStore())
         return (LibraryStore(app: app, cacheDirectory: dir), dir)
@@ -310,7 +310,7 @@ struct LibraryStoreTests {
 
     @Test func savedBoardShowsWhenOffline() async throws {
         let (store, dir) = try makeStore()
-        let key = BoardCache.key(server: URL(string: "http://stub:1")!, user: nil)
+        let key = BoardCache.key(server: URL(string: "http://localhost:1")!, user: nil)
         BoardCache.save(try fixture("board"), key: key, in: dir)
         StubProtocol.handler = { _ in (0, "") }
         await store.load()
@@ -325,8 +325,8 @@ struct LibraryStoreTests {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubProtocol.self]
         let defaults = try #require(UserDefaults(suiteName: "gs-test-\(UUID().uuidString)"))
-        defaults.set("http://stub:1", forKey: "serverURL")
-        let tokens = MemoryTokenStore(token.map { [URL(string: "http://stub:1")!: $0] } ?? [:])
+        defaults.set("http://localhost:1", forKey: "serverURL")
+        let tokens = MemoryTokenStore(token.map { [URL(string: "http://localhost:1")!: $0] } ?? [:])
         return AppModel(defaults: defaults, session: URLSession(configuration: config), tokens: tokens)
     }
 

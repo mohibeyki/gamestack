@@ -310,7 +310,7 @@ final class LibraryStore {
                     restored.insert(item.cardId)
                 } catch {
                     failed += 1
-                    if error is CancellationError || error.isConnectionFailure || (error as? APIError) == .signInRequired || (error as? APIError) == .unsupported {
+                    if error is CancellationError || error.isConnectionFailure || (error as? APIError)?.isSignInRequired == true || (error as? APIError) == .unsupported {
                         stop = error
                         app.handle(error)
                     }
@@ -413,7 +413,7 @@ final class LibraryStore {
                 stop = CancellationError(); failed += 1
             } catch {
                 failed += 1
-                if error.isConnectionFailure || (error as? APIError) == .signInRequired || (error as? APIError) == .unsupported { stop = error; app.handle(error) }
+                if error.isConnectionFailure || (error as? APIError)?.isSignInRequired == true || (error as? APIError) == .unsupported { stop = error; app.handle(error) }
             }
         }
         if failed > 0 {

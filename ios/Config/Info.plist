@@ -2,15 +2,13 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!--
-	The default server and any server a person enters use HTTPS. Debug builds may also reach a development
-	server over plain HTTP on localhost or the local network; NSAllowsLocalNetworking allows only that.
-	-->
+#ifdef GAMESTACK_DEBUG
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+#endif
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>
