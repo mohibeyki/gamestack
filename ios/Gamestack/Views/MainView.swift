@@ -79,6 +79,7 @@ private struct TabContent: View {
     let tab: AppTab
     @Environment(WindowState.self) private var window
     @State private var compactColumn = NavigationSplitViewColumn.detail
+    @ScaledMetric(relativeTo: .body) private var statusColumnWidth = 240
     /// The other tabs can be opened from the iPhone's More list, which does not change the selection, so each keeps its own stack.
     @State private var path = NavigationPath()
 
@@ -96,7 +97,7 @@ private struct TabContent: View {
         @Bindable var window = window
         if tab == .library {
             NavigationSplitView(preferredCompactColumn: $compactColumn) {
-                StatusListView().navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 300)
+                StatusListView().navigationSplitViewColumnWidth(min: statusColumnWidth * 0.85, ideal: statusColumnWidth, max: statusColumnWidth * 1.25)
             } detail: {
                 NavigationStack(path: $window.path) { library.gameDestinations() }.modifier(SyncStatusInset())
             }
