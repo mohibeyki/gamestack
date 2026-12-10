@@ -509,7 +509,7 @@ struct XboxUnmatchedResponse: Codable, Sendable {
 }
 
 struct CandidatesResponse: Codable, Sendable { let candidates: [GameSummary] }
-struct HealthResponse: Codable, Sendable { let ok: Bool }
+struct HealthResponse: Codable, Sendable { let ok: Bool; var version: String? }
 
 // MARK: Achievements (docs/API.md)
 

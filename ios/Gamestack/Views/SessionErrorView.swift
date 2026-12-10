@@ -11,7 +11,7 @@ struct SessionErrorView: View {
             Text(message)
         } actions: {
             Button("Try again") { Task { await app.refreshSession() } }.buttonStyle(.borderedProminent)
-            Button("Change server") { app.disconnect() }
+            ChangeServerButton(title: "Change server")
         }
     }
 }

@@ -38,7 +38,7 @@ struct AccountView: View {
                     Button("Sign out", role: .destructive) { confirmingSignOut = true }
                         .accessibilityIdentifier("sign-out")
                 } footer: {
-                    if let url = app.serverURL { Link("Manage your account on the web", destination: url) }
+                    Link("Manage your account on the web", destination: app.serverURL)
                 }
                 Section {
                     Button("Delete account…", role: .destructive) { deleting = true }.accessibilityIdentifier("delete-account")

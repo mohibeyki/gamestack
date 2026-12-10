@@ -2,9 +2,8 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
-    @State private var showingServer = false
-    @State private var confirmingDisconnect = false
     @State private var cacheCleared = false
+    @State private var serverVersion: String?
 
     var body: some View {
         Form {
@@ -13,10 +12,11 @@ struct SettingsView: View {
             }
             Section("Server") {
                 LabeledContent("Address") {
-                    Text(app.serverURL?.absoluteString ?? "—").textSelection(.enabled).foregroundStyle(.secondary)
+                    Text(app.serverURL.absoluteString).textSelection(.enabled).foregroundStyle(.secondary)
                 }
-                Button("Change server…", systemImage: "server.rack") { showingServer = true }
-                if let url = app.serverURL { Link(destination: url) { Label("Open web app", systemImage: "safari") } }
+                LabeledContent("Server version", value: serverVersion ?? "Unknown").accessibilityIdentifier("server-version")
+                ChangeServerButton(title: "Change server…")
+                Link(destination: app.serverURL) { Label("Open web app", systemImage: "safari") }
             }
             Section {
                 Button(cacheCleared ? "Cache cleared" : "Clear cover cache", systemImage: "photo.stack") {
@@ -27,16 +27,11 @@ struct SettingsView: View {
                 .disabled(cacheCleared)
             } footer: { Text("Covers are cached on this device, up to 512 MB, so the library opens quickly.") }
             Section {
-                Button("Disconnect from server", role: .destructive) { confirmingDisconnect = true }
-            }
-            Section {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                LabeledContent("App version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown")
+                    .accessibilityIdentifier("app-version")
             }
         }
         .navigationTitle("Settings")
-        .sheet(isPresented: $showingServer) { ServerSetupView(onDone: {}) }
-        .confirmationDialog("Disconnect from this server?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
-            Button("Disconnect", role: .destructive) { app.disconnect() }
-        } message: { Text("Your library stays on the server. You'll be asked for a server address again.") }
+        .task(id: app.serverURL) { serverVersion = try? await app.api?.health().version }
     }
 }

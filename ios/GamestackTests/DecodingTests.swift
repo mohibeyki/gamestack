@@ -87,6 +87,11 @@ struct DecodingTests {
         #expect(step.runs.first?.progress?.done == 3 && step.runs.first?.isActive == true)
     }
 
+    @Test func healthCarriesTheServerVersionWhenThereIsOne() throws {
+        #expect(try APIClient.decode(HealthResponse.self, from: Data(#"{"ok":true,"version":"0.2.0"}"#.utf8)).version == "0.2.0")
+        #expect(try APIClient.decode(HealthResponse.self, from: Data(#"{"ok":true}"#.utf8)).version == nil)
+    }
+
     @Test func syncStepTiming() {
         let idle = SyncStep(runs: [], advanced: nil, pending: false)
         let busy = SyncStep(runs: [], advanced: nil, pending: true)

@@ -12,6 +12,18 @@ struct ServerURLTests {
         #expect(ServerURL.normalize("not a url") == nil)
         #expect(ServerURL.normalize("ftp://host") == nil)
         #expect(ServerURL.normalize("http://") == nil)
+        #expect(ServerURL.normalize("gamestack.biook.me")?.absoluteString == "https://gamestack.biook.me")
+    }
+
+    @Test func plainHTTPIsForLocalDevelopmentOnly() throws {
+        #expect(try ServerURL.validate("https://gamestack.biook.me", allowsLocalHTTP: false) == ServerURL.production)
+        #expect(try ServerURL.validate("http://192.168.1.10:8080", allowsLocalHTTP: true).scheme == "http")
+        #expect(try ServerURL.validate("localhost:8765", allowsLocalHTTP: true).scheme == "http")
+        #expect(throws: APIError.httpsRequired) { try ServerURL.validate("http://192.168.1.10:8080", allowsLocalHTTP: false) }
+        #expect(throws: APIError.httpsRequired) { try ServerURL.validate("http://example.com", allowsLocalHTTP: true) }
+        #expect(throws: APIError.httpsRequired) { try ServerURL.validate("http://172.32.0.1", allowsLocalHTTP: true) }
+        #expect(throws: APIError.invalidURL) { try ServerURL.validate("ftp://host") }
+        #expect(ServerURL.isLocalNetwork("172.20.1.1") && ServerURL.isLocalNetwork("nas.local") && !ServerURL.isLocalNetwork("10.example.com"))
     }
 
     @Test func imageUrlsAreHttpsAndLarge() {

@@ -1,92 +1,79 @@
 import SwiftUI
 
-/// First launch (and Settings > Server): enter the address of the Gamestack server and check it answers.
+/// Settings > Server: enter the address of a Gamestack server (your own, or the default) and check it answers. Switching signs you out.
 struct ServerSetupView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    /// Non-nil when shown as a sheet from Settings.
-    let onDone: (() -> Void)?
 
     @State private var address = ""
     @State private var checking = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
+    private var isDefault: Bool { app.serverURL == ServerURL.production }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    VStack(spacing: 12) {
-                        Image(systemName: "gamecontroller.fill")
-                            .font(.system(size: 48))
-                            .foregroundStyle(.tint)
-                            .accessibilityHidden(true)
-                        Text("Connect to Gamestack")
-                            .font(.title2.bold())
-                        Text("Enter the address of your Gamestack server, for example http://192.168.1.10:8080.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
-                }
-                Section {
-                    TextField("Server address", text: $address, prompt: Text("http://192.168.1.10:8080"))
+                    TextField("Server address", text: $address, prompt: Text(ServerURL.production.absoluteString))
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .focused($focused)
                         .submitLabel(.go)
-                        .onSubmit { Task { await connect() } }
-                        .accessibilityLabel("Server address")
+                        .onSubmit { Task { await connect(address) } }
+                        .accessibilityIdentifier("server-address")
                 } footer: {
                     if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Color.errorText)
+                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Color.errorText)
                     } else {
-                        Text("Gamestack runs on your own network. Use its LAN address, a .local name or a Tailscale name.")
+                        Text("Changing the server signs you out. Use an https:// address.")
                     }
                 }
                 Section {
-                    Button {
-                        Task { await connect() }
-                    } label: {
+                    Button { Task { await connect(address) } } label: {
                         HStack {
                             Text(checking ? "Checking…" : "Connect")
                             if checking { Spacer(); ProgressView() }
                         }
                     }
                     .disabled(checking || address.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if !isDefault {
+                        Button("Use \(ServerURL.production.host() ?? "the default server")") { Task { await connect(ServerURL.production.absoluteString) } }
+                            .disabled(checking)
+                    }
                 }
             }
-            .navigationTitle(onDone == nil ? "" : "Server")
+            .navigationTitle("Server")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if onDone != nil {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                }
-            }
-            .onAppear {
-                address = app.serverURL?.absoluteString ?? ""
-                focused = !app.hasServer
-            }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .onAppear { address = app.serverURL.absoluteString }
         }
-        .frame(maxWidth: 600)
-        .frame(maxWidth: .infinity)
     }
 
-    private func connect() async {
+    private func connect(_ text: String) async {
         checking = true
         error = nil
         defer { checking = false }
         do {
-            try await app.connect(to: address)
-            onDone?()
-            if onDone != nil { dismiss() }
+            try await app.changeServer(to: text)
+            dismiss()
         } catch {
             self.error = error.userMessage
         }
+    }
+}
+
+/// A button that opens the server sheet.
+struct ChangeServerButton: View {
+    let title: String
+    @State private var showing = false
+
+    var body: some View {
+        Button(title, systemImage: "server.rack") { showing = true }
+            .accessibilityIdentifier("change-server")
+            .sheet(isPresented: $showing) { ServerSetupView() }
     }
 }

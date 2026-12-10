@@ -12,6 +12,8 @@ enum APIError: LocalizedError, Equatable {
     case invalidURL
     /// iOS refused a plain-HTTP connection (App Transport Security).
     case insecureConnection
+    /// The address a person typed is plain HTTP where only HTTPS is allowed.
+    case httpsRequired
     /// The server is older than this app and lacks the endpoint (404 or 405 for the route itself).
     case unsupported
 
@@ -24,6 +26,7 @@ enum APIError: LocalizedError, Equatable {
         case .decoding: "The server sent a response this app doesn't understand. Is the app up to date?"
         case .invalidURL: "That server address doesn't look right."
         case .unsupported: "Your Gamestack server is too old for this yet. Update the server, then try again."
+        case .httpsRequired: "Use an address that starts with https://."
         case .insecureConnection: "iOS blocked this plain HTTP connection. Use an https:// address for the server, or a private network address."
         }
     }
@@ -32,14 +35,43 @@ enum APIError: LocalizedError, Equatable {
 }
 
 enum ServerURL {
-    /// Turns what a person typed into a base URL: adds `http://` when no scheme is given and strips
-    /// trailing slashes, paths, queries and whitespace. Returns nil when it can't be a server address.
+    static let production = URL(string: "https://gamestack.biook.me")!
+
+    /// Plain HTTP to the same machine or the local network is for development builds only.
+    #if DEBUG
+    static let allowsLocalHTTP = true
+    #else
+    static let allowsLocalHTTP = false
+    #endif
+
+    /// What a person typed, as a server address the app may use: HTTPS, or in Debug builds HTTP to localhost or the local network.
+    static func validate(_ input: String, allowsLocalHTTP: Bool = ServerURL.allowsLocalHTTP) throws -> URL {
+        guard let url = normalize(input) else { throw APIError.invalidURL }
+        guard url.scheme == "https" || (allowsLocalHTTP && isLocalNetwork(url.host)) else { throw APIError.httpsRequired }
+        return url
+    }
+
+    static func isLocalNetwork(_ host: String?) -> Bool {
+        guard let host = host?.lowercased() else { return false }
+        if host == "localhost" || host == "::1" || host.hasSuffix(".local") { return true }
+        let octets = host.split(separator: ".").compactMap { Int($0) }
+        guard octets.count == 4, host.split(separator: ".").count == 4 else { return false }
+        switch (octets[0], octets[1]) {
+        case (127, _), (10, _), (192, 168), (169, 254): return true
+        case (172, 16...31): return true
+        default: return false
+        }
+    }
+
+    /// Turns what a person typed into a base URL: adds a scheme when none is given (`http://` for local addresses, else `https://`)
+    /// and strips trailing slashes, paths, queries and whitespace. Returns nil when it can't be a server address.
     static func normalize(_ input: String) -> URL? {
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(" ") else { return nil }
         if !text.lowercased().hasPrefix("http://") && !text.lowercased().hasPrefix("https://") {
             if text.contains("://") { return nil } // some other scheme
-            text = "http://" + text
+            let host = URLComponents(string: "//" + text)?.host
+            text = (isLocalNetwork(host) ? "http://" : "https://") + text
         }
         guard var parts = URLComponents(string: text), let host = parts.host, !host.isEmpty,
               parts.scheme == "http" || parts.scheme == "https" else { return nil }
@@ -173,10 +205,12 @@ struct APIClient: Sendable {
 
     // MARK: server and profiles
 
-    /// Checks that a server answers `/api/v1/health` with `{"ok": true}`.
-    func health() async throws {
+    /// Checks that a server answers `/api/v1/health` with `{"ok": true}`; a newer server also sends its `version`.
+    @discardableResult
+    func health() async throws -> HealthResponse {
         let result: HealthResponse = try await get("/api/v1/health")
         guard result.ok else { throw APIError.server(status: 200, message: "That server is not a healthy Gamestack.") }
+        return result
     }
 
     func authProviders() async throws -> AuthProviders { try await get("/api/auth/providers") }

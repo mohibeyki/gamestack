@@ -65,8 +65,7 @@ struct SignInView: View {
             }
             .frame(maxWidth: 360)
             if working { ProgressView() }
-            Button("Change server", systemImage: "server.rack") { app.disconnect() }
-                .font(.footnote)
+            ChangeServerButton(title: "Change server").font(.footnote)
         }
     }
 

@@ -127,7 +127,8 @@ final class LibraryStore {
     }
 
     private func run(_ mode: LoadMode, generation g: Int) async {
-        guard let api = app.api, let server = app.serverURL else { return }
+        guard let api = app.api else { return }
+        let server = app.serverURL
         let key = BoardCache.key(server: server, user: app.userId)
         if board == nil {
             let directory = cacheDirectory

@@ -132,7 +132,7 @@ final class AppModel {
     private let session: URLSession
     private let tokens: any SessionTokenStore
 
-    private(set) var serverURL: URL?
+    private(set) var serverURL: URL
     private(set) var authState: AuthState = .checking
     /// Set when a request says the session ended (401); the sign-in screen shows it.
     var notice: String?
@@ -141,18 +141,13 @@ final class AppModel {
         self.defaults = defaults
         self.session = Debug.offlineSession ?? session
         self.tokens = tokens
-        serverURL = defaults.string(forKey: Key.server).flatMap(ServerURL.normalize)
-        if let token = Debug.sessionToken, let serverURL { tokens.save(token, for: serverURL) }
+        serverURL = defaults.string(forKey: Key.server).flatMap(ServerURL.normalize) ?? ServerURL.production
+        if let token = Debug.sessionToken { tokens.save(token, for: serverURL) }
     }
 
-    var sessionToken: String? { serverURL.flatMap(tokens.token(for:)) }
+    var sessionToken: String? { tokens.token(for: serverURL) }
 
-    var api: APIClient? {
-        guard let serverURL else { return nil }
-        return APIClient(baseURL: serverURL, sessionToken: sessionToken, session: session)
-    }
-
-    var hasServer: Bool { serverURL != nil }
+    var api: APIClient? { APIClient(baseURL: serverURL, sessionToken: sessionToken, session: session) }
 
     var user: AuthUser? {
         if case .ready(let user) = authState { return user }
@@ -165,22 +160,19 @@ final class AppModel {
         return user?.id ?? (defaults.object(forKey: Key.user) as? Int)
     }
 
-    /// Validates the address against `/api/v1/health` and stores it only if the server answers.
-    func connect(to input: String) async throws {
-        guard let url = ServerURL.normalize(input) else { throw APIError.invalidURL }
+    /// Checks the address (HTTPS, and a Gamestack server that answers), signs out of the current server and switches to the new one. The root view then asks the new server who is signed in.
+    func changeServer(to input: String) async throws {
+        let url = try ServerURL.validate(input)
+        guard url != serverURL else { return }
         try await APIClient(baseURL: url, session: session).health()
+        try? await api?.logout()
+        tokens.remove(for: serverURL)
         serverURL = url
         defaults.set(url.absoluteString, forKey: Key.server)
-        await refreshSession()
-    }
-
-    func disconnect() {
-        if let serverURL { tokens.remove(for: serverURL) }
-        serverURL = nil
-        authState = .checking
-        defaults.removeObject(forKey: Key.server)
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.wasReady)
+        notice = nil
+        authState = .checking
     }
 
     /// Asks the server whether sign-in is needed and, with a token, who is signed in.
@@ -201,7 +193,7 @@ final class AppModel {
     }
 
     func signIn(withCode code: String) async throws {
-        guard let api, let serverURL else { return }
+        guard let api else { return }
         tokens.save(try await api.exchangeNativeCode(code), for: serverURL)
         notice = nil
         await refreshSession()
@@ -227,7 +219,7 @@ final class AppModel {
     }
 
     private func endSession(message: String?) async {
-        if let serverURL { tokens.remove(for: serverURL) }
+        tokens.remove(for: serverURL)
         defaults.removeObject(forKey: Key.user)
         defaults.removeObject(forKey: Key.wasReady)
         notice = message
