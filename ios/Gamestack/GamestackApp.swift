@@ -6,6 +6,7 @@ struct GamestackApp: App {
     @State private var app: AppModel
     @State private var library: LibraryStore
     @State private var activity: SyncActivity
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let model = AppModel()
@@ -21,6 +22,16 @@ struct GamestackApp: App {
                 .environment(library)
                 .environment(activity)
                 .preferredColorScheme(Debug.appearance)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                guard case .ready = app.authState else { return }
+                Task { await library.load(.background) }
+                activity.check()
+            case .background: activity.stop()
+            default: break
+            }
         }
     }
 }

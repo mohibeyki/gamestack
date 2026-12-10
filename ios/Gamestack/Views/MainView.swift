@@ -5,7 +5,6 @@ struct MainView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
     @Environment(SyncActivity.self) private var activity
-    @Environment(\.scenePhase) private var scenePhase
     @SceneStorage("destination") private var storedDestination = Destination.home.stored
     @State private var window = WindowState()
 
@@ -40,13 +39,6 @@ struct MainView: View {
         }
         .onChange(of: library.hasHidden) { _, hasHidden in
             if window.destination == .hidden, !hasHidden { window.destination = .library(columnId: nil) }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .active: Task { await library.load(.background) }; activity.check()
-            case .background: activity.stop()
-            default: break
-            }
         }
         .background { statusShortcuts }
         .alert("Something went wrong", isPresented: Binding(get: { library.actionError != nil }, set: { if !$0 { library.actionError = nil } })) {
