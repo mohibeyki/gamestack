@@ -44,3 +44,6 @@ backups/
 .vercel
 .env*
 !.env.example
+
+# iOS signing (team id, bundle prefix)
+ios/Config/Local.xcconfig

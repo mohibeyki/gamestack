@@ -1,0 +1,2 @@
+GAMESTACK_BUNDLE_PREFIX = dev.gamestack
+#include? "Local.xcconfig"
