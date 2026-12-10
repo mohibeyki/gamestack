@@ -428,7 +428,7 @@ def active_profile(profile: Profile = Depends(current_profile), db: Session = De
 
 @app.get("/api/v1/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "version": __version__}
 
 
 @app.get("/api/v1/ready")

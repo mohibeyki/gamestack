@@ -152,7 +152,7 @@ def test_the_api_needs_a_session_except_the_probes(discord, make_client):
         if path != "/api/v1/nonsense":
             assert response.status_code == 401 and response.headers["x-gamestack-auth"] == "required", path
     assert client.post("/api/v1/sync/steam").status_code == 401
-    assert client.get("/api/v1/health").status_code == 200
+    assert client.get("/api/v1/health").json() == {"ok": True, "version": main.__version__}
     assert client.get("/api/v1/ready").status_code == 200
 
 

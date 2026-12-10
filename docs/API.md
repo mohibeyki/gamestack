@@ -50,7 +50,7 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /health`, `GET /ready` | `{"ok": true}`; `/ready` also checks the database (`503` when it is down). No session needed. |
+| `GET /health`, `GET /ready` | `/health` answers `{"ok": true, "version": "0.2.0"}` (the server version); `/ready` answers `{"ok": true}` and also checks the database (`503` when it is down). No session needed. |
 | `GET /board` | `{"columns": [{"id", "name", "position", "cards": [Card]}], "hidden": [Card], "syncing": ["steam", ...]}`. `hidden` holds the cards the owner hid (see "Hiding games"), each with the `column_id` of the status it keeps; the `cards` of the columns never include them. A card has `id`, `igdb_id`, `position`, `notes`, `user_rating`, `finish_date`, `target` (`"beat"`, `"complete"`, `"endless"` or `null`, see "Targets"), `hidden` (boolean), `game`, `stores` (one entry per Steam, PlayStation, GOG, Nintendo or Xbox item with playtime and trophy or achievement progress), `platinum` (boolean: any of the game's achievement lists is platinum or mastered, see "Completion"), `achievement_percent` (integer 0 to 100: the best achievement list of the game, `null` without any), `no_achievements` (boolean: the game has none and counts as platinumed, see "Games without achievements") and `dlc`. May queue a time-to-beat lookup (see below). |
 | `POST /columns` | `{"name"}` (1 to 100 characters) adds a status at the end: `201 {"id", "name", "position"}`. |
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
