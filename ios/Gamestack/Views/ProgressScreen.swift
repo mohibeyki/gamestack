@@ -495,6 +495,7 @@ private struct GoalsSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task { await save() } }
+                        .keyboardShortcut(.defaultAction)
                         .disabled(saving || value(finished) == nil || value(platinums) == nil)
                         .accessibilityIdentifier("goals-save")
                 }

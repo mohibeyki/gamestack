@@ -53,7 +53,7 @@ struct ConnectionSheet: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
-                        if busy { ProgressView() } else { Button("Connect & test") { Task { await connect(guide) } }.accessibilityIdentifier("connection-save") }
+                        if busy { ProgressView() } else { Button("Connect & test") { Task { await connect(guide) } }.keyboardShortcut(.defaultAction).accessibilityIdentifier("connection-save") }
                     }
                 }
                 .disconnectConfirmation($disconnecting) { result in

@@ -148,6 +148,7 @@ check: db
 
 ios_xcodebuild := "xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -derivedDataPath ios/DerivedData"
 ios_app := "ios/DerivedData/Build/Products/Debug-iphoneos/Gamestack.app"
+ios_mac_wrapper := "ios/DerivedData/Mac/Gamestack.app"
 
 [private]
 ios-signing:
@@ -169,7 +170,10 @@ ios-install device='': ios-signing
 # Build and run the iPad app on this Apple silicon Mac (Designed for iPad; needs ios/Config/Local.xcconfig).
 ios-mac: ios-signing
     {{ios_xcodebuild}} -destination 'platform=macOS,variant=Designed for iPad' -allowProvisioningUpdates build
-    open ios/DerivedData/Build/Products/Debug-iphoneos/Gamestack.app
+    rm -rf {{ios_mac_wrapper}} && mkdir -p {{ios_mac_wrapper}}/Wrapper
+    cp -R {{ios_app}} {{ios_mac_wrapper}}/Wrapper/
+    ln -s Wrapper/Gamestack.app {{ios_mac_wrapper}}/WrappedBundle
+    open {{ios_mac_wrapper}}
 
 # Run the iOS unit tests on an iPhone simulator.
 ios-test:

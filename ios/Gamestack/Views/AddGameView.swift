@@ -77,7 +77,7 @@ struct AddGameView: View {
             .onSubmit(of: .search) { Task { await search() } }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("add-game-done")
+                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("add-game-done")
                 }
             }
         }

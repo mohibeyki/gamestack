@@ -1,3 +1,4 @@
+import UIKit
 import SwiftUI
 
 @main
@@ -40,8 +41,21 @@ struct RootView: View {
             }
         }
         .animation(.default, value: app.authState)
+        .onAppear(perform: MacWindow.keepUsableSize)
         .task(id: app.serverURL) { await app.refreshSession() }
         .onChange(of: app.userId) { library.reset(); activity.reset() }
         .onChange(of: app.serverURL) { library.reset(); activity.reset() }
+    }
+}
+
+/// A Mac window of the iPad app can be dragged smaller than the layouts allow; this is the smallest it may be.
+enum MacWindow {
+    private static let minimumSize = CGSize(width: 480, height: 640)
+
+    @MainActor static func keepUsableSize() {
+        guard ProcessInfo.processInfo.isiOSAppOnMac else { return }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.sizeRestrictions?.minimumSize = minimumSize
+        }
     }
 }
