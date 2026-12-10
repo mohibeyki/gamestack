@@ -57,7 +57,8 @@ struct IGDBGamePicker<Extra: View>: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search IGDB")
             .onSubmit(of: .search) { Task { await search() } }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) } }
+            .interactiveDismissDisabled(working)
             .task {
                 query = initialQuery
                 suggestions = await loadSuggestions()

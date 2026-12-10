@@ -114,7 +114,6 @@ enum AppSession {
         config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
         config.requestCachePolicy = .useProtocolCachePolicy
         config.waitsForConnectivity = false
-        config.timeoutIntervalForRequest = APIClient.syncStepTimeout
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         return URLSession(configuration: config)

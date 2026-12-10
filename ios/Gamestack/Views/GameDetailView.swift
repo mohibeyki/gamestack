@@ -316,6 +316,8 @@ struct GameDetailView: View {
 
     private func showChangedMatch() {
         guard let matchedIgdbId else { return }
+        detail = nil
+        loadError = nil
         igdbId = matchedIgdbId
         self.matchedIgdbId = nil
     }
