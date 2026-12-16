@@ -23,10 +23,10 @@ class GamestackUITestCase: XCTestCase {
 
     /// Launches the app against the seeded library, opened on All games.
     @discardableResult
-    func launch(destination: String = "library", game: Int = 0, offline: Bool = false, sort: String = "manual", dark: Bool = false, textSize: String? = nil,
+    func launch(destination: String = "library", game: Int = 0, openGame: Int = 0, offline: Bool = false, sort: String = "manual", dark: Bool = false, textSize: String? = nil,
                 server: String = Backend.baseURL.absoluteString) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-serverURL", server, "-debugDestination", destination, "-debugGame", String(game),
+        app.launchArguments += ["-serverURL", server, "-debugDestination", destination, "-debugGame", String(game), "-debugOpenGame", String(openGame),
                                 "-debugOffline", offline ? "YES" : "NO", "-debugSort", sort, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if let token = Backend.sessionToken { app.launchArguments += ["-debugSessionToken", token] }
         app.launchArguments += ["-debugAppearance", dark ? "dark" : "light"]

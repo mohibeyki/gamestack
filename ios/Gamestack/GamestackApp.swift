@@ -53,10 +53,16 @@ struct RootView: View {
             }
         }
         .animation(.default, value: app.authState)
-        .onAppear(perform: MacWindow.keepUsableSize)
+        .onAppear {
+            MacWindow.keepUsableSize()
+            if let game = Debug.openGame { app.pendingGameId = game }
+        }
         .onOpenURL { app.pendingGameId = UpNextSharing.gameId(in: $0) ?? app.pendingGameId }
         .task(id: app.serverURL) { await app.refreshSession() }
-        .onChange(of: app.userId) { library.reset(); activity.reset() }
+        .onChange(of: app.userId) { old, _ in
+            if old != nil { library.reset() }
+            activity.reset()
+        }
         .onChange(of: app.serverURL) { library.reset(); activity.reset() }
     }
 }

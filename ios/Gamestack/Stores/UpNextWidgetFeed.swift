@@ -30,11 +30,18 @@ final class UpNextWidgetFeed {
         task = Task {
             guard let directory = UpNextSharing.directory else { return }
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            var missingCover = false
             for game in snapshot.games {
                 let file = UpNextSharing.coverURL(game, in: directory)
-                guard !FileManager.default.fileExists(atPath: file.path), let url = covers[game.igdbId] ?? nil,
-                      let image = await ImageLoader.shared.image(ServerURL.sharper(url, pixelWidth: 240), maxPixel: Self.coverMaxPixel) else { continue }
-                try? image.jpegData(compressionQuality: Self.coverQuality)?.write(to: file, options: .atomic)
+                if FileManager.default.fileExists(atPath: file.path) { continue }
+                guard let url = covers[game.igdbId] ?? nil else { continue }
+                let image = await ImageLoader.shared.image(ServerURL.sharper(url, pixelWidth: 240), maxPixel: Self.coverMaxPixel)
+                guard !Task.isCancelled else { return }
+                if let data = image?.jpegData(compressionQuality: Self.coverQuality) {
+                    try? data.write(to: file, options: .atomic)
+                } else {
+                    missingCover = true
+                }
             }
             guard !Task.isCancelled else { return }
             let kept = Set(snapshot.games.map(\.coverFile) + [UpNextSharing.snapshotURL(in: directory).lastPathComponent])
@@ -43,6 +50,7 @@ final class UpNextWidgetFeed {
             }
             try? JSONEncoder().encode(snapshot).write(to: UpNextSharing.snapshotURL(in: directory), options: .atomic)
             WidgetCenter.shared.reloadAllTimelines()
+            if missingCover { published = nil }
         }
     }
 }

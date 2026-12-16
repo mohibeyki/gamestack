@@ -17,6 +17,11 @@ final class HomeTests: GamestackUITestCase {
         shot("home")
     }
 
+    func testAWidgetLinkOpensTheGameEvenWhenTheLastTabWasNotHome() {
+        launch(destination: "stats", openGame: 1001)
+        expect(app.navigationBars["Hades"].firstMatch)
+    }
+
     func testOutNowListsRecentlyReleasedWishlistGamesAndOpensOne() {
         launch(destination: "home")
         expect(element("out-now-1015"), "Tunic is on the Wishlist and came out 6 days ago")

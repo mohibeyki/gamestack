@@ -217,9 +217,9 @@ struct LibraryStoreTests {
         }
         #expect(await store.setHidden([card(1)], true) == 1)
         #expect(await store.setHidden([card(1), card(2)], false) == 2)
-        #expect(StubProtocol.requests == ["PATCH /api/v1/cards/1", "GET /api/v1/board", "GET /api/v1/out-now", "POST /api/v1/cards/hidden", "GET /api/v1/board", "GET /api/v1/out-now"])
+        #expect(StubProtocol.requests == ["PATCH /api/v1/cards/1", "GET /api/v1/board", "POST /api/v1/cards/hidden", "GET /api/v1/board"])
         #expect(StubProtocol.bodies[0].contains(#""hidden":true"#))
-        #expect(StubProtocol.bodies[3].contains(#""card_ids":[1,2]"#) && StubProtocol.bodies[3].contains(#""hidden":false"#))
+        #expect(StubProtocol.bodies[2].contains(#""card_ids":[1,2]"#) && StubProtocol.bodies[2].contains(#""hidden":false"#))
         #expect(store.toast?.message == "Unhid 2 games")
     }
 
@@ -482,6 +482,23 @@ struct LibraryStoreTests {
         #expect(store.toast?.message == "Removed 2 games from your library")
         #expect(await store.remove(cardIds: [1]))
         #expect(StubProtocol.requests.last == "DELETE /api/v1/cards/1")
+    }
+
+    @Test func undoClearsTheFinishDatesTheMoveSet() async throws {
+        let (store, _) = try makeStore()
+        store.install(bigBoard)
+        StubProtocol.requests = []
+        StubProtocol.bodies = []
+        StubProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/board" { return (200, #"{"columns":[]}"#) }
+            if path == "/api/v1/cards/1" { return (200, #"{"id":1,"notes":"","finish_date":null}"#) }
+            return (200, #"{"ok":true,"card":\#(Self.cardJSON(1))}"#)
+        }
+        await store.undoMoves([[.init(cardId: 1, columnId: 1, position: 1, beforeCardId: nil)]], clearingFinishDatesOf: [1])
+        let patch = try #require(StubProtocol.requests.firstIndex { $0 == "PATCH /api/v1/cards/1" })
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[patch].utf8)) as? [String: Any])
+        #expect(body["finish_date"] is NSNull)
     }
 
     @Test func undoReloadsTheBoardFirstAndKeepsGoingAfterAFailure() async throws {

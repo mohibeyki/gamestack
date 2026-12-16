@@ -29,6 +29,8 @@ enum Debug {
     static var destination: Destination? { defaults.string(forKey: "debugDestination").flatMap(Destination.init(stored:)) }
     /// `-debugGame <igdb id>`: shows that game's detail instead of the library.
     static var game: Int? { defaults.integer(forKey: "debugGame") > 0 ? defaults.integer(forKey: "debugGame") : nil }
+    /// `-debugOpenGame <igdb id>`: opens that game as a Home Screen widget link does, before the library is shown.
+    static var openGame: Int? { defaults.integer(forKey: "debugOpenGame") > 0 ? defaults.integer(forKey: "debugOpenGame") : nil }
     /// `-debugSort manual|recent|...`: the sort a window starts with (the UI tests ask for `manual`).
     static var sort: SortKey? { defaults.string(forKey: "debugSort").flatMap(SortKey.init(rawValue:)) }
     /// `-debugSessionToken <token>`: a session to sign in with, for servers that need accounts.
@@ -41,6 +43,7 @@ enum Debug {
     static let appearance: ColorScheme? = nil
     static let destination: Destination? = nil
     static let game: Int? = nil
+    static let openGame: Int? = nil
     static let sort: SortKey? = nil
     static let sessionToken: String? = nil
     static let offlineSession: URLSession? = nil

@@ -23,7 +23,8 @@ struct MainView: View {
         .overlay(alignment: .bottom) { ToastView() }
         .environment(window)
         .task {
-            restoreDestination()
+            if app.pendingGameId == nil { restoreDestination() }
+            openPendingGame()
             library.startPolling()
             activity.check()
             await library.load()
@@ -44,16 +45,18 @@ struct MainView: View {
             guard let message else { return }
             library.actionError = message
         }
-        .onChange(of: app.pendingGameId, initial: true) { _, igdbId in
-            guard let igdbId else { return }
-            app.pendingGameId = nil
-            window.tab = .home
-            Task { window.path = NavigationPath([igdbId]) }
-        }
+        .onChange(of: app.pendingGameId) { openPendingGame() }
         .background { statusShortcuts }
         .alert("Something went wrong", isPresented: Binding(get: { library.actionError != nil }, set: { if !$0 { library.actionError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(library.actionError ?? "") }
+    }
+
+    private func openPendingGame() {
+        guard let igdbId = app.pendingGameId else { return }
+        app.pendingGameId = nil
+        window.tab = .home
+        Task { window.path = NavigationPath([igdbId]) }
     }
 
     private func restoreDestination() {

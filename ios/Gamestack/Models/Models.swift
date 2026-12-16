@@ -780,6 +780,8 @@ struct BulkMoveResult: Codable, Sendable {
     }
     let columnId: Int
     let previous: [Previous]
+    /// The cards whose empty finish date this move set; an Undo clears them.
+    var finishDateSet: [Int]?
 }
 
 enum AuthCallback: Equatable {

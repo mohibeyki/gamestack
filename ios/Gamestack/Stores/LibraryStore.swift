@@ -158,8 +158,8 @@ final class LibraryStore {
             updatedAt = .now
             let directory = cacheDirectory
             Task.detached(priority: .utility) { BoardCache.save(data, key: key, in: directory) }
-            await loadOutNow(api)
             if mode != .background {
+                await loadOutNow(api)
                 // Integrations only drive a banner; failing to read them must not hide the library.
                 integrations = try? await api.integrations()
             }
@@ -326,12 +326,14 @@ final class LibraryStore {
         guard let api = app.api, !cardIds.isEmpty else { return 0 }
         let targetName = column(columnId)?.name ?? "the new status"
         var batches: [[BulkMoveResult.Previous]] = []
+        var stampedIds: [Int] = []
         var moved = 0
         var failure: Error?
         for chunk in cardIds.chunked(into: APIClient.bulkLimit) {
             do {
                 let result = try await api.moveCards(ids: chunk, toColumn: columnId)
                 batches.append(result.previous)
+                stampedIds += result.finishDateSet ?? []
                 moved += chunk.count
             } catch {
                 failure = error
@@ -344,8 +346,8 @@ final class LibraryStore {
         }
         if moved > 0 {
             await load(.background)
-            let done = batches
-            showToast("Moved \(moved) \(moved == 1 ? "game" : "games") to \(targetName)") { [weak self] in await self?.undoMoves(done) }
+            let done = batches, stamped = stampedIds
+            showToast("Moved \(moved) \(moved == 1 ? "game" : "games") to \(targetName)") { [weak self] in await self?.undoMoves(done, clearingFinishDatesOf: stamped) }
         }
         return moved
     }
@@ -355,7 +357,8 @@ final class LibraryStore {
     /// status means "at the end". The board is reloaded first, so followers are checked against the server's current
     /// state. A card that cannot be put back (its follower vanished meanwhile: 400; the card itself is gone: 404) does
     /// not stop the others; the count that failed is reported.
-    func undoMoves(_ batches: [[BulkMoveResult.Previous]]) async {
+    /// It also clears the finish dates the moves set, so the cards count as unfinished again.
+    func undoMoves(_ batches: [[BulkMoveResult.Previous]], clearingFinishDatesOf stampedIds: [Int] = []) async {
         guard let api = app.api else { return }
         dismissToast()
         await load(.background)
@@ -381,6 +384,11 @@ final class LibraryStore {
                 }
             }
         }
+        var datesKept = 0
+        for id in stampedIds where stop == nil {
+            do { _ = try await api.updateCard(id: id, finishDate: .some(nil)) } catch { datesKept += 1 }
+        }
+        if datesKept > 0 { actionError = "\(datesKept) finish \(datesKept == 1 ? "date" : "dates") couldn't be cleared." }
         if failed > 0 {
             actionError = "\(failed) of \(total) \(total == 1 ? "game" : "games") couldn't be put back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? "")
         }
