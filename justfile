@@ -163,7 +163,8 @@ ios-install device='': ios-signing
     #!/usr/bin/env sh
     set -eu
     if [ -z "{{device}}" ]; then xcrun devicectl list devices; echo "Run: just ios-install <name or UDID>"; exit 0; fi
-    just ios-build
+    case "{{device}}" in *[0-9A-Fa-f]-[0-9A-Fa-f]*) key=id ;; *) key=name ;; esac
+    {{ios_xcodebuild}} -destination "platform=iOS,$key={{device}}" -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
     xcrun devicectl device install app --device "{{device}}" {{ios_app}}
     xcrun devicectl device process launch --device "{{device}}" --terminate-existing "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' {{ios_app}}/Info.plist)"
 
