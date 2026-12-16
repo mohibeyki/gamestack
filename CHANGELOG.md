@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Game page actions no longer wrap.** Add to / Remove from Up Next, Hide, Wrong game? Change match and Remove from library sit in one actions group (same order on web and iOS): full-width rows in a rounded card on iOS (Remove in red), a wrapping row of whole buttons on web that becomes a stacked list on phones. Cancel and Save stay in the sticky footer.
+
 - **Store logos on covers.** A game owned on two or more stores shows their logos in a frosted pill at the top left of its cover, before the platinum, PS Plus and target badges (web and iOS). Order: Steam, PlayStation, Xbox, GOG, Nintendo. The tile's accessible name adds "on Steam, GOG". The "Steam + GOG" text under the title now uses the same order (Xbox before GOG). iOS gets five template vector logos built from the web paths. No backend change.
 
 - **Up Next widget (iOS).** A small and medium Home Screen widget shows the Up Next queue with covers and opens the game on tap (`gamestack://game/<igdb id>`). The app shares a snapshot through an App Group (works with a free Apple account) and reloads the widget when the queue changes; the widget makes no network calls. New target `GamestackWidget`. No backend change.

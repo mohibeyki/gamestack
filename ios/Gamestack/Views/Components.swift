@@ -267,3 +267,25 @@ struct ReflowStack<Content: View>: View {
         layout { content }
     }
 }
+
+struct ActionRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(ActionRowLabelStyle())
+            .foregroundStyle(configuration.role == .destructive ? Color.red : Color.accentColor)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+            .background(configuration.isPressed ? Color.primary.opacity(0.1) : .clear)
+    }
+}
+
+private struct ActionRowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            configuration.icon.frame(width: 22)
+            configuration.title.multilineTextAlignment(.leading)
+        }
+    }
+}

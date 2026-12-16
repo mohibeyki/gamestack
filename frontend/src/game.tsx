@@ -138,12 +138,18 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
     <PlaytimeHistory igdbId={card.igdb_id} />
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
+    <div className="detail-actions">
+      {!card.hidden && <button className="button button-secondary" disabled={queuing} onClick={() => void toggleUpNext()}>
+        {card.up_next_position == null ? 'Add to Up Next' : 'Remove from Up Next'}</button>}
+      {!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
+        <EyeOff size={14} aria-hidden="true" /> Hide</button>}
+      <button className="button button-secondary" aria-expanded={changing} onClick={() => setChanging(open => !open)}>Wrong game? Change match</button>
+      {onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}>
+        <Trash2 size={14} aria-hidden="true" /> Remove from library</button>}
+    </div>
     <div className="detail-footer">
       {(error || hideError || upNextError) && <Notice kind="error">{error || hideError || upNextError}</Notice>}
-      <div className="modal-actions">{!card.hidden && <button className="button button-secondary" disabled={queuing} onClick={() => void toggleUpNext()}>
-        {card.up_next_position == null ? 'Add to Up Next' : 'Remove from Up Next'}</button>}<button className="button button-secondary" aria-expanded={changing} onClick={() => setChanging(open => !open)}>Wrong game? Change match</button>{!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
-        <EyeOff size={14} aria-hidden="true" /> Hide</button>}{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}>
-        <Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button>
+      <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button>
         <button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>
     </div>
   </Modal>;

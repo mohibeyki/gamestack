@@ -209,24 +209,26 @@ struct GameDetailView: View {
                 .animation(.default, value: showSaved)
                 .animation(.default, value: savingNotes)
             }
-            ReflowStack {
+            VStack(spacing: 0) {
                 if let card = entry?.card, !isHidden {
                     Button(card.upNextPosition == nil ? "Add to Up Next" : "Remove from Up Next", systemImage: card.upNextPosition == nil ? "text.badge.plus" : "text.badge.minus") { Task { await library.toggleUpNext(card) } }
-                        .buttonStyle(.bordered)
                         .accessibilityIdentifier("toggle-up-next")
+                    Divider().padding(.leading, 48)
                     Button("Hide", systemImage: "eye.slash") { Task { await library.setHidden([card], true) } }
-                        .buttonStyle(.bordered)
                         .accessibilityHint("Leave this game out of your lists and stats")
                         .accessibilityIdentifier("hide-game")
+                    Divider().padding(.leading, 48)
                 }
+                Button("Wrong game? Change match", systemImage: "arrow.triangle.2.circlepath") { changingMatch = true }
+                    .accessibilityIdentifier("change-match")
+                Divider().padding(.leading, 48)
                 Button("Remove from library", systemImage: "trash", role: .destructive) { confirmingRemove = true }
-                    .buttonStyle(.bordered)
                     .accessibilityIdentifier("remove-from-library")
                     .removeConfirmation(of: detail?.game.name ?? "this game", isPresented: $confirmingRemove) { Task { await removeFromLibrary(cardId) } }
-                Button("Wrong game? Change match", systemImage: "arrow.triangle.2.circlepath") { changingMatch = true }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("change-match")
             }
+            .buttonStyle(ActionRowButtonStyle())
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
     }
 

@@ -40,6 +40,12 @@ final class ScreenshotTests: GamestackUITestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(1))
     }
 
+    private func detailActions(mode: String, dark: Bool, textSize: String? = nil) {
+        capture("detail-actions", mode: mode, game: 1001, dark: dark, textSize: textSize, ready: "Stores") {
+            self.reveal(self.element("remove-from-library"))
+        }
+    }
+
     private func allScreens(mode: String, dark: Bool, textSize: String? = nil) {
         capture("library", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013")
         capture("library-playlist", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
@@ -51,6 +57,7 @@ final class ScreenshotTests: GamestackUITestCase {
         capture("detail-lower", mode: mode, game: 1001, dark: dark, textSize: textSize, ready: "Stores") {
             self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow)
         }
+        detailActions(mode: mode, dark: dark, textSize: textSize)
         let spare = Backend.card(9001) == nil ? 9001 : 9002
         capture("detail-not-in-library", mode: mode, game: spare, dark: dark, textSize: textSize, ready: "Seed Studio")
         capture("stats", mode: mode, destination: "stats", dark: dark, textSize: textSize, ready: "Games")
@@ -109,6 +116,9 @@ final class ScreenshotTests: GamestackUITestCase {
 
     func testSettingsPagesLight() { settingsPages(mode: "light", dark: false) }
     func testSettingsPagesDark() { settingsPages(mode: "dark", dark: true) }
+
+    func testDetailActionsLight() { detailActions(mode: "light", dark: false) }
+    func testDetailActionsDark() { detailActions(mode: "dark", dark: true) }
 
     func testScreensLight() { allScreens(mode: "light", dark: false) }
     func testScreensDark() { allScreens(mode: "dark", dark: true) }

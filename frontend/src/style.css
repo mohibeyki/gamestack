@@ -149,6 +149,7 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .detail-fields .field-label { margin: 14px 0 8px; }
 .detail-footer { position: sticky; bottom: 0; z-index: 2; margin: 0 -32px; padding: 14px 32px 18px; background: #1a1f2b; border-top: 1px solid var(--line); }
 .detail-footer .modal-actions { margin-top: 0; padding-top: 0; border-top: 0; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
 .detail-footer .notice { margin-bottom: 8px; }
 .detail-section { margin: 16px 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff02; }
 .detail-section h3 { margin: 0 0 12px; color: #d8d0eb; font-size: 12px; font-weight: 550; }
@@ -281,9 +282,9 @@ input::placeholder, textarea::placeholder { color: #778298; }
   .app-header { gap: 8px; padding: 10px 12px; }
   .detail-hero-main .rating-star { width: 28px; height: 28px; }
   .detail-hero-main .rating-control { gap: 3px; }
-  .detail-footer .modal-actions { flex-wrap: wrap; }
-  .detail-footer .remove-button { flex: 1 0 100%; order: 3; justify-content: center; margin-right: 0; }
-  .detail-footer .modal-actions .button:not(.remove-button) { flex: 1; justify-content: center; }
+  .detail-actions { flex-direction: column; }
+  .detail-actions .button { justify-content: flex-start; }
+  .detail-footer .modal-actions .button { flex: 1; }
 }
 
 /* Five tabs on a 320 px phone get about 60 px each: a smaller label keeps "Achievements" whole (it ellipsizes if still too wide). */
