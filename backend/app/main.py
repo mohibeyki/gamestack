@@ -905,6 +905,24 @@ def get_upcoming(
         raise HTTPException(502, str(exc)) from exc
 
 
+@app.get("/api/v1/out-now")
+def get_out_now(
+    today: date | None = Query(None, description="The client's local date, YYYY-MM-DD"),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    ids = upcoming_data.out_now_card_ids(db, profile.id, today)
+    cards = {
+        card.id: card
+        for card in db.scalars(
+            select(BoardCard)
+            .where(BoardCard.id.in_(ids))
+            .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
+        )
+    }
+    return {"cards": [out for out in _cards_out(db, profile.id, [cards[i] for i in ids]) if out]}
+
+
 @app.get("/api/v1/completion")
 def get_completion(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     """Trophy case, almost there, quick wins and pace (see docs/API.md)."""

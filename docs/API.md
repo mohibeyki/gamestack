@@ -60,6 +60,7 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?}` returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
 | `POST /cards/move` | Move several cards to one status at once (see "Moving several cards"). |
 | `GET /up-next`, `PUT /up-next` | The Up Next queue (see "Up Next"). |
+| `GET /out-now?today=YYYY-MM-DD` | Wishlist games that came out in the last 14 days (see "Out now"). |
 | `POST /cards/hidden` | Hide or unhide several cards at once (see "Hiding games"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
 | `GET /igdb/search?q=` | `q` is 1 to 200 characters. `{"results": [{"igdb_id", "name", "slug", "cover_url", "aggregated_rating"}]}`; `502` when IGDB fails, `503` with the not-configured message (see "Integrations") when the server has no IGDB credentials. |
@@ -530,6 +531,10 @@ A card can be hidden: it keeps its status and position (unhiding puts it back ex
 ```
 
 The order sent is the new order; cards left out are unpinned. Answers like `GET /up-next`. At most 5 ids (`400` otherwise, also when an id repeats); an unknown, hidden or other account's card is `404` and nothing changes. Removing a game from the library drops it from the queue.
+
+### Out now
+
+`GET /out-now` returns `{"cards": [...]}`: the visible cards in the Wishlist status whose game came out on an exact day from 14 days ago up to `today` (the client's local date, kept within a day of UTC like `GET /upcoming`), newest first, in the shape of a card in `GET /board`. The date is the earliest exact-day release in the game's stored IGDB record (any platform); a game dated only by month, quarter or year never appears. It reads the stored catalog and makes no IGDB call. Add a game to the Wishlist from Upcoming (`POST /games`) and it shows here once it is out.
 
 ### `PATCH /cards/{id}`
 

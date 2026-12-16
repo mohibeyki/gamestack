@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import igdb
@@ -228,6 +228,30 @@ def _refresh_catalog(db: Session, records: list[dict[str, Any]]) -> None:
     ]
     if stale:
         igdb.upsert_igdb_games(db, stale)
+
+
+def out_now_card_ids(db: Session, profile_id: int, on: date | None = None) -> list[int]:
+    """Ids of the visible Wishlist cards whose game came out on an exact day in the last OUT_NOW_DAYS days (today
+    included), newest first. Read from the stored IGDB records: no IGDB call."""
+    now = clamp_today(on)
+    first_day = now - timedelta(days=OUT_NOW_DAYS)
+    all_platform_ids = {id_ for platform in PLATFORMS for id_ in platform.igdb_ids}
+    rows = db.execute(
+        select(BoardCard.id, IGDBGame.raw_data)
+        .join(BoardColumn, BoardColumn.id == BoardCard.column_id)
+        .join(IGDBGame, IGDBGame.igdb_id == BoardCard.igdb_id)
+        .where(
+            visible_cards(profile_id),
+            func.lower(BoardColumn.name) == "wishlist",
+            IGDBGame.release_date <= now,
+        )
+    ).all()
+    released = []
+    for card_id, record in rows:
+        release = release_on(record or {}, all_platform_ids, now)
+        if release is not None and release[1] == "day" and first_day <= release[0] <= now:
+            released.append((release[0], card_id))
+    return [card_id for _, card_id in sorted(released, reverse=True)]
 
 
 def upcoming(

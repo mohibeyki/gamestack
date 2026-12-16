@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Out now on Home.** Home (web and iOS) lists the Wishlist games that came out in the last 14 days, below Up Next; the section is hidden when empty. New `GET /out-now`. Computed when Home loads from the stored IGDB records (day-precise dates only). iOS: pinning to Up Next shows at once instead of after the server answers. No migration.
+
 - **Up Next.** Pin up to 5 library games in the order you choose; they lead Home on web and iOS. Pin and unpin on the game page, reorder and unpin from Home. New `GET /up-next` and `PUT /up-next`; cards carry `up_next_position`. Migration `0036` adds `board_cards.up_next_position`.
 
 - **Fixes.** Upcoming asks IGDB for release date rows with game ids only and reads the games through the cached by-id path (far smaller answers; a warning is logged if the 2000-row cap is hit). A rejected IGDB token is dropped and replaced once. Concurrent PlayStation, GOG or Xbox token refreshes lock the stored row and reuse a token another request already refreshed, so fresh tokens are no longer overwritten by "needs reconnect". A failed sync progress write rolls the database session back instead of failing the sync. Web: Back on a game page opened by link goes to the Library, the Library board ignores out-of-date answers while a sync runs (a dragged card no longer jumps back), the Upcoming platform chips show your new choice at once with "Updating…", a failed sign-in check shows an error with Retry instead of opening in local mode, the sync driver stops after 6 failed steps in a row and clears its poll when the page closes, and matching a title on the Sync page reloads only that store's list (one failed request no longer blanks the page). No migration.
