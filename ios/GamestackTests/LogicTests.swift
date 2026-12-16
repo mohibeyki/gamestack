@@ -425,5 +425,7 @@ struct HomeLogicTests {
             #expect(Destination(stored: destination.stored) == destination)
         }
         #expect(AppTab(.hidden) == .library)
+        #expect(AppTab(.achievements) == .stats && AppTab(.progress) == .stats && AppTab(.account) == .settings)
+        #expect(AppTab.allCases.count == 5)
     }
 }

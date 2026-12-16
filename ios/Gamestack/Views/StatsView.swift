@@ -1,6 +1,19 @@
 import Charts
 import SwiftUI
 
+/// The screens Stats pushes: they open from the rows at its top, or as a destination.
+enum StatsPage: Hashable {
+    case achievements, progress
+
+    init?(_ destination: Destination?) {
+        switch destination {
+        case .achievements: self = .achievements
+        case .progress: self = .progress
+        default: return nil
+        }
+    }
+}
+
 struct StatsView: View {
     @Environment(AppModel.self) private var app
     @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 150
@@ -17,6 +30,12 @@ struct StatsView: View {
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .navigationTitle("Stats")
+        .navigationDestination(for: StatsPage.self) { page in
+            switch page {
+            case .achievements: AchievementsScreen()
+            case .progress: ProgressScreen()
+            }
+        }
         .task { await load() }
         .refreshable { await load() }
         .toolbar {
@@ -38,6 +57,7 @@ struct StatsView: View {
                         tile("Backlog hours", Format.playtime(minutes: Int((backlog.hours * 60).rounded())), ActivityLogic.backlogNote(backlog))
                     }
                 }
+                pageLinks
                 reviewLink
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16, alignment: .top)], spacing: 16) {
                     if let long = longActivity, let recent = recentActivity { activityPanels(long: long, recent: recent) }
@@ -137,18 +157,21 @@ struct StatsView: View {
         }
     }
 
+    private var pageLinks: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 12)], spacing: 12) {
+            NavigationLink(value: StatsPage.achievements) { LinkCard(title: "Achievements", symbol: "trophy", color: .orange) }
+                .accessibilityIdentifier("stats-achievements-link")
+            NavigationLink(value: StatsPage.progress) { LinkCard(title: "Progress", symbol: "flag.checkered", color: .green) }
+                .accessibilityIdentifier("stats-progress-link")
+        }
+        .buttonStyle(.plain)
+    }
+
     private var reviewLink: some View {
         NavigationLink {
             ReviewView()
         } label: {
-            HStack {
-                Label("Year in review", systemImage: "sparkles")
-                    .font(.headline)
-                Spacer()
-                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
-            }
-            .padding(14)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            LinkCard(title: "Year in review", symbol: "sparkles", color: .purple)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("year-in-review-link")
@@ -249,5 +272,21 @@ struct StatsView: View {
             app.handle(error)
             if stats == nil { loadError = error }
         }
+    }
+}
+
+private struct LinkCard: View {
+    let title: String
+    let symbol: String
+    let color: Color
+
+    var body: some View {
+        HStack {
+            SettingsLabel(title, symbol: symbol, color: color).font(.headline)
+            Spacer()
+            Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+        }
+        .padding(14)
+        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

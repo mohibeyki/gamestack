@@ -40,6 +40,10 @@ struct MainView: View {
         .onChange(of: library.hasHidden) { _, hasHidden in
             if window.destination == .hidden, !hasHidden { window.destination = .library(columnId: nil) }
         }
+        .onChange(of: app.refreshError) { _, message in
+            guard let message else { return }
+            library.actionError = message
+        }
         .background { statusShortcuts }
         .alert("Something went wrong", isPresented: Binding(get: { library.actionError != nil }, set: { if !$0 { library.actionError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -72,7 +76,7 @@ private struct TabContent: View {
     @Environment(WindowState.self) private var window
     @State private var compactColumn = NavigationSplitViewColumn.detail
     @ScaledMetric(relativeTo: .body) private var statusColumnWidth = 240
-    /// The other tabs can be opened from the iPhone's More list, which does not change the selection, so each keeps its own stack.
+    /// Stats and Settings push their own pages (Achievements, Progress, Sync, Account); a destination opens one.
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -84,11 +88,22 @@ private struct TabContent: View {
             NavigationStack(path: $path) { screen.gameDestinations() }
                 .modifier(SyncStatusInset())
                 .onChange(of: window.destination, initial: true) { _, destination in
-                    if tab == .settings, let page = SettingsPage(destination) { path = NavigationPath([page]) }
+                    if let pushed = pushedPath(for: destination) { path = pushed }
                 }
                 .onChange(of: path.isEmpty) { _, isEmpty in
-                    if tab == .settings, isEmpty, SettingsPage(window.destination) != nil { window.destination = .settings }
+                    if isEmpty, pushedPath(for: window.destination) != nil { window.destination = tab.destination }
                 }
+                .onChange(of: window.tab) { _, selectedTab in
+                    if selectedTab != tab { path = NavigationPath() }
+                }
+        }
+    }
+
+    private func pushedPath(for destination: Destination?) -> NavigationPath? {
+        switch tab {
+        case .stats: StatsPage(destination).map { NavigationPath([$0]) }
+        case .settings: SettingsPage(destination).map { NavigationPath([$0]) }
+        default: nil
         }
     }
 
@@ -111,8 +126,6 @@ private struct TabContent: View {
         case .library: library
         case .upcoming: UpcomingView()
         case .stats: StatsView()
-        case .achievements: AchievementsScreen()
-        case .progress: ProgressScreen()
         case .settings: SettingsView()
         }
     }
