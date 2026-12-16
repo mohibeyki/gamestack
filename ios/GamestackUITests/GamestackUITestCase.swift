@@ -27,7 +27,7 @@ class GamestackUITestCase: XCTestCase {
                 server: String = Backend.baseURL.absoluteString) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-serverURL", server, "-debugDestination", destination, "-debugGame", String(game), "-debugOpenGame", String(openGame),
-                                "-debugOffline", offline ? "YES" : "NO", "-debugSort", sort, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+                                "-debugOffline", offline ? "YES" : "NO", "-debugSort", sort, "-debugNoAnimations", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if let token = Backend.sessionToken { app.launchArguments += ["-debugSessionToken", token] }
         app.launchArguments += ["-debugAppearance", dark ? "dark" : "light"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
@@ -65,11 +65,11 @@ class GamestackUITestCase: XCTestCase {
         XCTAssertTrue(condition(), message, file: file, line: line)
     }
 
-    /// Scrolls a tile into view if needed.
-    func reveal(_ element: XCUIElement, maxSwipes: Int = 12) {
+    /// Scrolls until a lazily built element exists; a tap scrolls to it by itself. Pass `onScreen` for drags and coordinate taps.
+    func reveal(_ element: XCUIElement, onScreen: Bool = false, maxSwipes: Int = 12) {
         var swipes = 0
-        while !(element.exists && element.isHittable) && swipes < maxSwipes {
-            app.swipeUp(velocity: .slow)
+        while !(element.exists && (!onScreen || element.isHittable)) && swipes < maxSwipes {
+            app.swipeUp()
             swipes += 1
         }
     }

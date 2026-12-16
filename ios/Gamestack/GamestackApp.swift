@@ -9,6 +9,7 @@ struct GamestackApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        Debug.prepare()
         let model = AppModel()
         _app = State(initialValue: model)
         _library = State(initialValue: LibraryStore(app: model))

@@ -17,7 +17,6 @@ final class AccountTests: GamestackUITestCase {
         XCTAssertTrue(expect(element("unlink-discord")).exists)
         expect(element("link-steam"))
         XCTAssertFalse(element("link-discord").exists)
-        shot("account-accounts-mode")
     }
 
     func testLastSignInMethodCannotBeUnlinked() {
@@ -51,7 +50,6 @@ final class AccountTests: GamestackUITestCase {
         XCTAssertFalse(confirm.isEnabled)
         field.typeText(" Tester")
         XCTAssertTrue(confirm.isEnabled)
-        shot("delete-account")
         app.buttons["Cancel"].tap()
         waitUntil { !self.element("delete-confirm").exists }
         XCTAssertEqual(Self.serverName(), Self.name)

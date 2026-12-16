@@ -38,7 +38,6 @@ final class StatusesTests: GamestackUITestCase {
         // Delete (it is empty).
         row("Someday").swipeLeft()
         expect(app.buttons["Delete"]).tap()
-        shot("statuses-confirm-delete")
         expect(app.staticTexts["Delete Someday?"], "The delete confirmation did not appear")
         visibleButton("Delete").tap()
         waitUntil { Backend.column("Someday") == nil }
@@ -49,7 +48,7 @@ final class StatusesTests: GamestackUITestCase {
         openStatuses()
         app.buttons["Edit"].tap()
         let handle = expect(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reorder Playlist")).firstMatch)
-        let target = app.staticTexts["Wishlist"]
+        let target = app.staticTexts["Wishlist"].firstMatch
         handle.press(forDuration: 0.6, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
         waitUntil(10, "Statuses on the server: \(Backend.board().map(\.name))") {
             Backend.board().map(\.name).first == "Playlist"

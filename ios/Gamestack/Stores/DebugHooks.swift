@@ -37,6 +37,8 @@ enum Debug {
     static var sessionToken: String? { defaults.string(forKey: "debugSessionToken") }
     /// `-debugOffline YES`: every API call fails as if the network were down (covers still load).
     static var offlineSession: URLSession? { defaults.bool(forKey: "debugOffline") ? DebugOffline.session : nil }
+    /// `-debugNoAnimations YES`: the UI tests do not wait for transitions.
+    static func prepare() { if defaults.bool(forKey: "debugNoAnimations") { UIView.setAnimationsEnabled(false) } }
 }
 #else
 enum Debug {
@@ -47,5 +49,6 @@ enum Debug {
     static let sort: SortKey? = nil
     static let sessionToken: String? = nil
     static let offlineSession: URLSession? = nil
+    static func prepare() {}
 }
 #endif

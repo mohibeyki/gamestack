@@ -23,7 +23,6 @@ final class MatchTests: GamestackUITestCase {
         expect(element("igdb-ref-field"))
         enterReference("not a game link")
         XCTAssertTrue(expect(element("picker-error")).label.contains(helpText), "The server's message is not shown")
-        shot("match-error")
         element("igdb-ref-field").tap()
         element("igdb-ref-field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
         enterReference("9001")
@@ -32,26 +31,20 @@ final class MatchTests: GamestackUITestCase {
         XCTAssertNotNil(Backend.card(9001), "The linked game has no card")
     }
 
-    func testChangeMatchOpensTheNewGame() throws {
+    func testChangeMatchShowsTheServerMessageAndOpensTheNewGame() throws {
         launch(game: 1025)
         let change = element("change-match")
         reveal(change)
         change.tap()
         expect(app.navigationBars["Change match"])
+        enterReference("nonsense")
+        XCTAssertTrue(expect(element("picker-error")).label.contains(helpText))
+        element("igdb-ref-field").tap()
+        element("igdb-ref-field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20))
         enterReference("9001")
         expect(app.navigationBars["Sifu"], timeout: 15)
         XCTAssertNotNil(Backend.card(9001))
         XCTAssertNil(Backend.card(1025))
         addTeardownBlock { Backend.call("POST", "/games/9001/match", body: ["igdb_id": 1025]) }
-    }
-
-    func testChangeMatchShowsTheServerMessage() {
-        launch(game: 1025)
-        let change = element("change-match")
-        reveal(change)
-        change.tap()
-        enterReference("nonsense")
-        XCTAssertTrue(expect(element("picker-error")).label.contains(helpText))
-        shot("change-match-error")
     }
 }

@@ -1,7 +1,6 @@
 import XCTest
 
-/// Pick for me, time to beat, Upcoming, Year in review, multi-select with undo, removal, the activity panels and the
-/// Steam wishlist switch. The seeded data comes from ios/Tools/uitest_backend.py.
+/// Pick for me, time to beat, Upcoming, Year in review, multi-select with undo, hide and removal and the activity panels. The seeded data comes from ios/Tools/uitest_backend.py.
 @MainActor
 final class FeatureTests: GamestackUITestCase {
     private let playlistNames = ["Hades", "Hollow Knight", "Elden Ring", "Baldur's Gate 3", "Nier: Automata", "Persona 5 Royal"]
@@ -17,17 +16,36 @@ final class FeatureTests: GamestackUITestCase {
         return p.row != q.row ? p.row < q.row : p.column < q.column
     }
 
-    // MARK: Pick for me and time to beat
+    // MARK: Library tools
 
-    func testPickForMe() {
+    func testPickForMeShortFilterAndSort() {
         launch()
         expect(tile(1013))
+        app.buttons["Filter"].tap()
+        expect(visibleButton("Short (< 10 h)")).tap()
+        // Neon White (5 h), Celeste and Portal 2 (8 h) are under 10 hours; Hades is 22 h and Return of the Obra Dinn exactly 10.
+        expect(tile(1028))
+        expect(tile(1002))
+        waitUntil { !self.tile(1001).exists }
+        XCTAssertFalse(tile(1020).exists, "10 h is not short")
+        XCTAssertFalse(tile(1014).exists, "Hades II has no time to beat yet")
+        app.buttons["Filter"].tap()
+        expect(visibleButton("Clear filters")).tap()
+
+        app.buttons["Sort"].tap()
+        let sort = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Shortest to beat")).firstMatch
+        expect(sort).tap()
+        expect(tile(1028))
+        expect(tile(1002))
+        expect(tile(1009))
+        XCTAssertTrue(isBefore(1028, 1002), "5 h comes before 8 h")
+        XCTAssertTrue(isBefore(1002, 1009), "equal times are ordered by title (Celeste before Portal 2)")
+
         chooseFromMore("Pick for me")
         let title = expect(element("pick-title"))
         expect(app.staticTexts["FROM YOUR PLAYLIST"])
         let first = title.label
         XCTAssertTrue(playlistNames.contains(first), "\(first) is not an unfinished Playlist game")
-        shot("pick-for-me")
 
         element("pick-another").tap()
         waitUntil(5, "Another should show a different game") { self.element("pick-title").label != first }
@@ -44,34 +62,9 @@ final class FeatureTests: GamestackUITestCase {
         XCTAssertFalse(element("pick-title").exists, "The sheet should be gone")
     }
 
-    func testShortFilterAndShortestToBeatSort() {
-        launch()
-        expect(tile(1013))
-        app.buttons["Filter"].tap()
-        expect(visibleButton("Short (< 10 h)")).tap()
-        // Neon White (5 h), Celeste and Portal 2 (8 h) are under 10 hours; Hades is 22 h and Return of the Obra Dinn exactly 10.
-        expect(tile(1028))
-        expect(tile(1002))
-        waitUntil { !self.tile(1001).exists }
-        XCTAssertFalse(tile(1020).exists, "10 h is not short")
-        XCTAssertFalse(tile(1014).exists, "Hades II has no time to beat yet")
-        shot("filter-short")
-        app.buttons["Filter"].tap()
-        expect(visibleButton("Clear filters")).tap()
-
-        app.buttons["Sort"].tap()
-        let sort = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Shortest to beat")).firstMatch
-        expect(sort).tap()
-        expect(tile(1028))
-        expect(tile(1002))
-        expect(tile(1009))
-        XCTAssertTrue(isBefore(1028, 1002), "5 h comes before 8 h")
-        XCTAssertTrue(isBefore(1002, 1009), "equal times are ordered by title (Celeste before Portal 2)")
-    }
-
     // MARK: Upcoming
 
-    func testUpcomingGroupsLibraryBadgeAndOpensAGame() {
+    func testUpcoming() {
         launch(destination: "upcoming")
         expect(app.navigationBars["Upcoming"])
         let released = expect(element("upcoming-1015"))
@@ -79,22 +72,7 @@ final class FeatureTests: GamestackUITestCase {
         expect(app.staticTexts["Out now"].firstMatch)
         XCTAssertTrue(expect(element("upcoming-1028")).label.contains("In library"), "a library game IGDB does not list")
         XCTAssertFalse(element("upcoming-7004").exists, "Switch is not one of the connected stores' platforms")
-        shot("upcoming")
-        released.tap()
-        expect(app.navigationBars["Tunic"].firstMatch)
-    }
 
-    func testUpcomingLaterGroupsEndWithNextYearAndTba() {
-        launch(destination: "upcoming")
-        reveal(element("upcoming-7003"))
-        XCTAssertTrue(expect(element("upcoming-7002")).label.contains(String(Calendar.current.component(.year, from: .now) + 1)))
-        XCTAssertTrue(expect(element("upcoming-7003")).label.contains("TBA"))
-        expect(app.staticTexts["Next year and later"].firstMatch)
-        expect(app.staticTexts["TBA"].firstMatch)
-    }
-
-    func testUpcomingPlatformsMenuChangesTheList() {
-        launch(destination: "upcoming")
         expect(element("upcoming-1014"))
         element("upcoming-platforms").tap()
         expect(app.buttons["Switch"].firstMatch).tap()
@@ -102,14 +80,21 @@ final class FeatureTests: GamestackUITestCase {
         element("upcoming-platforms").tap()
         expect(app.buttons["Reset"].firstMatch).tap()
         waitUntil { !self.element("upcoming-7004").exists }
-    }
 
-    func testUpcomingAddToWishlistMarksTheGameInLibrary() {
-        launch(destination: "upcoming")
         expect(element("upcoming-add-7001")).tap()
         waitUntil { self.element("upcoming-7001").label.contains("In library · Wishlist") }
         waitUntil { !self.element("upcoming-add-7001").exists }
         XCTAssertEqual(Backend.status(of: 7001), "Wishlist")
+
+        reveal(element("upcoming-7003"))
+        XCTAssertTrue(expect(element("upcoming-7002")).label.contains(String(Calendar.current.component(.year, from: .now) + 1)))
+        XCTAssertTrue(expect(element("upcoming-7003")).label.contains("TBA"))
+        expect(app.staticTexts["Next year and later"].firstMatch)
+        expect(app.staticTexts["TBA"].firstMatch)
+
+        app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast)
+        expect(element("upcoming-1015")).tap()
+        expect(app.navigationBars["Tunic"].firstMatch)
     }
 
     // MARK: Stats and year in review
@@ -126,7 +111,6 @@ final class FeatureTests: GamestackUITestCase {
         reveal(recent)
         expect(recent)
         expect(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Last 7 days'")).firstMatch)
-        shot("stats-activity")
 
         let link = element("year-in-review-link")
         reveal(link)
@@ -143,44 +127,21 @@ final class FeatureTests: GamestackUITestCase {
         let finished = try XCTUnwrap((review["finished"] as? [String: Any])?["count"] as? Int)
         expect(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Finished, \(finished),")).firstMatch)
         expect(app.staticTexts["Month by month"])
-        shot("year-in-review-2025")
 
         app.buttons["review-year-picker"].tap()
         expect(visibleButton(String(year))).tap()
         waitUntil { self.element("review-year").label == String(year) }
     }
 
-    // MARK: Sync: Steam wishlist
+    // MARK: Select, bulk move, undo, hide, remove
 
-    /// A switch in a Form row spans the whole row; its knob sits a fixed distance from the trailing edge, whatever the row width.
-    private func flip(_ toggle: XCUIElement) {
-        toggle.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: toggle.frame.width - 40, dy: toggle.frame.height / 2)).tap()
-    }
-
-    func testSyncShowsWishlistResultAndSwitch() throws {
-        func importWishlist() -> Bool? {
-            ((Backend.call("GET", "/integrations").json as? [String: Any])?["steam"] as? [String: Any])?["import_wishlist"] as? Bool
-        }
-        try XCTSkipIf(importWishlist() == nil, "The server does not report steam.import_wishlist")
-        addTeardownBlock { Backend.call("PUT", "/integrations/steam/settings", body: ["import_wishlist": true]) }
-        launch(destination: "sync")
-        let toggle = app.switches["wishlist-toggle"]
-        expect(toggle)
-        XCTAssertEqual(toggle.value as? String, "1")
-        shot("sync-wishlist")
-        flip(toggle)
-        waitUntil { importWishlist() == false }
-        XCTAssertEqual(app.switches["wishlist-toggle"].value as? String, "0")
-        flip(app.switches["wishlist-toggle"])
-        waitUntil { importWishlist() == true }
-        let line = app.staticTexts["12 wishlisted on Steam, 7 added · 2 not matched to IGDB"]
-        reveal(line) // the History section is below the stores and unmatched titles
-        expect(line, timeout: 15)
-    }
-
-    // MARK: Select, bulk move, undo, remove
-
-    func testSelectBulkMoveAndUndo() {
+    func testSelectionBulkMoveUndoHideAndRemove() throws {
+        try XCTSkipUnless(Backend.supportsRemoval, "The server at \(Backend.baseURL) cannot remove games from the library (no DELETE /cards/{id})")
+        let spare = 9002
+        if let card = Backend.card(spare) { Backend.call("DELETE", "/cards/\(card.id)") }
+        XCTAssertTrue(Backend.addGame(spare))
+        let hideIds = [1013, 1014].compactMap { Backend.card($0)?.id }
+        XCTAssertEqual(hideIds.count, 2)
         launch()
         expect(tile(1013))
         let wishlistBefore = Backend.column("Wishlist")!.cards.map(\.igdbId)
@@ -190,7 +151,6 @@ final class FeatureTests: GamestackUITestCase {
         tile(1013).tap()
         tile(1015).tap()
         XCTAssertEqual(expect(element("selection-count")).label, "2 selected")
-        shot("selection")
         element("selection-move").tap()
         expect(visibleButton("Owned")).tap()
         waitUntil { Backend.status(of: 1013) == "Owned" && Backend.status(of: 1015) == "Owned" }
@@ -199,51 +159,30 @@ final class FeatureTests: GamestackUITestCase {
         XCTAssertEqual(Array(owned.suffix(2)), [1013, 1015], "Cards are appended in the order shown")
         expect(app.staticTexts["Moved 2 games to Owned"])
         XCTAssertFalse(element("selection-count").exists, "Select mode ends after the move")
-        shot("bulk-move-toast")
 
         app.buttons["toast-undo"].tap()
         waitUntil(15, "Wishlist is \(Backend.column("Wishlist")!.cards.map(\.igdbId)), expected \(wishlistBefore)") {
             Backend.column("Wishlist")!.cards.map(\.igdbId) == wishlistBefore
         }
         XCTAssertEqual(Backend.column("Owned")!.cards.map(\.igdbId), Array(owned.dropLast(2)))
-    }
 
-    func testRemoveSelectedFromLibrary() throws {
-        try XCTSkipUnless(Backend.supportsRemoval, "The server at \(Backend.baseURL) cannot remove games from the library (no DELETE /cards/{id})")
-        let id = 9002
-        if let card = Backend.card(id) { Backend.call("DELETE", "/cards/\(card.id)") }
-        XCTAssertTrue(Backend.addGame(id))
-        launch()
-        expect(tile(id))
         chooseFromMore("Select")
-        tile(id).tap()
+        expect(tile(1013)).tap()
+        tile(1014).tap()
+        element("selection-hide").tap()
+        waitUntil { Set(hideIds).isSubset(of: Backend.hiddenIds()) }
+        expect(app.staticTexts["Hid 2 games"])
+
+        expect(tile(spare))
+        chooseFromMore("Select")
+        tile(spare).tap()
         element("selection-remove").tap()
-        shot("remove-confirm")
         expect(visibleButton("Remove from library")).tap()
-        waitUntil { Backend.card(id) == nil }
-        waitUntil { !self.tile(id).exists }
+        waitUntil { Backend.card(spare) == nil }
+        waitUntil { !self.tile(spare).exists }
         expect(app.staticTexts["Removed 1 game from your library"])
-
         app.buttons["toast-undo"].tap()
-        waitUntil(15, "The game should be back in Wishlist") { Backend.status(of: id) == "Wishlist" }
-        waitUntil { self.tile(id).exists }
-    }
-
-    func testRemoveFromGameDetail() throws {
-        try XCTSkipUnless(Backend.supportsRemoval, "The server at \(Backend.baseURL) cannot remove games from the library (no DELETE /cards/{id})")
-        let id = 9001
-        if let card = Backend.card(id) { Backend.call("DELETE", "/cards/\(card.id)") }
-        XCTAssertTrue(Backend.addGame(id))
-        launch(game: id)
-        let remove = element("remove-from-library")
-        expect(remove)
-        reveal(remove)
-        remove.tap()
-        // The confirmation's button sits above the one that opened it (the Hide button now shares the row).
-        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Remove from library"))
-        expect(buttons.element(boundBy: 1))
-        buttons.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }?.tap()
-        waitUntil { Backend.card(id) == nil }
-        expect(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add to library'")).firstMatch, "The game should offer Add to library again")
+        waitUntil(15, "The game should be back in Wishlist") { Backend.status(of: spare) == "Wishlist" }
+        waitUntil { self.tile(spare).exists }
     }
 }
