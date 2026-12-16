@@ -61,6 +61,10 @@ struct StoreCardView: View {
         if let stage {
             Label(SyncProgress.stageText(stage), systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.tint)
                 .accessibilityIdentifier("store-stage-\(store.rawValue)")
+            if let count = SyncProgress.count(stage) {
+                ProgressView(value: Double(count.done), total: Double(count.total)).tint(.accentColor)
+                    .accessibilityIdentifier("store-stage-bar-\(store.rawValue)")
+            }
         }
         if let message = lastRun?.errorMessage, !message.isEmpty { Text(message).font(.footnote).foregroundStyle(Color.errorText) }
         if let lastRun, lastRun.status != "failed" {
