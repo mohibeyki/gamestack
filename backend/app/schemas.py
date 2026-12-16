@@ -37,6 +37,10 @@ class CardsHide(BaseModel):
     hidden: bool
 
 
+class UpNextUpdate(BaseModel):
+    card_ids: list[int]
+
+
 class CardUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=20000)
     user_rating: int | None = Field(default=None, ge=1, le=5)

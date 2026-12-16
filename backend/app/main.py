@@ -84,6 +84,7 @@ from .schemas import (
     PSNCredentials,
     SteamCredentials,
     SteamSettings,
+    UpNextUpdate,
 )
 from .security import CredentialError, validate_key
 from .service import igdb_unavailable_message, service_status
@@ -248,6 +249,7 @@ def _card_fields(card: BoardCard) -> dict[str, Any]:
         "finish_date": card.finish_date.isoformat() if card.finish_date else None,
         "target": card.target,
         "hidden": card.hidden,
+        "up_next_position": card.up_next_position,
     }
 
 
@@ -676,6 +678,8 @@ def set_cards_hidden(payload: CardsHide, profile: Profile = Depends(active_profi
         raise HTTPException(404, "Card not found")
     for card in cards:
         card.hidden = payload.hidden
+        if payload.hidden:
+            card.up_next_position = None
     db.commit()
     return {"ok": True, "hidden": payload.hidden, "card_ids": ids}
 
@@ -690,8 +694,53 @@ def update_card(
         if field == "notes" and value is None:
             value = ""  # the column is NOT NULL; clearing notes means an empty string
         setattr(card, field, value)
+    if card.hidden:
+        card.up_next_position = None
     db.commit()
     return {"id": card.id, **_card_fields(card)}
+
+
+# ---------------------------------------------------------------------------------------------------
+# Up Next queue
+
+UP_NEXT_LIMIT = 5
+
+
+def _up_next_out(db: Session, profile_id: int) -> dict[str, Any]:
+    cards = db.scalars(
+        select(BoardCard)
+        .where(BoardCard.profile_id == profile_id, BoardCard.up_next_position.is_not(None), BoardCard.hidden.is_(False))
+        .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
+        .order_by(BoardCard.up_next_position, BoardCard.id)
+    ).all()
+    return {"cards": [out for out in _cards_out(db, profile_id, list(cards)) if out]}
+
+
+@app.get("/api/v1/up-next")
+def get_up_next(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    return _up_next_out(db, profile.id)
+
+
+@app.put("/api/v1/up-next")
+def set_up_next(payload: UpNextUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    """Replace the queue with these cards, in this order (at most 5, none hidden). Cards left out are unpinned."""
+    ids = payload.card_ids
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "card_ids must not repeat a card")
+    if len(ids) > UP_NEXT_LIMIT:
+        raise HTTPException(400, f"Up Next holds at most {UP_NEXT_LIMIT} games")
+    owned = {
+        card.id: card
+        for card in db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.hidden.is_(False)))
+    }
+    if not set(ids) <= set(owned):
+        raise HTTPException(404, "Card not found")
+    for card in owned.values():
+        card.up_next_position = None
+    for index, card_id in enumerate(ids, 1):
+        owned[card_id].up_next_position = index
+    db.commit()
+    return _up_next_out(db, profile.id)
 
 
 # ---------------------------------------------------------------------------------------------------

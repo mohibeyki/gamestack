@@ -56,14 +56,15 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
 | `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the library exactly once (`400` otherwise): `{"ok": true}`. |
 | `DELETE /columns/{id}` | `204`; `409` when it is the last status or still has cards. |
-| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"`, `"endless"` or null), "hidden"? (boolean, never null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target", "hidden"}`. |
+| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"`, `"endless"` or null), "hidden"? (boolean, never null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target", "hidden", "up_next_position"}`. Hiding a card also unpins it from Up Next. |
 | `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?}` returns `{"ok", "card_id", "column_id", "position", "card"}`, where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
 | `POST /cards/move` | Move several cards to one status at once (see "Moving several cards"). |
+| `GET /up-next`, `PUT /up-next` | The Up Next queue (see "Up Next"). |
 | `POST /cards/hidden` | Hide or unhide several cards at once (see "Hiding games"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
 | `GET /igdb/search?q=` | `q` is 1 to 200 characters. `{"results": [{"igdb_id", "name", "slug", "cover_url", "aggregated_rating"}]}`; `502` when IGDB fails, `503` with the not-configured message (see "Integrations") when the server has no IGDB credentials. |
 | `POST /games` | `{"igdb_id", "column_id"?}` fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "column", "is_dlc"}`, where `column` is the card's status `{"id", "name"}`. DLC gets no card of its own (`card_id` and `column` are `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
-| `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "target", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
+| `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "target", "hidden", "up_next_position", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
 | `GET /games/{igdb_id}/achievements`, `GET /achievements/recent` | Achievements and trophies (see "Achievements"). |
 | `GET /completion` | Trophy case, almost there, quick wins, maybe finished, targets, gone cold, pace and burndown (see "Completion"). |
 | `GET /goals`, `PUT /goals` | Yearly goals and progress (see "Goals"). |
@@ -517,6 +518,18 @@ What removal means:
 ## Hiding games
 
 A card can be hidden: it keeps its status and position (unhiding puts it back exactly where it was) but leaves every list, count and statistic. Hiding is not removing: nothing is forgotten, and store syncs keep updating the game's store items.
+
+### Up Next
+
+`GET /up-next` returns `{"cards": [...]}`: the pinned games in order, each in the same shape as a card in `GET /board` (with `up_next_position`, 1-based). Hidden cards are never listed.
+
+`PUT /up-next` replaces the queue:
+
+```json
+{"card_ids": [31, 12]}
+```
+
+The order sent is the new order; cards left out are unpinned. Answers like `GET /up-next`. At most 5 ids (`400` otherwise, also when an id repeats); an unknown, hidden or other account's card is `404` and nothing changes. Removing a game from the library drops it from the queue.
 
 ### `PATCH /cards/{id}`
 

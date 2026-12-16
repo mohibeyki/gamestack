@@ -236,6 +236,7 @@ class BoardCard(Base):
     # A hidden game keeps its status but is left out of every list, count and statistic except the Library's
     # Hidden tab and the game's own page (see `visible_cards` and `excluded_igdb_ids`).
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    up_next_position: Mapped[int | None] = mapped_column(Integer)  # 1-based Up Next place
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

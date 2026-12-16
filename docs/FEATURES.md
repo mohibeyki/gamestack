@@ -4,6 +4,8 @@ The full feature reference. For setup see the [README](../README.md); for the HT
 
 ## Home
 
+**Up Next** sits at the top of Home (web and iOS): up to 5 library games you pin in the order you choose. Pin or unpin a game on its game page; on Home, move a game up or down or unpin it. The section is hidden when empty. Hiding or removing a game takes it out of the queue.
+
 **Now playing** is the page you open on (`/`; the Library is at `/library`). One grid shows every game in the **Playing** status (shown with a small "Pinned" label, whatever its last play) plus every game played in the last 14 days, in any status except Wishlist (Finished and Completed included), once each. Games played lately come first, newest play first; the ones only in Playing follow, by latest play, then the most recently added. Home only shows: nothing moves a card on its own. Use a tile's Move button to put a game into or out of Playing. With nothing in either group it offers a "Browse your library" button. Playing is an ordinary open status that counts in the backlog like Owned; existing libraries get it after Owned (migration `0025`) unless they already have a status of that name.
 
 ## Library
