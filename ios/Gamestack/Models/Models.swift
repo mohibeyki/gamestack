@@ -227,8 +227,13 @@ struct IGDBSearchResult: Codable, Hashable, Identifiable, Sendable {
 struct IGDBSearchResponse: Codable, Sendable { let results: [IGDBSearchResult] }
 
 struct AddGameResponse: Codable, Sendable {
+    struct Column: Codable, Sendable {
+        let id: Int
+        let name: String
+    }
     var game: GameSummary
     var cardId: Int?
+    var column: Column?
     var isDlc: Bool
 }
 

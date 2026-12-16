@@ -103,11 +103,11 @@ The Completion view shows your trophy case (every Steam game at 100% and every P
 
 ## Upcoming
 
-The **Upcoming** page lists the notable games that came out in the last 14 days or are still to come, from IGDB, not only the ones in your library. Groups: Out now, This month, Next 3 months, Later this year, Next year and later, and TBA (highly anticipated games without a date). Each game shows its cover, date, the platforms you chose and, when it is in your library, a badge with its status; **Add to Wishlist** adds it with one tap, and tapping the game opens its page.
+The **Upcoming** page lists the notable games that came out in the last 14 days or are still to come, from IGDB, not only the ones in your library. Groups: Out now, This month, Next 3 months, Later this year, Next year and later, and TBA (highly anticipated games without a date). Each game shows its cover, date, the platforms you chose and, when it is in your library, a badge with its status; **Add to Wishlist** adds it with one tap (the badge then shows the status it landed in), and tapping the game opens its page.
 
 - Platforms: the filter starts with the platforms of your connected stores (Steam and GOG: PC; PlayStation: PS5 and PS4; Xbox: Xbox Series X|S and Xbox One; Nintendo: Switch and Switch 2), or all of them without a store. Change it with the platform chips (web) or the Platforms menu (iOS). The date is the earliest one on the chosen platforms.
-- Only main games, remakes and remasters with a cover and some buzz on IGDB are listed (no DLC, bundles or ports). Games you hid or removed are left out.
-- IGDB sometimes only knows a month, a quarter or a year, and those show as "Apr 2027", "Q2 2027" or "2027". IGDB answers are kept for 6 hours on the server, so most visits do not ask IGDB. Needs IGDB to be set up on the server.
+- Only main games, remakes and remasters with a cover and some buzz on IGDB are listed (no DLC, bundles or ports; cancelled and rumored games are left out). Games in your library with a date in that time always show, buzz or not, with their status badge. Games you hid or removed are left out.
+- IGDB sometimes only knows a month, a quarter or a year, and those show as "Apr 2027", "Q2 2027" or "2027", in the group of that period, never as "Out now". When the period is over and IGDB has no exact date, the game moves to TBA. IGDB answers are kept for 6 hours on the server, so most visits do not ask IGDB. Needs IGDB to be set up on the server.
 
 ## Accounts
 

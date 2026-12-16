@@ -74,8 +74,9 @@ RELEASES = {1014: (9, 0), 1015: (-6, 0), 1028: (45, 1), 1013: (None, 4), 1019: (
 # IGDB platform ids the Upcoming stub uses.
 PC, PS5, SWITCH = 6, 167, 130
 # What the stubbed IGDB answers for Upcoming: (igdb_id, title, days from today (None: no date), date_format, platform ids).
-# 1014 and 1015 are library games; 7001-7004 are not. 7002 is dated next year, so it is "Next year and later" on any
-# day; 7004 is a Switch game and only shows once Switch is chosen (the seeded stores are Steam, PlayStation, GOG, Xbox).
+# 1014 and 1015 are library games; 7001-7004 are not. The library games with a date ahead that the stub does not list
+# (1013, 1019, 1028: a quarter, a year, a month) still show, as the real Upcoming merges them in from the library.
+# 7002 is dated next year, so it is "Next year and later" on any day; 7004 is a Switch game and only shows once Switch is chosen (the seeded stores are Steam, PlayStation, GOG, Xbox).
 UPCOMING_STUB = [
     (1015, "Tunic", -6, 0, (PC, PS5)),
     (1014, "Hades II", 9, 0, (PC, PS5)),
@@ -183,7 +184,7 @@ def seed(base: str, accounts: bool = False) -> str | None:
             days, fmt = RELEASES[igdb_id]
             when = date(2027, 6, 30) if fmt == 4 else date(2027, 12, 31) if fmt == 2 else now.date() + timedelta(days=days)
             stamp = int(datetime(when.year, when.month, when.day, tzinfo=timezone.utc).timestamp())
-            return when, [{"date": stamp, "date_format": fmt, "platform": {"abbreviation": "PC"}}]
+            return when, [{"date": stamp, "date_format": fmt, "platform": {"id": PC, "abbreviation": "PC"}}]
 
         def make_game(igdb_id: int, title: str, ttb=None, **extra) -> IGDBGame:
             hue = (igdb_id * 0.137) % 1
@@ -193,9 +194,10 @@ def seed(base: str, accounts: bool = False) -> str | None:
                 cover_url=f"{base}/covers/{igdb_id}.png",
                 aggregated_rating=70 + (igdb_id % 25), release_date=released,
                 raw_data={
+                    "id": igdb_id, "name": title,
                     "summary": f"{title} is a made-up game used by the UI tests. " + "It has a summary long enough to wrap over a few lines on a phone. " * 2,
                     "genres": [{"name": "Adventure"}, {"name": "Role-playing (RPG)"}],
-                    "platforms": [{"name": "PC (Microsoft Windows)"}, {"name": "PlayStation 5"}],
+                    "platforms": [{"id": PC, "name": "PC (Microsoft Windows)"}, {"id": PS5, "name": "PlayStation 5"}],
                     "involved_companies": [{"developer": True, "company": {"name": "Seed Studio"}}],
                     "hue": hue,
                     "release_dates": release_dates,
@@ -370,7 +372,8 @@ def main() -> None:
     from app import igdb
     from app.migrate import migrate
 
-    igdb.is_configured = lambda: True
+    # Only the Upcoming gate sees IGDB as set up (its answers are stubbed); everything else, like Sync, still sees no keys.
+    igdb.is_configured = lambda: sys._getframe(2).f_code.co_name == "get_upcoming"
     igdb.upcoming_candidates = lambda db, since, until, platform_ids: upcoming_stub(f"http://127.0.0.1:{args.port}")
 
     reset_database()

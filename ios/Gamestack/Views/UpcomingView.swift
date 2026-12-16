@@ -6,6 +6,7 @@ struct UpcomingView: View {
     @State private var upcoming: Upcoming?
     @State private var loadError: Error?
     @State private var chosenPlatforms: [String]?
+    @State private var reloadFailed = false
 
     var body: some View {
         Group {
@@ -68,7 +69,7 @@ struct UpcomingView: View {
     }
 
     private func toggle(_ key: String, in platforms: Upcoming.Platforms) {
-        var keys = Set(platforms.selected)
+        var keys = Set(reloadFailed ? platforms.selected : chosenPlatforms ?? platforms.selected)
         if keys.contains(key) { keys.remove(key) } else { keys.insert(key) }
         if !keys.isEmpty { chosenPlatforms = platforms.available.map(\.key).filter(keys.contains) }
     }
@@ -78,9 +79,11 @@ struct UpcomingView: View {
         do {
             upcoming = try await api.upcoming(platforms: chosenPlatforms)
             loadError = nil
+            reloadFailed = false
         } catch is CancellationError {
         } catch {
             app.handle(error)
+            reloadFailed = true
             if upcoming == nil { loadError = error }
         }
     }
@@ -89,10 +92,10 @@ struct UpcomingView: View {
 private struct UpcomingRow: View {
     let game: Upcoming.Game
     @Environment(LibraryStore.self) private var library
-    @State private var addedToWishlist = false
+    @State private var addedStatus: String?
     @State private var adding = false
 
-    private var status: String? { game.library?.status ?? (addedToWishlist ? "Wishlist" : nil) }
+    private var status: String? { game.library?.status ?? addedStatus }
 
     var body: some View {
         NavigationLink(value: game.igdbId) {
@@ -139,8 +142,7 @@ private struct UpcomingRow: View {
         adding = true
         defer { adding = false }
         do {
-            _ = try await library.addGame(igdbId: game.igdbId, columnId: nil)
-            addedToWishlist = true
+            addedStatus = try await library.addGame(igdbId: game.igdbId, columnId: nil).column?.name
         } catch is CancellationError {
         } catch {
             library.actionError = error.userMessage

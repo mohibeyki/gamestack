@@ -76,20 +76,26 @@ final class FeatureTests: GamestackUITestCase {
         expect(app.navigationBars["Upcoming"])
         let released = expect(element("upcoming-1015"))
         XCTAssertTrue(released.label.contains("In library · Wishlist"), released.label)
-        XCTAssertTrue(expect(element("upcoming-7002")).label.contains(String(Calendar.current.component(.year, from: .now) + 1)))
-        XCTAssertTrue(expect(element("upcoming-7003")).label.contains("TBA"))
         expect(app.staticTexts["Out now"].firstMatch)
-        expect(app.staticTexts["Next year and later"].firstMatch)
-        expect(app.staticTexts["TBA"].firstMatch)
+        XCTAssertTrue(expect(element("upcoming-1028")).label.contains("In library"), "a library game IGDB does not list")
         XCTAssertFalse(element("upcoming-7004").exists, "Switch is not one of the connected stores' platforms")
         shot("upcoming")
         released.tap()
         expect(app.navigationBars["Tunic"].firstMatch)
     }
 
+    func testUpcomingLaterGroupsEndWithNextYearAndTba() {
+        launch(destination: "upcoming")
+        reveal(element("upcoming-7003"))
+        XCTAssertTrue(expect(element("upcoming-7002")).label.contains(String(Calendar.current.component(.year, from: .now) + 1)))
+        XCTAssertTrue(expect(element("upcoming-7003")).label.contains("TBA"))
+        expect(app.staticTexts["Next year and later"].firstMatch)
+        expect(app.staticTexts["TBA"].firstMatch)
+    }
+
     func testUpcomingPlatformsMenuChangesTheList() {
         launch(destination: "upcoming")
-        expect(element("upcoming-7003"))
+        expect(element("upcoming-1014"))
         element("upcoming-platforms").tap()
         expect(app.buttons["Switch"].firstMatch).tap()
         expect(element("upcoming-7004"))
