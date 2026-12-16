@@ -246,34 +246,72 @@ UPCOMING_TTL_HOURS = 6
 MAIN_GAME_TYPES = (0, 8, 9)  # IGDB game_type: main game, remake, remaster (no DLC, bundles, ports, mods)
 DATED_HYPES_MIN = 10  # IGDB "hypes": people who pressed Hyped. Below this a dated game is mostly shovelware
 UNDATED_HYPES_MIN = 25  # a game without a date must be clearly anticipated to be worth listing as TBA
-DATED_LIMIT = 300
+UNLISTED_GAME_STATUSES = (6, 7)  # IGDB game_status ids: cancelled, rumored. A game without a status is listed
+TBD_FORMAT = 7
+IMPRECISE_FORMATS = (1, 2, 3, 4, 5, 6)  # month, year, Q1-Q4: IGDB dates these at the end of the period
+RELEASES_PAGE_SIZE = 500
+RELEASES_MAX_PAGES = 4
+IMPRECISE_LOOKBACK_DAYS = 365
 UNDATED_LIMIT = 100
+RELEASE_GAME_FIELDS = ",".join(f"game.{field}" for field in GAME_FIELDS.split(","))
 
 
 def _day_start(day: date) -> int:
     return int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp())
 
 
-def upcoming_candidates(db: Session, since: date, until: date, platform_ids: list[int]) -> list[dict[str, Any]]:
-    """Anticipated main games on these platforms: with a release date between `since` and `until`, or without a date.
+def _is_anticipated(game: dict[str, Any], hypes_min: int) -> bool:
+    status = game.get("game_status")
+    status_id = status.get("id") if isinstance(status, dict) else status
+    return (
+        bool(game.get("id"))
+        and (game.get("hypes") or 0) >= hypes_min
+        and game.get("game_type") in MAIN_GAME_TYPES
+        and bool(game.get("cover"))
+        and status_id not in UNLISTED_GAME_STATUSES
+    )
 
-    Two queries, each cached for UPCOMING_TTL_HOURS under its own text, so visits within that time do not call IGDB.
-    The window and platforms are the query, so callers should pass the same values to share the cache."""
-    common = (
-        f"game_type = ({','.join(map(str, MAIN_GAME_TYPES))}) & cover != null"
-        f" & platforms = ({','.join(map(str, sorted(platform_ids)))})"
+
+def _releases_in_window(db: Session, where: str) -> list[dict[str, Any]]:
+    """The games of the release dates matching `where`, oldest date first, read page by page up to a cap."""
+    games: list[dict[str, Any]] = []
+    for page in range(RELEASES_MAX_PAGES):
+        query = (
+            f"fields {RELEASE_GAME_FIELDS},date,date_format,platform; where {where};"
+            f" sort date asc; limit {RELEASES_PAGE_SIZE}; offset {page * RELEASES_PAGE_SIZE};"
+        )
+        rows = _request(db, query, endpoint="release_dates", ttl_hours=UPCOMING_TTL_HOURS)
+        games.extend(row["game"] for row in rows if isinstance(row.get("game"), dict))
+        if len(rows) < RELEASES_PAGE_SIZE:
+            break
+    return games
+
+
+def upcoming_candidates(db: Session, since: date, until: date, platform_ids: list[int]) -> list[dict[str, Any]]:
+    """Anticipated main games on these platforms, from three queries that IGDB answers and the cache keeps for
+    UPCOMING_TTL_HOURS: games with a release date entry on these platforms between `since` and `until` (not TBD),
+    games whose month, quarter or year ended in the year before `since` (so they can show as TBA), and games without
+    a date. `since` is rounded down to the week so the query text, and with it the cache row, stays the same
+    for days; callers filter the exact window themselves."""
+    since = since - timedelta(days=since.weekday())
+    platforms = f"platform = ({','.join(map(str, sorted(platform_ids)))})"
+    game_filter = f"game.hypes >= {DATED_HYPES_MIN} & game.game_type = ({','.join(map(str, MAIN_GAME_TYPES))})"
+    window = f"date >= {_day_start(since)} & date < {_day_start(until + timedelta(days=1))}"
+    lookback = f"date >= {_day_start(since - timedelta(days=IMPRECISE_LOOKBACK_DAYS))} & date < {_day_start(since)}"
+    games = _releases_in_window(
+        db, f"{window} & {platforms} & date_format != {TBD_FORMAT} & {game_filter}"
+    ) + _releases_in_window(
+        db, f"{lookback} & {platforms} & date_format = ({','.join(map(str, IMPRECISE_FORMATS))}) & {game_filter}"
     )
-    dated = (
-        f"fields {GAME_FIELDS}; where {common} & hypes >= {DATED_HYPES_MIN}"
-        f" & release_dates.date >= {_day_start(since)} & release_dates.date < {_day_start(until + timedelta(days=1))};"
-        f" sort hypes desc; limit {DATED_LIMIT};"
+    undated_query = (
+        f"fields {GAME_FIELDS}; where game_type = ({','.join(map(str, MAIN_GAME_TYPES))}) & cover != null"
+        f" & platforms = ({','.join(map(str, sorted(platform_ids)))}) & hypes >= {UNDATED_HYPES_MIN}"
+        f" & first_release_date = null; sort hypes desc; limit {UNDATED_LIMIT};"
     )
-    undated = (
-        f"fields {GAME_FIELDS}; where {common} & hypes >= {UNDATED_HYPES_MIN} & first_release_date = null;"
-        f" sort hypes desc; limit {UNDATED_LIMIT};"
-    )
-    records = _request(db, dated, ttl_hours=UPCOMING_TTL_HOURS) + _request(db, undated, ttl_hours=UPCOMING_TTL_HOURS)
-    return list({record["id"]: record for record in records if record.get("id")}.values())
+    undated = _request(db, undated_query, ttl_hours=UPCOMING_TTL_HOURS)
+    wanted = [game for game in games if _is_anticipated(game, DATED_HYPES_MIN)]
+    wanted += [game for game in undated if _is_anticipated(game, UNDATED_HYPES_MIN)]
+    return list({game["id"]: game for game in wanted}.values())
 
 
 # IGDB external_game_source ids.

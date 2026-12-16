@@ -1,6 +1,6 @@
 """GET /upcoming: IGDB candidates (mocked), platforms, groups, date precision, library badge, caching."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -21,11 +21,13 @@ def release(when, platform=PC, fmt=0):
     return {"date": ts(*when), "date_format": fmt, "platform": platform}
 
 
-def record(igdb_id, name, releases=None, platforms=(PC,), hypes=50, cover=True):
+def record(igdb_id, name, releases=None, platforms=(PC,), hypes=50, cover=True, game_status=None):
     return {
         "id": igdb_id,
         "name": name,
         "hypes": hypes,
+        "game_type": 0,
+        "game_status": game_status,
         "platforms": [{"id": p, "name": f"P{p}"} for p in platforms],
         "release_dates": releases or [],
         "cover": {"id": igdb_id, "url": f"//images.igdb.com/t_thumb/{igdb_id}.jpg"} if cover else None,
@@ -39,15 +41,22 @@ def igdb_answer(monkeypatch):
     class Answer:
         records: list = []
         queries: list = []
+        endpoints: list = []
 
     answer = Answer()
-    answer.records, answer.queries = [], []
+    answer.records, answer.queries, answer.endpoints = [], [], []
     monkeypatch.setattr(upcoming, "today", lambda: TODAY)
     monkeypatch.setattr(igdb, "is_configured", lambda: True)
 
+    def has_date(game):
+        return any(entry.get("date_format") != 7 for entry in game["release_dates"])
+
     def request(db, query, endpoint="games", ttl_hours=None):
         answer.queries.append(query)
-        return answer.records if "first_release_date = null" not in query else []
+        answer.endpoints.append(endpoint)
+        if endpoint == "release_dates":
+            return [{"game": game} for game in answer.records if has_date(game)] if "offset 0" in query else []
+        return [game for game in answer.records if not has_date(game)]
 
     monkeypatch.setattr(igdb, "_request", request)
     return answer
@@ -185,7 +194,7 @@ def test_unknown_platform_is_rejected(client, igdb_answer):
 def test_library_badge_and_listed_games_are_saved_for_the_game_page(client, igdb_answer, session_factory):
     igdb_answer.records = [
         record(1, "In my library", [release((2027, 3, 1))]),
-        record(2, "Not mine", [release((2027, 3, 2))], cover=False),
+        record(2, "Not mine", [release((2027, 3, 2))]),
     ]
     with session_factory() as db:
         user, wishlist, owned = make_profile(db)
@@ -207,7 +216,7 @@ def test_library_badge_and_listed_games_are_saved_for_the_game_page(client, igdb
         "platforms": ["PC"],
         "library": {"card_id": card_id, "column_id": column_id, "status": "Owned"},
     }
-    assert games[1]["library"] is None and games[1]["cover_url"] is None
+    assert games[1]["library"] is None
     detail = client.get("/api/v1/games/2")
     assert detail.status_code == 200 and detail.json()["card"] is None
 
@@ -224,22 +233,68 @@ def test_adding_a_listed_game_puts_it_on_the_wishlist(client, igdb_answer, sessi
     assert game["library"]["status"] == "Wishlist"
 
 
-def test_the_query_asks_for_notable_main_games_on_the_major_platforms(client, igdb_answer):
+def test_the_queries_ask_release_dates_for_notable_main_games_on_the_major_platforms(client, igdb_answer):
     client.get("/api/v1/upcoming")
-    dated, undated = igdb_answer.queries
-    for query in igdb_answer.queries:
-        assert "game_type = (0,8,9)" in query and "cover != null" in query
-        assert "platforms = (6,48,49,130,167,169,508)" in query
-        assert "sort hypes desc" in query
-    assert f"hypes >= {igdb.DATED_HYPES_MIN}" in dated and f"release_dates.date >= {ts(2026, 11, 30)}" in dated
-    assert f"release_dates.date < {ts(2029, 1, 1)}" in dated
-    assert f"hypes >= {igdb.UNDATED_HYPES_MIN}" in undated and "first_release_date = null" in undated
+    assert igdb_answer.endpoints == ["release_dates", "release_dates", "games"]
+    dated, lookback, undated = igdb_answer.queries
+    platforms = "platform = (6,48,49,130,167,169,508)"
+    for query in (dated, lookback):
+        assert platforms in query and "game.game_type = (0,8,9)" in query
+        assert f"game.hypes >= {igdb.DATED_HYPES_MIN}" in query
+        assert query.startswith("fields game.*,game.cover.*,") and ",date,date_format,platform;" in query
+        assert "sort date asc; limit 500; offset 0;" in query
+    assert f"date >= {ts(2026, 11, 30)} & date < {ts(2029, 1, 1)} & {platforms} & date_format != 7" in dated
+    assert (
+        f"date >= {ts(2025, 11, 30)} & date < {ts(2026, 11, 30)} & {platforms} & date_format = (1,2,3,4,5,6)"
+        in lookback
+    )
+    assert "game_type = (0,8,9)" in undated and "cover != null" in undated and "first_release_date = null" in undated
+    assert f"hypes >= {igdb.UNDATED_HYPES_MIN}" in undated and "platforms = (6,48,49,130,167,169,508)" in undated
 
 
-def test_the_same_query_is_shared_by_every_platform_choice(client, igdb_answer):
-    client.get("/api/v1/upcoming", params={"platforms": "pc"})
-    client.get("/api/v1/upcoming", params={"platforms": "switch"})
-    assert igdb_answer.queries[:2] == igdb_answer.queries[2:]
+def test_a_full_page_of_release_dates_asks_for_the_next_page(client, igdb_answer, monkeypatch):
+    monkeypatch.setattr(igdb, "RELEASES_PAGE_SIZE", 2)
+    pages = {
+        0: [{"game": record(i, f"G{i}", [release((2027, 3, i))])} for i in (1, 2)],
+        2: [{"game": record(3, "G3", [release((2027, 3, 3))])}],
+    }
+
+    def request(db, query, endpoint="games", ttl_hours=None):
+        igdb_answer.queries.append(query)
+        if endpoint != "release_dates" or "date_format != 7" not in query:
+            return []
+        return pages[int(query.rsplit("offset ", 1)[1].rstrip(";"))]
+
+    monkeypatch.setattr(igdb, "_request", request)
+    assert client.get("/api/v1/upcoming").json()["count"] == 3
+    assert sum("date_format != 7" in query for query in igdb_answer.queries) == 2
+
+
+def test_the_query_text_stays_the_same_through_the_week(client, igdb_answer, monkeypatch):
+    client.get("/api/v1/upcoming")
+    first_day = list(igdb_answer.queries)
+    monkeypatch.setattr(upcoming, "today", lambda: date(2026, 12, 18))
+    client.get("/api/v1/upcoming")
+    assert igdb_answer.queries[3:] == first_day
+    monkeypatch.setattr(upcoming, "today", lambda: date(2026, 12, 28))
+    client.get("/api/v1/upcoming")
+    assert igdb_answer.queries[6:] != first_day
+
+
+def test_games_below_the_bar_and_cancelled_or_rumored_games_are_left_out(client, igdb_answer):
+    igdb_answer.records = [
+        record(1, "Listed", [release((2027, 3, 1))]),
+        record(2, "Unhyped", [release((2027, 3, 1))], hypes=3),
+        record(3, "Cancelled", [release((2027, 3, 1))], game_status=6),
+        record(4, "Rumored", [release((2027, 3, 1))], game_status={"id": 7}),
+        record(5, "Early access", [release((2027, 3, 1))], game_status=4),
+        record(6, "No cover", [release((2027, 3, 1))], cover=False),
+        record(7, "Cancelled and undated", [], hypes=90, game_status=6),
+        record(8, "Undated", [], hypes=90),
+        {**record(9, "A DLC", [release((2027, 3, 1))]), "game_type": 1},
+    ]
+    names = [g["title"] for group in client.get("/api/v1/upcoming").json()["groups"] for g in group["games"]]
+    assert sorted(names) == ["Early access", "Listed", "Undated"]
 
 
 def test_igdb_answers_are_cached_for_hours(client, monkeypatch, settings_env):
@@ -251,17 +306,15 @@ def test_igdb_answers_are_cached_for_hours(client, monkeypatch, settings_env):
 
     def post(url, **kwargs):
         calls.append(kwargs["content"])
-        return httpx.Response(
-            200, json=[record(1, "Hades II", [release((2027, 3, 1))])], request=httpx.Request("POST", url)
-        )
+        hades = record(1, "Hades II", [release((2027, 3, 1))])
+        rows = [{"game": hades}] if url.endswith("/release_dates") and "date_format != 7" in kwargs["content"] else []
+        return httpx.Response(200, json=rows, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(igdb.httpx, "post", post)
     first = client.get("/api/v1/upcoming").json()
-    assert len(calls) == 2 and first["count"] == 1
+    assert len(calls) == 3 and first["count"] == 1
     assert client.get("/api/v1/upcoming").json() == first
-    assert len(calls) == 2
-    from datetime import timedelta
-
+    assert len(calls) == 3
     from app.database import SessionLocal
     from app.models import IGDBQueryCache
 
@@ -270,7 +323,7 @@ def test_igdb_answers_are_cached_for_hours(client, monkeypatch, settings_env):
             row.fetched_at = row.fetched_at - timedelta(hours=igdb.UPCOMING_TTL_HOURS + 1)
         db.commit()
     client.get("/api/v1/upcoming")
-    assert len(calls) == 4
+    assert len(calls) == 6
 
 
 def test_igdb_not_set_up_and_igdb_down(client, monkeypatch, igdb_answer):
@@ -314,3 +367,125 @@ def test_hidden_and_removed_games_are_left_out(client, igdb_answer, session_fact
         db.commit()
     games = client.get("/api/v1/upcoming").json()["groups"][0]["games"]
     assert [g["title"] for g in games] == ["Kept"]
+
+
+def library_game(db, igdb_id, name, releases, platforms=(PC,), hypes=3, fetched_at=None):
+    stored = record(igdb_id, name, releases, platforms, hypes=hypes)
+    db.add(
+        IGDBGame(
+            igdb_id=igdb_id,
+            name=name,
+            release_date=min(date.fromtimestamp(r["date"]) for r in releases),
+            raw_data=stored,
+            **({"fetched_at": fetched_at} if fetched_at else {}),
+        )
+    )
+    return stored
+
+
+def test_library_games_show_even_when_igdb_does_not_rank_them(client, igdb_answer, session_factory):
+    igdb_answer.records = [record(2, "Ranked and owned", [release((2027, 1, 9))])]
+    with session_factory() as db:
+        user, wishlist, owned = make_profile(db)
+        library_game(db, 1, "Wishlisted, little hype", [release((2027, 1, 5))])
+        library_game(db, 2, "Ranked and owned", [release((2027, 1, 9))])
+        library_game(db, 3, "Other platform", [release((2027, 1, 6), SWITCH)], platforms=(SWITCH,))
+        library_game(db, 4, "Hidden", [release((2027, 1, 7))])
+        library_game(db, 5, "Not mine", [release((2027, 1, 8))])
+        db.flush()
+        for igdb_id in (1, 2, 3):
+            db.add(BoardCard(profile_id=user.id, igdb_id=igdb_id, column_id=wishlist.id, position=igdb_id))
+        db.add(BoardCard(profile_id=user.id, igdb_id=4, column_id=wishlist.id, position=4, hidden=True))
+        db.commit()
+    body = client.get("/api/v1/upcoming", params={"platforms": "pc"}).json()
+    games = [g for group in body["groups"] for g in group["games"]]
+    assert [g["title"] for g in games] == ["Wishlisted, little hype", "Ranked and owned"]
+    assert all(g["library"]["status"] == "Wishlist" for g in games) and body["count"] == 2
+    everything = client.get("/api/v1/upcoming").json()
+    assert sorted(g["title"] for group in everything["groups"] for g in group["games"]) == [
+        "Other platform",
+        "Ranked and owned",
+        "Wishlisted, little hype",
+    ]
+
+
+def precise_titles(client, today, records, igdb_answer, monkeypatch):
+    monkeypatch.setattr(upcoming, "today", lambda: today)
+    igdb_answer.records = records
+    return titles_by_group(client.get("/api/v1/upcoming").json())
+
+
+def test_a_year_is_not_an_exact_day(client, igdb_answer, monkeypatch):
+    year = record(1, "Year", [release((2026, 12, 31), fmt=2)])
+    body = None
+    for today, key in ((date(2026, 12, 15), "later-this-year"), (date(2026, 12, 31), "later-this-year")):
+        monkeypatch.setattr(upcoming, "today", lambda today=today: today)
+        igdb_answer.records = [year]
+        body = client.get("/api/v1/upcoming", params={"today": today.isoformat()}).json()
+        game = body["groups"][0]["games"][0]
+        assert body["groups"][0]["key"] == key and game["released"] is False and game["date_label"] == "2026"
+    assert game["date_precision"] == "year"
+
+
+def test_an_imprecise_period_that_is_over_becomes_tba_instead_of_vanishing(client, igdb_answer, monkeypatch):
+    records = [
+        record(1, "Year", [release((2026, 12, 31), fmt=2)]),
+        record(2, "Month", [release((2026, 12, 31), fmt=1)]),
+        record(3, "Quarter", [release((2026, 12, 31), fmt=6)]),
+        record(4, "Year with a later day", [release((2026, 12, 31), PC, fmt=2), release((2027, 1, 20), PC)]),
+        record(5, "Last day", [release((2026, 12, 31))]),
+    ]
+    assert precise_titles(client, date(2026, 12, 31), records, igdb_answer, monkeypatch) == {
+        "out-now": ["Last day"],
+        "this-month": ["Month", "Quarter"],
+        "later-this-year": ["Year", "Year with a later day"],
+    }
+    after = precise_titles(client, date(2027, 1, 1), records, igdb_answer, monkeypatch)
+    assert after == {
+        "out-now": ["Last day"],
+        "this-month": ["Year with a later day"],
+        "tba": ["Month", "Quarter", "Year"],
+    }
+    tba = next(g for g in client.get("/api/v1/upcoming").json()["groups"] if g["key"] == "tba")["games"][0]
+    assert tba["release_date"] is None and tba["date_precision"] == "tba" and tba["released"] is False
+
+
+def test_imprecise_periods_are_grouped_by_their_span(client, igdb_answer, monkeypatch):
+    records = [
+        record(1, "Q4 2026", [release((2026, 12, 31), fmt=6)]),
+        record(2, "Q1 2027", [release((2027, 3, 31), fmt=3)]),
+        record(3, "Q2 2027", [release((2027, 6, 30), fmt=4)]),
+        record(4, "Dec 2026", [release((2026, 12, 31), fmt=1)]),
+        record(5, "Feb 2027", [release((2027, 2, 28), fmt=1)]),
+        record(6, "2027", [release((2027, 12, 31), fmt=2)]),
+        record(7, "2026", [release((2026, 12, 31), fmt=2)]),
+    ]
+    assert precise_titles(client, date(2026, 12, 15), records, igdb_answer, monkeypatch) == {
+        "this-month": ["Dec 2026", "Q4 2026"],
+        "later-this-year": ["2026"],
+        "next-3-months": ["Feb 2027", "Q1 2027"],
+        "next-year-and-later": ["Q2 2027", "2027"],
+    }
+    in_spring = precise_titles(client, date(2026, 5, 10), records[:1] + records[6:], igdb_answer, monkeypatch)
+    assert in_spring == {"later-this-year": ["2026", "Q4 2026"]}
+
+
+def test_stored_catalog_rows_older_than_a_day_are_refreshed(client, igdb_answer, session_factory):
+    fresh = datetime.now(timezone.utc)
+    old = fresh - timedelta(days=5)
+    igdb_answer.records = [
+        record(1, "Old row", [release((2027, 3, 1))]),
+        record(2, "Fresh row", [release((2027, 3, 1))]),
+        record(3, "New row", [release((2027, 3, 1))]),
+    ]
+    with session_factory() as db:
+        make_profile(db)
+        for igdb_id, when in ((1, old), (2, fresh)):
+            db.add(IGDBGame(igdb_id=igdb_id, name="Stale name", raw_data={}, fetched_at=when))
+        db.commit()
+    client.get("/api/v1/upcoming")
+    with session_factory() as db:
+        rows = {row.igdb_id: row for row in db.scalars(select(IGDBGame))}
+    assert rows[1].name == "Old row" and rows[1].fetched_at > fresh - timedelta(minutes=1)
+    assert rows[2].name == "Stale name"
+    assert rows[3].name == "New row"
