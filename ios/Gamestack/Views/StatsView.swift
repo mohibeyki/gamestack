@@ -46,6 +46,7 @@ struct StatsView: View {
     private func content(_ stats: Stats) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                pageLinks
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: min(tileMinimum, 170)), spacing: 12, alignment: .top)], spacing: 12) {
                     tile("Games", "\(stats.gameCount)", "In your library")
                     tile("Playtime", Format.playtime(minutes: stats.playtime.totalMinutes),
@@ -57,7 +58,6 @@ struct StatsView: View {
                         tile("Backlog hours", Format.playtime(minutes: Int((backlog.hours * 60).rounded())), ActivityLogic.backlogNote(backlog))
                     }
                 }
-                pageLinks
                 reviewLink
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 16, alignment: .top)], spacing: 16) {
                     if let long = longActivity, let recent = recentActivity { activityPanels(long: long, recent: recent) }

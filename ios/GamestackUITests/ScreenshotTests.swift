@@ -100,6 +100,13 @@ final class ScreenshotTests: GamestackUITestCase {
         capture("settings2-account", mode: mode, destination: "account", dark: dark, ready: "Account")
     }
 
+    private func statsWithTabs(mode: String, dark: Bool) {
+        capture("stats-tabs", mode: mode, destination: "stats", dark: dark, ready: "Achievements")
+    }
+
+    func testStatsWithTabsLight() { statsWithTabs(mode: "light", dark: false) }
+    func testStatsWithTabsDark() { statsWithTabs(mode: "dark", dark: true) }
+
     func testSettingsPagesLight() { settingsPages(mode: "light", dark: false) }
     func testSettingsPagesDark() { settingsPages(mode: "dark", dark: true) }
 
