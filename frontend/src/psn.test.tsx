@@ -94,7 +94,7 @@ describe('library store labels', () => {
     fireEvent.click(screen.getByRole('button', { name: 'PlayStation' }));
     expect(screen.queryByRole('button', { name: 'Hades' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Bloodborne' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Celeste' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Celeste/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Zelda' })).toBeNull();
   });
 

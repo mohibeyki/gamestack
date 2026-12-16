@@ -127,10 +127,12 @@ describe('GOG in the library', () => {
     await screen.findByRole('button', { name: 'Hades' });
     expect(screen.getAllByText('GOG · 2020')).toHaveLength(2);
     expect(screen.getByText('Steam + PS + GOG · 2020')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Celeste, on Steam, PlayStation, GOG' }).closest('.tile')!.querySelectorAll('.tile-stores svg')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Hades' }).closest('.tile')!.querySelector('.tile-stores')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'GOG' }));
     expect(screen.queryByRole('button', { name: 'Hades' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Witcher' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Celeste' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Celeste/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Zelda' })).toBeNull();
   });
 

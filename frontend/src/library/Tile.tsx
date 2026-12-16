@@ -2,9 +2,10 @@ import { CSSProperties, MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
 import { Bookmark, Check, Eye, EyeOff, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
-import { coverOf, Entry, NO_ACHIEVEMENTS_LABEL, hoursPlayed, hueOf, isWishlist, lastPlayed, playtimeUnknown, psnStores, storeLabel } from '../cards';
+import { coverOf, Entry, NO_ACHIEVEMENTS_LABEL, hoursPlayed, distinctStores, hueOf, isWishlist, lastPlayed, playtimeUnknown, psnStores, storeLabel } from '../cards';
 import { timeAgo } from '../format';
 import { TARGET_LABEL } from '../completion';
+import { ProviderIcon } from '../providerIcons';
 
 // Rounded 3:4 outline (radius 8 assumes the cover's --cover-radius of 8% / 6%), from bottom-centre, clockwise.
 const RING = 'M50 132.083H8A6.75 6.75 0 0 1 1.25 125.333V8A6.75 6.75 0 0 1 8 1.25H92A6.75 6.75 0 0 1 98.75 8V125.333A6.75 6.75 0 0 1 92 132.083H50';
@@ -25,18 +26,22 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
   const wishlist = isWishlist(column.name);
   const percent = card.achievement_percent;
   const psPlus = psnStores(card).some(store => store.ps_plus);
+  const stores = distinctStores(card);
+  const manyStores = stores.length > 1;
+  const ownedOn = `on ${stores.join(', ')}`;
   const hue = hueOf(card.game.name);
   const year = card.game.release_date?.slice(0, 4);
   return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''} ${selected ? 'is-selected' : ''} ${platinum ? 'is-platinum' : ''} ${card.target === 'endless' ? 'is-endless' : ''} ${selecting ? 'is-selecting' : ''}`}>
     <div className="tile-art" style={{ '--hue': hue } as CSSProperties}>
-      <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-describedby={`tile-info-${card.id}`} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
+      <button className="tile-open" onClick={onOpen} aria-label={manyStores ? `${card.game.name}, ${ownedOn}` : card.game.name} aria-describedby={`tile-info-${card.id}`} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
         {cover ? <img src={cover} alt="" loading="lazy" draggable={false} /> : <span className="tile-fallback"><Gamepad2 size={22} aria-hidden="true" /><span>{card.game.name}</span></span>}
       </button>
       {percent != null && <svg className="tile-ring" viewBox="0 0 100 133.333" preserveAspectRatio="none" role="progressbar" aria-label="Achievements earned" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <path className="ring-track" d={RING} pathLength={100} />
         <path className="ring-fill" d={RING} pathLength={100} strokeDasharray={`${percent} 100`} />
       </svg>}
-      {(platinum || psPlus || card.target) && <span className="tile-badges">
+      {(manyStores || platinum || psPlus || card.target) && <span className="tile-badges">
+        {manyStores && <span className="tile-badge tile-stores" title={ownedOn}>{stores.map(store => <ProviderIcon key={store} provider={store.toLowerCase()} size={12} mono />)}</span>}
         {platinum && <span className="tile-badge is-platinum" role="img" title={platinumLabel} aria-label={platinumLabel}><Trophy size={11} aria-hidden="true" /></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}
         {card.target && <span className="tile-badge is-target" role="img" title={`Target: ${TARGET_LABEL[card.target]}`} aria-label={`Target: ${TARGET_LABEL[card.target]}`}>{card.target === 'endless' ? <span aria-hidden="true">∞</span> : <Target size={11} aria-hidden="true" />}</span>}

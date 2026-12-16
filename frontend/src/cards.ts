@@ -59,9 +59,15 @@ export function gogReconnectNotice(gog: { needs_reconnect?: boolean } | undefine
   return gog?.needs_reconnect ? 'Your GOG sign-in has expired.' : null;
 }
 
+const STORE_ORDER = ['Steam', 'PlayStation', 'Xbox', 'GOG', 'Nintendo'];
+
+// The stores a game is owned on, always in the same order.
+export function distinctStores(card: Card): string[] {
+  return STORE_ORDER.filter(platform => card.stores.some(store => store.platform === platform));
+}
+
 export function storeLabel(card: Card): string {
-  const has = (platform: string) => card.stores.some(store => store.platform === platform);
-  const names = [has('Steam') && 'Steam', has('PlayStation') && 'PlayStation', has('GOG') && 'GOG', has('Nintendo') && 'Nintendo', has('Xbox') && 'Xbox'].filter((name): name is string => !!name);
+  const names = distinctStores(card);
   if (names.length > 1) return names.map(name => name === 'PlayStation' ? 'PS' : name).join(' + ');
   return names[0] ?? (card.stores.length > 0 ? 'Store' : 'Library');
 }
