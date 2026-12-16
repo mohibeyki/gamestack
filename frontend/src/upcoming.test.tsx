@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import { localDate, Upcoming, UpcomingGame } from './api';
+import { withLocalSession } from './testsession';
 
 const game = (id: number, title: string, extra: Partial<UpcomingGame> = {}): UpcomingGame => ({
   igdb_id: id, title, cover_url: null, release_date: '2026-12-28', date_precision: 'day', date_label: 'Dec 28, 2026',
@@ -24,7 +25,7 @@ function mock(body: unknown, status = 200, addedTo = 'Wishlist') {
     if (!url.startsWith('/api/v1/upcoming')) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   });
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', withLocalSession(fetchMock));
   return fetchMock;
 }
 
@@ -77,13 +78,15 @@ describe('Upcoming', () => {
   it('builds each platform click from the pending choice, so quick clicks are not lost', async () => {
     const answers: Record<string, () => Promise<Response>> = {};
     const fetchMock = vi.fn((url: string) => answers[url]?.() ?? Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })));
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', withLocalSession(fetchMock));
     answers[`/api/v1/upcoming?today=${localDate()}&platforms=pc,ps5,switch`] = () => new Promise<Response>(() => {});
     render(<App />);
     const filter = await screen.findByRole('group', { name: 'Platforms' });
     fireEvent.click(within(filter).getByRole('button', { name: 'Switch' }));
     fireEvent.click(within(filter).getByRole('button', { name: 'PS5' }));
     await waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain(`/api/v1/upcoming?today=${localDate()}&platforms=pc,switch`));
+    expect(within(filter).getByRole('button', { name: 'PS5' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByText('Updating…')).toBeTruthy();
   });
 
   it('keeps the chips as the list shows them when a reload fails', async () => {
@@ -91,7 +94,7 @@ describe('Upcoming', () => {
       if (url.includes('platforms=pc,ps5,switch')) return new Response(JSON.stringify({ detail: 'IGDB is down' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
       return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
-    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('fetch', withLocalSession(fetchMock));
     render(<App />);
     const filter = await screen.findByRole('group', { name: 'Platforms' });
     fireEvent.click(within(filter).getByRole('button', { name: 'Switch' }));

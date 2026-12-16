@@ -40,11 +40,12 @@ function UpcomingRow({ game }: { game: UpcomingGame }) {
   </li>;
 }
 
-function PlatformFilter({ platforms, customized, onToggle, onReset }: { platforms: Upcoming['platforms']; customized: boolean; onToggle: (key: string) => void; onReset: () => void }) {
+function PlatformFilter({ platforms, selected, updating, customized, onToggle, onReset }: { platforms: Upcoming['platforms']; selected: string[]; updating: boolean; customized: boolean; onToggle: (key: string) => void; onReset: () => void }) {
   return <div className="chips upcoming-platforms" role="group" aria-label="Platforms">
-    {platforms.available.map(p => <button key={p.key} className={platforms.selected.includes(p.key) ? 'chip on' : 'chip'}
-      aria-pressed={platforms.selected.includes(p.key)} onClick={() => onToggle(p.key)}>{p.label}</button>)}
+    {platforms.available.map(p => <button key={p.key} className={selected.includes(p.key) ? 'chip on' : 'chip'}
+      aria-pressed={selected.includes(p.key)} onClick={() => onToggle(p.key)}>{p.label}</button>)}
     {customized && <button className="chip-clear" onClick={onReset}>Reset</button>}
+    {updating && <span className="upcoming-updating" role="status">Updating…</span>}
   </div>;
 }
 
@@ -62,10 +63,11 @@ export function UpcomingView({ upcoming }: { upcoming: Upcoming }) {
 export default function UpcomingPage() {
   const [chosen, setChosen] = useState<string[] | undefined>();
   const { data: upcoming, error } = useLoad(() => api.upcoming(chosen), [chosen?.join(',') ?? ''], 'Could not load upcoming releases');
+  const selected = (error ? undefined : chosen) ?? upcoming?.platforms.selected;
+  const updating = !error && !!upcoming && !!selected && selected.join(',') !== upcoming.platforms.selected.join(',');
   const toggle = (key: string) => {
-    if (!upcoming) return;
-    const current = (error ? undefined : chosen) ?? upcoming.platforms.selected;
-    const next = current.includes(key) ? current.filter(k => k !== key) : [...current, key];
+    if (!upcoming || !selected) return;
+    const next = selected.includes(key) ? selected.filter(k => k !== key) : [...selected, key];
     if (next.length > 0) setChosen(upcoming.platforms.available.map(p => p.key).filter(k => next.includes(k)));
   };
   return <main className="page upcoming-page">
@@ -73,7 +75,7 @@ export default function UpcomingPage() {
       <p className="subheading">Notable games that came out in the last 2 weeks or are on the way.</p></div></div>
     {error && <Notice kind="error">{error}</Notice>}
     {!error && !upcoming && <Loading />}
-    {upcoming && <PlatformFilter platforms={upcoming.platforms} customized={chosen !== undefined} onToggle={toggle} onReset={() => setChosen(undefined)} />}
+    {upcoming && selected && <PlatformFilter platforms={upcoming.platforms} selected={selected} updating={updating} customized={chosen !== undefined} onToggle={toggle} onReset={() => setChosen(undefined)} />}
     {upcoming && <UpcomingView upcoming={upcoming} />}
   </main>;
 }
