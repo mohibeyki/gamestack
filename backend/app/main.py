@@ -740,8 +740,14 @@ def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), d
         if not column or column.profile_id != profile.id:
             raise HTTPException(status_code=400, detail="Choose a valid board column")
     card = ensure_card(db, profile.id, game, payload.column_id, explicit=True)
+    column = db.get(BoardColumn, card.column_id) if card else None
     db.commit()
-    return {"game": _game_summary(game), "card_id": card.id if card else None, "is_dlc": is_dlc(game)}
+    return {
+        "game": _game_summary(game),
+        "card_id": card.id if card else None,
+        "column": {"id": column.id, "name": column.name} if column else None,
+        "is_dlc": is_dlc(game),
+    }
 
 
 @app.get("/api/v1/games/{igdb_id}")

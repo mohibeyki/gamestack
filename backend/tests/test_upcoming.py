@@ -228,7 +228,7 @@ def test_adding_a_listed_game_puts_it_on_the_wishlist(client, igdb_answer, sessi
         db.commit()
     client.get("/api/v1/upcoming")
     added = client.post("/api/v1/games", json={"igdb_id": 2})
-    assert added.status_code == 201
+    assert added.status_code == 201 and added.json()["column"]["name"] == "Wishlist"
     game = client.get("/api/v1/upcoming").json()["groups"][0]["games"][0]
     assert game["library"]["status"] == "Wishlist"
 
