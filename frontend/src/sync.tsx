@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Download, LoaderCircle, RefreshCw, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { ProviderIcon } from './providerIcons';
-import { api, downloadExport, GameSummary, IntegrationStatuses, linkUrl, MatchRef, Store, STORES, SyncRun } from './api';
+import { api, downloadExport, GameSummary, IntegrationStatuses, linkUrl, MatchRef, Store, StoreItem, STORES, SyncRun } from './api';
 import { errorText, expiryHint, STORE_NAME, syncedAgo } from './format';
 import { useAuth } from './auth';
 import { Cover, MatchPicker } from './game';
@@ -25,6 +25,22 @@ function setupHint(statuses: IntegrationStatuses): string | null {
   return 'Link Steam or Xbox on the Account page, or connect PlayStation, GOG or Nintendo, to start syncing.';
 }
 
+const UNMATCHED_ITEM: { [S in Store]: (item: StoreItem[S]) => UnmatchedItem } = {
+  steam: item => ({ store: 'steam', id: item.app_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever }),
+  psn: item => ({
+    store: 'psn', id: item.title_id, title: item.title, app_type: item.app_type, platforms: item.platforms ?? [], playtime: item.playtime_forever,
+    image: item.image_url, sources: item.sources, psPlus: item.ps_plus, trophy: item.trophy_progress,
+  }),
+  gog: item => ({ store: 'gog', id: item.product_id, title: item.title, app_type: item.app_type, platforms: [], image: item.image_url }),
+  nintendo: item => ({ store: 'nintendo', id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url }),
+  xbox: item => ({ store: 'xbox', id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url, trophy: item.trophy_progress }),
+};
+
+async function loadUnmatched<S extends Store>(store: S): Promise<UnmatchedItem[]> {
+  const { items } = await api.storeUnmatched(store);
+  return items.map(UNMATCHED_ITEM[store] as (item: StoreItem[S]) => UnmatchedItem);
+}
+
 export default function SyncPage() {
   const { running: activeRuns, check: checkSyncs } = useSyncActivity();
   const [statuses, setStatuses] = useState<IntegrationStatuses | null>(null);
@@ -37,30 +53,35 @@ export default function SyncPage() {
   const [starting, setStarting] = useState<Store | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const reloadUnmatched = useCallback(async (store: Store) => {
+    const items = await loadUnmatched(store);
+    setUnmatched(current => [...current.filter(item => item.store !== store), ...items]);
+  }, []);
   const reload = useCallback(async () => {
-    try {
-      const [status, history, steamQueue, steamItems, psnQueue, psnItems, gogQueue, gogItems, nintendoQueue, nintendoItems, xboxQueue, xboxItems] = await Promise.all([
-        api.integrations(), api.syncRuns(),
-        api.storeUnmatched('steam'), api.storeItems('steam'), api.storeUnmatched('psn'), api.storeItems('psn'), api.storeUnmatched('gog'), api.storeItems('gog'),
-        api.storeUnmatched('nintendo'), api.storeItems('nintendo'), api.storeUnmatched('xbox'), api.storeItems('xbox'),
-      ]);
-      setStatuses(status); setRuns(history.runs); setCounts({ steam: steamItems.items.length, psn: psnItems.items.length, gog: gogItems.items.length, nintendo: nintendoItems.items.length, xbox: xboxItems.items.length });
-      setUnmatched([
-        ...steamQueue.items.map(item => ({ store: 'steam' as const, id: item.app_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever })),
-        ...psnQueue.items.map(item => ({
-          store: 'psn' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: item.platforms ?? [], playtime: item.playtime_forever,
-          image: item.image_url, sources: item.sources, psPlus: item.ps_plus, trophy: item.trophy_progress,
-        })),
-        ...gogQueue.items.map(item => ({ store: 'gog' as const, id: item.product_id, title: item.title, app_type: item.app_type, platforms: [], image: item.image_url })),
-        ...nintendoQueue.items.map(item => ({ store: 'nintendo' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url })),
-        ...xboxQueue.items.map(item => ({ store: 'xbox' as const, id: item.title_id, title: item.title, app_type: item.app_type, platforms: [], playtime: item.playtime_forever, image: item.image_url, trophy: item.trophy_progress })),
-      ]);
+    const [[status, history], queues, stored] = await Promise.all([
+      Promise.allSettled([api.integrations(), api.syncRuns()]),
+      Promise.allSettled(STORES.map(loadUnmatched)),
+      Promise.allSettled(STORES.map(store => api.storeItems(store))),
+    ]);
+    if (status.status === 'fulfilled') setStatuses(status.value);
+    if (history.status === 'fulfilled') {
+      setRuns(history.value.runs);
       // Pick a sync that is still running (e.g. after a page reload) back up so its result is reported.
       for (const store of STORES) {
-        const inFlight = history.runs.find(run => run.platform === store && (run.status === 'queued' || run.status === 'running'));
+        const inFlight = history.value.runs.find(run => run.platform === store && (run.status === 'queued' || run.status === 'running'));
         if (inFlight) setWatching(current => ({ ...current, [store]: current[store] ?? inFlight.id }));
       }
-    } catch (e) { setError(errorText(e, 'Could not load sync status')); }
+    }
+    setUnmatched(current => STORES.flatMap((store, index) => {
+      const queue = queues[index];
+      return queue.status === 'fulfilled' ? queue.value : current.filter(item => item.store === store);
+    }));
+    setCounts(current => Object.fromEntries(STORES.map((store, index) => {
+      const items = stored[index];
+      return [store, items.status === 'fulfilled' ? items.value.items.length : current[store]];
+    })) as Record<Store, number>);
+    const failed = [status, history, ...queues, ...stored].find(answer => answer.status === 'rejected');
+    if (failed) setError(errorText(failed.reason, 'Could not load sync status'));
   }, []);
   useEffect(() => { void reload(); }, [reload]);
   // Opening a connection dialog re-reads the statuses, so it shows what the server has now.
@@ -148,7 +169,7 @@ export default function SyncPage() {
     {hint && <Notice kind="info">{hint}</Notice>}
     <section className="sync-section" id="unmatched-titles"><div className="section-title"><div><h2>Unmatched titles</h2>
       <p>Choose an IGDB game for each title. A successful match adds it to your library.</p></div><span className="count-badge">{unmatched.length}</span></div>
-      {unmatched.length ? <div className="unmatched-list">{unmatched.map(item => <UnmatchedRow key={`${item.store}:${item.id}`} item={item} onMatched={reload} />)}
+      {unmatched.length ? <div className="unmatched-list">{unmatched.map(item => <UnmatchedRow key={`${item.store}:${item.id}`} item={item} onMatched={() => reloadUnmatched(item.store)} />)}
         </div> : <div className="empty-state"><Check size={20} /><span>No unmatched main games or DLC.</span></div>}
     </section>
     <section className="sync-section"><div className="section-title"><div><h2>Recent syncs</h2><p>Previous sync results.</p></div></div>
