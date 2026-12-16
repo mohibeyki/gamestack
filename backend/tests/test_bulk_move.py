@@ -115,3 +115,24 @@ def test_validation(client, session_factory):
         == 422
     )
     assert client.post("/api/v1/cards/move", json={"card_ids": [alpha]}).status_code == 422
+
+
+def test_moving_into_completed_sets_a_missing_finish_date_and_keeps_an_existing_one(client, session_factory):
+    wishlist, owned, completed = seed_board(session_factory, client)
+    alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
+    client.patch(f"/api/v1/cards/{beta}", json={"finish_date": "2024-02-03"})
+
+    client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": completed, "today": "2026-12-15"})
+    client.post(
+        "/api/v1/cards/move", json={"card_ids": [beta, gamma], "target_column_id": completed, "today": "2026-12-16"}
+    )
+
+    def finish_date(card_id):
+        with session_factory() as db:
+            return str(db.get(BoardCard, card_id).finish_date)
+
+    assert [finish_date(c) for c in (alpha, beta, gamma)] == ["2026-12-15", "2024-02-03", "2026-12-16"]
+    client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": owned})
+    assert finish_date(alpha) == "2026-12-15"
+    client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": wishlist, "today": "2030-01-01"})
+    assert finish_date(alpha) == "2026-12-15"

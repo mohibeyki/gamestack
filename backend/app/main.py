@@ -533,6 +533,16 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_pr
     return {"ok": True}
 
 
+def _stamp_finish_date(cards: list[BoardCard], target: BoardColumn, today: date | None) -> None:
+    """Moving into Finished or Completed sets a missing finish date to the client's local day. A date that is
+    already set stays, and moving out of the status never clears it."""
+    if target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
+        return
+    for card in cards:
+        if card.finish_date is None and card.column_id != target.id:
+            card.finish_date = today or datetime.now(timezone.utc).date()
+
+
 @app.patch("/api/v1/cards/{card_id}/move")
 def move_card(
     card_id: int, payload: CardMove, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
@@ -556,6 +566,7 @@ def move_card(
         target_cards.insert(before_index, card)
     else:
         target_cards.append(card)
+    _stamp_finish_date([card], target, payload.today)
     card.column_id = target.id
     for index, item in enumerate(target_cards, 1):
         item.position = index * 1024
@@ -610,6 +621,7 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
         .where(BoardCard.profile_id == profile.id, BoardCard.column_id == target.id, BoardCard.id.not_in(moving))
         .order_by(BoardCard.position, BoardCard.id)
     ).all()
+    _stamp_finish_date(cards, target, payload.today)
     for card in cards:
         card.column_id = target.id
     for index, card in enumerate([*rest, *cards], 1):

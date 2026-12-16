@@ -21,11 +21,13 @@ class ColumnReorder(BaseModel):
 class CardMove(BaseModel):
     target_column_id: int
     before_card_id: int | None = None
+    today: date | None = None
 
 
 class CardsMove(BaseModel):
     card_ids: list[int] = Field(min_length=1, max_length=500)
     target_column_id: int
+    today: date | None = None
 
 
 class CardsDelete(BaseModel):

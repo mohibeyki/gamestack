@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Finish date set on move.** Moving a game into a status named Finished or Completed sets its finish date to the client's local day when it has none (web and iOS send `today`; the server falls back to UTC). An existing date is never overwritten, and moving out keeps the date, so history stays for Year in review; an Undo of the move leaves the date too. Notes, 1-5 rating and finish date were already editable on both apps; the web finish date gained a Clear button and the iOS game page follows a date set by a move. Store syncs do not set a date (no reliable completion time is stored). `PATCH /cards/{id}/move` and `POST /cards/move` take an optional `today`. No migration (`board_cards.finish_date` already exists).
+
 - **Out now on Home.** Home (web and iOS) lists the Wishlist games that came out in the last 14 days, below Up Next; the section is hidden when empty. New `GET /out-now`. Computed when Home loads from the stored IGDB records (day-precise dates only). iOS: pinning to Up Next shows at once instead of after the server answers. No migration.
 
 - **Up Next.** Pin up to 5 library games in the order you choose; they lead Home on web and iOS. Pin and unpin on the game page, reorder and unpin from Home. New `GET /up-next` and `PUT /up-next`; cards carry `up_next_position`. Migration `0036` adds `board_cards.up_next_position`.
