@@ -50,7 +50,7 @@ describe('Gamestack workspace', () => {
     expect(screen.getByRole('tab', { name: /^Wishlist\s*0$/ })).toBeTruthy();
     expect(screen.getByText('1 game across 2 statuses')).toBeTruthy();
     expect(screen.getByLabelText('Your rating: 4 out of 5')).toBeTruthy();
-    expect(screen.getByText('2.0h played')).toBeTruthy();
+    expect(screen.queryByText('2.0h played')).toBeNull();
 
     fireEvent.click(screen.getByText('1 DLC / expansions'));
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();

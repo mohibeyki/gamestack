@@ -161,7 +161,7 @@ describe('unknown playtime', () => {
     expect(meta('Gog Only')).not.toContain('Unplayed');
     expect(meta('Trophy Only')).not.toContain('Unplayed');
     expect(meta('Never Played')).toContain('Unplayed');
-    expect(meta('Played')).toContain('2.0h played');
+    expect(meta('Played')).not.toContain('played');
     fireEvent.click(screen.getByRole('button', { name: 'Unplayed' }));
     expect(screen.getByRole('button', { name: 'Never Played' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Gog Only' })).toBeNull();
@@ -371,12 +371,11 @@ describe('Time to beat', () => {
     expect(isShort(withBeat(1, 'A', null).game)).toBe(false);
   });
 
-  it('shows it on the tile and the game detail, and nothing when unknown', async () => {
+  it('shows it on the game detail only, and nothing when unknown', async () => {
     columns = [{ id: 1, name: 'Owned', position: 1, cards: [withBeat(1, 'Quick', short), withBeat(2, 'Mystery', null)] }];
     render(<App />);
     await screen.findByRole('button', { name: 'Quick' });
-    expect(screen.getAllByText('~5.5 h main · 9 h complete')).toHaveLength(1);
-    expect(document.querySelectorAll('.tile-beat')).toHaveLength(1); // only the game with a figure
+    expect(screen.queryByText('~5.5 h main · 9 h complete')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Quick' }));
     expect(within(screen.getByRole('dialog', { name: 'Quick' })).getByText('Time to beat: ~5.5 h main · 9 h complete')).toBeTruthy();
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Quick' })).getByRole('button', { name: 'Close' }));

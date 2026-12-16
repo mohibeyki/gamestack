@@ -1,11 +1,10 @@
 import { CSSProperties, MouseEvent } from 'react';
 import { useDraggable } from '@dnd-kit/core';
-import { Bookmark, Check, Clock3, Eye, EyeOff, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
+import { Bookmark, Check, Eye, EyeOff, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
-import { coverOf, Entry, NO_ACHIEVEMENTS_LABEL, formatHours, hoursPlayed, hueOf, isWishlist, lastPlayed, PLAYTIME_UNKNOWN, PLAYTIME_UNKNOWN_HINT, playtimeUnknown, psnStores, storeLabel } from '../cards';
+import { coverOf, Entry, NO_ACHIEVEMENTS_LABEL, hoursPlayed, hueOf, isWishlist, lastPlayed, playtimeUnknown, psnStores, storeLabel } from '../cards';
 import { timeAgo } from '../format';
 import { TARGET_LABEL } from '../completion';
-import { timeToBeatText } from '../timetobeat';
 
 // Rounded 3:4 outline (radius 8 assumes the cover's --cover-radius of 8% / 6%), from bottom-centre, clockwise.
 const RING = 'M50 132.083H8A6.75 6.75 0 0 1 1.25 125.333V8A6.75 6.75 0 0 1 8 1.25H92A6.75 6.75 0 0 1 98.75 8V125.333A6.75 6.75 0 0 1 92 132.083H50';
@@ -28,7 +27,6 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
   const psPlus = psnStores(card).some(store => store.ps_plus);
   const hue = hueOf(card.game.name);
   const year = card.game.release_date?.slice(0, 4);
-  const beat = timeToBeatText(card.game);
   return <article ref={setNodeRef} {...listeners} className={`tile ${isDragging ? 'is-dragging' : ''} ${menuOpen ? 'menu-open' : ''} ${selected ? 'is-selected' : ''} ${platinum ? 'is-platinum' : ''} ${card.target === 'endless' ? 'is-endless' : ''} ${selecting ? 'is-selecting' : ''}`}>
     <div className="tile-art" style={{ '--hue': hue } as CSSProperties}>
       <button className="tile-open" onClick={onOpen} aria-label={card.game.name} aria-describedby={`tile-info-${card.id}`} aria-pressed={selecting ? selected : undefined} title={card.game.name}>
@@ -60,11 +58,10 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
       <div className="tile-name" title={card.game.name}>{card.game.name}</div>
       {!compact && <div className="tile-meta">
         <span>{percent != null ? <><Trophy size={11} aria-label="Achievement progress" />{percent}%</> : <>{storeLabel(card)}{year ? ` · ${year}` : ''}</>}</span>
-        <span className={hours === 0 && !unknown ? 'is-unplayed' : ''} title={unknown ? PLAYTIME_UNKNOWN_HINT : undefined}><Clock3 size={11} aria-hidden="true" />{hours != null && hours > 0 ? `${formatHours(hours)} played` : unknown ? PLAYTIME_UNKNOWN : hours == null ? '—' : 'Unplayed'}</span>
+        {hours === 0 && !unknown && <span className="is-unplayed">Unplayed</span>}
       </div>}
       {!compact && showLastPlayed && <div className="tile-last"><span>{lastPlayed(card) > 0 ? `Played ${timeAgo(lastPlayed(card))}` : hours || unknown ? '' : 'Not played yet'}</span>
         {pinned && <span className="tile-pin" title="In your Playing status"><Pin size={11} aria-hidden="true" />Pinned</span>}</div>}
-      {!compact && beat && <div className="tile-beat" title="IGDB time to beat">{beat}</div>}
       {!compact && card.dlc.length > 0 && <details className="tile-dlc"><summary><Layers size={11} aria-hidden="true" />{card.dlc.length} DLC / expansions</summary><ul>
         {card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></details>}
     </div>

@@ -38,10 +38,10 @@ describe('playtime on cards', () => {
   });
   afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
-  it('shows Playtime unknown instead of Unplayed only where trophies were earned', async () => {
+  it('shows Unplayed only where playtime is known to be zero, not where only trophies were earned', async () => {
     render(<App />);
     const red = (await screen.findByRole('button', { name: 'Red Dead' })).closest('article') as HTMLElement;
-    expect(within(red).getByText('Playtime unknown')).toBeTruthy();
+    expect(within(red).queryByText('Playtime unknown')).toBeNull();
     expect(within(red).queryByText('Unplayed')).toBeNull();
     const fresh = screen.getByRole('button', { name: 'Fresh Game' }).closest('article') as HTMLElement;
     expect(within(fresh).getByText('Unplayed')).toBeTruthy();

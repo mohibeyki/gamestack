@@ -83,7 +83,6 @@ export function playtimeUnknown(card: Pick<Card, 'stores'> & Partial<Pick<Card, 
   return card.stores.some(showsPlay) || !!card.platinum || (card.achievement_percent ?? 0) > 0;
 }
 export const PLAYTIME_UNKNOWN = 'Playtime unknown';
-export const PLAYTIME_UNKNOWN_HINT = "Sony's played list leaves out games last played long ago, so the hours are missing";
 export function lastPlayed(card: Card): number {
   return Math.max(0, ...card.stores.map(item => (item.last_played_at ? Date.parse(item.last_played_at) || 0 : 0)));
 }
