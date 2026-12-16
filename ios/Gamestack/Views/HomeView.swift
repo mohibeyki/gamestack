@@ -29,6 +29,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 0) {
                 OfflineBanner()
                 ReconnectNotices(stores: [.psn]).padding(.top, 6)
+                UpNextSection()
                 if main.isEmpty && endless.isEmpty {
                     emptyState
                 } else {
@@ -94,5 +95,62 @@ struct OfflineBanner: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 6)
         }
+    }
+}
+
+/// The pinned games, in order. Each row opens the game; its menu moves it up or down or takes it off the queue.
+private struct UpNextSection: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
+
+    var body: some View {
+        let queue = library.upNext
+        if !queue.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Up Next").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                VStack(spacing: 0) {
+                    ForEach(Array(queue.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 { Divider().padding(.leading, 72) }
+                        row(entry, index: index, ids: queue.map(\.id))
+                    }
+                }
+                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .padding(.horizontal).padding(.top, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("up-next")
+        }
+    }
+
+    private func row(_ entry: Entry, index: Int, ids: [Int]) -> some View {
+        let card = entry.card
+        return HStack(spacing: 12) {
+            Button { window.path.append(card.igdbId) } label: {
+                HStack(spacing: 12) {
+                    CoverImage(url: card.coverURL, title: card.game.name, cornerRadius: 6).frame(width: 36)
+                    Text(card.game.name).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("up-next-\(card.igdbId)")
+            Menu {
+                Button("Move up", systemImage: "arrow.up") { move(from: index, to: index - 1, in: ids) }.disabled(index == 0)
+                Button("Move down", systemImage: "arrow.down") { move(from: index, to: index + 1, in: ids) }.disabled(index == ids.count - 1)
+                Button("Remove from Up Next", systemImage: "minus.circle", role: .destructive) { Task { await library.toggleUpNext(card) } }
+            } label: {
+                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 36, height: 36)
+            }
+            .accessibilityLabel("Up Next options for \(card.game.name)")
+            .accessibilityIdentifier("up-next-menu-\(card.igdbId)")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    private func move(from: Int, to: Int, in ids: [Int]) {
+        var next = ids
+        next.insert(next.remove(at: from), at: to)
+        Task { await library.setUpNext(next) }
     }
 }

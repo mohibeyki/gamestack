@@ -114,6 +114,8 @@ struct Card: Codable, Hashable, Identifiable, Sendable {
     /// A store said the game has no achievements and none has a list: it counts as platinumed.
     var noAchievements: Bool?
     var hidden: Bool?
+    /// 1-based place in the Up Next queue, nil when not pinned.
+    var upNextPosition: Int?
     /// The best achievement list's percent, nil without any.
     var achievementPercent: Int?
     var dlc: [GameSummary]

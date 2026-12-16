@@ -414,6 +414,11 @@ extension APIClient {
         do { try await send("POST", "/api/v1/cards/delete", body: try json(["card_ids": ids])) } catch { throw Self.unsupportedIfMissing(error) }
     }
 
+    /// `PUT /api/v1/up-next`: the queue becomes these card ids, in this order (at most 5).
+    func setUpNext(ids: [Int]) async throws {
+        try await send("PUT", "/api/v1/up-next", body: try json(["card_ids": ids]))
+    }
+
     /// Hides or unhides cards: `PATCH /api/v1/cards/{id}` for one, `POST /api/v1/cards/hidden` for several (at most `bulkLimit`).
     func setHidden(ids: [Int], _ hidden: Bool) async throws {
         if ids.count == 1 { try await send("PATCH", "/api/v1/cards/\(ids[0])", body: try json(["hidden": hidden])) }

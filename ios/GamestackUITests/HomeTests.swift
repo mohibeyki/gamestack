@@ -27,6 +27,30 @@ final class HomeTests: GamestackUITestCase {
         XCTAssertTrue(tile(1016).label.contains("pinned"), tile(1016).label)
     }
 
+    func testUpNextIsPinnedFromTheGameAndReorderedFromHome() throws {
+        func queue() -> [Int] {
+            let cards = (Backend.call("GET", "/up-next").json as? [String: Any])?["cards"] as? [[String: Any]] ?? []
+            return cards.compactMap { $0["igdb_id"] as? Int }
+        }
+        addTeardownBlock { _ = Backend.call("PUT", "/up-next", body: ["card_ids": [Int]()]) }
+        let celeste = try XCTUnwrap(Backend.card(1002))
+        Backend.call("PUT", "/up-next", body: ["card_ids": [celeste.id]])
+        launch(game: 1005)
+        expect(element("toggle-up-next")).tap()
+        waitUntil { queue() == [1002, 1005] }
+        app.terminate()
+        launch(destination: "home")
+        expect(element("up-next-1002"))
+        expect(element("up-next-1005"))
+        element("up-next-menu-1005").tap()
+        expect(visibleButton("Move up")).tap()
+        waitUntil { queue() == [1005, 1002] }
+        element("up-next-menu-1005").tap()
+        expect(visibleButton("Remove from Up Next")).tap()
+        waitUntil { queue() == [1002] }
+        waitUntil { !self.element("up-next-1005").exists }
+    }
+
     func testHideFromHomeAndUndo() throws {
         let card = try XCTUnwrap(Backend.card(1001))
         launch(destination: "home")

@@ -206,6 +206,42 @@ final class LibraryStore {
         }
     }
 
+    // MARK: Up Next
+
+    static let upNextLimit = 5
+
+    /// The pinned games, in queue order.
+    var upNext: [Entry] {
+        LibraryLogic.entries(in: board ?? Board(columns: [], syncing: nil), columnId: nil)
+            .filter { $0.card.upNextPosition != nil }
+            .sorted { ($0.card.upNextPosition ?? 0) < ($1.card.upNextPosition ?? 0) }
+    }
+
+    /// Makes `ids` the queue and shows it at once; the board is read again afterwards.
+    func setUpNext(_ ids: [Int]) async {
+        guard let api = app.api else { return }
+        do {
+            try await api.setUpNext(ids: ids)
+            if var board {
+                for c in board.columns.indices {
+                    for i in board.columns[c].cards.indices {
+                        board.columns[c].cards[i].upNextPosition = ids.firstIndex(of: board.columns[c].cards[i].id).map { $0 + 1 }
+                    }
+                }
+                self.board = board
+            }
+        } catch {
+            app.handle(error)
+            actionError = error.userMessage
+        }
+        await load(.background)
+    }
+
+    func toggleUpNext(_ card: Card) async {
+        let ids = upNext.map(\.id).filter { $0 != card.id }
+        await setUpNext(card.upNextPosition == nil ? ids + [card.id] : ids)
+    }
+
     // MARK: hiding
 
     /// Hides or unhides cards (a hidden game keeps its status), 500 per request, and offers an Undo that does the

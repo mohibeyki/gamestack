@@ -206,6 +206,9 @@ struct GameDetailView: View {
             }
             ReflowStack {
                 if let card = entry?.card, !isHidden {
+                    Button(card.upNextPosition == nil ? "Add to Up Next" : "Remove from Up Next", systemImage: card.upNextPosition == nil ? "text.badge.plus" : "text.badge.minus") { Task { await library.toggleUpNext(card) } }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("toggle-up-next")
                     Button("Hide", systemImage: "eye.slash") { Task { await library.setHidden([card], true) } }
                         .buttonStyle(.bordered)
                         .accessibilityHint("Leave this game out of your lists and stats")
