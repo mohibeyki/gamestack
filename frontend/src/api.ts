@@ -288,7 +288,7 @@ export const api = {
   hideCard: (id: number, hidden: boolean) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
   hideCards: (card_ids: number[], hidden: boolean) => request<{ ok: boolean; hidden: boolean; card_ids: number[] }>('/api/v1/cards/hidden', { method: 'POST', body: JSON.stringify({ card_ids, hidden }) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),
-  addGame: (igdb_id: number, column_id?: number) => request<{ game: GameSummary; card_id: number | null; is_dlc: boolean }>('/api/v1/games', { method: 'POST', body: JSON.stringify({ igdb_id, column_id }) }),
+  addGame: (igdb_id: number, column_id?: number) => request<{ game: GameSummary; card_id: number | null; column: { id: number; name: string } | null; is_dlc: boolean }>('/api/v1/games', { method: 'POST', body: JSON.stringify({ igdb_id, column_id }) }),
   gameDetail: (id: number) => request<GameDetailResponse>(`/api/v1/games/${id}`),
   gameAchievements: (id: number, reveal = false) => request<GameAchievements>(`/api/v1/games/${id}/achievements${reveal ? '?reveal=1' : ''}`),
   recentAchievements: (limit = 50) => request<{ unlocks: Unlock[] }>(`/api/v1/achievements/recent?limit=${limit}`),

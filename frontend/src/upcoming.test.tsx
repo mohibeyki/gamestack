@@ -18,9 +18,9 @@ const data: Upcoming = {
   ],
 };
 
-function mock(body: unknown, status = 200) {
+function mock(body: unknown, status = 200, addedTo = 'Wishlist') {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url.startsWith('/api/v1/games') && init?.method === 'POST') return new Response(JSON.stringify({ card_id: 9 }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    if (url.startsWith('/api/v1/games') && init?.method === 'POST') return new Response(JSON.stringify({ card_id: 9, column: { id: 3, name: addedTo } }), { status: 201, headers: { 'Content-Type': 'application/json' } });
     if (!url.startsWith('/api/v1/upcoming')) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   });
@@ -65,6 +65,40 @@ describe('Upcoming', () => {
     await waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain(`/api/v1/upcoming?today=${localDate()}&platforms=pc,ps5,switch`));
     fireEvent.click(await within(await screen.findByRole('group', { name: 'Platforms' })).findByRole('button', { name: 'Reset' }));
     await waitFor(() => expect(fetchMock.mock.calls.filter(c => c[0] === `/api/v1/upcoming?today=${localDate()}`)).toHaveLength(2));
+  });
+
+  it('shows the status the game was added to, not a fixed name', async () => {
+    mock(data, 200, 'Backlog');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Hades II to Wishlist' }));
+    expect(await screen.findByText('In library · Backlog')).toBeTruthy();
+  });
+
+  it('builds each platform click from the pending choice, so quick clicks are not lost', async () => {
+    const answers: Record<string, () => Promise<Response>> = {};
+    const fetchMock = vi.fn((url: string) => answers[url]?.() ?? Promise.resolve(new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    vi.stubGlobal('fetch', fetchMock);
+    answers[`/api/v1/upcoming?today=${localDate()}&platforms=pc,ps5,switch`] = () => new Promise<Response>(() => {});
+    render(<App />);
+    const filter = await screen.findByRole('group', { name: 'Platforms' });
+    fireEvent.click(within(filter).getByRole('button', { name: 'Switch' }));
+    fireEvent.click(within(filter).getByRole('button', { name: 'PS5' }));
+    await waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain(`/api/v1/upcoming?today=${localDate()}&platforms=pc,switch`));
+  });
+
+  it('keeps the chips as the list shows them when a reload fails', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('platforms=pc,ps5,switch')) return new Response(JSON.stringify({ detail: 'IGDB is down' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    const filter = await screen.findByRole('group', { name: 'Platforms' });
+    fireEvent.click(within(filter).getByRole('button', { name: 'Switch' }));
+    expect(await screen.findByText('IGDB is down')).toBeTruthy();
+    expect(within(filter).getByRole('button', { name: 'Switch' }).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(within(filter).getByRole('button', { name: 'PS5' }));
+    await waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain(`/api/v1/upcoming?today=${localDate()}&platforms=pc`));
   });
 
   it('shows an empty state', async () => {

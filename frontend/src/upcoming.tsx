@@ -7,26 +7,24 @@ import { coverUrl } from './format';
 import { useAction, useLoad } from './hooks';
 import { Loading, Notice } from './ui';
 
-const WISHLIST = 'Wishlist';
-
 function LibraryBadge({ status }: { status: string }) {
   return <span className="upcoming-badge"><Check size={12} aria-hidden="true" /> In library · {status}</span>;
 }
 
-function AddToWishlist({ game, onAdded }: { game: UpcomingGame; onAdded: () => void }) {
+function AddToWishlist({ game, onAdded }: { game: UpcomingGame; onAdded: (status: string | null) => void }) {
   const { busy, error, run } = useAction();
   return <>
     <button className="button button-secondary upcoming-add" disabled={busy} aria-label={`Add ${game.title} to Wishlist`}
-      onClick={() => void run(async () => { await api.addGame(game.igdb_id); onAdded(); }, 'Could not add game')}>
+      onClick={() => void run(async () => { onAdded((await api.addGame(game.igdb_id)).column?.name ?? null); }, 'Could not add game')}>
       <Plus size={14} aria-hidden="true" /> {busy ? 'Adding…' : 'Add to Wishlist'}</button>
     {error && <span className="upcoming-error" role="alert">{error}</span>}
   </>;
 }
 
 function UpcomingRow({ game }: { game: UpcomingGame }) {
-  const [added, setAdded] = useState(false);
+  const [addedStatus, setAddedStatus] = useState<string | null>(null);
   const cover = coverUrl(game.cover_url);
-  const status = game.library?.status ?? (added ? WISHLIST : null);
+  const status = game.library?.status ?? addedStatus;
   return <li className="upcoming-item">
     <Link to={`/games/${game.igdb_id}`} className="upcoming-cover" aria-label={game.title}>
       {cover ? <img src={cover} alt="" loading="lazy" /> : <span className="upcoming-cover-fallback"><Gamepad2 size={20} aria-hidden="true" /></span>}
@@ -37,20 +35,16 @@ function UpcomingRow({ game }: { game: UpcomingGame }) {
         <time dateTime={game.release_date ?? undefined} className={game.released ? 'is-released' : undefined}>{game.date_label}</time>
         {game.platforms.length > 0 && <span>{game.platforms.join(', ')}</span>}
       </span>
-      {status ? <LibraryBadge status={status} /> : <AddToWishlist game={game} onAdded={() => setAdded(true)} />}
+      {status ? <LibraryBadge status={status} /> : <AddToWishlist game={game} onAdded={setAddedStatus} />}
     </div>
   </li>;
 }
 
-function PlatformFilter({ platforms, customized, onChange }: { platforms: Upcoming['platforms']; customized: boolean; onChange: (keys: string[] | undefined) => void }) {
-  const toggle = (key: string) => {
-    const next = platforms.selected.includes(key) ? platforms.selected.filter(k => k !== key) : [...platforms.selected, key];
-    if (next.length > 0) onChange(platforms.available.map(p => p.key).filter(k => next.includes(k)));
-  };
+function PlatformFilter({ platforms, customized, onToggle, onReset }: { platforms: Upcoming['platforms']; customized: boolean; onToggle: (key: string) => void; onReset: () => void }) {
   return <div className="chips upcoming-platforms" role="group" aria-label="Platforms">
     {platforms.available.map(p => <button key={p.key} className={platforms.selected.includes(p.key) ? 'chip on' : 'chip'}
-      aria-pressed={platforms.selected.includes(p.key)} onClick={() => toggle(p.key)}>{p.label}</button>)}
-    {customized && <button className="chip-clear" onClick={() => onChange(undefined)}>Reset</button>}
+      aria-pressed={platforms.selected.includes(p.key)} onClick={() => onToggle(p.key)}>{p.label}</button>)}
+    {customized && <button className="chip-clear" onClick={onReset}>Reset</button>}
   </div>;
 }
 
@@ -68,12 +62,18 @@ export function UpcomingView({ upcoming }: { upcoming: Upcoming }) {
 export default function UpcomingPage() {
   const [chosen, setChosen] = useState<string[] | undefined>();
   const { data: upcoming, error } = useLoad(() => api.upcoming(chosen), [chosen?.join(',') ?? ''], 'Could not load upcoming releases');
+  const toggle = (key: string) => {
+    if (!upcoming) return;
+    const current = (error ? undefined : chosen) ?? upcoming.platforms.selected;
+    const next = current.includes(key) ? current.filter(k => k !== key) : [...current, key];
+    if (next.length > 0) setChosen(upcoming.platforms.available.map(p => p.key).filter(k => next.includes(k)));
+  };
   return <main className="page upcoming-page">
     <div className="page-title-row"><div><div className="eyebrow">COMING SOON</div><h1>Upcoming</h1>
       <p className="subheading">Notable games that came out in the last 2 weeks or are on the way.</p></div></div>
     {error && <Notice kind="error">{error}</Notice>}
     {!error && !upcoming && <Loading />}
-    {upcoming && <PlatformFilter platforms={upcoming.platforms} customized={chosen !== undefined} onChange={setChosen} />}
+    {upcoming && <PlatformFilter platforms={upcoming.platforms} customized={chosen !== undefined} onToggle={toggle} onReset={() => setChosen(undefined)} />}
     {upcoming && <UpcomingView upcoming={upcoming} />}
   </main>;
 }
