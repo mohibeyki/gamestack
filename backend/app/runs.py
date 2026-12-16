@@ -79,6 +79,7 @@ class Progress:
             lost = result.rowcount == 0
         except Exception:
             logger.debug("Progress write for run %s skipped", self.run_id, exc_info=True)
+            self.db.rollback()
             return
         if lost:
             raise LeaseLost
