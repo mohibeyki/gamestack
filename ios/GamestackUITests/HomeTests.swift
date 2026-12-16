@@ -17,6 +17,15 @@ final class HomeTests: GamestackUITestCase {
         shot("home")
     }
 
+    func testOutNowListsRecentlyReleasedWishlistGamesAndOpensOne() {
+        launch(destination: "home")
+        expect(element("out-now-1015"), "Tunic is on the Wishlist and came out 6 days ago")
+        XCTAssertFalse(element("out-now-1014").exists, "Hades II comes out in 9 days")
+        XCTAssertFalse(element("out-now-1013").exists, "Outer Wilds has only a quarter")
+        element("out-now-1015").tap()
+        expect(app.navigationBars["Tunic"].firstMatch)
+    }
+
     func testAGameInPlayingIsPinnedEvenWhenNotPlayedLately() throws {
         let card = try XCTUnwrap(Backend.card(1016))
         let playing = try XCTUnwrap(Backend.column("Playing"))

@@ -30,6 +30,7 @@ struct HomeView: View {
                 OfflineBanner()
                 ReconnectNotices(stores: [.psn]).padding(.top, 6)
                 UpNextSection()
+                OutNowSection()
                 if main.isEmpty && endless.isEmpty {
                     emptyState
                 } else {
@@ -152,5 +153,47 @@ private struct UpNextSection: View {
         var next = ids
         next.insert(next.remove(at: from), at: to)
         Task { await library.setUpNext(next) }
+    }
+}
+
+/// Wishlist games released in the last two weeks. Each row opens the game.
+private struct OutNowSection: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
+
+    var body: some View {
+        let games = library.outNow
+        if !games.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Out now").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Wishlist games released in the last 2 weeks").font(.subheadline).foregroundStyle(.secondary)
+                }
+                VStack(spacing: 0) {
+                    ForEach(Array(games.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 { Divider().padding(.leading, 72) }
+                        row(entry.card)
+                    }
+                }
+                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .padding(.horizontal).padding(.top, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("out-now")
+        }
+    }
+
+    private func row(_ card: Card) -> some View {
+        Button { window.path.append(card.igdbId) } label: {
+            HStack(spacing: 12) {
+                CoverImage(url: card.coverURL, title: card.game.name, cornerRadius: 6).frame(width: 36)
+                Text(card.game.name).foregroundStyle(.primary).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("out-now-\(card.igdbId)")
     }
 }

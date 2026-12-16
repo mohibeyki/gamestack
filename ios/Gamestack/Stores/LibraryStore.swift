@@ -152,6 +152,7 @@ final class LibraryStore {
             updatedAt = .now
             let directory = cacheDirectory
             Task.detached(priority: .utility) { BoardCache.save(data, key: key, in: directory) }
+            await loadOutNow(api)
             if mode != .background {
                 // Integrations only drive a banner; failing to read them must not hide the library.
                 integrations = try? await api.integrations()
@@ -206,6 +207,21 @@ final class LibraryStore {
         }
     }
 
+    // MARK: Out now
+
+    private var outNowIds: [Int] = []
+
+    /// The Wishlist games released in the last two weeks, newest first, as read when the board last loaded.
+    var outNow: [Entry] {
+        let entries = Dictionary(LibraryLogic.entries(in: board ?? Board(columns: [], syncing: nil), columnId: nil).map { ($0.card.id, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        return outNowIds.compactMap { entries[$0] }
+    }
+
+    private func loadOutNow(_ api: APIClient) async {
+        outNowIds = (try? await api.outNow().cards.map(\.id)) ?? outNowIds
+    }
+
     // MARK: Up Next
 
     static let upNextLimit = 5
@@ -217,19 +233,19 @@ final class LibraryStore {
             .sorted { ($0.card.upNextPosition ?? 0) < ($1.card.upNextPosition ?? 0) }
     }
 
-    /// Makes `ids` the queue and shows it at once; the board is read again afterwards.
+    /// Shows `ids` as the queue at once, then sends it; the board is read again afterwards (which also undoes the change when the server refused it).
     func setUpNext(_ ids: [Int]) async {
         guard let api = app.api else { return }
+        if var board {
+            for c in board.columns.indices {
+                for i in board.columns[c].cards.indices {
+                    board.columns[c].cards[i].upNextPosition = ids.firstIndex(of: board.columns[c].cards[i].id).map { $0 + 1 }
+                }
+            }
+            self.board = board
+        }
         do {
             try await api.setUpNext(ids: ids)
-            if var board {
-                for c in board.columns.indices {
-                    for i in board.columns[c].cards.indices {
-                        board.columns[c].cards[i].upNextPosition = ids.firstIndex(of: board.columns[c].cards[i].id).map { $0 + 1 }
-                    }
-                }
-                self.board = board
-            }
         } catch {
             app.handle(error)
             actionError = error.userMessage

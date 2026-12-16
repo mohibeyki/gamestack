@@ -724,6 +724,11 @@ struct YearReview: Codable, Sendable {
     let byMonth: [Month]
 }
 
+/// `GET /out-now`: the Wishlist cards released in the last two weeks, newest first.
+struct OutNowResponse: Codable, Sendable {
+    let cards: [Card]
+}
+
 /// `GET /upcoming`.
 struct Upcoming: Codable, Sendable {
     struct Game: Codable, Hashable, Identifiable, Sendable {

@@ -217,9 +217,9 @@ struct LibraryStoreTests {
         }
         #expect(await store.setHidden([card(1)], true) == 1)
         #expect(await store.setHidden([card(1), card(2)], false) == 2)
-        #expect(StubProtocol.requests == ["PATCH /api/v1/cards/1", "GET /api/v1/board", "POST /api/v1/cards/hidden", "GET /api/v1/board"])
+        #expect(StubProtocol.requests == ["PATCH /api/v1/cards/1", "GET /api/v1/board", "GET /api/v1/out-now", "POST /api/v1/cards/hidden", "GET /api/v1/board", "GET /api/v1/out-now"])
         #expect(StubProtocol.bodies[0].contains(#""hidden":true"#))
-        #expect(StubProtocol.bodies[2].contains(#""card_ids":[1,2]"#) && StubProtocol.bodies[2].contains(#""hidden":false"#))
+        #expect(StubProtocol.bodies[3].contains(#""card_ids":[1,2]"#) && StubProtocol.bodies[3].contains(#""hidden":false"#))
         #expect(store.toast?.message == "Unhid 2 games")
     }
 

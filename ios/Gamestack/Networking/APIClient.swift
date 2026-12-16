@@ -395,6 +395,11 @@ extension APIClient {
         return try await get("/api/v1/upcoming", query: query)
     }
 
+    /// `GET /api/v1/out-now`; `today` is the device's local date.
+    func outNow(today: String = DateParsing.dayString(.now)) async throws -> OutNowResponse {
+        try await get("/api/v1/out-now", query: [URLQueryItem(name: "today", value: today)])
+    }
+
     static let bulkLimit = 500
 
     /// `POST /api/v1/cards/move` for at most `bulkLimit` cards: appends them to the end of a status in the order given. Throws `APIError.unsupported` on a server without the endpoint.
