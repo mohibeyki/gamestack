@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
+import { withLocalSession } from './testsession';
 
 let exportResponse: () => Response;
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -15,6 +16,8 @@ beforeEach(() => {
       '/api/v1/sync/step': { runs: [], advanced: null, pending: false },
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/steam/unmatched': { items: [] },
+      '/api/v1/sync/steam/items': { items: [] },
+      '/api/v1/sync/psn/items': { items: [] },
       '/api/v1/sync/gog/unmatched': { items: [] },
       '/api/v1/sync/nintendo/unmatched': { items: [] },
       '/api/v1/sync/nintendo/items': { items: [] },
@@ -25,7 +28,7 @@ beforeEach(() => {
     };
     return new Response(JSON.stringify(responses[url] ?? {}), { status: 200 });
   });
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', withLocalSession(fetchMock as never));
   URL.createObjectURL = vi.fn(() => 'blob:export');
   URL.revokeObjectURL = vi.fn();
 });

@@ -71,22 +71,25 @@ export function SignInScreen({ message = '' }: { message?: string }) {
 }
 
 /** Shows the sign-in screen until the server knows who is asking, then the app. Server answers decide: a 401 anywhere
- *  sends the user back here. When the sign-in check itself fails (offline), the app opens and its own requests report it. */
+ *  sends the user back here. When the sign-in check itself fails (offline), an error screen offers a retry. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [flash, setFlash] = useState<Flash | null>(takeAuthParams);
   const clearFlash = useCallback(() => setFlash(null), []);
+
+  const [failure, setFailure] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
     getSession().then(found => {
       // Someone who is signed in and comes back from linking an account (or failing to) lands on the Account page.
       if (found && flash && window.location.pathname === '/') window.history.replaceState(window.history.state, '', '/account');
-      if (live) setSession(found);
-    }, () => { if (live) setSession({ auth: 'none', user: null }); });
+      if (live) { setFailure(''); setSession(found); }
+    }, e => { if (live) setFailure(errorText(e, 'Could not reach the server')); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [attempt]);
   const refresh = useCallback(async () => {
     try { setSession(await getSession()); } catch { /* keep what is shown; the next request reports the problem */ }
   }, []);
@@ -103,6 +106,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     ended();
   }, [ended]);
 
+  if (failure) return <main className="sign-in"><div className="brand-mark"><Gamepad2 size={26} /></div><h1>Gamestack</h1>
+    <Notice kind="error">{failure}</Notice><button className="button" onClick={() => { setFailure(''); setAttempt(count => count + 1); }}>Retry</button></main>;
   if (session === undefined) return <Loading />;
   if (session === null) return <SignInScreen message={flash?.kind === 'error' ? flash.text : ''} />;
   return <AuthContext.Provider value={{ session, signOut, ended, refresh, flash, clearFlash }}>{children}</AuthContext.Provider>;

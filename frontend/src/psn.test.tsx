@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
+import { withLocalSession } from './testsession';
 
 const card = (id: number, name: string, stores: unknown[]) => ({ id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores, dlc: [] });
 const store = (platform: string) => ({ platform, app_id: 'x', title: 'x', playtime_forever: 60, last_played_at: null });
@@ -22,7 +23,7 @@ beforeEach(() => {
   calls = []; boardData = board; runList = runs;
   candidates = [{ igdb_id: 777, name: 'Astro Bot Rescue', cover_url: null, release_date: '2018-10-02' }];
   window.history.replaceState({}, '', '/sync');
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method });
     const responses: Record<string, unknown> = {
@@ -51,7 +52,7 @@ beforeEach(() => {
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     if (method === 'DELETE') { psn = { configured: false, online_id: null, expires_at: null }; return new Response(null, { status: 204 }); }
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }));
+  })));
 });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 

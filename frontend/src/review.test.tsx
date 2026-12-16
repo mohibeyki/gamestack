@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
 import { YearReview } from './api';
+import { withLocalSession } from './testsession';
 
 const months = (finished: number[]) => finished.map((n, i) => ({ month: `2025-${String(i + 1).padStart(2, '0')}`, finished: n, unlocks: 0, minutes: null }));
 const full: YearReview = {
@@ -25,12 +26,12 @@ const empty: YearReview = {
 let requested: string[] = [];
 
 function mock(bodies: Record<string, unknown>) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string) => {
     requested.push(url);
     const responses: Record<string, unknown> = { ...bodies };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }));
+  })));
 }
 
 beforeEach(() => { requested = []; });

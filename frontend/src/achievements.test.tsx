@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from './App';
 import { AchievementIcon, dayLabel, groupUnlocks, legacyIconUrl } from './achievements';
 import type { Achievement, GameAchievements, Unlock } from './api';
+import { withLocalSession } from './testsession';
 
 const ach = (id: string, name: string, extra: Partial<Achievement> = {}): Achievement => ({
   id, name, description: `${name} text`, icon_url: `https://cdn.steamstatic.com/${id}.jpg`, icon_locked_url: `https://cdn.steamstatic.com/${id}_gray.jpg`,
@@ -48,7 +49,7 @@ beforeEach(() => {
   revealed = { ...detail, stores: [{ ...detail.stores[0], achievements: detail.stores[0].achievements.map(a => a.id === 'd' ? { ...a, name: 'Secret Name', description: 'Secret text' } : a) }, detail.stores[1]] };
   unlocks = [unlock('a', 'First Steps', { rarity: 80.5 }), unlock('p', 'Golden Moment', { store: 'psn', trophy_type: 'gold', game_name: 'Celeste', igdb_id: 8 })];
   const stats = { game_count: 1, column_counts: [], store_counts: { steam: 1, playstation: 1, gog: 0 }, playtime: { total_minutes: 0, steam_minutes: 0, playstation_minutes: 0, played_games: 0 }, finished_count: 0, perfect_count: 0, ratings: { average: null, rated: 0, unrated: 0, distribution: [] }, finished_by_year: [], top_played: [], achievements: { total: 6, unlocked: 3, by_month: [], rarest: [unlock('b', 'Rare One', { rarity: 1.2 })] } };
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string) => {
     requested.push(url);
     const responses: Record<string, unknown> = {
       '/api/v1/board': board,
@@ -59,7 +60,7 @@ beforeEach(() => {
     };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }));
+  })));
 });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 

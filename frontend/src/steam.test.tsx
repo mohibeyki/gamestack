@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { Card } from './api';
+import { withLocalSession } from './testsession';
 
 function card(id: number, name: string, stores: Card['stores']): Card {
   return { id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores, dlc: [] };
@@ -19,7 +20,7 @@ beforeEach(() => {
   runList = [];
   steamSettings = [];
   wishlistOn = true;
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string, init?: RequestInit) => {
     if (url === '/api/v1/integrations/steam/settings') { steamSettings.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ import_wishlist: false }), { status: 200 }); }
     const responses: Record<string, unknown> = {
       '/api/v1/board': board,
@@ -27,6 +28,8 @@ beforeEach(() => {
       '/api/v1/sync/step': { runs: [], advanced: null, pending: false },
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true, import_wishlist: wishlistOn }, psn: { configured: false, online_id: null, expires_at: null } },
       '/api/v1/sync/steam/unmatched': { items: [] },
+      '/api/v1/sync/steam/items': { items: [] },
+      '/api/v1/sync/psn/items': { items: [] },
       '/api/v1/sync/gog/unmatched': { items: [] },
       '/api/v1/sync/nintendo/unmatched': { items: [] },
       '/api/v1/sync/nintendo/items': { items: [] },
@@ -36,7 +39,7 @@ beforeEach(() => {
       '/api/v1/sync/psn/unmatched': { items: [] },
     };
     return new Response(JSON.stringify(responses[url] ?? {}), { status: 200 });
-  }));
+  })));
 });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 

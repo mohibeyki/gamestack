@@ -113,6 +113,16 @@ describe('sign-in', () => {
     expect(screen.queryByText('the app')).toBeNull();
   });
 
+  it('shows an error with Retry, not the app, when the session check fails', async () => {
+    routes['GET /api/auth/me'] = { status: 503, body: { detail: 'Server down' } };
+    render(<AuthGate><p>the app</p></AuthGate>);
+    expect(await screen.findByText('Could not check the sign-in (503)')).toBeTruthy();
+    expect(screen.queryByText('the app')).toBeNull();
+    routes['GET /api/auth/me'] = { status: 200, body: { auth: 'none', user: null } };
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('the app')).toBeTruthy();
+  });
+
   it('opens the app when the server has no sign-in', async () => {
     routes['GET /api/auth/me'] = { status: 200, body: { auth: 'none', user: null } };
     render(<AuthGate><p>the app</p></AuthGate>);

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
+import { withLocalSession } from './testsession';
 
 const board = { columns: [{
   id: 1, name: 'Owned', position: 1024, cards: [{
@@ -13,7 +14,7 @@ const board = { columns: [{
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/library');
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string) => {
     const responses: Record<string, unknown> = {
       '/api/v1/board': board,
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: true }, psn: { configured: false, online_id: null, expires_at: null } },
@@ -32,7 +33,7 @@ beforeEach(() => {
     };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }));
+  })));
 });
 
 afterEach(() => {
@@ -108,12 +109,12 @@ describe('Gamestack workspace', () => {
   it('resumes tracking a sync that was already running when the page loaded', async () => {
     const run = { id: 7, platform: 'steam', status: 'running', started_at: '2026-11-17T10:00:00Z', finished_at: null, summary: {}, error_message: null };
     const base = (fetch as unknown as { getMockImplementation: () => (url: string) => Promise<Response> }).getMockImplementation();
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string) => {
       if (url === '/api/v1/sync/runs') return new Response(JSON.stringify({ runs: [run] }), { status: 200 });
       if (url === '/api/v1/sync/step') return new Response(JSON.stringify({ runs: [run], advanced: null, pending: false }), { status: 200 });
       if (url === '/api/v1/sync/runs/7') return new Response(JSON.stringify(run), { status: 200 });
       return base(url);
-    }));
+    })));
     window.history.replaceState({}, '', '/sync');
     render(<App />);
     expect(await screen.findByRole('button', { name: /Syncing/ })).toBeTruthy();

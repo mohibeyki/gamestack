@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import App from './App';
 import { Stats } from './api';
 import { backlogNote } from './stats';
+import { withLocalSession } from './testsession';
 
 const stats: Stats = {
   game_count: 12,
@@ -44,7 +45,7 @@ let activityFails = false;
 let activityBodies = { long: activityLong as unknown, recent: activityRecent as unknown };
 
 function mockStats(body: Stats) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string) => {
     const responses: Record<string, unknown> = {
       '/api/v1/stats': body,
       '/api/v1/activity?days=182': activityBodies.long,
@@ -53,7 +54,7 @@ function mockStats(body: Stats) {
     if (url.startsWith('/api/v1/activity') && activityFails) return new Response('{"detail":"nope"}', { status: 500 });
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }));
+  })));
 }
 
 beforeEach(() => {

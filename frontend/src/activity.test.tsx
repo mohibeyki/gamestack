@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App from './App';
 import { lastDays, weeklyBuckets } from './activity';
+import { withLocalSession } from './testsession';
 
 const days = (minutes: number[]) => minutes.map((m, i) => ({ date: `2026-01-${String(i + 1).padStart(2, '0')}`, minutes: m }));
 
@@ -26,7 +27,7 @@ let history: { date: string; minutes: number }[];
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   history = [{ date: '2026-11-01T10:00:00+00:00', minutes: 60 }, { date: '2026-11-10T10:00:00+00:00', minutes: 180 }, { date: '2026-11-24T10:00:00+00:00', minutes: 300 }];
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string) => {
     const responses: Record<string, unknown> = {
       '/api/v1/board': { columns: [{ id: 1, name: 'Playing', position: 1, cards: [card] }] },
       '/api/v1/games/7/achievements': { igdb_id: 7, stores: [] },
@@ -34,7 +35,7 @@ beforeEach(() => {
     };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify(responses[url]), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }));
+  })));
 });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 

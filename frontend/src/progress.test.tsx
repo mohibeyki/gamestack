@@ -4,6 +4,7 @@ import App from './App';
 import { Badges, CompletionReport, Goals, localDate } from './api';
 import { dateText } from './achievements';
 import { paceText, tierName } from './completion';
+import { withLocalSession } from './testsession';
 
 const completion: CompletionReport = {
   trophy_case: [
@@ -53,7 +54,7 @@ beforeEach(() => {
   patches = [];
   goalsLoads = 0;
   failCompletion = false;
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+  vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string, init?: RequestInit) => {
     if (url === '/api/v1/goals' && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body));
       puts.push(body);
@@ -73,7 +74,7 @@ beforeEach(() => {
     };
     if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
     return json(responses[url]);
-  }));
+  })));
 });
 afterEach(() => { vi.useRealTimers(); cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
