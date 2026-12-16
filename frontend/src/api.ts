@@ -14,10 +14,14 @@ export type GameSummary = {
 export type MatchRef = { igdb_id: number } | { igdb_ref: string };
 
 export type UpcomingGame = {
-  igdb_id: number; title: string; cover_url: string | null; release_date: string; date_precision: 'day' | 'month' | 'quarter' | 'year';
-  date_label: string; released: boolean; platforms: string[]; card_id: number; column_id: number; status: string;
+  igdb_id: number; title: string; cover_url: string | null; release_date: string | null; date_precision: 'day' | 'month' | 'quarter' | 'year' | 'tba';
+  date_label: string; released: boolean; platforms: string[]; library: { card_id: number; column_id: number; status: string } | null;
 };
-export type Upcoming = { today: string; from: string; count: number; groups: { key: string; label: string; games: UpcomingGame[] }[] };
+export type UpcomingPlatform = { key: string; label: string };
+export type Upcoming = {
+  today: string; from: string; count: number; groups: { key: string; label: string; games: UpcomingGame[] }[];
+  platforms: { available: UpcomingPlatform[]; selected: string[]; from_stores: boolean };
+};
 
 export type BulkPrevious = { card_id: number; column_id: number; position: number; before_card_id: number | null };
 
@@ -268,7 +272,7 @@ export const api = {
   revokeInvite: (id: number) => request<void>(`/api/admin/invites/${id}`, { method: 'DELETE' }),
   stats: () => request<Stats>('/api/v1/stats'),
   activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
-  upcoming: () => request<Upcoming>(`/api/v1/upcoming?today=${localDate()}`),
+  upcoming: (platforms?: string[]) => request<Upcoming>(`/api/v1/upcoming?today=${localDate()}${platforms ? `&platforms=${platforms.join(',')}` : ''}`),
   review: (year: number) => request<YearReview>(`/api/v1/review/${year}`),
   gameActivity: (id: number) => request<GameActivity>(`/api/v1/games/${id}/activity`),
   board: () => request<Board>('/api/v1/board'),

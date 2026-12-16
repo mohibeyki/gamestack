@@ -20,3 +20,7 @@
   .upcoming-cover { width: 44px; }
   .upcoming-side { grid-column: 2; flex-direction: row; align-items: baseline; justify-content: space-between; text-align: left; }
 }
+.upcoming-platforms { margin: 18px 0 0; }
+.upcoming-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; background: #7fd8a622; color: #7fd8a6; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.upcoming-add { height: 28px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.upcoming-error { color: #ff9a9a; font-size: 12px; }

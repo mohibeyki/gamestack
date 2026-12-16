@@ -1,67 +1,89 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import App from './App';
-import { localDate, Upcoming } from './api';
+import { localDate, Upcoming, UpcomingGame } from './api';
 
-const game = (id: number, title: string, extra: object = {}) => ({
-  igdb_id: id, title, cover_url: null, release_date: '2026-12-05', date_precision: 'day' as const, date_label: 'Dec 5, 2026',
-  released: false, platforms: ['PC', 'PS5'], card_id: id, column_id: 1, status: 'Wishlist', ...extra,
+const game = (id: number, title: string, extra: Partial<UpcomingGame> = {}): UpcomingGame => ({
+  igdb_id: id, title, cover_url: null, release_date: '2026-12-28', date_precision: 'day', date_label: 'Dec 28, 2026',
+  released: false, platforms: ['PC', 'PS5'], library: null, ...extra,
 });
+const available = [{ key: 'pc', label: 'PC' }, { key: 'ps5', label: 'PS5' }, { key: 'switch', label: 'Switch' }];
 const data: Upcoming = {
-  today: '2026-11-24', from: '2026-10-25', count: 4,
+  today: '2026-12-15', from: '2026-12-01', count: 4,
+  platforms: { available, selected: ['pc', 'ps5'], from_stores: true },
   groups: [
-    { key: '2026-11', label: 'November 2026', games: [game(1, 'Already Out', { release_date: '2026-11-10', date_label: 'Nov 10, 2026', released: true, status: 'Playlist' })] },
-    { key: '2026-12', label: 'December 2026', games: [game(2, 'Hades II'), game(3, 'No Platforms', { platforms: [], cover_url: '//images.igdb.com/t_thumb/a.jpg' })] },
-    { key: '2027-Q2', label: 'Q2 2027', games: [game(4, 'Someday', { release_date: '2027-06-30', date_label: 'Q2 2027', date_precision: 'quarter' })] },
+    { key: 'out-now', label: 'Out now', games: [game(1, 'Already Out', { release_date: '2026-12-10', date_label: 'Dec 10, 2026', released: true, library: { card_id: 5, column_id: 2, status: 'Playlist' } })] },
+    { key: 'this-month', label: 'This month', games: [game(2, 'Hades II'), game(3, 'No Cover', { cover_url: '//images.igdb.com/t_thumb/a.jpg' })] },
+    { key: 'tba', label: 'TBA', games: [game(4, 'Someday', { release_date: null, date_precision: 'tba', date_label: 'TBA' })] },
   ],
 };
 
 function mock(body: unknown, status = 200) {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-    const responses: Record<string, unknown> = { '/api/v1/upcoming': body };
-    url = url.replace(/\?today=\d{4}-\d{2}-\d{2}$/, '');
-    if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
-    return new Response(JSON.stringify(responses[url]), { status: url === '/api/v1/upcoming' ? status : 200, headers: { 'Content-Type': 'application/json' } });
-  }));
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith('/api/v1/games') && init?.method === 'POST') return new Response(JSON.stringify({ card_id: 9 }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    if (!url.startsWith('/api/v1/upcoming')) throw new Error(`Unexpected request: ${url}`);
+    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
 }
 
 beforeEach(() => { window.history.replaceState({}, '', '/upcoming'); });
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
 describe('Upcoming', () => {
-  it('lists games grouped by period with date, platforms and status', async () => {
+  it('lists games in fixed groups with date, platforms and the library badge', async () => {
     mock(data);
     render(<App />);
-    const december = await screen.findByRole('region', { name: 'December 2026' });
-    expect(within(december).getByText('Hades II')).toBeTruthy();
-    expect(within(december).getAllByRole('link', { name: 'Hades II' }).every(link => link.getAttribute('href') === '/games/2')).toBe(true);
-    expect(within(december).getAllByText('Dec 5, 2026')).toHaveLength(2);
-    expect(within(december).getAllByText('PC, PS5').length).toBe(1);
-    expect(within(december).getByText('Platforms unknown')).toBeTruthy();
-    expect(screen.getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['November 2026', 'December 2026', 'Q2 2027']);
-    const november = screen.getByRole('region', { name: 'November 2026' });
-    expect(within(november).getByText('Out now · Playlist')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Q2 2027' })).getByText('Q2 2027', { selector: 'time' })).toBeTruthy();
+    const month = await screen.findByRole('region', { name: 'This month' });
+    expect(within(month).getAllByRole('link', { name: 'Hades II' }).every(link => link.getAttribute('href') === '/games/2')).toBe(true);
+    expect(within(month).getAllByText('Dec 28, 2026')).toHaveLength(2);
+    expect(within(month).getAllByText('PC, PS5')).toHaveLength(2);
+    expect(screen.getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['Out now', 'This month', 'TBA']);
+    expect(within(screen.getByRole('region', { name: 'Out now' })).getByText('In library · Playlist')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'TBA' })).getByText('TBA', { selector: 'time' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add Already Out to Wishlist' })).toBeNull();
+  });
+
+  it('adds a game to the Wishlist with one tap', async () => {
+    const fetchMock = mock(data);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Hades II to Wishlist' }));
+    expect(await screen.findByText('In library · Wishlist')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add Hades II to Wishlist' })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/games', expect.objectContaining({ method: 'POST', body: JSON.stringify({ igdb_id: 2 }) }));
+  });
+
+  it('filters by platform and can go back to the default', async () => {
+    const fetchMock = mock(data);
+    render(<App />);
+    const filter = await screen.findByRole('group', { name: 'Platforms' });
+    expect(within(filter).getByRole('button', { name: 'PC' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(filter).getByRole('button', { name: 'Switch' }).getAttribute('aria-pressed')).toBe('false');
+    expect(within(filter).queryByRole('button', { name: 'Reset' })).toBeNull();
+    fireEvent.click(within(filter).getByRole('button', { name: 'Switch' }));
+    await waitFor(() => expect(fetchMock.mock.calls.map(c => c[0])).toContain(`/api/v1/upcoming?today=${localDate()}&platforms=pc,ps5,switch`));
+    fireEvent.click(await within(await screen.findByRole('group', { name: 'Platforms' })).findByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(c => c[0] === `/api/v1/upcoming?today=${localDate()}`)).toHaveLength(2));
   });
 
   it('shows an empty state', async () => {
-    mock({ today: '2026-11-24', from: '2026-10-25', count: 0, groups: [] });
+    mock({ ...data, count: 0, groups: [] });
     render(<App />);
     expect(await screen.findByText('Nothing upcoming')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to library' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Platforms' })).toBeTruthy();
   });
 
   it('shows an error when the request fails', async () => {
-    mock({ detail: 'Boom' }, 500);
+    mock({ detail: 'IGDB request failed after retries' }, 502);
     render(<App />);
-    expect(await screen.findByText('Boom')).toBeTruthy();
+    expect(await screen.findByText('IGDB request failed after retries')).toBeTruthy();
   });
 
   it("asks for the user's local date", async () => {
-    mock(data);
+    const fetchMock = mock(data);
     render(<App />);
-    await screen.findByRole('region', { name: 'December 2026' });
-    const urls = (fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map(c => c[0]);
-    expect(urls).toContain(`/api/v1/upcoming?today=${localDate()}`);
+    await screen.findByRole('region', { name: 'This month' });
+    expect(fetchMock.mock.calls.map(c => c[0])).toContain(`/api/v1/upcoming?today=${localDate()}`);
   });
 });
