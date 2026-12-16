@@ -213,6 +213,10 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .integration-actions { margin-top: auto; display: flex; flex-wrap: wrap; gap: 10px; }
 .integration-actions .button { flex: 0 0 auto; }
 .integration-body .sync-stage { color: var(--purple); font-weight: 550; }
+.integration-body .sync-stage-bar { width: 100%; height: 3px; appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: #ffffff12; accent-color: var(--purple); }
+.sync-stage-bar::-webkit-progress-bar { background: #ffffff12; }
+.sync-stage-bar::-webkit-progress-value { background: var(--purple); border-radius: 99px; }
+.sync-stage-bar::-moz-progress-bar { background: var(--purple); border-radius: 99px; }
 .link-button { display: block; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--purple); font: inherit; font-size: 11px; text-decoration: underline; cursor: pointer; }
 .sync-section { margin-top: 38px; }
 .export-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }

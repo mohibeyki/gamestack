@@ -9,7 +9,7 @@ import { Cover, MatchPicker } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
 import { GogModal, NintendoModal, PsnModal } from './psnmodal';
-import { progressText, useSyncActivity } from './syncactivity';
+import { overall, progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
 // The stores that open a connection dialog. Steam and Xbox are linked through sign-in on the Account page.
@@ -231,6 +231,7 @@ function StoreCard({ store, state, identity, warning, noConfigure, count, unmatc
       {connected && <>
         <small className="sync-last">{failed ? 'Last sync failed' : lastRun ? `Synced ${syncedAgo(Date.parse(lastRun.finished_at ?? lastRun.started_at))}` : 'Not synced yet'}{count ? ` · ${count} in your library` : ''}</small>
         {stage && <small className="sync-stage" role="status">{progressText(stage).replace(`${name}: `, '')}</small>}
+        {stage && overall([stage]) && <progress className="sync-stage-bar" aria-label={`${name} sync progress`} value={overall([stage])!.done} max={overall([stage])!.total} />}
         {lastRun?.error_message && <small className="inline-error">{lastRun.error_message}</small>}
         {lastRun && !failed && <RunNotes run={lastRun} store={store} />}
         {unmatched > 0 && <button className="link-button" onClick={() => document.getElementById('unmatched-titles')?.scrollIntoView?.({ behavior: 'smooth' })}>
