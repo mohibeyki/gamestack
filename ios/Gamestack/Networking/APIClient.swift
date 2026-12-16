@@ -385,9 +385,11 @@ extension APIClient {
 
     func review(year: Int) async throws -> YearReview { try await get("/api/v1/review/\(year)") }
 
-    /// `today` is the device's local date (`yyyy-MM-dd`), so "Out now" follows the user's calendar.
-    func upcoming(today: String = DateParsing.dayString(.now)) async throws -> Upcoming {
-        try await get("/api/v1/upcoming", query: [URLQueryItem(name: "today", value: today)])
+    /// `today` is the device's local date (`yyyy-MM-dd`), so "Out now" follows the user's calendar. Without `platforms` the server uses the connected stores' platforms.
+    func upcoming(platforms: [String]? = nil, today: String = DateParsing.dayString(.now)) async throws -> Upcoming {
+        var query = [URLQueryItem(name: "today", value: today)]
+        if let platforms { query.append(URLQueryItem(name: "platforms", value: platforms.joined(separator: ","))) }
+        return try await get("/api/v1/upcoming", query: query)
     }
 
     static let bulkLimit = 500

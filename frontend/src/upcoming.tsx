@@ -33,10 +33,10 @@ function UpcomingRow({ game }: { game: UpcomingGame }) {
     </Link>
     <div className="upcoming-body">
       <Link to={`/games/${game.igdb_id}`} className="upcoming-title">{game.title}</Link>
-      <span className="upcoming-meta">{game.platforms.join(', ')}</span>
-    </div>
-    <div className="upcoming-side">
-      <time dateTime={game.release_date ?? undefined} className={game.released ? 'upcoming-date is-released' : 'upcoming-date'}>{game.date_label}</time>
+      <span className="upcoming-meta">
+        <time dateTime={game.release_date ?? undefined} className={game.released ? 'is-released' : undefined}>{game.date_label}</time>
+        {game.platforms.length > 0 && <span>{game.platforms.join(', ')}</span>}
+      </span>
       {status ? <LibraryBadge status={status} /> : <AddToWishlist game={game} onAdded={() => setAdded(true)} />}
     </div>
   </li>;

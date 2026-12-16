@@ -720,17 +720,20 @@ struct YearReview: Codable, Sendable {
 /// `GET /upcoming`.
 struct Upcoming: Codable, Sendable {
     struct Game: Codable, Hashable, Identifiable, Sendable {
+        struct Library: Codable, Hashable, Sendable {
+            let cardId: Int
+            let columnId: Int
+            let status: String
+        }
         let igdbId: Int
         let title: String
         var coverUrl: String?
-        let releaseDate: String
+        var releaseDate: String?
         var datePrecision: String?
         let dateLabel: String
         let released: Bool
         var platforms: [String]
-        var cardId: Int?
-        var columnId: Int?
-        var status: String?
+        var library: Library?
         var id: Int { igdbId }
     }
     struct Group: Codable, Hashable, Identifiable, Sendable {
@@ -739,9 +742,20 @@ struct Upcoming: Codable, Sendable {
         let games: [Game]
         var id: String { key }
     }
+    struct Platforms: Codable, Hashable, Sendable {
+        struct Option: Codable, Hashable, Identifiable, Sendable {
+            let key: String
+            let label: String
+            var id: String { key }
+        }
+        let available: [Option]
+        let selected: [String]
+        let fromStores: Bool
+    }
     let today: String
     let count: Int
     let groups: [Group]
+    let platforms: Platforms
 }
 
 /// `POST /cards/move`: where each card was before (`beforeCardId` is the card that followed it, or nil when it was last).

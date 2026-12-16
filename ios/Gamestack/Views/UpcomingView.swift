@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Library games that release soon (or did in the last 30 days), grouped by month, quarter or year.
+/// Notable IGDB releases (out in the last 14 days or coming), in fixed groups, for the chosen platforms.
 struct UpcomingView: View {
     @Environment(AppModel.self) private var app
     @State private var upcoming: Upcoming?
     @State private var loadError: Error?
+    @State private var chosenPlatforms: [String]?
 
     var body: some View {
         Group {
@@ -13,9 +14,10 @@ struct UpcomingView: View {
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .navigationTitle("Upcoming")
-        .task { await load() }
+        .task(id: chosenPlatforms) { await load() }
         .refreshable { await load() }
         .toolbar {
+            if let upcoming { ToolbarItem { platformMenu(upcoming.platforms) } }
             RefreshButton(action: load)
         }
     }
@@ -25,7 +27,7 @@ struct UpcomingView: View {
             ContentUnavailableView {
                 Label("Nothing upcoming", systemImage: "calendar")
             } description: {
-                Text("None of the games in your library has a release date in the future or in the last 30 days. Add unreleased games to your Wishlist and they show up here, or sync your Steam wishlist.")
+                Text("No notable releases on these platforms right now. Choose more platforms to see more.")
             }
         } else {
             List {
@@ -45,10 +47,34 @@ struct UpcomingView: View {
         }
     }
 
+    private func platformMenu(_ platforms: Upcoming.Platforms) -> some View {
+        Menu {
+            ForEach(platforms.available) { option in
+                Toggle(option.label, isOn: Binding(
+                    get: { platforms.selected.contains(option.key) },
+                    set: { _ in toggle(option.key, in: platforms) }
+                ))
+            }
+            if chosenPlatforms != nil {
+                Divider()
+                Button("Reset") { chosenPlatforms = nil }
+            }
+        } label: {
+            Label("Platforms", systemImage: chosenPlatforms == nil ? "gamecontroller" : "gamecontroller.fill")
+        }
+        .accessibilityIdentifier("upcoming-platforms")
+    }
+
+    private func toggle(_ key: String, in platforms: Upcoming.Platforms) {
+        var keys = Set(platforms.selected)
+        if keys.contains(key) { keys.remove(key) } else { keys.insert(key) }
+        if !keys.isEmpty { chosenPlatforms = platforms.available.map(\.key).filter(keys.contains) }
+    }
+
     private func load() async {
         guard let api = app.api else { return }
         do {
-            upcoming = try await api.upcoming()
+            upcoming = try await api.upcoming(platforms: chosenPlatforms)
             loadError = nil
         } catch is CancellationError {
         } catch {
@@ -60,34 +86,62 @@ struct UpcomingView: View {
 
 private struct UpcomingRow: View {
     let game: Upcoming.Game
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(LibraryStore.self) private var library
+    @State private var addedToWishlist = false
+    @State private var adding = false
+
+    private var status: String? { game.library?.status ?? (addedToWishlist ? "Wishlist" : nil) }
 
     var body: some View {
         NavigationLink(value: game.igdbId) {
             HStack(alignment: .top, spacing: 12) {
                 CoverImage(url: ServerURL.image(game.coverUrl, large: false), title: game.title, cornerRadius: 6).frame(width: 48)
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
-                layout {
+                VStack(alignment: .leading, spacing: 4) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(game.title).font(.body.weight(.medium))
-                        Text(game.platforms.isEmpty ? "Platforms unknown" : game.platforms.joined(separator: ", "))
-                            .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                        meta
+                        if let status {
+                            Label("In library · \(status)", systemImage: "checkmark.circle.fill")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Color.successText)
+                        }
                     }
-                    if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
-                    VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
-                        Text(game.dateLabel).font(.subheadline.weight(.semibold))
-                            .foregroundStyle(game.released ? Color.successText : Color.primary)
-                        Text(statusLine).font(.caption).foregroundStyle(.secondary)
-                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("upcoming-\(game.igdbId)")
+                    if status == nil { addButton }
                 }
             }
             .padding(.vertical, 2)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("upcoming-\(game.igdbId)")
     }
 
-    private var statusLine: String {
-        [game.released ? "Out now" : nil, game.status].compactMap { $0 }.joined(separator: " · ")
+    private var meta: some View {
+        (Text(game.dateLabel).foregroundStyle(game.released ? Color.successText : Color.primary).fontWeight(.semibold)
+            + Text(game.platforms.isEmpty ? "" : " · " + game.platforms.joined(separator: ", ")).foregroundStyle(.secondary))
+            .font(.footnote)
+    }
+
+    private var addButton: some View {
+        Button {
+            Task { await addToWishlist() }
+        } label: {
+            Label(adding ? "Adding…" : "Add to Wishlist", systemImage: "plus")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(adding)
+        .accessibilityLabel("Add \(game.title) to Wishlist")
+        .accessibilityIdentifier("upcoming-add-\(game.igdbId)")
+    }
+
+    private func addToWishlist() async {
+        adding = true
+        defer { adding = false }
+        do {
+            _ = try await library.addGame(igdbId: game.igdbId, columnId: nil)
+            addedToWishlist = true
+        } catch is CancellationError {
+        } catch {
+            library.actionError = error.userMessage
+        }
     }
 }
