@@ -55,7 +55,10 @@ def igdb_answer(monkeypatch):
         answer.queries.append(query)
         answer.endpoints.append(endpoint)
         if endpoint == "release_dates":
-            return [{"game": game} for game in answer.records if has_date(game)] if "offset 0" in query else []
+            return [{"game": game["id"]} for game in answer.records if has_date(game)] if "offset 0" in query else []
+        if "where id = (" in query:
+            wanted = {int(i) for i in query.split("where id = (")[1].split(")")[0].split(",")}
+            return [game for game in answer.records if game["id"] in wanted]
         return [game for game in answer.records if not has_date(game)]
 
     monkeypatch.setattr(igdb, "_request", request)
@@ -241,7 +244,7 @@ def test_the_queries_ask_release_dates_for_notable_main_games_on_the_major_platf
     for query in (dated, lookback):
         assert platforms in query and "game.game_type = (0,8,9)" in query
         assert f"game.hypes >= {igdb.DATED_HYPES_MIN}" in query
-        assert query.startswith("fields game.*,game.cover.*,") and ",date,date_format,platform;" in query
+        assert query.startswith("fields game,date,date_format,platform;")
         assert "sort date asc; limit 500; offset 0;" in query
     assert f"date >= {ts(2026, 11, 30)} & date < {ts(2029, 1, 1)} & {platforms} & date_format != 7" in dated
     assert (
@@ -254,13 +257,13 @@ def test_the_queries_ask_release_dates_for_notable_main_games_on_the_major_platf
 
 def test_a_full_page_of_release_dates_asks_for_the_next_page(client, igdb_answer, monkeypatch):
     monkeypatch.setattr(igdb, "RELEASES_PAGE_SIZE", 2)
-    pages = {
-        0: [{"game": record(i, f"G{i}", [release((2027, 3, i))])} for i in (1, 2)],
-        2: [{"game": record(3, "G3", [release((2027, 3, 3))])}],
-    }
+    games = [record(i, f"G{i}", [release((2027, 3, i))]) for i in (1, 2, 3)]
+    pages = {0: [{"game": 1}, {"game": 2}], 2: [{"game": 3}]}
 
     def request(db, query, endpoint="games", ttl_hours=None):
         igdb_answer.queries.append(query)
+        if endpoint == "games" and "where id = (1,2,3)" in query:
+            return games
         if endpoint != "release_dates" or "date_format != 7" not in query:
             return []
         return pages[int(query.rsplit("offset ", 1)[1].rstrip(";"))]
@@ -307,14 +310,17 @@ def test_igdb_answers_are_cached_for_hours(client, monkeypatch, settings_env):
     def post(url, **kwargs):
         calls.append(kwargs["content"])
         hades = record(1, "Hades II", [release((2027, 3, 1))])
-        rows = [{"game": hades}] if url.endswith("/release_dates") and "date_format != 7" in kwargs["content"] else []
+        if url.endswith("/release_dates"):
+            rows = [{"game": 1}] if "date_format != 7" in kwargs["content"] else []
+        else:
+            rows = [hades] if "where id = (1)" in kwargs["content"] else []
         return httpx.Response(200, json=rows, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(igdb.httpx, "post", post)
     first = client.get("/api/v1/upcoming").json()
-    assert len(calls) == 3 and first["count"] == 1
+    assert len(calls) == 4 and first["count"] == 1
     assert client.get("/api/v1/upcoming").json() == first
-    assert len(calls) == 3
+    assert len(calls) == 4
     from app.database import SessionLocal
     from app.models import IGDBQueryCache
 
@@ -323,7 +329,7 @@ def test_igdb_answers_are_cached_for_hours(client, monkeypatch, settings_env):
             row.fetched_at = row.fetched_at - timedelta(hours=igdb.UPCOMING_TTL_HOURS + 1)
         db.commit()
     client.get("/api/v1/upcoming")
-    assert len(calls) == 6
+    assert len(calls) == 7
 
 
 def test_igdb_not_set_up_and_igdb_down(client, monkeypatch, igdb_answer):
@@ -489,3 +495,37 @@ def test_stored_catalog_rows_older_than_a_day_are_refreshed(client, igdb_answer,
     assert rows[1].name == "Old row" and rows[1].fetched_at > fresh - timedelta(minutes=1)
     assert rows[2].name == "Stale name"
     assert rows[3].name == "New row"
+
+
+def test_a_full_set_of_release_date_pages_is_logged_as_cut(client, igdb_answer, monkeypatch, caplog):
+    monkeypatch.setattr(igdb, "RELEASES_PAGE_SIZE", 1)
+    monkeypatch.setattr(igdb, "RELEASES_MAX_PAGES", 2)
+    igdb_answer.records = []
+    monkeypatch.setattr(
+        igdb,
+        "_request",
+        lambda db, query, endpoint="games", ttl_hours=None: [{"game": 1}] if endpoint == "release_dates" else [],
+    )
+    client.get("/api/v1/upcoming")
+    assert "release dates were cut" in caplog.text
+
+
+def test_a_rejected_igdb_token_is_replaced_and_the_request_retried(client, monkeypatch, settings_env, session_factory):
+    settings_env(igdb_client_id="id", igdb_client_secret="secret")
+    monkeypatch.setattr(igdb, "_MIN_INTERVAL", 0)
+    monkeypatch.setattr(igdb, "_token_cache", {"id": ("revoked", 10**12)})
+    used = []
+
+    def post(url, **kwargs):
+        if "token" in url:
+            return httpx.Response(
+                200, json={"access_token": "fresh", "expires_in": 3600}, request=httpx.Request("POST", url)
+            )
+        used.append(kwargs["headers"]["Authorization"])
+        status = 401 if used[-1] == "Bearer revoked" else 200
+        return httpx.Response(status, json=[], request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(igdb.httpx, "post", post)
+    with session_factory() as db:
+        assert igdb._request(db, "fields id;") == []
+    assert used == ["Bearer revoked", "Bearer fresh"]

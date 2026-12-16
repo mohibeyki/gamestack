@@ -80,6 +80,12 @@ def _remember_token(client_id: str, token: str, lifetime_seconds: int) -> None:
     ephemeral.put(_token_key(client_id), token, usable_seconds)
 
 
+def _forget_token(client_id: str) -> None:
+    with _token_lock:
+        _token_cache.pop(client_id, None)
+    ephemeral.delete_prefix(_token_key(client_id))
+
+
 def _token() -> tuple[str, str]:
     settings = get_settings()
     client_id, secret = settings.igdb_client_id, settings.igdb_client_secret
@@ -124,6 +130,7 @@ def _request(db: Session, query: str, endpoint: str = "games", ttl_hours: float 
             return cached.raw_data
     client_id, token = _token()
     last_status = None
+    token_renewed = False
     for attempt in range(4):
         _throttle()
         try:
@@ -143,6 +150,11 @@ def _request(db: Session, query: str, endpoint: str = "games", ttl_hours: float 
             if attempt == 3:
                 break
             time.sleep(min(2**attempt, 8))
+            continue
+        if response.status_code == 401 and not token_renewed:
+            _forget_token(client_id)
+            client_id, token = _token()
+            token_renewed = True
             continue
         if response.status_code != 200:
             # Do not include provider response bodies; they can echo sensitive data.
@@ -202,16 +214,24 @@ def search_games(
     return _request(db, query)
 
 
-def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
+GAME_BATCH_SIZE = 200
+
+
+def _fetch_games(db: Session, ids: list[int]) -> list[dict[str, Any]]:
+    """The full IGDB records of these games, asked for in batches that stay within IGDB's query limits."""
     ids = sorted(set(int(x) for x in ids if int(x) > 0))
-    if not ids:
-        return []
-    # IGDB caps query complexity; split large Steam libraries into safe batches.
     result: list[dict[str, Any]] = []
-    for start in range(0, len(ids), 200):
-        batch = ids[start : start + 200]
+    for start in range(0, len(ids), GAME_BATCH_SIZE):
+        batch = ids[start : start + GAME_BATCH_SIZE]
         query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
         result.extend(_request(db, query))
+    return result
+
+
+def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
+    result = _fetch_games(db, ids)
+    if not result:
+        return []
     # Fetch related DLC/expansions in batches so their IGDB payloads and hierarchy
     # are available locally too. Do not repeatedly fetch records already stored.
     present = {int(item["id"]) for item in result if item.get("id")}
@@ -231,11 +251,7 @@ def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
         if related_ids
         else set()
     )
-    missing = sorted(related_ids - present - already_stored)
-    for start in range(0, len(missing), 200):
-        batch = missing[start : start + 200]
-        query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
-        result.extend(_request(db, query))
+    result.extend(_fetch_games(db, sorted(related_ids - present - already_stored)))
     return result
 
 
@@ -253,7 +269,6 @@ RELEASES_PAGE_SIZE = 500
 RELEASES_MAX_PAGES = 4
 IMPRECISE_LOOKBACK_DAYS = 365
 UNDATED_LIMIT = 100
-RELEASE_GAME_FIELDS = ",".join(f"game.{field}" for field in GAME_FIELDS.split(","))
 
 
 def _day_start(day: date) -> int:
@@ -272,19 +287,24 @@ def _is_anticipated(game: dict[str, Any], hypes_min: int) -> bool:
     )
 
 
-def _releases_in_window(db: Session, where: str) -> list[dict[str, Any]]:
-    """The games of the release dates matching `where`, oldest date first, read page by page up to a cap."""
-    games: list[dict[str, Any]] = []
+def _releases_in_window(db: Session, where: str) -> list[int]:
+    """The ids of the games of the release dates matching `where`, oldest date first, read page by page up to a cap."""
+    game_ids: dict[int, None] = {}
     for page in range(RELEASES_MAX_PAGES):
         query = (
-            f"fields {RELEASE_GAME_FIELDS},date,date_format,platform; where {where};"
+            f"fields game,date,date_format,platform; where {where};"
             f" sort date asc; limit {RELEASES_PAGE_SIZE}; offset {page * RELEASES_PAGE_SIZE};"
         )
         rows = _request(db, query, endpoint="release_dates", ttl_hours=UPCOMING_TTL_HOURS)
-        games.extend(row["game"] for row in rows if isinstance(row.get("game"), dict))
+        game_ids.update((int(row["game"]), None) for row in rows if isinstance(row.get("game"), int))
         if len(rows) < RELEASES_PAGE_SIZE:
             break
-    return games
+    else:
+        logger.warning(
+            "Upcoming: release dates were cut at %s rows; later games are missing",
+            RELEASES_MAX_PAGES * RELEASES_PAGE_SIZE,
+        )
+    return list(game_ids)
 
 
 def upcoming_candidates(db: Session, since: date, until: date, platform_ids: list[int]) -> list[dict[str, Any]]:
@@ -298,11 +318,12 @@ def upcoming_candidates(db: Session, since: date, until: date, platform_ids: lis
     game_filter = f"game.hypes >= {DATED_HYPES_MIN} & game.game_type = ({','.join(map(str, MAIN_GAME_TYPES))})"
     window = f"date >= {_day_start(since)} & date < {_day_start(until + timedelta(days=1))}"
     lookback = f"date >= {_day_start(since - timedelta(days=IMPRECISE_LOOKBACK_DAYS))} & date < {_day_start(since)}"
-    games = _releases_in_window(
+    dated_ids = _releases_in_window(
         db, f"{window} & {platforms} & date_format != {TBD_FORMAT} & {game_filter}"
     ) + _releases_in_window(
         db, f"{lookback} & {platforms} & date_format = ({','.join(map(str, IMPRECISE_FORMATS))}) & {game_filter}"
     )
+    games = _fetch_games(db, dated_ids)
     undated_query = (
         f"fields {GAME_FIELDS}; where game_type = ({','.join(map(str, MAIN_GAME_TYPES))}) & cover != null"
         f" & platforms = ({','.join(map(str, sorted(platform_ids)))}) & hypes >= {UNDATED_HYPES_MIN}"
