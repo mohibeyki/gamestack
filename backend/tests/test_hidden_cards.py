@@ -178,7 +178,6 @@ LISTS = [
     "/api/v1/stats",
     "/api/v1/completion",
     "/api/v1/achievements/recent",
-    "/api/v1/upcoming",
     "/api/v1/activity?days=120",
     f"/api/v1/review/{datetime.now(timezone.utc).year}",
 ]

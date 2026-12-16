@@ -5,7 +5,7 @@ import logging
 import re
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -113,13 +113,14 @@ def _token() -> tuple[str, str]:
     return client_id, token
 
 
-def _request(db: Session, query: str, endpoint: str = "games") -> list[dict[str, Any]]:
+def _request(db: Session, query: str, endpoint: str = "games", ttl_hours: float | None = None) -> list[dict[str, Any]]:
     settings = get_settings()
+    max_age_seconds = (settings.igdb_cache_ttl_hours if ttl_hours is None else ttl_hours) * 3600
     key = hashlib.sha256(f"{endpoint}\0{query}".encode()).hexdigest()
     cached = db.get(IGDBQueryCache, key)
     if cached:
         age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
-        if age < settings.igdb_cache_ttl_hours * 3600:
+        if age < max_age_seconds:
             return cached.raw_data
     client_id, token = _token()
     last_status = None
@@ -236,6 +237,43 @@ def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
         query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
         result.extend(_request(db, query))
     return result
+
+
+# ---------------------------------------------------------------------------------------------------
+# upcoming releases
+
+UPCOMING_TTL_HOURS = 6
+MAIN_GAME_TYPES = (0, 8, 9)  # IGDB game_type: main game, remake, remaster (no DLC, bundles, ports, mods)
+DATED_HYPES_MIN = 10  # IGDB "hypes": people who pressed Hyped. Below this a dated game is mostly shovelware
+UNDATED_HYPES_MIN = 25  # a game without a date must be clearly anticipated to be worth listing as TBA
+DATED_LIMIT = 300
+UNDATED_LIMIT = 100
+
+
+def _day_start(day: date) -> int:
+    return int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp())
+
+
+def upcoming_candidates(db: Session, since: date, until: date, platform_ids: list[int]) -> list[dict[str, Any]]:
+    """Anticipated main games on these platforms: with a release date between `since` and `until`, or without a date.
+
+    Two queries, each cached for UPCOMING_TTL_HOURS under its own text, so visits within that time do not call IGDB.
+    The window and platforms are the query, so callers should pass the same values to share the cache."""
+    common = (
+        f"game_type = ({','.join(map(str, MAIN_GAME_TYPES))}) & cover != null"
+        f" & platforms = ({','.join(map(str, sorted(platform_ids)))})"
+    )
+    dated = (
+        f"fields {GAME_FIELDS}; where {common} & hypes >= {DATED_HYPES_MIN}"
+        f" & release_dates.date >= {_day_start(since)} & release_dates.date < {_day_start(until + timedelta(days=1))};"
+        f" sort hypes desc; limit {DATED_LIMIT};"
+    )
+    undated = (
+        f"fields {GAME_FIELDS}; where {common} & hypes >= {UNDATED_HYPES_MIN} & first_release_date = null;"
+        f" sort hypes desc; limit {UNDATED_LIMIT};"
+    )
+    records = _request(db, dated, ttl_hours=UPCOMING_TTL_HOURS) + _request(db, undated, ttl_hours=UPCOMING_TTL_HOURS)
+    return list({record["id"]: record for record in records if record.get("id")}.values())
 
 
 # IGDB external_game_source ids.

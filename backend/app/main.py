@@ -830,13 +830,24 @@ def get_review(
     return review_data.review(db, profile.id, year)
 
 
-@app.get("/api/v1/upcoming")
+@app.get("/api/v1/upcoming", dependencies=[Depends(ratelimit.IGDB)])
 def get_upcoming(
     today: date | None = Query(None, description="The client's local date, YYYY-MM-DD"),
+    platforms: str | None = Query(None, description="Comma-separated platform keys; default: the connected stores'"),
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    return upcoming_data.upcoming(db, profile.id, today)
+    unavailable = igdb_unavailable_message(db, profile)
+    if unavailable:
+        raise HTTPException(503, unavailable)
+    try:
+        platform_keys = upcoming_data.parse_platform_keys(platforms)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    try:
+        return upcoming_data.upcoming(db, profile.id, today, platform_keys)
+    except IGDBError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @app.get("/api/v1/completion")

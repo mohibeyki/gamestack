@@ -64,7 +64,6 @@ def test_board_stats_export_and_review_cope_with_a_removed_game(client, session_
         "/api/v1/export.json",
         "/api/v1/export.csv",
         "/api/v1/review/2026",
-        "/api/v1/upcoming",
     ):
         assert client.get(path).status_code == 200, path
     assert "Alpha" not in client.get("/api/v1/export.csv").text

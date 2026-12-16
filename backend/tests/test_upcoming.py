@@ -1,42 +1,59 @@
-"""GET /upcoming: release windows, date precision, grouping, platforms, profile scoping."""
+"""GET /upcoming: IGDB candidates (mocked), platforms, groups, date precision, library badge, caching."""
 
 from datetime import date, datetime, timezone
 
+import httpx
 import pytest
+from sqlalchemy import select
 
-from app import upcoming
-from app.models import BoardCard, BoardColumn, IGDBGame, Profile
+from app import igdb, upcoming
+from app.models import BoardCard, BoardColumn, DismissedGame, IGDBGame, Profile, PSNLibraryItem, SteamLibraryItem
 
-TODAY = date(2026, 11, 24)
+TODAY = date(2026, 12, 15)
+PC, PS5, PS4, XSX, SWITCH, SWITCH_2 = 6, 167, 48, 169, 130, 508
 
 
 def ts(year, month, day):
     return int(datetime(year, month, day, tzinfo=timezone.utc).timestamp())
 
 
-@pytest.fixture(autouse=True)
-def fixed_today(monkeypatch):
+def release(when, platform=PC, fmt=0):
+    return {"date": ts(*when), "date_format": fmt, "platform": platform}
+
+
+def record(igdb_id, name, releases=None, platforms=(PC,), hypes=50, cover=True):
+    return {
+        "id": igdb_id,
+        "name": name,
+        "hypes": hypes,
+        "platforms": [{"id": p, "name": f"P{p}"} for p in platforms],
+        "release_dates": releases or [],
+        "cover": {"id": igdb_id, "url": f"//images.igdb.com/t_thumb/{igdb_id}.jpg"} if cover else None,
+    }
+
+
+@pytest.fixture
+def igdb_answer(monkeypatch):
+    """IGDB is set up and answers with `answer.records`; `answer.queries` lists what was asked."""
+
+    class Answer:
+        records: list = []
+        queries: list = []
+
+    answer = Answer()
+    answer.records, answer.queries = [], []
     monkeypatch.setattr(upcoming, "today", lambda: TODAY)
+    monkeypatch.setattr(igdb, "is_configured", lambda: True)
+
+    def request(db, query, endpoint="games", ttl_hours=None):
+        answer.queries.append(query)
+        return answer.records if "first_release_date = null" not in query else []
+
+    monkeypatch.setattr(igdb, "_request", request)
+    return answer
 
 
-def add_game(db, igdb_id, name, release, entries=None, platforms=None, cover=None):
-    raw = {}
-    if entries is not None:
-        raw["release_dates"] = entries
-    if platforms is not None:
-        raw["platforms"] = platforms
-    db.add(IGDBGame(igdb_id=igdb_id, name=name, release_date=release, raw_data=raw, cover_url=cover))
-    db.flush()
-
-
-def add_card(db, uid, column, igdb_id, position=1024):
-    card = BoardCard(profile_id=uid, igdb_id=igdb_id, column_id=column.id, position=position)
-    db.add(card)
-    db.flush()
-    return card
-
-
-def profile(db, client, name="Me"):
+def make_profile(db):
     user = Profile()
     db.add(user)
     db.flush()
@@ -47,162 +64,253 @@ def profile(db, client, name="Me"):
     return user, wishlist, owned
 
 
-def entry(when, fmt=0):
-    return {"date": ts(*when), "date_format": fmt}
+def titles_by_group(body):
+    return {group["key"]: [g["title"] for g in group["games"]] for group in body["groups"]}
 
 
-def test_empty_library_has_an_empty_response(client, session_factory):
-    with session_factory() as db:
-        user, *_ = profile(db, client)
-        db.commit()
-    body = client.get("/api/v1/upcoming").json()
-    assert body == {"today": "2026-11-24", "from": "2026-10-25", "count": 0, "groups": []}
-
-
-def test_window_is_thirty_days_back_and_everything_ahead_across_statuses(client, session_factory):
-    with session_factory() as db:
-        user, wishlist, owned = profile(db, client)
-        for igdb_id, name, release, column in [
-            (1, "Long ago", date(2020, 1, 1), wishlist),
-            (2, "Just outside", date(2026, 10, 24), wishlist),
-            (3, "Edge of window", date(2026, 10, 25), owned),
-            (4, "Today", date(2026, 11, 24), wishlist),
-            (5, "Next year", date(2027, 3, 3), wishlist),
-            (6, "No date", None, wishlist),
-        ]:
-            add_game(db, igdb_id, name, release)
-            add_card(db, user.id, column, igdb_id)
-        add_game(db, 7, "Not in library", date(2027, 1, 1))
-        db.commit()
-    body = client.get("/api/v1/upcoming").json()
-    titles = [g["title"] for group in body["groups"] for g in group["games"]]
-    assert titles == ["Edge of window", "Today", "Next year"]
-    assert body["count"] == 3
-    assert [g["key"] for g in body["groups"]] == ["2026-10", "2026-11", "2027-03"]
-    assert [g["label"] for g in body["groups"]] == ["October 2026", "November 2026", "March 2027"]
-    first = body["groups"][0]["games"][0]
-    assert first["status"] == "Owned" and first["released"] is True and first["date_precision"] == "day"
-    assert first["release_date"] == "2026-10-25" and first["date_label"] == "Oct 25, 2026"
-    assert body["groups"][1]["games"][0]["released"] is True  # releasing today counts as released
-    assert body["groups"][2]["games"][0]["released"] is False
-
-
-def test_card_and_cover_and_platform_fields(client, session_factory):
-    with session_factory() as db:
-        user, wishlist, _ = profile(db, client)
-        add_game(
-            db,
-            1,
-            "Hollow Knight: Silksong",
-            date(2027, 2, 14),
-            entries=[entry((2027, 2, 14))],
-            platforms=[{"name": "PC (Microsoft Windows)", "abbreviation": "PC"}, {"name": "Nintendo Switch"}, {}],
-            cover="https://images.igdb.com/x.jpg",
-        )
-        card = add_card(db, user.id, wishlist, 1)
-        db.commit()
-        card_id, column_id = card.id, wishlist.id
-    game = client.get("/api/v1/upcoming").json()["groups"][0]["games"][0]
-    assert game == {
-        "igdb_id": 1,
-        "title": "Hollow Knight: Silksong",
-        "cover_url": "https://images.igdb.com/x.jpg",
-        "release_date": "2027-02-14",
-        "date_precision": "day",
-        "date_label": "Feb 14, 2027",
-        "released": False,
-        "platforms": ["PC", "Nintendo Switch"],
-        "card_id": card_id,
-        "column_id": column_id,
-        "status": "Wishlist",
-    }
-
-
-def test_year_quarter_and_month_precision(client, session_factory):
-    with session_factory() as db:
-        user, wishlist, _ = profile(db, client)
-        cases = [
-            (1, "Year only", (2027, 12, 31), 2),
-            (2, "Quarter", (2027, 6, 30), 4),
-            (3, "Month", (2027, 4, 30), 1),
-            (4, "Another April", (2027, 4, 2), 0),
-            (5, "Dec day", (2027, 12, 5), 0),
-        ]
-        for igdb_id, name, when, fmt in cases:
-            add_game(db, igdb_id, name, date(*when), entries=[entry(when, fmt)])
-            add_card(db, user.id, wishlist, igdb_id, igdb_id * 1024)
-        db.commit()
-    groups = client.get("/api/v1/upcoming").json()["groups"]
-    assert [(g["key"], g["label"]) for g in groups] == [
-        ("2027-04", "April 2027"),
-        ("2027-Q2", "Q2 2027"),
-        ("2027-12", "December 2027"),
-        ("2027", "2027"),
+def test_groups_are_fixed_and_sorted_by_date(client, igdb_answer):
+    igdb_answer.records = [
+        record(1, "Later next year", [release((2027, 9, 9))]),
+        record(2, "Later this month", [release((2026, 12, 28))]),
+        record(3, "Out last week", [release((2026, 12, 8))]),
+        record(4, "Too old", [release((2026, 11, 30))]),
+        record(5, "February", [release((2027, 2, 10))]),
+        record(6, "Out today", [release((2026, 12, 15))]),
+        record(7, "Edge of window", [release((2026, 12, 1))]),
+        record(8, "Two weeks ago", [release((2026, 12, 1))]),
     ]
-    by_title = {g["title"]: g for group in groups for g in group["games"]}
-    assert by_title["Year only"]["date_label"] == "2027" and by_title["Year only"]["date_precision"] == "year"
-    assert by_title["Quarter"]["date_label"] == "Q2 2027" and by_title["Quarter"]["date_precision"] == "quarter"
-    assert by_title["Month"]["date_label"] == "Apr 2027" and by_title["Month"]["date_precision"] == "month"
-    assert [g["title"] for g in groups[0]["games"]] == ["Another April", "Month"]  # by date within the month
+    body = client.get("/api/v1/upcoming").json()
+    assert [g["key"] for g in body["groups"]] == ["out-now", "this-month", "next-3-months", "next-year-and-later"]
+    assert [g["label"] for g in body["groups"]] == ["Out now", "This month", "Next 3 months", "Next year and later"]
+    assert titles_by_group(body) == {
+        "out-now": ["Edge of window", "Two weeks ago", "Out last week", "Out today"],
+        "this-month": ["Later this month"],
+        "next-3-months": ["February"],
+        "next-year-and-later": ["Later next year"],
+    }
+    assert body["today"] == "2026-12-15" and body["from"] == "2026-12-01" and body["count"] == 8 - 1
+    assert body["groups"][0]["games"][0]["released"] is True
+    assert body["groups"][1]["games"][0]["released"] is False
 
 
-def test_the_earliest_entry_sets_the_precision_and_tbd_is_ignored(client, session_factory):
-    with session_factory() as db:
-        user, wishlist, _ = profile(db, client)
-        add_game(
-            db,
-            1,
-            "Staggered",
-            date(2027, 3, 1),
-            entries=[entry((2027, 9, 9)), entry((2027, 3, 1)), {"date": ts(2027, 1, 1), "date_format": 7}],
-        )
-        add_game(db, 2, "Only TBD", date(2027, 1, 1), entries=[{"date": ts(2027, 1, 1), "date_format": 7}])
-        add_game(db, 3, "Legacy category", date(2027, 5, 31), entries=[{"date": ts(2027, 5, 31), "category": 2}])
-        add_game(
-            db, 4, "Format object", date(2027, 8, 31), entries=[{"date": ts(2027, 8, 31), "date_format": {"id": 5}}]
-        )
-        for igdb_id in (1, 2, 3, 4):
-            add_card(db, user.id, wishlist, igdb_id, igdb_id * 1024)
-        db.commit()
+def test_later_this_year_and_tba(client, igdb_answer, monkeypatch):
+    monkeypatch.setattr(upcoming, "today", lambda: date(2026, 5, 10))
+    igdb_answer.records = [
+        record(1, "Autumn", [release((2026, 10, 1))]),
+        record(2, "Summer", [release((2026, 9, 4))]),
+        record(3, "No date", [], hypes=90),
+        record(4, "Only TBD", [release((2026, 9, 4), fmt=7)]),
+    ]
+    body = client.get("/api/v1/upcoming", params={"today": "2026-05-10"}).json()
+    assert titles_by_group(body) == {"later-this-year": ["Summer", "Autumn"], "tba": ["No date", "Only TBD"]}
+    tba = body["groups"][1]["games"][0]
+    assert tba["release_date"] is None and tba["date_label"] == "TBA" and tba["date_precision"] == "tba"
+    assert tba["released"] is False
+
+
+def test_date_precision_labels(client, igdb_answer):
+    igdb_answer.records = [
+        record(1, "Year", [release((2027, 12, 31), fmt=2)]),
+        record(2, "Quarter", [release((2027, 6, 30), fmt=4)]),
+        record(3, "Month", [release((2027, 4, 30), fmt=1)]),
+        record(4, "Day", [release((2027, 4, 2))]),
+        record(5, "Legacy category", [{"date": ts(2027, 5, 31), "category": 2, "platform": PC}]),
+        record(6, "Format object", [{"date": ts(2027, 8, 31), "date_format": {"id": 5}, "platform": PC}]),
+    ]
     games = {g["title"]: g for group in client.get("/api/v1/upcoming").json()["groups"] for g in group["games"]}
-    assert set(games) == {"Staggered", "Legacy category", "Format object"}
-    assert games["Staggered"]["release_date"] == "2027-03-01" and games["Staggered"]["date_precision"] == "day"
+    assert (games["Year"]["date_label"], games["Year"]["date_precision"]) == ("2027", "year")
+    assert (games["Quarter"]["date_label"], games["Quarter"]["date_precision"]) == ("Q2 2027", "quarter")
+    assert (games["Month"]["date_label"], games["Month"]["date_precision"]) == ("Apr 2027", "month")
+    assert (games["Day"]["date_label"], games["Day"]["release_date"]) == ("Apr 2, 2027", "2027-04-02")
     assert games["Legacy category"]["date_label"] == "2027"
     assert games["Format object"]["date_label"] == "Q3 2027"
 
 
-def test_only_the_clients_own_library_is_listed(client, session_factory):
+def test_the_date_follows_the_chosen_platforms(client, igdb_answer):
+    igdb_answer.records = [
+        record(
+            1,
+            "Staggered",
+            [release((2027, 3, 1), PC), release((2027, 9, 9), PS5), release((2027, 1, 5), SWITCH)],
+            platforms=(PC, PS5, SWITCH),
+        ),
+        record(2, "PC only", [release((2027, 3, 1), PC)], platforms=(PC,)),
+        record(3, "Announced for PS5", [release((2027, 3, 1), PC)], platforms=(PC, PS5)),
+    ]
+    ps5 = client.get("/api/v1/upcoming", params={"platforms": "ps5"}).json()
+    by_title = {g["title"]: g for group in ps5["groups"] for g in group["games"]}
+    assert set(by_title) == {"Staggered", "Announced for PS5"}
+    assert by_title["Staggered"]["release_date"] == "2027-09-09" and by_title["Staggered"]["platforms"] == ["PS5"]
+    assert by_title["Announced for PS5"]["date_label"] == "TBA"
+    both = client.get("/api/v1/upcoming", params={"platforms": "pc,switch"}).json()
+    by_title = {g["title"]: g for group in both["groups"] for g in group["games"]}
+    assert by_title["Staggered"]["release_date"] == "2027-01-05"
+    assert by_title["Staggered"]["platforms"] == ["PC", "Switch"]
+    assert "Announced for PS5" in by_title and by_title["Announced for PS5"]["platforms"] == ["PC"]
+
+
+def test_default_platforms_come_from_the_connected_stores(client, igdb_answer, session_factory):
+    igdb_answer.records = [
+        record(1, "On PC", [release((2027, 3, 1))], platforms=(PC,)),
+        record(2, "On PS5", [release((2027, 3, 1), PS5)], platforms=(PS5,)),
+        record(3, "On Switch", [release((2027, 3, 1), SWITCH)], platforms=(SWITCH,)),
+    ]
+    everything = client.get("/api/v1/upcoming").json()
+    assert everything["count"] == 3
+    assert everything["platforms"]["selected"] == upcoming.ALL_PLATFORM_KEYS
+    assert everything["platforms"]["from_stores"] is False
+    assert [p["key"] for p in everything["platforms"]["available"]] == upcoming.ALL_PLATFORM_KEYS
     with session_factory() as db:
-        alice, wishlist_a, _ = profile(db, client)
-        bob, wishlist_b, _ = profile(db, client)  # a second library; the client uses the first
-        add_game(db, 1, "Alice's game", date(2027, 1, 1))
-        add_game(db, 2, "Bob's game", date(2027, 1, 2))
-        add_card(db, alice.id, wishlist_a, 1)
-        add_card(db, bob.id, wishlist_b, 2)
+        user = db.scalars(select(Profile)).first()
+        db.add(SteamLibraryItem(profile_id=user.id, app_id="1", source_title="A"))
+        db.add(PSNLibraryItem(profile_id=user.id, title_id="PPSA1_00", source_title="B", platforms="PS5"))
         db.commit()
+    mine = client.get("/api/v1/upcoming").json()
+    assert mine["platforms"] == {
+        "available": everything["platforms"]["available"],
+        "selected": ["pc", "ps5", "ps4"],
+        "from_stores": True,
+    }
+    assert sorted(g["title"] for group in mine["groups"] for g in group["games"]) == ["On PC", "On PS5"]
+    chosen = client.get("/api/v1/upcoming", params={"platforms": "switch"}).json()
+    assert chosen["platforms"]["selected"] == ["switch"] and chosen["platforms"]["from_stores"] is False
+    assert [g["title"] for group in chosen["groups"] for g in group["games"]] == ["On Switch"]
+
+
+def test_unknown_platform_is_rejected(client, igdb_answer):
+    response = client.get("/api/v1/upcoming", params={"platforms": "pc,dreamcast"})
+    assert response.status_code == 422 and "dreamcast" in response.json()["detail"]
+
+
+def test_library_badge_and_listed_games_are_saved_for_the_game_page(client, igdb_answer, session_factory):
+    igdb_answer.records = [
+        record(1, "In my library", [release((2027, 3, 1))]),
+        record(2, "Not mine", [release((2027, 3, 2))], cover=False),
+    ]
+    with session_factory() as db:
+        user, wishlist, owned = make_profile(db)
+        db.add(IGDBGame(igdb_id=1, name="In my library", raw_data={}))
+        db.flush()
+        card = BoardCard(profile_id=user.id, igdb_id=1, column_id=owned.id, position=1024)
+        db.add(card)
+        db.commit()
+        card_id, column_id = card.id, owned.id
+    games = client.get("/api/v1/upcoming").json()["groups"][0]["games"]
+    assert games[0] == {
+        "igdb_id": 1,
+        "title": "In my library",
+        "cover_url": "https://images.igdb.com/t_thumb/1.jpg",
+        "release_date": "2027-03-01",
+        "date_precision": "day",
+        "date_label": "Mar 1, 2027",
+        "released": False,
+        "platforms": ["PC"],
+        "library": {"card_id": card_id, "column_id": column_id, "status": "Owned"},
+    }
+    assert games[1]["library"] is None and games[1]["cover_url"] is None
+    detail = client.get("/api/v1/games/2")
+    assert detail.status_code == 200 and detail.json()["card"] is None
+
+
+def test_adding_a_listed_game_puts_it_on_the_wishlist(client, igdb_answer, session_factory):
+    igdb_answer.records = [record(2, "Not mine", [release((2027, 3, 2))])]
+    with session_factory() as db:
+        make_profile(db)
+        db.commit()
+    client.get("/api/v1/upcoming")
+    added = client.post("/api/v1/games", json={"igdb_id": 2})
+    assert added.status_code == 201
+    game = client.get("/api/v1/upcoming").json()["groups"][0]["games"][0]
+    assert game["library"]["status"] == "Wishlist"
+
+
+def test_the_query_asks_for_notable_main_games_on_the_major_platforms(client, igdb_answer):
+    client.get("/api/v1/upcoming")
+    dated, undated = igdb_answer.queries
+    for query in igdb_answer.queries:
+        assert "game_type = (0,8,9)" in query and "cover != null" in query
+        assert "platforms = (6,48,49,130,167,169,508)" in query
+        assert "sort hypes desc" in query
+    assert f"hypes >= {igdb.DATED_HYPES_MIN}" in dated and f"release_dates.date >= {ts(2026, 11, 30)}" in dated
+    assert f"release_dates.date < {ts(2029, 1, 1)}" in dated
+    assert f"hypes >= {igdb.UNDATED_HYPES_MIN}" in undated and "first_release_date = null" in undated
+
+
+def test_the_same_query_is_shared_by_every_platform_choice(client, igdb_answer):
+    client.get("/api/v1/upcoming", params={"platforms": "pc"})
+    client.get("/api/v1/upcoming", params={"platforms": "switch"})
+    assert igdb_answer.queries[:2] == igdb_answer.queries[2:]
+
+
+def test_igdb_answers_are_cached_for_hours(client, monkeypatch, settings_env):
+    settings_env(igdb_client_id="id", igdb_client_secret="secret")
+    monkeypatch.setattr(igdb, "_MIN_INTERVAL", 0)
+    monkeypatch.setattr(igdb, "_token_cache", {"id": ("token", 10**12)})
+    monkeypatch.setattr(upcoming, "today", lambda: TODAY)
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(kwargs["content"])
+        return httpx.Response(
+            200, json=[record(1, "Hades II", [release((2027, 3, 1))])], request=httpx.Request("POST", url)
+        )
+
+    monkeypatch.setattr(igdb.httpx, "post", post)
+    first = client.get("/api/v1/upcoming").json()
+    assert len(calls) == 2 and first["count"] == 1
+    assert client.get("/api/v1/upcoming").json() == first
+    assert len(calls) == 2
+    from datetime import timedelta
+
+    from app.database import SessionLocal
+    from app.models import IGDBQueryCache
+
+    with SessionLocal() as db:
+        for row in db.query(IGDBQueryCache):
+            row.fetched_at = row.fetched_at - timedelta(hours=igdb.UPCOMING_TTL_HOURS + 1)
+        db.commit()
+    client.get("/api/v1/upcoming")
+    assert len(calls) == 4
+
+
+def test_igdb_not_set_up_and_igdb_down(client, monkeypatch, igdb_answer):
+    monkeypatch.setattr(igdb, "is_configured", lambda: False)
+    assert client.get("/api/v1/upcoming").status_code == 503
+    monkeypatch.setattr(igdb, "is_configured", lambda: True)
+
+    def down(*args, **kwargs):
+        raise igdb.IGDBError("IGDB request failed after retries")
+
+    monkeypatch.setattr(igdb, "_request", down)
+    response = client.get("/api/v1/upcoming")
+    assert response.status_code == 502 and response.json()["detail"] == "IGDB request failed after retries"
+
+
+def test_empty_answer(client, igdb_answer):
     body = client.get("/api/v1/upcoming").json()
-    assert [g["title"] for group in body["groups"] for g in group["games"]] == ["Alice's game"]
+    assert body["count"] == 0 and body["groups"] == []
 
 
-def test_today_param_sets_the_window_and_released_within_a_day_of_utc(client, session_factory):
+def test_today_param_is_clamped_to_a_day_of_utc(client, igdb_answer):
+    igdb_answer.records = [record(1, "Tomorrow UTC", [release((2026, 12, 16))])]
+    assert client.get("/api/v1/upcoming").json()["groups"][0]["games"][0]["released"] is False
+    ahead = client.get("/api/v1/upcoming", params={"today": "2026-12-16"}).json()
+    assert ahead["today"] == "2026-12-16" and ahead["from"] == "2026-12-02"
+    assert ahead["groups"][0]["key"] == "out-now"
+    far = client.get("/api/v1/upcoming", params={"today": "2030-01-01"}).json()
+    assert far["today"] == "2026-12-16"
+
+
+def test_hidden_and_removed_games_are_left_out(client, igdb_answer, session_factory):
+    igdb_answer.records = [
+        record(i, name, [release((2027, 3, i))]) for i, name in ((1, "Kept"), (2, "Hidden"), (3, "Removed"))
+    ]
+    client.get("/api/v1/upcoming")
     with session_factory() as db:
-        user, wishlist, owned = profile(db, client)
-        add_game(db, 1, "Tomorrow UTC", date(2026, 11, 25))
-        add_card(db, user.id, wishlist, 1)
+        user = db.scalars(select(Profile)).first()
+        wishlist = db.scalar(select(BoardColumn).where(BoardColumn.profile_id == user.id))
+        db.add(BoardCard(profile_id=user.id, igdb_id=2, column_id=wishlist.id, position=1, hidden=True))
+        db.add(DismissedGame(profile_id=user.id, igdb_id=3))
         db.commit()
-    plain = client.get("/api/v1/upcoming").json()
-    assert plain["today"] == "2026-11-24" and plain["groups"][0]["games"][0]["released"] is False
-    ahead = client.get("/api/v1/upcoming", params={"today": "2026-11-25"}).json()  # e.g. Auckland
-    assert ahead["today"] == "2026-11-25" and ahead["from"] == "2026-10-26"
-    assert ahead["groups"][0]["games"][0]["released"] is True
-    behind = client.get("/api/v1/upcoming", params={"today": "2026-11-23"}).json()
-    assert behind["today"] == "2026-11-23"
-
-
-def test_today_param_is_validated_and_clamped_to_a_day_of_utc(client, session_factory):
-    with session_factory() as db:
-        user, _, _ = profile(db, client)
-        db.commit()
-    assert client.get("/api/v1/upcoming", params={"today": "2030-01-01"}).json()["today"] == "2026-11-25"
-    assert client.get("/api/v1/upcoming", params={"today": "2020-01-01"}).json()["today"] == "2026-11-23"
-    assert client.get("/api/v1/upcoming", params={"today": "tomorrow"}).status_code == 422
+    games = client.get("/api/v1/upcoming").json()["groups"][0]["games"]
+    assert [g["title"] for g in games] == ["Kept"]

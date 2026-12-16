@@ -70,7 +70,7 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | `GET /badges` | Badges and milestones (see "Badges"). |
 | `GET /activity`, `GET /games/{igdb_id}/activity` | Playtime history (see "Playtime history"). |
 | `GET /review/{year}` | Year in review (see "Year in review"). |
-| `GET /upcoming` | Library games releasing soon (see "Upcoming releases"). |
+| `GET /upcoming` | Anticipated games from IGDB by release group, for your platforms (see "Upcoming releases"). |
 | `GET /stats` | Library statistics (see "Stats"). |
 | `GET /integrations` | Which stores are connected (never secrets; see "Integrations"). |
 | `PUT /integrations/steam`, `PUT /integrations/steam/settings`, `PUT /integrations/psn`, `PUT /integrations/gog`, `GET /integrations/nintendo/login`, `PUT /integrations/nintendo`, `DELETE /integrations/psn`, `DELETE /integrations/gog`, `DELETE /integrations/nintendo`, `POST /integrations/{steam,psn,gog}/test` | Save, remove and test connections (see "Integrations"). |
@@ -443,28 +443,37 @@ A Steam sync (after the owned games, unless the account switched `import_wishlis
 
 ## Upcoming releases
 
-### `GET /upcoming?today=YYYY-MM-DD`
+### `GET /upcoming?today=YYYY-MM-DD&platforms=pc,ps5`
 
-Your cards (any status) whose earliest known release date is today or later, or within the last 30 days, grouped by period. Read from the local database; nothing is fetched. Games without a date, or whose only dates are IGDB's "to be determined", are left out.
+Anticipated main games from IGDB that came out in the last 14 days or are still to come (up to the end of the year after next), plus highly anticipated games without a date. Games you hid or removed are left out. Needs IGDB (`503` with the setup message when it is not set up, `502` when IGDB cannot be reached). Rate limited like the IGDB search.
 
 ```json
 {
-  "today": "2026-11-24", "from": "2026-10-25", "count": 3,
+  "today": "2026-12-15", "from": "2026-12-01", "count": 3,
   "groups": [
-    {"key": "2026-11", "label": "November 2026", "games": [
+    {"key": "out-now", "label": "Out now", "games": [
       {"igdb_id": 113112, "title": "Hades II", "cover_url": "https://images.igdb.com/.../t_thumb/x.jpg",
-       "release_date": "2026-11-30", "date_precision": "day", "date_label": "Nov 30, 2026", "released": false,
-       "platforms": ["PC", "Nintendo Switch"], "card_id": 12, "column_id": 3, "status": "Wishlist"}]},
-    {"key": "2027-Q2", "label": "Q2 2027", "games": ["..."]},
-    {"key": "2027", "label": "2027", "games": ["..."]}
-  ]
+       "release_date": "2026-12-10", "date_precision": "day", "date_label": "Dec 10, 2026", "released": true,
+       "platforms": ["PC", "Switch"],
+       "library": {"card_id": 12, "column_id": 3, "status": "Wishlist"}}]},
+    {"key": "next-3-months", "label": "Next 3 months", "games": ["..."]},
+    {"key": "tba", "label": "TBA", "games": [
+      {"igdb_id": 9, "title": "Someday", "cover_url": null, "release_date": null, "date_precision": "tba",
+       "date_label": "TBA", "released": false, "platforms": ["PS5"], "library": null}]}
+  ],
+  "platforms": {
+    "available": [{"key": "pc", "label": "PC"}, {"key": "ps5", "label": "PS5"}, "..."],
+    "selected": ["pc", "ps5", "ps4"], "from_stores": true
+  }
 }
 ```
 
-- Query `today` (optional) is the client's local date, so `released` and the 30-day window follow the user's calendar instead of UTC. It is clamped to within one day of the UTC date (the most any time zones differ), and a malformed value is a 422; without it the UTC date is used. The web app and iOS send it. `today` and `from` in the response are the dates used. Groups are in chronological order; within a group games are sorted by `release_date`, then title.
-- `release_date` is the earliest date over IGDB's platforms and regions. `date_precision` is `"day"`, `"month"`, `"quarter"` or `"year"` as IGDB reports it; for the last two `release_date` is the date IGDB stores (usually the end of the period), so show `date_label` ("Nov 30, 2026", "Apr 2027", "Q2 2027", "2027") instead of formatting it.
-- Group `key` is `YYYY-MM` (day and month precision), `YYYY-Qn` or `YYYY`; a quarter or year group sorts after the exact months it spans. `released` is `release_date <= today`.
-- `platforms` are IGDB abbreviations (or names) from the stored game record; `status` is the name of the card's status.
+- Groups are fixed and only listed when they have games, in this order: `out-now` ("Out now": released in the last 14 days), `this-month`, `next-3-months`, `later-this-year`, `next-year-and-later`, `tba`. Games sort by `release_date`, then by IGDB hype (most anticipated first), then title; `tba` sorts by hype.
+- `today` (optional) is the client's local date, so the groups follow the user's calendar instead of UTC. It is clamped to within one day of the UTC date, and a malformed value is a 422; without it the UTC date is used. `today` and `from` in the response are the dates used.
+- `platforms` (optional) is a comma-separated list of keys: `pc`, `ps5`, `ps4`, `xbox-series`, `xbox-one`, `switch`, `switch-2` (anything else is a 422). Without it the platforms come from the connected stores that have items in the library (Steam and GOG: PC; PlayStation: PS5, PS4; Xbox: Xbox Series X|S, Xbox One; Nintendo: Switch, Switch 2), or all of them when there is none. `platforms.selected` is what was used, `from_stores` is true when it came from the stores, and `available` lists the keys to offer in a filter.
+- `release_date` is the earliest date on the selected platforms; a game with no date there (or only IGDB's "to be determined") is `tba` with `release_date: null`. `date_precision` is `"day"`, `"month"`, `"quarter"`, `"year"` or `"tba"`; for quarter and year `release_date` is the date IGDB stores (usually the end of the period), so show `date_label` ("Dec 10, 2026", "Apr 2027", "Q2 2027", "2027", "TBA"). `released` is `release_date <= today`. `platforms` are short labels of the selected platforms the game is on.
+- `library` is null, or the game's card: `card_id`, `column_id` and the status name. Add a game with `POST /games {"igdb_id"}` (it lands on the Wishlist); `GET /games/{igdb_id}` works for every listed game, because games that were not stored yet are saved with the answer.
+- IGDB is asked with two queries (dated and undated) for all seven platforms together, so every user and every platform choice shares the answer, which is cached for 6 hours in `igdb_query_cache`. Only main games, remakes and remasters (`game_type` 0, 8, 9) with a cover and at least 10 hypes (25 without a date) are asked for.
 
 ## Moving several cards
 
