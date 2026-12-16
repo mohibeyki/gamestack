@@ -52,6 +52,9 @@ Per-achievement details appear on a game only when the server has `GET /api/v1/g
 - `Gamestack/Stores`: `@Observable` `AppModel` (server, session) and `LibraryStore` (the board shared by all windows: memoized queries, one poller, on-disk copy in `BoardCache`, edits). `WindowState` holds what is per window.
 - `Gamestack/Views`: small SwiftUI views. `GamestackTests`: tests with fixtures captured from the real backend.
 - `Config/Info.plist`: App Transport Security allows only local networking (`NSAllowsLocalNetworking`) for Debug builds that talk to a development server over http; every other connection is https.
+- `GamestackWidget`: the Up Next Home Screen widget (small and medium). It makes no network calls: the app writes `snapshot.json` and downscaled covers (320 px JPEG) into an App Group container (`group.<GAMESTACK_BUNDLE_PREFIX>.Gamestack`, set in `Config/*.entitlements` and read from the `GamestackAppGroup` Info.plist key) whenever the board changes, then reloads the widget. A free Apple account can sign the App Group, so no paid program is needed. `Shared/` holds the code both targets use. Tapping a game opens `gamestack://game/<igdb id>`.
 - `Tools/make-icon.swift` regenerates the app icon.
+
+The Up Next widget is a second target (`GamestackWidget`, bundle id `<prefix>.Gamestack.Widget`) embedded in the app; it signs with the same team, so `just ios-install` installs both. On a Mac (Designed for iPad) the widget is not available.
 
 The project uses synchronized folders, so new files are picked up without editing the `.xcodeproj`.

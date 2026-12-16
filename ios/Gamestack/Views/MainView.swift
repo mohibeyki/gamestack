@@ -44,6 +44,12 @@ struct MainView: View {
             guard let message else { return }
             library.actionError = message
         }
+        .onChange(of: app.pendingGameId, initial: true) { _, igdbId in
+            guard let igdbId else { return }
+            app.pendingGameId = nil
+            window.tab = .home
+            Task { window.path = NavigationPath([igdbId]) }
+        }
         .background { statusShortcuts }
         .alert("Something went wrong", isPresented: Binding(get: { library.actionError != nil }, set: { if !$0 { library.actionError = nil } })) {
             Button("OK", role: .cancel) {}

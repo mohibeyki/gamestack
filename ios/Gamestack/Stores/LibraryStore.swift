@@ -15,8 +15,14 @@ final class LibraryStore {
 
     private let app: AppModel
     private let cacheDirectory: URL
+    private let widgetFeed = UpNextWidgetFeed()
 
-    private(set) var board: Board? { didSet { boardVersion &+= 1 } }
+    private(set) var board: Board? {
+        didSet {
+            boardVersion &+= 1
+            if let board { widgetFeed.update(queue: Self.upNextCards(in: board)) }
+        }
+    }
     private(set) var boardVersion = 0
     private(set) var phase: Phase = .idle
     /// Why the first load failed (set with `phase == .failed`).
@@ -231,6 +237,12 @@ final class LibraryStore {
         LibraryLogic.entries(in: board ?? Board(columns: [], syncing: nil), columnId: nil)
             .filter { $0.card.upNextPosition != nil }
             .sorted { ($0.card.upNextPosition ?? 0) < ($1.card.upNextPosition ?? 0) }
+    }
+
+    private static func upNextCards(in board: Board) -> [Card] {
+        board.columns.flatMap(\.cards)
+            .filter { $0.upNextPosition != nil }
+            .sorted { ($0.upNextPosition ?? 0) < ($1.upNextPosition ?? 0) }
     }
 
     /// Shows `ids` as the queue at once, then sends it; the board is read again afterwards (which also undoes the change when the server refused it).
@@ -607,6 +619,7 @@ final class LibraryStore {
         editChain?.cancel()
         editChain = nil
         board = nil
+        widgetFeed.clear()
         phase = .idle
         integrations = nil
         offlineSince = nil

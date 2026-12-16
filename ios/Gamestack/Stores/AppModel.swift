@@ -130,6 +130,8 @@ final class AppModel {
     var notice: String?
     /// Set when asking the server about the session failed while the library was open.
     var refreshError: String?
+    /// A game a `gamestack://game/<id>` link (the widget) asked for; the library opens it and clears this.
+    var pendingGameId: Int?
 
     init(defaults: UserDefaults = .standard, session: URLSession = AppSession.api, tokens: any SessionTokenStore = KeychainTokenStore()) {
         self.defaults = defaults

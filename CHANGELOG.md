@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Up Next widget (iOS).** A small and medium Home Screen widget shows the Up Next queue with covers and opens the game on tap (`gamestack://game/<igdb id>`). The app shares a snapshot through an App Group (works with a free Apple account) and reloads the widget when the queue changes; the widget makes no network calls. New target `GamestackWidget`. No backend change.
+
 - **Sync stage line.** Long syncs say what they are doing: PlayStation reads played, purchased and trophy lists as separate stages, every store has a "Saving ..." stage, and counted stages show "40/100". The Sync page card (web and iOS) adds a thin progress bar under the stage line when the work can be counted. `progress` on a run is now `null` again once the run completes or fails. No migration.
 
 - **Finish date set on move.** Moving a game into a status named Finished or Completed sets its finish date to the client's local day when it has none (web and iOS send `today`; the server falls back to UTC). An existing date is never overwritten, and moving out keeps the date, so history stays for Year in review; an Undo of the move leaves the date too. Notes, 1-5 rating and finish date were already editable on both apps; the web finish date gained a Clear button and the iOS game page follows a date set by a move. Store syncs do not set a date (no reliable completion time is stored). `PATCH /cards/{id}/move` and `POST /cards/move` take an optional `today`. No migration (`board_cards.finish_date` already exists).

@@ -4,7 +4,7 @@ The full feature reference. For setup see the [README](../README.md); for the HT
 
 ## Home
 
-**Up Next** sits at the top of Home (web and iOS): up to 5 library games you pin in the order you choose. Pin or unpin a game on its game page; on Home, move a game up or down or unpin it. The section is hidden when empty. Hiding or removing a game takes it out of the queue.
+**Up Next** sits at the top of Home (web and iOS): up to 5 library games you pin in the order you choose. Pin or unpin a game on its game page; on Home, move a game up or down or unpin it. The section is hidden when empty. On iPhone and iPad, an **Up Next widget** (small: the first game; medium: up to three) shows the queue on the Home Screen with covers; tapping a game opens it in the app, and the widget asks you to pin games when the queue is empty. It updates whenever the app loads or changes the queue. Hiding or removing a game takes it out of the queue.
 
 **Out now** sits below Up Next: Wishlist games that came out in the last 14 days (an exact release day, today included), newest first. Each opens the game. It is worked out when Home loads, from the stored IGDB data; it is hidden when empty. Add a game to the Wishlist with the Add to Wishlist button on Upcoming.
 
