@@ -15,7 +15,7 @@ from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer, joinedload
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -533,14 +533,15 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_pr
     return {"ok": True}
 
 
-def _stamp_finish_date(cards: list[BoardCard], target: BoardColumn, today: date | None) -> None:
+def _stamp_finish_date(cards: list[BoardCard], target: BoardColumn, today: date | None) -> list[int]:
     """Moving into Finished or Completed sets a missing finish date to the client's local day. A date that is
     already set stays, and moving out of the status never clears it."""
     if target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
-        return
-    for card in cards:
-        if card.finish_date is None and card.column_id != target.id:
-            card.finish_date = today or datetime.now(timezone.utc).date()
+        return []
+    stamped = [card for card in cards if card.finish_date is None and card.column_id != target.id]
+    for card in stamped:
+        card.finish_date = today or datetime.now(timezone.utc).date()
+    return [card.id for card in stamped]
 
 
 @app.patch("/api/v1/cards/{card_id}/move")
@@ -566,7 +567,7 @@ def move_card(
         target_cards.insert(before_index, card)
     else:
         target_cards.append(card)
-    _stamp_finish_date([card], target, payload.today)
+    finish_date_set = _stamp_finish_date([card], target, payload.today)
     card.column_id = target.id
     for index, item in enumerate(target_cards, 1):
         item.position = index * 1024
@@ -575,7 +576,14 @@ def move_card(
         _reindex(db, profile.id, origin_id)
     db.commit()
     full = _cards_out(db, profile.id, [card])[0]
-    return {"ok": True, "card_id": card.id, "column_id": card.column_id, "position": card.position, "card": full}
+    return {
+        "ok": True,
+        "card_id": card.id,
+        "column_id": card.column_id,
+        "position": card.position,
+        "card": full,
+        "finish_date_set": finish_date_set,
+    }
 
 
 @app.post("/api/v1/cards/move")
@@ -621,7 +629,7 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
         .where(BoardCard.profile_id == profile.id, BoardCard.column_id == target.id, BoardCard.id.not_in(moving))
         .order_by(BoardCard.position, BoardCard.id)
     ).all()
-    _stamp_finish_date(cards, target, payload.today)
+    finish_date_set = _stamp_finish_date(cards, target, payload.today)
     for card in cards:
         card.column_id = target.id
     for index, card in enumerate([*rest, *cards], 1):
@@ -634,6 +642,7 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
         "ok": True,
         "column_id": target.id,
         "previous": previous,
+        "finish_date_set": finish_date_set,
         "cards": _cards_out(db, profile.id, cards),
     }
 
@@ -741,14 +750,23 @@ def set_up_next(payload: UpNextUpdate, profile: Profile = Depends(active_profile
         raise HTTPException(400, "card_ids must not repeat a card")
     if len(ids) > UP_NEXT_LIMIT:
         raise HTTPException(400, f"Up Next holds at most {UP_NEXT_LIMIT} games")
+    db.execute(select(Profile.id).where(Profile.id == profile.id).with_for_update())
     owned = {
         card.id: card
-        for card in db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.hidden.is_(False)))
+        for card in db.scalars(
+            select(BoardCard).where(
+                BoardCard.profile_id == profile.id, BoardCard.hidden.is_(False), BoardCard.id.in_(ids)
+            )
+        )
     }
-    if not set(ids) <= set(owned):
+    if len(owned) != len(ids):
         raise HTTPException(404, "Card not found")
-    for card in owned.values():
-        card.up_next_position = None
+    db.execute(
+        update(BoardCard)
+        .where(BoardCard.profile_id == profile.id, BoardCard.up_next_position.is_not(None))
+        .values(up_next_position=None)
+    )
+    db.expire_all()
     for index, card_id in enumerate(ids, 1):
         owned[card_id].up_next_position = index
     db.commit()
