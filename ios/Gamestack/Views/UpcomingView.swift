@@ -17,8 +17,10 @@ struct UpcomingView: View {
         .task(id: chosenPlatforms) { await load() }
         .refreshable { await load() }
         .toolbar {
-            if let upcoming { ToolbarItem { platformMenu(upcoming.platforms) } }
-            RefreshButton(action: load)
+            ToolbarItemGroup {
+                if let upcoming { platformMenu(upcoming.platforms) }
+                RefreshButton(action: load)
+            }
         }
     }
 

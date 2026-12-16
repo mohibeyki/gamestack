@@ -39,6 +39,18 @@ struct DecodingTests {
         try open(type)
     }
 
+    @Test func upcoming() throws {
+        let upcoming = try decode(Upcoming.self, "upcoming")
+        #expect(upcoming.groups.map(\.key) == ["out-now", "next-year-and-later", "tba"])
+        let tunic = try #require(upcoming.groups.first?.games.first)
+        #expect(tunic.library == Upcoming.Game.Library(cardId: 15, columnId: 1, status: "Wishlist"))
+        #expect(tunic.platforms == ["PC", "PS5"] && tunic.released)
+        let someday = try #require(upcoming.groups.last?.games.first)
+        #expect(someday.releaseDate == nil && someday.library == nil && someday.dateLabel == "TBA")
+        #expect(upcoming.platforms.selected == ["pc", "ps5"] && upcoming.platforms.fromStores)
+        #expect(upcoming.platforms.available.map(\.label) == ["PC", "PS5", "Switch"])
+    }
+
     @Test func board() throws {
         let board = try decode(Board.self, "board")
         #expect(board.syncing == [])

@@ -71,19 +71,39 @@ final class FeatureTests: GamestackUITestCase {
 
     // MARK: Upcoming
 
-    func testUpcomingGroupsByPeriodAndOpensAGame() {
+    func testUpcomingGroupsLibraryBadgeAndOpensAGame() {
         launch(destination: "upcoming")
         expect(app.navigationBars["Upcoming"])
         let released = expect(element("upcoming-1015"))
-        XCTAssertTrue(released.label.contains("Out now"), released.label)
-        XCTAssertTrue(released.label.contains("Wishlist"), released.label)
-        let soon = expect(element("upcoming-1014"))
-        XCTAssertFalse(soon.label.contains("Out now"), soon.label)
-        XCTAssertTrue(expect(element("upcoming-1013")).label.contains("Q2 2027"))
-        XCTAssertTrue(expect(element("upcoming-1019")).label.contains("2027"))
+        XCTAssertTrue(released.label.contains("In library · Wishlist"), released.label)
+        XCTAssertTrue(expect(element("upcoming-7002")).label.contains(String(Calendar.current.component(.year, from: .now) + 1)))
+        XCTAssertTrue(expect(element("upcoming-7003")).label.contains("TBA"))
+        expect(app.staticTexts["Out now"].firstMatch)
+        expect(app.staticTexts["Next year and later"].firstMatch)
+        expect(app.staticTexts["TBA"].firstMatch)
+        XCTAssertFalse(element("upcoming-7004").exists, "Switch is not one of the connected stores' platforms")
         shot("upcoming")
-        soon.tap()
-        expect(app.navigationBars["Hades II"].firstMatch)
+        released.tap()
+        expect(app.navigationBars["Tunic"].firstMatch)
+    }
+
+    func testUpcomingPlatformsMenuChangesTheList() {
+        launch(destination: "upcoming")
+        expect(element("upcoming-7003"))
+        element("upcoming-platforms").tap()
+        expect(app.buttons["Switch"].firstMatch).tap()
+        expect(element("upcoming-7004"))
+        element("upcoming-platforms").tap()
+        expect(app.buttons["Reset"].firstMatch).tap()
+        waitUntil { !self.element("upcoming-7004").exists }
+    }
+
+    func testUpcomingAddToWishlistMarksTheGameInLibrary() {
+        launch(destination: "upcoming")
+        expect(element("upcoming-add-7001")).tap()
+        waitUntil { self.element("upcoming-7001").label.contains("In library · Wishlist") }
+        waitUntil { !self.element("upcoming-add-7001").exists }
+        XCTAssertEqual(Backend.status(of: 7001), "Wishlist")
     }
 
     // MARK: Stats and year in review

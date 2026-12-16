@@ -71,6 +71,19 @@ XBOX = {1024: ("1915333333", 600, 10, 30)}
 # igdb_id -> (days from today, IGDB date_format) for games that release soon or just did, plus "Q2 2027" and "2027"
 # entries; shown on the Upcoming screen. date_format: 0 day, 1 month, 2 year, 3-6 Q1-Q4.
 RELEASES = {1014: (9, 0), 1015: (-6, 0), 1028: (45, 1), 1013: (None, 4), 1019: (None, 2)}
+# IGDB platform ids the Upcoming stub uses.
+PC, PS5, SWITCH = 6, 167, 130
+# What the stubbed IGDB answers for Upcoming: (igdb_id, title, days from today (None: no date), date_format, platform ids).
+# 1014 and 1015 are library games; 7001-7004 are not. 7002 is dated next year, so it is "Next year and later" on any
+# day; 7004 is a Switch game and only shows once Switch is chosen (the seeded stores are Steam, PlayStation, GOG, Xbox).
+UPCOMING_STUB = [
+    (1015, "Tunic", -6, 0, (PC, PS5)),
+    (1014, "Hades II", 9, 0, (PC, PS5)),
+    (7001, "Starfall Odyssey", 40, 0, (PC, PS5)),
+    (7002, "Hollow Tides", "next-year", 2, (PS5,)),
+    (7003, "Project Ember", None, 0, (PC,)),
+    (7004, "Switch Only Quest", 60, 0, (SWITCH,)),
+]
 # Steam titles IGDB could not match: they show under "Unmatched titles" on the Sync screen (app id -> title).
 UNMATCHED_STEAM = {"990001": "Mystery Steam Game", "990002": "Another Mystery Game", "990003": "Third Mystery Game"}
 # Known to the database but not in the library: the game detail offers "Add to library".
@@ -290,6 +303,23 @@ def seed(base: str, accounts: bool = False) -> str | None:
         return create_session(db, user)
 
 
+def upcoming_stub(base: str) -> list[dict]:
+    """The IGDB records Upcoming asks for, dated from today."""
+    today = datetime.now(timezone.utc).date()
+    records = []
+    for igdb_id, title, days, fmt, platform_ids in UPCOMING_STUB:
+        entries = []
+        if days is not None:
+            when = date(today.year + 1, 12, 31) if days == "next-year" else today + timedelta(days=days)
+            stamp = int(datetime(when.year, when.month, when.day, tzinfo=timezone.utc).timestamp())
+            entries = [{"date": stamp, "date_format": fmt, "platform": platform} for platform in platform_ids]
+        records.append({
+            "id": igdb_id, "name": title, "hypes": 100 - igdb_id % 100, "cover": {"id": igdb_id, "url": f"{base}/covers/{igdb_id}.png"},
+            "platforms": [{"id": platform} for platform in platform_ids], "release_dates": entries,
+        })
+    return records
+
+
 def reset_database() -> None:
     """Starts from an empty schema, so a restart gives a pristine library."""
     from sqlalchemy import text
@@ -320,7 +350,7 @@ def main() -> None:
     covers = work / "web" / "covers"
     covers.mkdir(parents=True, exist_ok=True)
     (work / "web" / "index.html").write_text("<!doctype html><title>Gamestack UI test backend</title>")
-    ids = [g[0] for g in GAMES] + [g[0] for g in NOT_IN_LIBRARY]
+    ids = [g[0] for g in GAMES] + [g[0] for g in NOT_IN_LIBRARY] + [g[0] for g in UPCOMING_STUB]
     for igdb_id in ids:
         (covers / f"{igdb_id}.png").write_bytes(png(120, 160, (igdb_id * 0.137) % 1))
 
@@ -337,7 +367,11 @@ def main() -> None:
     })
     sys.path.insert(0, str(REPO / "backend"))
     os.chdir(REPO / "backend")
+    from app import igdb
     from app.migrate import migrate
+
+    igdb.is_configured = lambda: True
+    igdb.upcoming_candidates = lambda db, since, until, platform_ids: upcoming_stub(f"http://127.0.0.1:{args.port}")
 
     reset_database()
     migrate()
