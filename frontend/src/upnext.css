@@ -1,0 +1,5 @@
+.up-next { margin-bottom: 40px; }
+.up-next-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; max-width: 560px; }
+.up-next-row { display: flex; align-items: center; gap: 4px; }
+.up-next-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; padding: 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.up-next-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

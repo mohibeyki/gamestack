@@ -7,6 +7,7 @@ import { errorText } from './format';
 import { GameDetail } from './game';
 import { GridSkeleton } from './library/GridSkeleton';
 import { Tile } from './library/Tile';
+import { UpNextSection } from './upnext';
 import { useLoad } from './hooks';
 import { Notice } from './ui';
 import './library.css';
@@ -32,7 +33,10 @@ export default function HomePage() {
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
 
+  const [upNext, setUpNext] = useState<Card[]>([]);
+
   const refresh = useCallback(async () => {
+    api.upNext().then(result => setUpNext(result.cards ?? []), () => undefined);
     try { setBoard(await api.board()); setError(''); }
     catch (e) { setError(errorText(e, 'Could not load your games')); }
     finally { setLoading(false); }
@@ -52,6 +56,7 @@ export default function HomePage() {
   const entries = useMemo(() => columns.flatMap(column => column.cards.map(card => ({ card, column }))), [columns]);
   const { main: playing, endless } = useMemo(() => splitEndless(nowPlaying(entries)), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId) ?? null;
+  const upNextCards = upNext.filter(card => entries.some(entry => entry.card.id === card.id));
 
   async function moveCard(card: Card, target: Column) {
     setMenuFor(null);
@@ -65,6 +70,10 @@ export default function HomePage() {
     catch (e) { setError(errorText(e, 'Could not hide game')); }
     await refresh();
   }
+  async function reorderUpNext(cardIds: number[]) {
+    try { setUpNext((await api.setUpNext(cardIds)).cards); setError(''); }
+    catch (e) { setError(errorText(e, 'Could not update Up Next')); }
+  }
   const open = (entry: Entry) => setDetailId(entry.card.id);
 
   const tile = (entry: Entry & { pinned: boolean }) => <Tile key={entry.card.id} entry={entry} columns={columns} compact={false} showLastPlayed pinned={entry.pinned} selecting={false} selected={false}
@@ -77,6 +86,7 @@ export default function HomePage() {
       <p className="subheading">{[playing.length > 0 && `${playing.length} ${playing.length === 1 ? 'game' : 'games'}`, endless.length > 0 && `${endless.length} endless`].filter(Boolean).join(' · ') || 'Nothing right now'}</p></div></div>
     <PsnNotice />
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
+    <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} />
 
     {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}
     {endless.length > 0 && <section className="home-section"><div className="home-section-head"><h2>Endless</h2><p className="subheading">Games you keep coming back to</p></div>

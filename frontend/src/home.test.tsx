@@ -15,12 +15,14 @@ function card(id: number, name: string, playedDaysAgo: number | null, extra: Par
 
 let columns: Column[];
 let calls: { url: string; init?: RequestInit }[];
+let queue: number[];
 let psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean };
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   window.localStorage.clear();
   calls = [];
+  queue = [];
   psn = { configured: true, online_id: 'sam_ps', expires_at: new Date(Date.now() + 40 * DAY).toISOString() };
   columns = [
     { id: 0, name: 'Wishlist', position: 0, cards: [card(20, 'Wished And Played', 2)] },
@@ -32,6 +34,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     calls.push({ url, init });
     if (url === '/api/v1/board') return new Response(JSON.stringify({ columns, syncing: [] }), { status: 200 });
+    if (url === '/api/v1/up-next') {
+      if (init?.method === 'PUT') queue = (JSON.parse(String(init.body)) as { card_ids: number[] }).card_ids;
+      const all = columns.flatMap(column => column.cards);
+      return new Response(JSON.stringify({ cards: queue.map(id => all.find(item => item.id === id)) }), { status: 200 });
+    }
     if (url === '/api/v1/integrations') return new Response(JSON.stringify({ igdb: { configured: true }, steam: { configured: false }, psn }), { status: 200 });
     return new Response('{}', { status: 200 });
   }));
@@ -42,6 +49,23 @@ const names = (grid: HTMLElement) => within(grid).getAllByRole('article').map(ti
 const home = async () => { render(<App />); return screen.findByLabelText('Now playing', { selector: '.tile-grid' }); };
 
 describe('Home', () => {
+  it('hides Up Next when empty and reorders and unpins from the section', async () => {
+    await home();
+    expect(screen.queryByRole('region', { name: 'Up Next' })).toBeNull();
+    cleanup();
+    queue = [1, 2, 3];
+    await home();
+    const section = await screen.findByRole('region', { name: 'Up Next' });
+    const order = () => within(section).getAllByRole('listitem').map(row => row.textContent);
+    expect(order()).toEqual(['Recent Owned', 'Ancient Owned', 'Unplayed Owned']);
+    fireEvent.click(within(section).getByLabelText('Move Unplayed Owned up'));
+    await waitFor(() => expect(order()).toEqual(['Recent Owned', 'Unplayed Owned', 'Ancient Owned']));
+    expect(queue).toEqual([1, 3, 2]);
+    fireEvent.click(within(section).getByLabelText('Remove Recent Owned from Up Next'));
+    await waitFor(() => expect(order()).toEqual(['Unplayed Owned', 'Ancient Owned']));
+    expect(queue).toEqual([3, 2]);
+  });
+
   it('shows the union of the Playing status and games played in 14 days, once each, newest play first, then the rest of Playing', async () => {
     const grid = await home();
     expect(await screen.findByRole('heading', { name: 'Now playing', level: 1 })).toBeTruthy();

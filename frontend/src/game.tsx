@@ -74,8 +74,15 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
   const [target, setTarget] = useState<CardTarget | null>(card.target ?? null);
   const { busy: saving, error, run } = useAction();
   const { busy: hiding, error: hideError, run: runHide } = useAction();
+  const { busy: queuing, error: upNextError, run: runUpNext } = useAction();
   const [changing, setChanging] = useState(false);
   const toggleHidden = () => runHide(async () => { await api.hideCard(card.id, !card.hidden); await onSaved(); }, card.hidden ? 'Could not unhide the game' : 'Could not hide the game');
+  const toggleUpNext = () => runUpNext(async () => {
+    const { cards } = await api.upNext();
+    const ids = cards.map(item => item.id).filter(id => id !== card.id);
+    await api.setUpNext(card.up_next_position == null ? [...ids, card.id] : ids);
+    await onSaved();
+  }, 'Could not update Up Next');
   const fields = () => ({ notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target });
   const save = () => run(async () => { await api.updateCard(card.id, fields()); await onSaved(); onClose(); }, 'Save failed');
   // Unsaved edits are saved just before a removal (once it is confirmed), so the server keeps them with the
@@ -132,8 +139,9 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="detail-footer">
-      {(error || hideError) && <Notice kind="error">{error || hideError}</Notice>}
-      <div className="modal-actions"><button className="button button-secondary" aria-expanded={changing} onClick={() => setChanging(open => !open)}>Wrong game? Change match</button>{!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
+      {(error || hideError || upNextError) && <Notice kind="error">{error || hideError || upNextError}</Notice>}
+      <div className="modal-actions">{!card.hidden && <button className="button button-secondary" disabled={queuing} onClick={() => void toggleUpNext()}>
+        {card.up_next_position == null ? 'Add to Up Next' : 'Remove from Up Next'}</button>}<button className="button button-secondary" aria-expanded={changing} onClick={() => setChanging(open => !open)}>Wrong game? Change match</button>{!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
         <EyeOff size={14} aria-hidden="true" /> Hide</button>}{onRemove && <button className="button button-secondary remove-button" onClick={() => onRemove(saveEdits)}>
         <Trash2 size={14} aria-hidden="true" /> Remove from library</button>}<button className="button button-secondary" onClick={onClose}>Cancel</button>
         <button className="button button-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>

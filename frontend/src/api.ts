@@ -43,6 +43,7 @@ export type Card = {
   finish_date?: string | null;
   target?: CardTarget | null;
   hidden?: boolean; // hidden games are only in Board.hidden
+  up_next_position?: number | null; // 1-based place in the Up Next queue
   game: GameSummary;
   stores: SteamSource[];
   dlc: DLC[];
@@ -285,6 +286,8 @@ export const api = {
   deleteCard: (id: number) => request<void>(`/api/v1/cards/${id}`, { method: 'DELETE' }),
   deleteCards: (card_ids: number[]) => request<void>('/api/v1/cards/delete', { method: 'POST', body: JSON.stringify({ card_ids }) }),
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
+  upNext: () => request<{ cards: Card[] }>('/api/v1/up-next'),
+  setUpNext: (card_ids: number[]) => request<{ cards: Card[] }>('/api/v1/up-next', { method: 'PUT', body: JSON.stringify({ card_ids }) }),
   hideCard: (id: number, hidden: boolean) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
   hideCards: (card_ids: number[], hidden: boolean) => request<{ ok: boolean; hidden: boolean; card_ids: number[] }>('/api/v1/cards/hidden', { method: 'POST', body: JSON.stringify({ card_ids, hidden }) }),
   searchIGDB: (q: string) => request<{ results: GameSummary[] }>(`/api/v1/igdb/search?q=${encodeURIComponent(q)}`),
