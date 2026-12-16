@@ -45,6 +45,5 @@ final class MatchTests: GamestackUITestCase {
         expect(app.navigationBars["Sifu"], timeout: 15)
         XCTAssertNotNil(Backend.card(9001))
         XCTAssertNil(Backend.card(1025))
-        addTeardownBlock { Backend.call("POST", "/games/9001/match", body: ["igdb_id": 1025]) }
     }
 }

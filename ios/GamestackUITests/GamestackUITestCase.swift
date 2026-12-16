@@ -1,7 +1,7 @@
 import XCTest
 
 /// Base class: skips when the seeded backend is not running, launches the app against it (sign-in is off there),
-/// puts the backend back as it was after each test, and offers the navigation helpers the tests share.
+/// gives each test a seeded library of its own (deleted after it), and offers the navigation helpers the tests share.
 @MainActor
 class GamestackUITestCase: XCTestCase {
     var app: XCUIApplication!
@@ -13,11 +13,14 @@ class GamestackUITestCase: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
         try XCTSkipUnless(Backend.isReachable, "No seeded backend at \(Backend.baseURL). Start it with `just ios-uitest` (see ios/Tools/uitest_backend.py).")
-        let board = Backend.board()
-        try XCTSkipIf(board.isEmpty, "The backend at \(Backend.baseURL) has no board; is it the seeded one?")
-        addTeardownBlock { Backend.restore(board) }
-        let hidden = Backend.hiddenIds()
-        addTeardownBlock { Backend.restoreHidden(hidden) } // runs first, so the board compares equal again
+        if Backend.sessionToken == nil {
+            let token = try XCTUnwrap(Backend.createLibrary(), "The backend at \(Backend.baseURL) cannot seed a library (is it ios/Tools/uitest_backend.py?)")
+            Backend.libraryToken = token
+            addTeardownBlock {
+                Backend.libraryToken = nil
+                Backend.deleteLibrary(token)
+            }
+        }
         MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
     }
 
@@ -28,7 +31,7 @@ class GamestackUITestCase: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-serverURL", server, "-debugDestination", destination, "-debugGame", String(game), "-debugOpenGame", String(openGame),
                                 "-debugOffline", offline ? "YES" : "NO", "-debugSort", sort, "-debugNoAnimations", "YES", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        if let token = Backend.sessionToken { app.launchArguments += ["-debugSessionToken", token] }
+        if let token = Backend.requestToken { app.launchArguments += ["-debugSessionToken", token] }
         app.launchArguments += ["-debugAppearance", dark ? "dark" : "light"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize] }
         app.launch()
@@ -45,14 +48,15 @@ class GamestackUITestCase: XCTestCase {
     /// popover is last in the hierarchy; (asking each match whether it is hittable takes minutes under a context menu).
     func visibleButton(_ label: String, timeout: TimeInterval = 8) -> XCUIElement {
         let matches = app.buttons.matching(NSPredicate(format: "label == %@", label))
-        _ = matches.firstMatch.waitForExistence(timeout: timeout)
+        _ = matches.firstMatch.exists || matches.firstMatch.waitForExistence(timeout: timeout)
         let count = matches.count
         return count > 1 ? matches.element(boundBy: count - 1) : matches.firstMatch
     }
 
     @discardableResult
     func expect(_ element: XCUIElement, timeout: TimeInterval = 10, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        XCTAssertTrue(element.waitForExistence(timeout: timeout), message.isEmpty ? "Missing \(element)" : message, file: file, line: line)
+        // `exists` answers in a fraction of a second; `waitForExistence` always costs about a second, even for an element that is there.
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: timeout), message.isEmpty ? "Missing \(element)" : message, file: file, line: line)
         return element
     }
 

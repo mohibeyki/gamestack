@@ -9,7 +9,6 @@ final class DetailTests: GamestackUITestCase {
             return cards.first { $0["igdb_id"] as? Int == id }?["target"] as? String
         }
         XCTAssertNil(target(1005), "The seed has no target on Stardew Valley")
-        addTeardownBlock { Backend.call("PATCH", "/cards/\(Backend.card(1005)?.id ?? 0)", body: ["target": NSNull()]) }
         launch(game: 1005)
         expect(app.buttons["4 stars"]).tap()
         // The Clear button appears at once, without waiting for the server round trip.

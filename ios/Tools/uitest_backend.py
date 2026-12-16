@@ -149,17 +149,149 @@ def png(width: int, height: int, hue: float) -> bytes:
 ACCOUNT_NAME = "Ada Tester"
 
 
-def seed(base: str, accounts: bool = False) -> str | None:
+def seed_catalog(db, base: str, now: datetime) -> None:
+    """The IGDB games every library shares (added once)."""
+    from app.achievements import replace_trophy_groups
+    from app.models import GameRelationship, IGDBGame
+
+    def release_for(igdb_id: int) -> tuple[date, list[dict]]:
+        """(release_date, IGDB release_dates entries) of a game: the upcoming ones follow RELEASES."""
+        if igdb_id not in RELEASES:
+            return date(2015 + igdb_id % 9, 1 + igdb_id % 12, 1 + igdb_id % 27), []
+        days, fmt = RELEASES[igdb_id]
+        when = date(2027, 6, 30) if fmt == 4 else date(2027, 12, 31) if fmt == 2 else now.date() + timedelta(days=days)
+        stamp = int(datetime(when.year, when.month, when.day, tzinfo=timezone.utc).timestamp())
+        return when, [{"date": stamp, "date_format": fmt, "platform": {"id": PC, "abbreviation": "PC"}}]
+
+    def make_game(igdb_id: int, title: str, ttb=None, **extra) -> None:
+        hue = (igdb_id * 0.137) % 1
+        released, release_dates = release_for(igdb_id)
+        game = IGDBGame(
+            igdb_id=igdb_id, name=title, slug=title.lower().replace(" ", "-"),
+            cover_url=f"{base}/covers/{igdb_id}.png",
+            aggregated_rating=70 + (igdb_id % 25), release_date=released,
+            raw_data={
+                "id": igdb_id, "name": title,
+                "summary": f"{title} is a made-up game used by the UI tests. " + "It has a summary long enough to wrap over a few lines on a phone. " * 2,
+                "genres": [{"name": "Adventure"}, {"name": "Role-playing (RPG)"}],
+                "platforms": [{"id": PC, "name": "PC (Microsoft Windows)"}, {"id": PS5, "name": "PlayStation 5"}],
+                "involved_companies": [{"developer": True, "company": {"name": "Seed Studio"}}],
+                "hue": hue,
+                "release_dates": release_dates,
+                **extra,
+            },
+        )
+        if ttb:
+            game.ttb_hastily, game.ttb_normally, game.ttb_completely = (int(h * 3600) for h in ttb)
+            game.ttb_count = 120
+        game.ttb_checked_at = now
+        db.add(game)
+
+    for game in GAMES:
+        make_game(game[0], game[1], game[7])
+    for igdb_id, title in NOT_IN_LIBRARY:
+        make_game(igdb_id, title, (6, 9, 14))
+    make_game(9100, "Hades: Cosmetic Pack", None, game_type=1)
+    db.flush()
+    db.add(GameRelationship(parent_igdb_id=1001, child_igdb_id=9100, kind="dlc"))
+    replace_trophy_groups(db, "NPWR01008_00", [{"group_id": "default", "name": "Bloodborne"}, {"group_id": "001", "name": "The Old Hunters"}])
+
+
+def seed_library(db, profile, base: str, now: datetime) -> None:
+    """One library on the shared catalog: the board, store rows, achievements, goals."""
     from sqlalchemy import select
 
-    from app.achievements import replace_achievements, replace_trophy_groups
+    from app.achievements import replace_achievements
+    from app.models import (
+        BoardCard, BoardColumn, GOGLibraryItem, IntegrationCredential, PlaytimeSnapshot, PSNLibraryItem, SteamLibraryItem,
+        SyncRun, XboxLibraryItem,
+    )
+    from app.security import encrypt_secret
+
+    ada = profile
+    # Yearly goals for the Progress screen: well ahead on finished games, a platinum goal to set the sheet against.
+    ada.goal_finished_per_year, ada.goal_platinums_per_year = 8, 3
+    columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == ada.id))}
+
+    positions: dict[str, int] = {}
+    for igdb_id, title, status, steam, ach, psn, rating, ttb in GAMES:
+        column = columns[status]
+        positions[status] = positions.get(status, 0) + 1024
+        db.add(BoardCard(
+            profile_id=ada.id, igdb_id=igdb_id, column_id=column.id, position=positions[status], user_rating=rating,
+            finish_date=date(2026 if igdb_id % 3 == 0 else 2025, 1 + igdb_id % 10, 3 + igdb_id % 20) if status in ("Finished", "Completed") else None,
+            notes="Loved the second act." if igdb_id == 1004 else "", target=TARGETS.get(igdb_id), hidden=igdb_id in HIDDEN,
+        ))
+        if steam is not None or ach is not None:
+            app_id = str(igdb_id * 10)
+            db.add(SteamLibraryItem(
+                profile_id=ada.id, app_id=app_id, source_title=title, igdb_id=igdb_id, match_method="steam_app_id",
+                playtime_forever=steam, last_played_at=now - timedelta(days=COLD_DAYS.get(igdb_id, igdb_id % 40)) if steam else None,
+                achievements_earned=ach[0] if ach else None, achievements_total=ach[1] if ach else None,
+                last_achievement_at=now - timedelta(days=3) if ach and ach[0] else None, achievements_playtime=steam,
+            ))
+            if steam:
+                # Snapshots over five months (the first is a baseline, not activity) so the activity chart,
+                # the per-game history and the year in review have something to show.
+                for offset, minutes in ((160, max(steam - 1800, 0)), (95, max(steam - 1200, 0)), (40, max(steam - 600, 0)),
+                                        (12, max(steam - 240, 0)), (1, steam)):
+                    db.add(PlaytimeSnapshot(profile_id=ada.id, store="steam", item_key=app_id, igdb_id=igdb_id,
+                                            captured_at=now - timedelta(days=offset + COLD_DAYS.get(igdb_id, 1) - 1), playtime_minutes=minutes))
+        if psn is not None:
+            minutes, trophy, platinum = psn
+            title_id = f"PPSA{igdb_id:05d}_00"
+            db.add(PSNLibraryItem(
+                profile_id=ada.id, title_id=title_id, source_title=title, platforms="PS5", igdb_id=igdb_id,
+                match_method="title", playtime_forever=minutes, play_count=3, last_played_at=now - timedelta(days=9) if minutes else None,
+                sources="purchased,played", ps_plus=igdb_id == 1018, trophy_progress=trophy, platinum=platinum,
+                last_trophy_at=now - timedelta(days=5) if trophy else None, raw_data={"owned": True},
+            ))
+            if minutes:
+                for offset, value in ((30, max(minutes - 500, 0)), (2, minutes)):
+                    db.add(PlaytimeSnapshot(profile_id=ada.id, store="psn", item_key=title_id, igdb_id=igdb_id,
+                                            captured_at=now - timedelta(days=offset), playtime_minutes=value))
+        if igdb_id in XBOX:
+            title_id, minutes, earned, total = XBOX[igdb_id]
+            db.add(XboxLibraryItem(
+                profile_id=ada.id, title_id=title_id, source_title=title, igdb_id=igdb_id, match_method="title",
+                playtime_forever=minutes, last_played_at=now - timedelta(days=20), achievements_earned=earned,
+                achievements_total=total, last_achievement_at=now - timedelta(days=20),
+            ))
+        if igdb_id in GOG_ITEMS:
+            db.add(GOGLibraryItem(profile_id=ada.id, product_id=GOG_ITEMS[igdb_id], source_title=title, igdb_id=igdb_id, match_method="title"))
+
+    for igdb_id, rows in STEAM_ACHIEVEMENTS.items():
+        earned_n = {1001: 3, 1004: 2, 1002: 2, 1020: 3}[igdb_id]
+        replace_achievements(db, ada.id, "steam", str(igdb_id * 10), str(igdb_id * 10), [
+            {"achievement_id": api, "name": name, "description": desc, "hidden": hidden, "rarity": rarity,
+             "earned": i < earned_n, "earned_at": now - timedelta(days=4 + i * 20),
+             "icon_url": f"{base}/covers/{igdb_id}.png", "icon_locked_url": f"{base}/covers/{igdb_id}.png"}
+            for i, (api, name, desc, hidden, rarity) in enumerate(rows)
+        ])
+    replace_achievements(db, ada.id, "psn", "PPSA01008_00", "NPWR01008_00", [
+        {"achievement_id": tid, "name": name, "description": desc, "trophy_type": kind, "rarity": rarity, "group_id": "001" if tid in PSN_DLC_TROPHIES else "default",
+         "earned": earned, "earned_at": now - timedelta(days=10 + int(tid)), "icon_url": f"{base}/covers/1008.png"}
+        for tid, name, desc, kind, rarity, earned in PSN_TROPHIES
+    ])
+    replace_achievements(db, ada.id, "xbox", XBOX[1024][0], XBOX[1024][0], [
+        {"achievement_id": f"X{i}", "name": f"Xbox achievement {i}", "description": "Made up for the UI tests.", "rarity": 20.0 + i,
+         "earned": i <= 2, "earned_at": now - timedelta(days=20), "icon_url": f"{base}/covers/1024.png"}
+        for i in range(1, 4)
+    ])
+    for app_id, title in UNMATCHED_STEAM.items():
+        db.add(SteamLibraryItem(profile_id=ada.id, app_id=app_id, source_title=title, playtime_forever=120))
+    # A connected Steam account (the server key is fake and Steam's URL points nowhere: nothing here calls Steam), so the Sync screen has the wishlist switch.
+    db.add(IntegrationCredential(profile_id=ada.id, platform="steam", encrypted_payload=encrypt_secret(
+        json.dumps({"steam_id": "76561198000000000"}))))
+    db.add(SyncRun(profile_id=ada.id, platform="steam", status="completed", started_at=now - timedelta(hours=5),
+                   finished_at=now - timedelta(hours=5) + timedelta(seconds=40),
+                   summary={"matched": 18, "unmatched": 2, "wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2,
+                            "wishlist_in_library": 3, "wishlist_added": 7}))
+
+
+def seed(base: str, accounts: bool = False) -> str | None:
     from app.board import create_profile
     from app.database import SessionLocal
-    from app.security import encrypt_secret
-    from app.models import (
-        BoardCard, BoardColumn, GameRelationship, GOGLibraryItem, IGDBGame, IntegrationCredential, PlaytimeSnapshot,
-        PSNLibraryItem, SteamLibraryItem, SyncRun, XboxLibraryItem,
-    )
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     with SessionLocal() as db:
@@ -171,138 +303,56 @@ def seed(base: str, accounts: bool = False) -> str | None:
             db.add(user)
             db.flush()
             db.add(DiscordAccount(user_id=user.id, discord_id="100000000000000001", username="ada#0001"))
-        ada = create_profile(db, user.id if user else None)
+        seed_catalog(db, base, now)
+        profile = create_profile(db, user.id if user else None)
         db.flush()
-        # Yearly goals for the Progress screen: well ahead on finished games, a platinum goal to set the sheet against.
-        ada.goal_finished_per_year, ada.goal_platinums_per_year = 8, 3
-        columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == ada.id))}
-
-        def release_for(igdb_id: int) -> tuple[date, list[dict]]:
-            """(release_date, IGDB release_dates entries) of a game: the upcoming ones follow RELEASES."""
-            if igdb_id not in RELEASES:
-                return date(2015 + igdb_id % 9, 1 + igdb_id % 12, 1 + igdb_id % 27), []
-            days, fmt = RELEASES[igdb_id]
-            when = date(2027, 6, 30) if fmt == 4 else date(2027, 12, 31) if fmt == 2 else now.date() + timedelta(days=days)
-            stamp = int(datetime(when.year, when.month, when.day, tzinfo=timezone.utc).timestamp())
-            return when, [{"date": stamp, "date_format": fmt, "platform": {"id": PC, "abbreviation": "PC"}}]
-
-        def make_game(igdb_id: int, title: str, ttb=None, **extra) -> IGDBGame:
-            hue = (igdb_id * 0.137) % 1
-            released, release_dates = release_for(igdb_id)
-            game = IGDBGame(
-                igdb_id=igdb_id, name=title, slug=title.lower().replace(" ", "-"),
-                cover_url=f"{base}/covers/{igdb_id}.png",
-                aggregated_rating=70 + (igdb_id % 25), release_date=released,
-                raw_data={
-                    "id": igdb_id, "name": title,
-                    "summary": f"{title} is a made-up game used by the UI tests. " + "It has a summary long enough to wrap over a few lines on a phone. " * 2,
-                    "genres": [{"name": "Adventure"}, {"name": "Role-playing (RPG)"}],
-                    "platforms": [{"id": PC, "name": "PC (Microsoft Windows)"}, {"id": PS5, "name": "PlayStation 5"}],
-                    "involved_companies": [{"developer": True, "company": {"name": "Seed Studio"}}],
-                    "hue": hue,
-                    "release_dates": release_dates,
-                    **extra,
-                },
-            )
-            if ttb:
-                game.ttb_hastily, game.ttb_normally, game.ttb_completely = (int(h * 3600) for h in ttb)
-                game.ttb_count = 120
-                game.ttb_checked_at = now
-            else:
-                game.ttb_checked_at = now
-            db.add(game)
-            return game
-
-        positions: dict[str, int] = {}
-        for igdb_id, title, status, steam, ach, psn, rating, ttb in GAMES:
-            make_game(igdb_id, title, ttb)
-            db.flush()
-            column = columns[status]
-            positions[status] = positions.get(status, 0) + 1024
-            db.add(BoardCard(
-                profile_id=ada.id, igdb_id=igdb_id, column_id=column.id, position=positions[status], user_rating=rating,
-                finish_date=date(2026 if igdb_id % 3 == 0 else 2025, 1 + igdb_id % 10, 3 + igdb_id % 20) if status in ("Finished", "Completed") else None,
-                notes="Loved the second act." if igdb_id == 1004 else "", target=TARGETS.get(igdb_id), hidden=igdb_id in HIDDEN,
-            ))
-            if steam is not None or ach is not None:
-                app_id = str(igdb_id * 10)
-                db.add(SteamLibraryItem(
-                    profile_id=ada.id, app_id=app_id, source_title=title, igdb_id=igdb_id, match_method="steam_app_id",
-                    playtime_forever=steam, last_played_at=now - timedelta(days=COLD_DAYS.get(igdb_id, igdb_id % 40)) if steam else None,
-                    achievements_earned=ach[0] if ach else None, achievements_total=ach[1] if ach else None,
-                    last_achievement_at=now - timedelta(days=3) if ach and ach[0] else None, achievements_playtime=steam,
-                ))
-                if steam:
-                    # Snapshots over five months (the first is a baseline, not activity) so the activity chart,
-                    # the per-game history and the year in review have something to show.
-                    for offset, minutes in ((160, max(steam - 1800, 0)), (95, max(steam - 1200, 0)), (40, max(steam - 600, 0)),
-                                            (12, max(steam - 240, 0)), (1, steam)):
-                        db.add(PlaytimeSnapshot(profile_id=ada.id, store="steam", item_key=app_id, igdb_id=igdb_id,
-                                                captured_at=now - timedelta(days=offset + COLD_DAYS.get(igdb_id, 1) - 1), playtime_minutes=minutes))
-            if psn is not None:
-                minutes, trophy, platinum = psn
-                title_id = f"PPSA{igdb_id:05d}_00"
-                db.add(PSNLibraryItem(
-                    profile_id=ada.id, title_id=title_id, source_title=title, platforms="PS5", igdb_id=igdb_id,
-                    match_method="title", playtime_forever=minutes, play_count=3, last_played_at=now - timedelta(days=9) if minutes else None,
-                    sources="purchased,played", ps_plus=igdb_id == 1018, trophy_progress=trophy, platinum=platinum,
-                    last_trophy_at=now - timedelta(days=5) if trophy else None, raw_data={"owned": True},
-                ))
-                if minutes:
-                    for offset, value in ((30, max(minutes - 500, 0)), (2, minutes)):
-                        db.add(PlaytimeSnapshot(profile_id=ada.id, store="psn", item_key=title_id, igdb_id=igdb_id,
-                                                captured_at=now - timedelta(days=offset), playtime_minutes=value))
-            if igdb_id in XBOX:
-                title_id, minutes, earned, total = XBOX[igdb_id]
-                db.add(XboxLibraryItem(
-                    profile_id=ada.id, title_id=title_id, source_title=title, igdb_id=igdb_id, match_method="title",
-                    playtime_forever=minutes, last_played_at=now - timedelta(days=20), achievements_earned=earned,
-                    achievements_total=total, last_achievement_at=now - timedelta(days=20),
-                ))
-            if igdb_id in GOG_ITEMS:
-                db.add(GOGLibraryItem(profile_id=ada.id, product_id=GOG_ITEMS[igdb_id], source_title=title, igdb_id=igdb_id, match_method="title"))
-
-        for igdb_id, title in NOT_IN_LIBRARY:
-            make_game(igdb_id, title, (6, 9, 14))
-        # A DLC under Hades.
-        make_game(9100, "Hades: Cosmetic Pack", None, game_type=1)
-        db.flush()
-        db.add(GameRelationship(parent_igdb_id=1001, child_igdb_id=9100, kind="dlc"))
-
-        for igdb_id, rows in STEAM_ACHIEVEMENTS.items():
-            earned_n = {1001: 3, 1004: 2, 1002: 2, 1020: 3}[igdb_id]
-            replace_achievements(db, ada.id, "steam", str(igdb_id * 10), str(igdb_id * 10), [
-                {"achievement_id": api, "name": name, "description": desc, "hidden": hidden, "rarity": rarity,
-                 "earned": i < earned_n, "earned_at": now - timedelta(days=4 + i * 20),
-                 "icon_url": f"{base}/covers/{igdb_id}.png", "icon_locked_url": f"{base}/covers/{igdb_id}.png"}
-                for i, (api, name, desc, hidden, rarity) in enumerate(rows)
-            ])
-        replace_achievements(db, ada.id, "psn", "PPSA01008_00", "NPWR01008_00", [
-            {"achievement_id": tid, "name": name, "description": desc, "trophy_type": kind, "rarity": rarity, "group_id": "001" if tid in PSN_DLC_TROPHIES else "default",
-             "earned": earned, "earned_at": now - timedelta(days=10 + int(tid)), "icon_url": f"{base}/covers/1008.png"}
-            for tid, name, desc, kind, rarity, earned in PSN_TROPHIES
-        ])
-        replace_trophy_groups(db, "NPWR01008_00", [{"group_id": "default", "name": "Bloodborne"}, {"group_id": "001", "name": "The Old Hunters"}])
-        replace_achievements(db, ada.id, "xbox", XBOX[1024][0], XBOX[1024][0], [
-            {"achievement_id": f"X{i}", "name": f"Xbox achievement {i}", "description": "Made up for the UI tests.", "rarity": 20.0 + i,
-             "earned": i <= 2, "earned_at": now - timedelta(days=20), "icon_url": f"{base}/covers/1024.png"}
-            for i in range(1, 4)
-        ])
-        for app_id, title in UNMATCHED_STEAM.items():
-            db.add(SteamLibraryItem(profile_id=ada.id, app_id=app_id, source_title=title, playtime_forever=120))
-        # A connected Steam account (the server key is fake and Steam's URL points nowhere: nothing here calls Steam), so the Sync screen has the wishlist switch.
-        db.add(IntegrationCredential(profile_id=ada.id, platform="steam", encrypted_payload=encrypt_secret(
-            json.dumps({"steam_id": "76561198000000000"}))))
-        db.add(SyncRun(profile_id=ada.id, platform="steam", status="completed", started_at=now - timedelta(hours=5),
-                       finished_at=now - timedelta(hours=5) + timedelta(seconds=40),
-                       summary={"matched": 18, "unmatched": 2, "wishlist_items": 12, "wishlist_matched": 10, "wishlist_unmatched": 2,
-                                "wishlist_in_library": 3, "wishlist_added": 7}))
+        seed_library(db, profile, base, now)
         db.commit()
         if user is None:
             return None
         from app.auth import create_session
 
         return create_session(db, user)
+
+
+def add_isolated_library_routes(app, base: str) -> None:
+    """Each UI test works in a library of its own: POST /uitest/libraries seeds one and answers with a token; a request
+    with `Authorization: Bearer <token>` (which `-debugSessionToken` makes the app send) gets that library instead of the first."""
+    from fastapi import Depends, Header
+
+    from app.auth import current_profile, delete_profile, require_user
+    from app.board import create_profile
+    from app.database import SessionLocal, get_db
+    from app.models import Profile
+
+    token_prefix = "uitest-library-"
+    default_profile = app.dependency_overrides.get(current_profile, current_profile)
+
+    def library_profile(authorization: str | None = Header(None), db=Depends(get_db), user=Depends(require_user)):
+        if authorization and authorization.startswith(f"Bearer {token_prefix}"):
+            profile = db.get(Profile, int(authorization.removeprefix(f"Bearer {token_prefix}")))
+            if profile is not None:
+                return profile
+        return default_profile(db=db, user=user)
+
+    app.dependency_overrides[current_profile] = library_profile
+
+    @app.post("/uitest/libraries")
+    def create_library() -> dict:
+        with SessionLocal() as db:
+            profile = create_profile(db, None)
+            db.flush()
+            seed_library(db, profile, base, datetime.now(timezone.utc).replace(microsecond=0))
+            db.commit()
+            return {"token": f"{token_prefix}{profile.id}"}
+
+    @app.delete("/uitest/libraries/{token}", status_code=204)
+    def delete_library(token: str) -> None:
+        with SessionLocal() as db:
+            profile = db.get(Profile, int(token.removeprefix(token_prefix)))
+            if profile is not None:
+                delete_profile(db, profile)
+                db.commit()
 
 
 def upcoming_stub(base: str) -> list[dict]:
@@ -388,8 +438,11 @@ def main() -> None:
         return
     import uvicorn
 
+    from app.main import app
+
+    add_isolated_library_routes(app, f"http://127.0.0.1:{args.port}")
     print(f"serving http://127.0.0.1:{args.port} (Ctrl-C to stop)", flush=True)
-    uvicorn.run("app.main:app", host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

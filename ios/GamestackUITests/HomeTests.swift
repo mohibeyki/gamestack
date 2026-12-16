@@ -70,7 +70,6 @@ final class HomeTests: GamestackUITestCase {
             let cards = (Backend.call("GET", "/up-next").json as? [String: Any])?["cards"] as? [[String: Any]] ?? []
             return cards.compactMap { $0["igdb_id"] as? Int }
         }
-        addTeardownBlock { _ = Backend.call("PUT", "/up-next", body: ["card_ids": [Int]()]) }
         let celeste = try XCTUnwrap(Backend.card(1002))
         Backend.call("PUT", "/up-next", body: ["card_ids": [celeste.id]])
         launch(game: 1005)

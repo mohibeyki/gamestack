@@ -37,11 +37,9 @@ final class iPadTests: GamestackUITestCase {
     /// Cmd-R, Cmd-P and Cmd-Shift-S sit on invisible buttons, so they work before the toolbar's More menu was ever opened.
     func testCommandShortcutsWorkWithoutOpeningTheMoreMenu() {
         let id = 9001
-        if let card = Backend.card(id) { Backend.call("DELETE", "/cards/\(card.id)") }
         launch()
         expect(tile(1013))
         XCTAssertTrue(Backend.addGame(id)) // behind the app's back: only a refresh brings it in
-        addTeardownBlock { if let card = Backend.card(id) { Backend.call("DELETE", "/cards/\(card.id)") } }
         XCTAssertFalse(tile(id).exists)
         app.typeKey("r", modifierFlags: .command)
         waitUntil(15, "Cmd-R should have loaded the new game") { self.tile(id).exists }

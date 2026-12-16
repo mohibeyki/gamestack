@@ -14,7 +14,6 @@ final class SyncTests: GamestackUITestCase {
 
     func testStoreCardsPlayStationSheetAndWishlistSwitch() throws {
         try XCTSkipIf(importWishlist() == nil, "The server does not report steam.import_wishlist")
-        addTeardownBlock { Backend.call("PUT", "/integrations/steam/settings", body: ["import_wishlist": true]) }
         launch(destination: "sync")
         XCTAssertEqual(expect(element("store-state-steam")).label, "Connected")
         XCTAssertEqual(element("store-state-psn").label, "Not connected")

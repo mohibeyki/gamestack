@@ -184,9 +184,9 @@ ios-test:
 ios-uitest-backend:
     .venv/bin/python ios/Tools/uitest_backend.py
 
-# Run the iOS UI tests, without the screenshot tests (needs `just ios-uitest-backend` running; without it they skip).
+# Run the iOS UI tests on 3 simulator clones, each test in a library of its own, without the screenshot tests (needs `just ios-uitest-backend` running; without it they skip).
 ios-uitest device='iPhone 17 Pro':
-    {{ios_xcodebuild}} -destination 'platform=iOS Simulator,name={{device}}' test -only-testing:GamestackUITests -skip-testing:GamestackUITests/ScreenshotTests
+    {{ios_xcodebuild}} -destination 'platform=iOS Simulator,name={{device}}' test -only-testing:GamestackUITests -skip-testing:GamestackUITests/ScreenshotTests -parallel-testing-enabled YES -parallel-testing-worker-count 3
 
 # Capture a PNG of every main screen into DIR (light, dark, large text, landscape; takes minutes). Needs `just ios-uitest-backend` running.
 ios-shots dir device='iPhone 17 Pro':

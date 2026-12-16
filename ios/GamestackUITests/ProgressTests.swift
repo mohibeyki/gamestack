@@ -7,16 +7,9 @@ final class ProgressTests: GamestackUITestCase {
     private func goals() -> [String: Any]? { Backend.call("GET", "/goals").json as? [String: Any] }
 
     func testProgressSectionsGoalSheetTargetsAndMaybeFinished() {
-        let before = goals()
-        addTeardownBlock {
-            let finished = (before?["finished"] as? [String: Any])?["goal"] ?? NSNull()
-            let platinums = (before?["platinums"] as? [String: Any])?["goal"] ?? NSNull()
-            Backend.call("PUT", "/goals", body: ["goal_finished_per_year": finished, "goal_platinums_per_year": platinums])
-        }
         let card = Backend.card(1022)
         XCTAssertNotNil(card, "The seed has Control")
         XCTAssertNil(card?.finishDate)
-        addTeardownBlock { Backend.call("PATCH", "/cards/\(card?.id ?? 0)", body: ["finish_date": NSNull()]) }
         launch(destination: "progress")
         expect(app.navigationBars["Progress"].firstMatch)
 

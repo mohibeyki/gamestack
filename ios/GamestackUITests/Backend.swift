@@ -8,6 +8,11 @@ struct Backend {
     /// The session of the seeded user when the backend runs with `--accounts` (pass it as `TEST_RUNNER_GAMESTACK_UITEST_TOKEN`).
     static let sessionToken = ProcessInfo.processInfo.environment["GAMESTACK_UITEST_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
 
+    /// The token of the library this test works in (see `createLibrary`); the app and `call` send it as the session.
+    nonisolated(unsafe) static var libraryToken: String?
+
+    static var requestToken: String? { libraryToken ?? sessionToken }
+
     struct Card: Equatable {
         let id: Int
         let igdbId: Int
@@ -33,7 +38,7 @@ struct Backend {
     static func call(_ method: String, _ path: String, api: String = "/api/v1", body: [String: Any]? = nil) -> (status: Int, json: Any?) {
         var request = URLRequest(url: URL(string: baseURL.absoluteString + api + path)!, timeoutInterval: 5)
         request.httpMethod = method
-        if let sessionToken { request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization") }
+        if let requestToken { request.setValue("Bearer \(requestToken)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -65,6 +70,15 @@ struct Backend {
         return (200..<300).contains(call("POST", "/games", body: ["igdb_id": igdbId, "column_id": column.id]).status)
     }
 
+    /// Seeds a library of its own on the backend, so tests can run side by side and change it freely.
+    static func createLibrary() -> String? {
+        (call("POST", "/uitest/libraries", api: "").json as? [String: Any])?["token"] as? String
+    }
+
+    static func deleteLibrary(_ token: String) {
+        call("DELETE", "/uitest/libraries/\(token)", api: "")
+    }
+
     static var isReachable: Bool { call("GET", "/health").status == 200 }
 
     static func board() -> [Column] {
@@ -86,45 +100,7 @@ struct Backend {
         return Set(hidden.compactMap { $0["id"] as? Int })
     }
 
-    /// Hides or unhides cards until exactly `ids` are hidden again.
-    static func restoreHidden(_ ids: Set<Int>) {
-        let now = hiddenIds()
-        for (cards, hidden) in [(now.subtracting(ids), false), (ids.subtracting(now), true)] where !cards.isEmpty {
-            call("POST", "/cards/hidden", body: ["card_ids": Array(cards), "hidden": hidden])
-        }
-    }
-
     static func column(_ name: String) -> Column? { board().first { $0.name == name } }
     static func card(_ igdbId: Int) -> Card? { board().flatMap(\.cards).first { $0.igdbId == igdbId } }
     static func status(of igdbId: Int) -> String? { board().first { $0.cards.contains { $0.igdbId == igdbId } }?.name }
-
-    /// Puts statuses, card placement and the personal fields back as `snapshot` had them.
-    static func restore(_ snapshot: [Column]) {
-        var now = board()
-        if now == snapshot { return }
-        // Games a test added go again (an older server cannot delete them: they stay until the backend restarts).
-        let known = Set(snapshot.flatMap { $0.cards.map(\.id) })
-        var removed = false
-        for card in now.flatMap(\.cards) where !known.contains(card.id) {
-            if call("DELETE", "/cards/\(card.id)").status == 204 { removed = true }
-        }
-        if removed {
-            now = board()
-            if now == snapshot { return }
-        }
-        for column in now where !snapshot.contains(where: { $0.id == column.id }) {
-            for card in column.cards { call("PATCH", "/cards/\(card.id)/move", body: ["target_column_id": snapshot[0].id]) }
-        }
-        for column in now where !snapshot.contains(where: { $0.id == column.id }) { call("DELETE", "/columns/\(column.id)") }
-        for column in snapshot { call("PATCH", "/columns/\(column.id)", body: ["name": column.name]) }
-        call("PUT", "/columns/order", body: ["column_ids": snapshot.map(\.id)])
-        for column in snapshot {
-            for card in column.cards {
-                call("PATCH", "/cards/\(card.id)/move", body: ["target_column_id": column.id])
-                call("PATCH", "/cards/\(card.id)", body: [
-                    "notes": card.notes, "user_rating": card.rating as Any? ?? NSNull(), "finish_date": card.finishDate as Any? ?? NSNull(),
-                ])
-            }
-        }
-    }
 }

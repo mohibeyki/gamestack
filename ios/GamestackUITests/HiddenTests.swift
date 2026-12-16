@@ -35,6 +35,7 @@ final class HiddenTests: GamestackUITestCase {
         waitUntil { !Backend.hiddenIds().contains(goose) }
         expect(app.staticTexts["Unhid Untitled Goose Game"])
         expect(app.navigationBars["All games"].firstMatch, "With nothing hidden the Library goes back to All games")
+        reveal(tile(1031))
         expect(tile(1031))
     }
 }
