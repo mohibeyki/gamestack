@@ -60,11 +60,13 @@ function Workspace() {
 function DetailRoute() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const goBack = () => (location.key === 'default' ? navigate('/library', { replace: true }) : navigate(-1)); // opened by link: nothing to go back to
   const [saves, setSaves] = useState(0); // a save reloads the game
   const { data, error } = useLoad(() => api.gameDetail(Number(id)), [id, saves], 'Could not load the game');
   if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;
   if (!data) return <Loading />;
   const card = data.card && { ...data.card, igdb_id: data.game.igdb_id, position: 0, game: data.game, stores: data.stores, dlc: data.dlc };
-  return <main className="page"><button className="button button-secondary" onClick={() => navigate(-1)}>← Back</button><h1>{data.game.name}</h1>
-    {card ? <GameDetail card={card} onClose={() => navigate(-1)} onSaved={async () => setSaves(count => count + 1)} onMatched={id => navigate(`/games/${id}`, { replace: true })} /> : <p>This game is not in your library.</p>}</main>;
+  return <main className="page"><button className="button button-secondary" onClick={goBack}>← Back</button><h1>{data.game.name}</h1>
+    {card ? <GameDetail card={card} onClose={goBack} onSaved={async () => setSaves(count => count + 1)} onMatched={id => navigate(`/games/${id}`, { replace: true })} /> : <p>This game is not in your library.</p>}</main>;
 }

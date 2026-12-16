@@ -5,6 +5,7 @@ import './syncstatus.css';
 
 const POLL_MS = 2000;
 const MAX_BACKOFF_MS = 30_000; // longest wait between steps while the server keeps failing
+const MAX_FAILED_STEPS = 6; // steps in a row that may fail before the driver waits for the next check()
 const NEXT_STEP_MS = 300; // right after a step that did work, the next one is probably due
 
 type Activity = { running: SyncRun[]; check: () => void };
@@ -33,7 +34,7 @@ export function progressText(run: SyncRun): string {
 
 /**
  * Drives the syncs. On open and whenever `check()` is called it asks the server for one sync step (a few seconds of work on
- * the next queued run), and keeps asking while a sync is queued or running: after 300 ms when the step did work, else every 2 s (doubling up to 30 s while steps fail).
+ * the next queued run), and keeps asking while a sync is queued or running: after 300 ms when the step did work, else every 2 s (doubling up to 30 s while steps fail, and giving up after 6 failures in a row until `check()` is called again).
  */
 export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const [running, setRunning] = useState<SyncRun[]>([]);
@@ -43,32 +44,36 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const inFlight = useRef(false);
   const askedAgain = useRef(false);
   const failureDelay = useRef(0);
-  const check = useCallback(() => {
+  const failedSteps = useRef(0);
+  const progressPoll = useRef<number | undefined>(undefined);
+  const step = useCallback((retry: boolean) => {
     window.clearTimeout(timer.current);
+    if (!retry) failedSteps.current = 0;
     if (inFlight.current) { askedAgain.current = true; return; }
     inFlight.current = true;
     // A step can take minutes; meanwhile the progress bar reads the run list.
-    const progressPoll = window.setInterval(() => {
+    progressPoll.current = window.setInterval(() => {
       api.syncRuns().then(({ runs }) => { if (alive.current && inFlight.current) setRunning(runs.filter(isRunning)); }, () => undefined);
     }, POLL_MS);
     api.syncStep().then(reply => reply, () => null).then(reply => {
       inFlight.current = false;
-      window.clearInterval(progressPoll);
+      window.clearInterval(progressPoll.current);
       if (!alive.current) return;
-      if (reply) { setRunning((reply.runs ?? []).filter(isRunning)); busy.current = reply.pending; failureDelay.current = 0; }
-      else failureDelay.current = Math.min(Math.max(failureDelay.current * 2, POLL_MS), MAX_BACKOFF_MS);
-      // A failed step may have left a run unattended, so keep going after a failure whatever `busy` was.
-      if (askedAgain.current || busy.current || !reply) {
+      if (reply) { setRunning((reply.runs ?? []).filter(isRunning)); busy.current = reply.pending; failureDelay.current = 0; failedSteps.current = 0; }
+      else { failedSteps.current += 1; failureDelay.current = Math.min(Math.max(failureDelay.current * 2, POLL_MS), MAX_BACKOFF_MS); }
+      // A failed step may have left a run unattended, so keep going after a failure whatever `busy` was, a few times.
+      if (askedAgain.current || (reply ? busy.current : failedSteps.current < MAX_FAILED_STEPS)) {
         const soon = askedAgain.current || reply?.advanced != null;
         askedAgain.current = false;
-        timer.current = window.setTimeout(check, soon ? NEXT_STEP_MS : Math.max(POLL_MS, failureDelay.current));
+        timer.current = window.setTimeout(() => step(true), soon ? NEXT_STEP_MS : Math.max(POLL_MS, failureDelay.current));
       }
     });
   }, []);
+  const check = useCallback(() => step(false), [step]);
   useEffect(() => {
     alive.current = true;
     check();
-    return () => { alive.current = false; window.clearTimeout(timer.current); };
+    return () => { alive.current = false; window.clearTimeout(timer.current); window.clearInterval(progressPoll.current); };
   }, [check]);
   const value = useMemo(() => ({ running, check }), [running, check]);
   return <SyncActivity.Provider value={value}>{children}</SyncActivity.Provider>;

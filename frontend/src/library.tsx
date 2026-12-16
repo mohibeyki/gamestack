@@ -58,10 +58,15 @@ export default function LibraryPage() {
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
   );
 
+  const latestRefresh = useRef(0); // an answer that is no longer the newest request would put a moved card back
   const refresh = useCallback(async () => {
-    try { setBoard(await api.board()); setError(''); }
-    catch (e) { setError(errorText(e, 'Could not load your library')); }
-    finally { setLoading(false); }
+    const request = ++latestRefresh.current;
+    try {
+      const answer = await api.board();
+      if (request === latestRefresh.current) { setBoard(answer); setError(''); }
+    }
+    catch (e) { if (request === latestRefresh.current) setError(errorText(e, 'Could not load your library')); }
+    finally { if (request === latestRefresh.current) setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
