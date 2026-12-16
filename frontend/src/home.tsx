@@ -7,6 +7,7 @@ import { errorText } from './format';
 import { GameDetail } from './game';
 import { GridSkeleton } from './library/GridSkeleton';
 import { Tile } from './library/Tile';
+import { OutNowSection } from './outnow';
 import { UpNextSection } from './upnext';
 import { useLoad } from './hooks';
 import { Notice } from './ui';
@@ -34,9 +35,11 @@ export default function HomePage() {
   const [detailId, setDetailId] = useState<number | null>(null);
 
   const [upNext, setUpNext] = useState<Card[]>([]);
+  const [outNow, setOutNow] = useState<Card[]>([]);
 
   const refresh = useCallback(async () => {
     api.upNext().then(result => setUpNext(result.cards ?? []), () => undefined);
+    api.outNow().then(result => setOutNow(result.cards ?? []), () => undefined);
     try { setBoard(await api.board()); setError(''); }
     catch (e) { setError(errorText(e, 'Could not load your games')); }
     finally { setLoading(false); }
@@ -56,7 +59,9 @@ export default function HomePage() {
   const entries = useMemo(() => columns.flatMap(column => column.cards.map(card => ({ card, column }))), [columns]);
   const { main: playing, endless } = useMemo(() => splitEndless(nowPlaying(entries)), [entries]);
   const detail = detailId == null ? null : entries.find(entry => entry.card.id === detailId) ?? null;
-  const upNextCards = upNext.filter(card => entries.some(entry => entry.card.id === card.id));
+  const inBoard = (cards: Card[]) => cards.filter(card => entries.some(entry => entry.card.id === card.id));
+  const upNextCards = inBoard(upNext);
+  const outNowCards = inBoard(outNow);
 
   async function moveCard(card: Card, target: Column) {
     setMenuFor(null);
@@ -87,6 +92,7 @@ export default function HomePage() {
     <PsnNotice />
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
     <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} />
+    <OutNowSection cards={outNowCards} onOpen={card => setDetailId(card.id)} />
 
     {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}
     {endless.length > 0 && <section className="home-section"><div className="home-section-head"><h2>Endless</h2><p className="subheading">Games you keep coming back to</p></div>

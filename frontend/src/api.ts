@@ -287,6 +287,7 @@ export const api = {
   deleteCards: (card_ids: number[]) => request<void>('/api/v1/cards/delete', { method: 'POST', body: JSON.stringify({ card_ids }) }),
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   upNext: () => request<{ cards: Card[] }>('/api/v1/up-next'),
+  outNow: () => request<{ cards: Card[] }>(`/api/v1/out-now?today=${localDate()}`),
   setUpNext: (card_ids: number[]) => request<{ cards: Card[] }>('/api/v1/up-next', { method: 'PUT', body: JSON.stringify({ card_ids }) }),
   hideCard: (id: number, hidden: boolean) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
   hideCards: (card_ids: number[], hidden: boolean) => request<{ ok: boolean; hidden: boolean; card_ids: number[] }>('/api/v1/cards/hidden', { method: 'POST', body: JSON.stringify({ card_ids, hidden }) }),

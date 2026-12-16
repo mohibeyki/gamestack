@@ -16,6 +16,7 @@ function card(id: number, name: string, playedDaysAgo: number | null, extra: Par
 let columns: Column[];
 let calls: { url: string; init?: RequestInit }[];
 let queue: number[];
+let outNow: number[];
 let psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean };
 
 beforeEach(() => {
@@ -23,6 +24,7 @@ beforeEach(() => {
   window.localStorage.clear();
   calls = [];
   queue = [];
+  outNow = [];
   psn = { configured: true, online_id: 'sam_ps', expires_at: new Date(Date.now() + 40 * DAY).toISOString() };
   columns = [
     { id: 0, name: 'Wishlist', position: 0, cards: [card(20, 'Wished And Played', 2)] },
@@ -39,6 +41,7 @@ beforeEach(() => {
       const all = columns.flatMap(column => column.cards);
       return new Response(JSON.stringify({ cards: queue.map(id => all.find(item => item.id === id)) }), { status: 200 });
     }
+    if (url.startsWith('/api/v1/out-now')) return new Response(JSON.stringify({ cards: columns.flatMap(column => column.cards).filter(item => outNow.includes(item.id)) }), { status: 200 });
     if (url === '/api/v1/integrations') return new Response(JSON.stringify({ igdb: { configured: true }, steam: { configured: false }, psn }), { status: 200 });
     return new Response('{}', { status: 200 });
   }));
@@ -49,6 +52,20 @@ const names = (grid: HTMLElement) => within(grid).getAllByRole('article').map(ti
 const home = async () => { render(<App />); return screen.findByLabelText('Now playing', { selector: '.tile-grid' }); };
 
 describe('Home', () => {
+  it('lists Out now below Up Next, hides it when empty, and opens the game', async () => {
+    await home();
+    expect(screen.queryByRole('region', { name: 'Out now' })).toBeNull();
+    cleanup();
+    queue = [1];
+    outNow = [20];
+    await home();
+    const section = await screen.findByRole('region', { name: 'Out now' });
+    expect(screen.getByRole('region', { name: 'Up Next' }).compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(calls.some(call => /^\/api\/v1\/out-now\?today=\d{4}-\d{2}-\d{2}$/.test(call.url))).toBe(true);
+    fireEvent.click(within(section).getByText('Wished And Played'));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
   it('hides Up Next when empty and reorders and unpins from the section', async () => {
     await home();
     expect(screen.queryByRole('region', { name: 'Up Next' })).toBeNull();
