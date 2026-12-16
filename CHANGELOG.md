@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Store logos on covers.** A game owned on two or more stores shows their logos in a frosted pill at the top left of its cover, before the platinum, PS Plus and target badges (web and iOS). Order: Steam, PlayStation, Xbox, GOG, Nintendo. The tile's accessible name adds "on Steam, GOG". The "Steam + GOG" text under the title now uses the same order (Xbox before GOG). iOS gets five template vector logos built from the web paths. No backend change.
+
 - **Up Next widget (iOS).** A small and medium Home Screen widget shows the Up Next queue with covers and opens the game on tap (`gamestack://game/<igdb id>`). The app shares a snapshot through an App Group (works with a free Apple account) and reloads the widget when the queue changes; the widget makes no network calls. New target `GamestackWidget`. No backend change.
 
 - **Sync stage line.** Long syncs say what they are doing: PlayStation reads played, purchased and trophy lists as separate stages, every store has a "Saving ..." stage, and counted stages show "40/100". The Sync page card (web and iOS) adds a thin progress bar under the stage line when the work can be counted. `progress` on a run is now `null` again once the run completes or fails. No migration.
