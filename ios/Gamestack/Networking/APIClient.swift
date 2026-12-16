@@ -247,7 +247,7 @@ struct APIClient: Sendable {
     /// Moves a card to the end of a status, or in front of `beforeCardId` (which must be in that status;
     /// pass the same status to reorder).
     func moveCard(id: Int, toColumn columnId: Int, before beforeCardId: Int? = nil) async throws -> MoveResult {
-        var body: [String: Any?] = ["target_column_id": columnId]
+        var body: [String: Any?] = ["target_column_id": columnId, "today": DateParsing.dayString(.now)]
         if let beforeCardId { body["before_card_id"] = beforeCardId }
         return try Self.decode(MoveResult.self, from: try await send("PATCH", "/api/v1/cards/\(id)/move", body: try json(body)))
     }
@@ -405,7 +405,7 @@ extension APIClient {
     /// `POST /api/v1/cards/move` for at most `bulkLimit` cards: appends them to the end of a status in the order given. Throws `APIError.unsupported` on a server without the endpoint.
     func moveCards(ids: [Int], toColumn columnId: Int) async throws -> BulkMoveResult {
         do {
-            return try Self.decode(BulkMoveResult.self, from: try await send("POST", "/api/v1/cards/move", body: try json(["card_ids": ids, "target_column_id": columnId])))
+            return try Self.decode(BulkMoveResult.self, from: try await send("POST", "/api/v1/cards/move", body: try json(["card_ids": ids, "target_column_id": columnId, "today": DateParsing.dayString(.now)])))
         } catch { throw Self.unsupportedIfMissing(error) }
     }
 

@@ -55,6 +55,11 @@ struct GameDetailView: View {
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { await saveNotes() }
         }
+        .onChange(of: currentFinishDate) { _, day in
+            guard let finish = DateParsing.date(day) else { return }
+            hasFinishDate = true
+            finishDate = finish
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await saveNotes() } }
         }

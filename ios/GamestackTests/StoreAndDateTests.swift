@@ -446,11 +446,13 @@ struct LibraryStoreTests {
         // Highest old position (card 3) first, each in front of the card that followed it.
         let moves = StubProtocol.requests.enumerated().filter { $0.element.hasPrefix("PATCH") }
         #expect(moves.map(\.element) == ["PATCH /api/v1/cards/3/move", "PATCH /api/v1/cards/1/move"])
-        let bodies = try moves.map { try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[$0.offset].utf8)) as? [String: Int]) }
-        #expect(bodies[0] == ["target_column_id": 1, "before_card_id": 4])
-        #expect(bodies[1] == ["target_column_id": 1, "before_card_id": 2])
+        let bodies = try moves.map { try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[$0.offset].utf8)) as? [String: Any]) }
+        #expect(bodies.map(Self.positionKeys) == [["target_column_id": 1, "before_card_id": 4], ["target_column_id": 1, "before_card_id": 2]])
+        #expect(bodies.allSatisfy { $0["today"] as? String == DateParsing.dayString(.now) })
         #expect(store.toast == nil)
     }
+
+    private static func positionKeys(_ body: [String: Any]) -> [String: Int] { body.filter { $0.key != "today" }.compactMapValues { $0 as? Int } }
 
     @Test func bulkMoveSendsAtMostFiveHundredPerRequest() async throws {
         let (store, _) = try makeStore()
@@ -508,8 +510,8 @@ struct LibraryStoreTests {
         #expect(store.actionError == "2 of 3 games couldn't be put back.")
         // Card 1's follower (2) is no longer in status 1 after the reload, so 1 goes to the end.
         let patch = try #require(StubProtocol.requests.firstIndex { $0 == "PATCH /api/v1/cards/1/move" })
-        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[patch].utf8)) as? [String: Int])
-        #expect(body == ["target_column_id": 1])
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[patch].utf8)) as? [String: Any])
+        #expect(Self.positionKeys(body) == ["target_column_id": 1])
     }
 
     @Test func removeOffersUndoThatAddsTheGamesBackInPlace() async throws {
@@ -542,8 +544,8 @@ struct LibraryStoreTests {
         #expect(StubProtocol.bodies[posts[2]].contains("\"igdb_id\":2"))
         let moves = StubProtocol.requests.indices.filter { StubProtocol.requests[$0].hasPrefix("PATCH") }
         #expect(moves.map { StubProtocol.requests[$0] } == ["PATCH /api/v1/cards/103/move"])
-        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[moves[0]].utf8)) as? [String: Int])
-        #expect(body == ["target_column_id": 1, "before_card_id": 102])
+        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[moves[0]].utf8)) as? [String: Any])
+        #expect(Self.positionKeys(body) == ["target_column_id": 1, "before_card_id": 102])
         #expect(store.actionError == nil)
         #expect(store.toast == nil)
     }
