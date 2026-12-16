@@ -42,7 +42,7 @@ beforeEach(() => {
         return { card_id: id, column_id: column.id, position: (index + 1) * 1024, before_card_id: column.cards[index + 1]?.id ?? null };
       });
       relocate(body.card_ids, body.target_column_id);
-      return new Response(JSON.stringify({ ok: true, column_id: body.target_column_id, previous, cards: [] }), { status: 200 });
+      return new Response(JSON.stringify({ ok: true, column_id: body.target_column_id, previous, finish_date_set: [], cards: [] }), { status: 200 });
     }
     const single = url.match(/^\/api\/v1\/cards\/(\d+)\/move$/);
     if (single) { relocate([Number(single[1])], body.target_column_id, body.before_card_id); return new Response('{}', { status: 200 }); }
