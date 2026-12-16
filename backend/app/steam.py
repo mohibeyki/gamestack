@@ -37,6 +37,7 @@ from .runs import (
     count_rows,
     count_rows_phase,
     planned_phase,
+    progress_stage,
     remove_absent_phase,
     unmatched_games,
 )
@@ -554,6 +555,7 @@ def _fetch_library(ctx: StepContext) -> bool:
     if not creds.get("api_key") or not creds.get("steam_id"):
         raise SteamError("Steam is not linked, or the server has no STEAM_API_KEY")
     apps, reported_count = _fetch_owned(creds)
+    progress_stage("Saving library")
     # Only reconcile deletions once the complete response has been validated.
     current = _store_source_rows(ctx.db, ctx.profile_id, apps)
     ctx.db.commit()

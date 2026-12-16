@@ -35,7 +35,7 @@ from .integrations import (
 )
 from .matching import match_titles_phase
 from .models import NintendoAccount, NintendoLibraryItem, utcnow
-from .runs import Phase, StepContext, SyncSpec, count_rows_phase, unmatched_games
+from .runs import Phase, StepContext, SyncSpec, count_rows_phase, progress_stage, unmatched_games
 from .util import https_url
 
 logger = logging.getLogger(__name__)
@@ -469,7 +469,9 @@ def has_name(row: NintendoLibraryItem) -> bool:
 
 def _fetch_history(ctx: StepContext) -> bool:
     id_token = _id_token(ctx.db, ctx.profile_id)
-    _store_rows(ctx.db, ctx.profile_id, *_read_history(id_token, ctx.skipped))
+    history = _read_history(id_token, ctx.skipped)
+    progress_stage("Saving play history")
+    _store_rows(ctx.db, ctx.profile_id, *history)
     ctx.db.commit()
     rows = ctx.db.scalars(select(NintendoLibraryItem).where(NintendoLibraryItem.profile_id == ctx.profile_id)).all()
     ctx.data["present"] = sorted(row.title_id for row in rows)

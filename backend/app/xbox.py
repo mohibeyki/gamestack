@@ -32,7 +32,16 @@ from .integrations import credentials_for, xbox_status
 from .matching import match_titles_phase
 from .models import PlaytimeSnapshot, XboxLibraryItem, utcnow
 from .oauth import access_token
-from .runs import Phase, StepContext, SyncSpec, among, count_rows_phase, keyset_order, unmatched_games
+from .runs import (
+    Phase,
+    StepContext,
+    SyncSpec,
+    among,
+    count_rows_phase,
+    keyset_order,
+    progress_stage,
+    unmatched_games,
+)
 from .util import https_url, parse_time, pkce_challenge
 
 logger = logging.getLogger(__name__)
@@ -605,6 +614,7 @@ def _fetch_library(ctx: StepContext) -> bool:
         if not _is_unauthorized(exc):
             raise
         history = fetch_title_history(_sign_in_again(ctx.db, ctx.profile_id))
+    progress_stage("Saving title history")
     rows = _store_rows(ctx.db, ctx.profile_id, history)
     ctx.db.commit()
     ctx.data["present"] = sorted(row.title_id for row in rows)
@@ -616,6 +626,7 @@ def _fetch_library(ctx: StepContext) -> bool:
 
 
 def _record_playtime(ctx: StepContext) -> bool:
+    progress_stage("Saving playtime")
     rows = _present_rows(ctx)
     activity.record_snapshots(
         ctx.db,

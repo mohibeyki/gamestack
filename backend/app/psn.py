@@ -50,6 +50,7 @@ from .runs import (
     count_rows_phase,
     keyset_order,
     planned_phase,
+    progress_stage,
     remove_absent_phase,
 )
 from .util import AVATAR_URL_LENGTH, https_url, parse_time, split_list
@@ -1131,8 +1132,11 @@ def _fetch_library(ctx: StepContext) -> bool:
             logger.warning("PSN %s list skipped: %s", source, exc)
             return []
 
+    progress_stage("Reading played games")
     played = optional("played", lambda: fetch_played(token))
+    progress_stage("Reading purchased games")
     purchased = optional("purchased", lambda: fetch_purchased(token))
+    progress_stage("Reading trophy titles")
     trophies = optional("trophies", lambda: fetch_trophy_titles(token))
     if failed >= set(SOURCES):
         raise errors[0]
@@ -1150,6 +1154,7 @@ def _fetch_library(ctx: StepContext) -> bool:
         for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)):
             known.update((row.raw_data or {}).get("trophy_links") or {})
         unknown = sorted({tid for entry in merged.values() for tid in entry["title_ids"]} - set(known))
+        progress_stage("Finding trophy lists")
         fresh = optional("trophy_links", lambda: fetch_trophy_links(token, unknown)) if unknown else {}
         failed.discard("trophy_links")
         links = {**known, **(fresh or {})}
@@ -1157,6 +1162,7 @@ def _fetch_library(ctx: StepContext) -> bool:
         for entry in merged.values():
             entry["trophy_links"] = {tid: links[tid] for tid in entry["title_ids"] if tid in links}
 
+    progress_stage("Saving library")
     _store_rows(db, profile_id, merged, failed)
     for key, entry in merged.items():
         if entry.get("trophy_links"):

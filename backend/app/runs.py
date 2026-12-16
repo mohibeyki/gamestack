@@ -36,6 +36,7 @@ MAX_ATTEMPTS = 3  # claims of a run without a clean hand-over before it is given
 GIVE_UP_MESSAGE = "Sync stopped after repeated interruptions"
 UNEXPECTED_MESSAGE = "Sync failed unexpectedly; check server logs."
 STALE_MESSAGE = "Sync stopped: nobody resumed it"
+NO_PROGRESS = {"progress_stage": None, "progress_done": None, "progress_total": None}
 
 
 class LeaseLost(BaseException):
@@ -331,7 +332,7 @@ def fail_stale_runs(db: Session, profile_id: int | None = None) -> None:
             or_(SyncRun.status == "queued", and_(SyncRun.status == "running", _lease_ended(now))),
             *([SyncRun.profile_id == profile_id] if profile_id is not None else []),
         )
-        .values(status="failed", error_message=STALE_MESSAGE, finished_at=now, lease_until=None)
+        .values(status="failed", error_message=STALE_MESSAGE, finished_at=now, lease_until=None, **NO_PROGRESS)
         .execution_options(synchronize_session=False)
     )
     db.commit()
@@ -368,6 +369,7 @@ def _fail(db: Session, run_id: int, token: str, message: str, summary: dict[str,
         summary=summary,
         finished_at=utcnow(),
         lease_until=None,
+        **NO_PROGRESS,
     )
 
 
@@ -437,7 +439,7 @@ def advance(
             out_of_budget = ctx.time_left() <= 0
             values: dict[str, Any] = {"state": state, "summary": _summary(counts, skipped)}
             if last:
-                values.update(status="completed", finished_at=utcnow(), lease_until=None)
+                values.update(status="completed", finished_at=utcnow(), lease_until=None, **NO_PROGRESS)
             elif out_of_budget:
                 values.update(lease_until=None, attempts=0)
             else:

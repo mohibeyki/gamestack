@@ -229,7 +229,20 @@ def test_a_running_sync_shows_its_progress_through_the_api(client, factory, monk
     assert seen[0]["status"] == "running"
     assert seen[0]["progress"] == {"stage": "Reading trophy lists", "done": 0, "total": 4}
     listed = client.get("/api/v1/sync/runs").json()["runs"]
-    assert listed[0]["status"] == "completed" and "progress" in listed[0]
+    assert listed[0]["status"] == "completed"
+    assert listed[0]["progress"] == {"stage": None, "done": None, "total": None}
+
+
+def test_a_failed_sync_clears_its_progress(factory, monkeypatch):
+    def work(ctx):
+        runs.progress_stage("Reading trophy lists", 4)
+        raise RuntimeError("boom")
+
+    fake_store(monkeypatch, work)
+    run_id = queue_run(factory)
+    with factory() as db:
+        runs.run_sync(db, run_id)
+    assert progress_of(factory, run_id) == (None, None, None)
 
 
 def test_a_queued_run_has_empty_progress(client, factory):

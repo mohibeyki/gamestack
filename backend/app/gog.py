@@ -46,6 +46,7 @@ from .runs import (
     among,
     count_rows,
     count_rows_phase,
+    progress_stage,
     remove_absent_phase,
     unmatched_games,
 )
@@ -343,6 +344,7 @@ def _store_rows(db: Session, profile_id: int, products: list[dict[str, Any]]) ->
 def _fetch_library(ctx: StepContext) -> bool:
     products, reported_count = fetch_owned(_access_token(ctx.db, ctx.profile_id))
     # Only reconcile once the complete list has been received and validated.
+    progress_stage("Saving library")
     current = _store_rows(ctx.db, ctx.profile_id, products)
     ctx.db.commit()
     ctx.data["present"] = sorted(current)
