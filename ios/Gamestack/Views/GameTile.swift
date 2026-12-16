@@ -145,9 +145,6 @@ struct GameTile: View {
                 .multilineTextAlignment(.leading)
             meta
             if let home { lastPlayed(home) }
-            if let beat = Format.timeToBeat(card.game.timeToBeat) {
-                Text(beat).font(.caption2).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 
@@ -175,10 +172,10 @@ struct GameTile: View {
             } else {
                 Text(card.storeLabel + (card.game.releaseDate.map { " · \($0.prefix(4))" } ?? ""))
             }
-            if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
-            Label(playtimeText, systemImage: "clock")
-                .foregroundStyle(card.hoursPlayed == 0 ? Color.warningText : .secondary)
-                .layoutPriority(1) // "Unplayed" matters more than the store name next to it
+            if card.hoursPlayed == 0 {
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 4) }
+                Text("Unplayed").foregroundStyle(Color.warningText).layoutPriority(1)
+            }
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -197,11 +194,6 @@ struct GameTile: View {
         }
         .font(.caption2)
         .foregroundStyle(.secondary)
-    }
-
-    private var playtimeText: String {
-        guard let hours = card.hoursPlayed else { return "—" }
-        return hours > 0 ? Format.hours(hours) : "Unplayed"
     }
 
     private var accessibilityLabel: String {
