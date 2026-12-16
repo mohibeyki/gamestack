@@ -104,7 +104,7 @@ Skipped (worth doing later):
 Tests:
 
 - `AccountTests` run against `uitest_backend.py --accounts` (user "Ada Tester" with Discord linked, library, session token written to `DIR/session-token`). Start the app with `TEST_RUNNER_GAMESTACK_UITEST_TOKEN=<token>`; the tests pass it as `-debugSessionToken` and skip without it. They cover the signed-in user and providers, the last sign-in method (Unlink disabled), rename, and the delete confirmation (the name must be typed; Cancel). The real OAuth sheet, link, and actual delete are not covered. The whole suite also passes against an accounts backend, except `testAccountWithoutSignIn`, which skips there.
-- `ScreenshotTests` run with `SHOTS=<dir>`; see README.
+- `ScreenshotTests` run with `just ios-shots <dir>`; see README.
 - The context-menu tests are still slow.
 
 - Link flow follows the new contract: the web sheet ends at `gamestack://auth?link_code=`, then `POST /api/auth/link/finish` with the bearer token and `/me` is refreshed (`AuthCallback.linkCode`, `APIClient.finishLink`, unit tested; not tried against a live OAuth provider).
