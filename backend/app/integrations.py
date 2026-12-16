@@ -37,6 +37,18 @@ def _stored(db: Session, profile_id: int, platform: str) -> dict[str, str]:
     return json.loads(decrypt_secret(row.encrypted_payload)) if row else {}
 
 
+def locked_credentials(db: Session, profile_id: int, platform: str) -> dict[str, str]:
+    """The stored credentials, read again from the database while the row stays locked until the next commit or
+    rollback, so concurrent refreshes of the same sign-in run one after the other."""
+    row = db.scalar(
+        select(IntegrationCredential)
+        .where(IntegrationCredential.profile_id == profile_id, IntegrationCredential.platform == platform)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return json.loads(decrypt_secret(row.encrypted_payload)) if row else {}
+
+
 def linked_steam_id(db: Session, profile_id: int) -> str | None:
     return db.scalar(
         select(SteamAccount.steam_id)
