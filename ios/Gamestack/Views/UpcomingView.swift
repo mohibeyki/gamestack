@@ -6,7 +6,8 @@ struct UpcomingView: View {
     @State private var upcoming: Upcoming?
     @State private var loadError: Error?
     @State private var chosenPlatforms: [String]?
-    @State private var reloadFailed = false
+    @State private var loadedPlatforms: [String]?
+    @State private var reloadError: String?
 
     var body: some View {
         Group {
@@ -15,8 +16,13 @@ struct UpcomingView: View {
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .navigationTitle("Upcoming")
-        .task(id: chosenPlatforms) { await load() }
+        .task(id: chosenPlatforms) {
+            if upcoming == nil || chosenPlatforms != loadedPlatforms { await load() }
+        }
         .refreshable { await load() }
+        .alert("Could not load releases", isPresented: Binding(get: { reloadError != nil }, set: { if !$0 { reloadError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(reloadError ?? "") }
         .toolbar {
             ToolbarItemGroup {
                 if let upcoming { platformMenu(upcoming.platforms) }
@@ -69,7 +75,7 @@ struct UpcomingView: View {
     }
 
     private func toggle(_ key: String, in platforms: Upcoming.Platforms) {
-        var keys = Set(reloadFailed ? platforms.selected : chosenPlatforms ?? platforms.selected)
+        var keys = Set(chosenPlatforms ?? platforms.selected)
         if keys.contains(key) { keys.remove(key) } else { keys.insert(key) }
         if !keys.isEmpty { chosenPlatforms = platforms.available.map(\.key).filter(keys.contains) }
     }
@@ -78,13 +84,13 @@ struct UpcomingView: View {
         guard let api = app.api else { return }
         do {
             upcoming = try await api.upcoming(platforms: chosenPlatforms)
+            loadedPlatforms = chosenPlatforms
             loadError = nil
-            reloadFailed = false
         } catch is CancellationError {
         } catch {
             app.handle(error)
-            reloadFailed = true
-            if upcoming == nil { loadError = error }
+            if upcoming == nil { loadError = error } else { reloadError = error.userMessage }
+            chosenPlatforms = loadedPlatforms
         }
     }
 }

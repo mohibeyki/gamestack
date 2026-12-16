@@ -112,7 +112,7 @@ struct SettingsView: View {
             case .about: AboutView()
             }
         }
-        .task(id: app.serverURL) { await loadConnectedStores() }
+        .task { await loadConnectedStores() }
     }
 
     private var accountHeader: some View {
