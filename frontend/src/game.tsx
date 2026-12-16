@@ -122,7 +122,7 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
       </div>
     </div>
     <div className="detail-fields">
-      <label className="field-label">Finish date<input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} /></label>
+      <label className="field-label">Finish date<span className="date-row"><input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} />{finishDate && <button type="button" className="rating-clear" onClick={() => setFinishDate('')}>Clear</button>}</span></label>
       <label className="field-label">Notes<textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Your notes…" /></label>
     </div>
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>

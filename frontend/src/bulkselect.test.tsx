@@ -120,7 +120,7 @@ describe('Bulk select and move', () => {
     fireEvent.click(tile('Zelda'));
     chooseTarget('Playing');
     expect(await screen.findByText('Moved 2 games to Playing')).toBeTruthy();
-    expect(calls.filter(c => c.url === '/api/v1/cards/move')).toEqual([{ method: 'POST', url: '/api/v1/cards/move', body: { card_ids: [3, 5], target_column_id: 1 } }]);
+    expect(calls.filter(c => c.url === '/api/v1/cards/move')).toEqual([{ method: 'POST', url: '/api/v1/cards/move', body: { card_ids: [3, 5], target_column_id: 1, today: expect.any(String) } }]);
     expect(names(1)).toEqual(['Hades', 'Zelda', 'Cyberpunk']);
     expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull(); // selection ends after the move
   });
@@ -138,9 +138,9 @@ describe('Bulk select and move', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(calls.filter(c => /\/cards\/\d+\/move/.test(c.url))).toHaveLength(3));
     expect(calls.filter(c => /\/cards\/\d+\/move/.test(c.url)).map(c => [c.url, c.body])).toEqual([
-      ['/api/v1/cards/4/move', { target_column_id: 2, before_card_id: null }],
-      ['/api/v1/cards/6/move', { target_column_id: 3, before_card_id: null }],
-      ['/api/v1/cards/2/move', { target_column_id: 2, before_card_id: 3 }],
+      ['/api/v1/cards/4/move', { target_column_id: 2, before_card_id: null, today: expect.any(String) }],
+      ['/api/v1/cards/6/move', { target_column_id: 3, before_card_id: null, today: expect.any(String) }],
+      ['/api/v1/cards/2/move', { target_column_id: 2, before_card_id: 3, today: expect.any(String) }],
     ]);
     await waitFor(() => expect(names(2)).toEqual(['Celeste', 'Zelda', 'Dishonored']));
     expect(names(1)).toEqual(['Hades']);
