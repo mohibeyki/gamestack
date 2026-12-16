@@ -53,8 +53,9 @@ final class HomeTests: GamestackUITestCase {
         expect(app.navigationBars["Now playing"].firstMatch)
         if !isPad { // the rest of the tabs are under More
             tabs.buttons["More"].firstMatch.tap()
-            for label in ["Achievements", "Progress", "Sync", "Account", "Settings"] { expect(app.staticTexts[label].firstMatch, "No \(label) under More") }
-            app.staticTexts["Sync"].firstMatch.tap()
+            for label in ["Achievements", "Progress", "Settings"] { expect(app.staticTexts[label].firstMatch, "No \(label) under More") }
+            app.staticTexts["Settings"].firstMatch.tap()
+            app.staticTexts["Stores & Sync"].firstMatch.tap()
             expect(app.switches["wishlist-toggle"], "The Sync screen should open")
         }
     }

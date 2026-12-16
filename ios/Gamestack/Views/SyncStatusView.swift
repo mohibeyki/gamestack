@@ -8,7 +8,7 @@ struct SyncStatusContent: View {
     var body: some View {
         if let current = SyncProgress.current(activity.running), let label = SyncProgress.label(activity.running) {
             let count = SyncProgress.count(current)
-            Button { window.tab = .sync } label: {
+            Button { window.destination = .sync } label: {
                 HStack(spacing: 10) {
                     if let count { ProgressView(value: Double(count.done), total: Double(count.total)).progressViewStyle(.circular).controlSize(.small) }
                     else { ProgressView().controlSize(.small) }

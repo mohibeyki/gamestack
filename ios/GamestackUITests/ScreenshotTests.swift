@@ -89,6 +89,20 @@ final class ScreenshotTests: GamestackUITestCase {
         }
     }
 
+    private func settingsPages(mode: String, dark: Bool) {
+        capture("settings2-main", mode: mode, destination: "settings", dark: dark, ready: "Settings")
+        for (page, destination) in [("Stores & Sync", "sync"), ("Server", "server"), ("Storage", "storage"), ("About", "about"), ("Statuses", "statuses")] {
+            capture("settings2-\(destination)", mode: mode, destination: "settings", dark: dark, ready: "Settings") {
+                self.app.staticTexts[page].firstMatch.tap()
+                self.settle()
+            }
+        }
+        capture("settings2-account", mode: mode, destination: "account", dark: dark, ready: "Account")
+    }
+
+    func testSettingsPagesLight() { settingsPages(mode: "light", dark: false) }
+    func testSettingsPagesDark() { settingsPages(mode: "dark", dark: true) }
+
     func testScreensLight() { allScreens(mode: "light", dark: false) }
     func testScreensDark() { allScreens(mode: "dark", dark: true) }
 

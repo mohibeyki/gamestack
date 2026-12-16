@@ -25,45 +25,189 @@ struct SettingsLabel: View {
     }
 }
 
-struct SettingsView: View {
-    @Environment(AppModel.self) private var app
-    @State private var cacheCleared = false
-    @State private var serverVersion: String?
+/// The account's picture, or its initials on a tinted circle while there is none.
+struct AvatarView: View {
+    let user: AuthUser?
+    let size: CGFloat
 
-    private var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown" }
+    private var initials: String {
+        let letters = (user?.displayName ?? "").split(separator: " ").prefix(2).compactMap(\.first)
+        return String(letters).uppercased()
+    }
 
     var body: some View {
-        Form {
-            Section("Library") {
-                NavigationLink { StatusesView() } label: { SettingsLabel("Statuses", symbol: "list.bullet.rectangle", color: .indigo) }
+        AsyncImage(url: user?.avatarUrl.flatMap(URL.init(string:))) { image in
+            image.resizable().scaledToFill()
+        } placeholder: {
+            ZStack {
+                Rectangle().fill(Color.accentColor.gradient)
+                if initials.isEmpty {
+                    Image(systemName: "person.fill").font(.system(size: size * 0.5)).foregroundStyle(.white)
+                } else {
+                    Text(initials).font(.system(size: size * 0.4, weight: .medium, design: .rounded)).foregroundStyle(.white)
+                }
             }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
+    }
+}
+
+/// The screens Settings pushes. Sync and Account have their own destinations so the sync status bar and notices can open them.
+enum SettingsPage: Hashable {
+    case account, sync, statuses, server, storage, about
+
+    init?(_ destination: Destination?) {
+        switch destination {
+        case .account: self = .account
+        case .sync: self = .sync
+        default: return nil
+        }
+    }
+}
+
+extension Bundle {
+    static var appVersion: String { main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown" }
+}
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var app
+    @State private var connectedStores: Int?
+
+    private var host: String { app.serverURL.host() ?? app.serverURL.absoluteString }
+
+    private var accountSubtitle: String {
+        let provider = app.user?.linkedProviders.first.map { ProviderStyle.label($0.name) }
+        return [provider, host].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink(value: SettingsPage.account) { accountHeader }
+                    .accessibilityIdentifier("settings-account")
+            }
+            Section {
+                row("Stores & Sync", symbol: "arrow.triangle.2.circlepath", color: .green, page: .sync, value: connectedStores.map { "\($0) connected" })
+                row("Statuses", symbol: "list.bullet.rectangle", color: .indigo, page: .statuses)
+            }
+            Section {
+                row("Server", symbol: "server.rack", color: .blue, page: .server, value: host)
+                row("Storage", symbol: "internaldrive", color: .orange, page: .storage)
+            }
+            Section {
+                row("About", symbol: "info.circle", color: .gray, page: .about, value: Bundle.appVersion)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Settings")
+        .navigationDestination(for: SettingsPage.self) { page in
+            switch page {
+            case .account: AccountView()
+            case .sync: SyncView()
+            case .statuses: StatusesView()
+            case .server: ServerSettingsView()
+            case .storage: StorageSettingsView()
+            case .about: AboutView()
+            }
+        }
+        .task(id: app.serverURL) { await loadConnectedStores() }
+    }
+
+    private var accountHeader: some View {
+        HStack(spacing: 14) {
+            AvatarView(user: app.user, size: 60)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.user?.displayName ?? "Gamestack").font(.title3)
+                Text(accountSubtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func row(_ title: String, symbol: String, color: Color, page: SettingsPage, value: String? = nil) -> some View {
+        NavigationLink(value: page) {
+            LabeledContent {
+                if let value { Text(value).lineLimit(1).foregroundStyle(.secondary) }
+            } label: {
+                SettingsLabel(title, symbol: symbol, color: color)
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private func loadConnectedStores() async {
+        guard let statuses = try? await app.api?.integrations() else { return }
+        connectedStores = UnmatchedItem.Store.allCases.filter { StoreCardLogic.card($0, statuses: statuses, user: app.user).isConnected }.count
+    }
+}
+
+struct ServerSettingsView: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        List {
             Section {
                 LabeledContent("Address") {
                     Text(app.serverURL.absoluteString).textSelection(.enabled).multilineTextAlignment(.trailing)
                 }
-                Link(destination: app.serverURL) { SettingsLabel("Open web app", symbol: "safari", color: .blue) }
-                ChangeServerButton(title: "Change server…", inSettings: true)
-            } header: { Text("Server") } footer: { Text("Gamestack keeps your library on this server.") }
+            } footer: { Text("Gamestack keeps your library on this server.") }
             Section {
-                Button(action: clearCache) {
-                    SettingsLabel(cacheCleared ? "Cache cleared" : "Clear cover cache", symbol: "photo.stack", color: .orange)
-                }
-                .disabled(cacheCleared)
-            } header: { Text("Storage") } footer: { Text("Covers are cached on this device, up to 512 MB, so the library opens quickly.") }
-            Section("About") {
-                LabeledContent("App version", value: appVersion).accessibilityIdentifier("app-version")
-                LabeledContent("Server version", value: serverVersion ?? "Unknown").accessibilityIdentifier("server-version")
-                LabeledContent("Server", value: app.serverURL.host() ?? app.serverURL.absoluteString)
+                Link(destination: app.serverURL) { SettingsLabel("Open web app", symbol: "safari", color: .blue) }
+                    .foregroundStyle(.primary)
+                ChangeServerButton(title: "Change server…", inSettings: true)
+                    .foregroundStyle(.primary)
             }
         }
-        .formStyle(.grouped)
-        .navigationTitle("Settings")
-        .task(id: app.serverURL) { serverVersion = try? await app.api?.health().version }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Server")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct StorageSettingsView: View {
+    @State private var cacheBytes = AppSession.shared.configuration.urlCache?.currentDiskUsage ?? 0
+    @State private var cacheCleared = false
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("Cover cache", value: ByteCountFormatter.string(fromByteCount: Int64(cacheBytes), countStyle: .file))
+            } footer: { Text("Covers are cached on this device, up to 512 MB, so the library opens quickly.") }
+            Section {
+                Button(cacheCleared ? "Cache cleared" : "Clear cover cache", role: .destructive, action: clearCache)
+                    .disabled(cacheCleared)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Storage")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func clearCache() {
         AppSession.shared.configuration.urlCache?.removeAllCachedResponses()
         ImageLoader.shared.clearMemory()
+        cacheBytes = 0
         cacheCleared = true
+    }
+}
+
+struct AboutView: View {
+    @Environment(AppModel.self) private var app
+    @State private var serverVersion: String?
+
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("App version", value: Bundle.appVersion).accessibilityIdentifier("app-version")
+                LabeledContent("Server version", value: serverVersion ?? "Unknown").accessibilityIdentifier("server-version")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("About")
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: app.serverURL) { serverVersion = try? await app.api?.health().version }
     }
 }

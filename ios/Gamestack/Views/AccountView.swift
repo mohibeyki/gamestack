@@ -82,14 +82,7 @@ struct AccountView: View {
     private func header(_ user: AuthUser) -> some View {
         Section {
             HStack(spacing: 14) {
-                AsyncImage(url: user.avatarUrl.flatMap(URL.init(string:))) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
-                }
-                .frame(width: 56, height: 56)
-                .clipShape(Circle())
-                .accessibilityHidden(true)
+                AvatarView(user: user, size: 56)
                 VStack(alignment: .leading) {
                     Text(user.displayName).font(.title3.bold())
                     if user.isAdmin { Text("You are an admin.").font(.footnote).foregroundStyle(.secondary) }

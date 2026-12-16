@@ -81,7 +81,14 @@ private struct TabContent: View {
             // Home and Library share the window's path, so only the selected one is built (a pushed game does not linger).
             if window.tab == tab { selected } else { Color.clear }
         } else {
-            NavigationStack(path: $path) { screen.gameDestinations() }.modifier(SyncStatusInset())
+            NavigationStack(path: $path) { screen.gameDestinations() }
+                .modifier(SyncStatusInset())
+                .onChange(of: window.destination, initial: true) { _, destination in
+                    if tab == .settings, let page = SettingsPage(destination) { path = NavigationPath([page]) }
+                }
+                .onChange(of: path.isEmpty) { _, isEmpty in
+                    if tab == .settings, isEmpty, SettingsPage(window.destination) != nil { window.destination = .settings }
+                }
         }
     }
 
@@ -106,8 +113,6 @@ private struct TabContent: View {
         case .stats: StatsView()
         case .achievements: AchievementsScreen()
         case .progress: ProgressScreen()
-        case .sync: SyncView()
-        case .account: AccountView()
         case .settings: SettingsView()
         }
     }
