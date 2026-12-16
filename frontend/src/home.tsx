@@ -76,7 +76,7 @@ export default function HomePage() {
     await refresh();
   }
   async function reorderUpNext(cardIds: number[]) {
-    try { setUpNext((await api.setUpNext(cardIds)).cards); setError(''); }
+    try { setUpNext((await api.setUpNext(cardIds)).cards); setError(''); void refresh(); }
     catch (e) { setError(errorText(e, 'Could not update Up Next')); }
   }
   const open = (entry: Entry) => setDetailId(entry.card.id);

@@ -180,14 +180,17 @@ export default function LibraryPage() {
       return column.id === target.id ? { ...column, cards: [...rest, card] } : { ...column, cards: rest };
     }) });
     try {
-      await api.moveCard(card.id, target.id, null); await refresh();
-      if (previous && previous.column_id !== target.id) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void undoMove([[previous]]); } });
+      const { finish_date_set } = await api.moveCard(card.id, target.id, null); await refresh();
+      if (previous && previous.column_id !== target.id) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void undoMove([[previous]], finish_date_set); } });
     }
     catch (e) { await refresh(); setError(errorText(e, 'Could not move game')); }
   }
-  // Undo of a move, newest batch first.
-  async function undoMove(batches: BulkPrevious[][]) {
-    try { for (const batch of [...batches].reverse()) await restorePlaces(batch); }
+  // Undo of a move, newest batch first. It also clears the finish dates the move set.
+  async function undoMove(batches: BulkPrevious[][], stampedIds: number[]) {
+    try {
+      for (const batch of [...batches].reverse()) await restorePlaces(batch);
+      for (const id of stampedIds) await api.updateCard(id, { finish_date: null });
+    }
     catch (e) { setError(errorText(e, 'Could not undo the move')); }
     await refresh();
   }
@@ -289,10 +292,14 @@ export default function LibraryPage() {
     setBulkMenu(false);
     if (chosen.length === 0) { setError(`The selected games are already in ${target.name}.`); return; }
     const batches: BulkPrevious[][] = [];
+    const stampedIds: number[] = [];
     let failure = '';
     setBulkBusy(true); setError('');
     try {
-      for (const batch of chunks(chosen.map(entry => entry.card.id), BULK_BATCH)) batches.push((await api.moveCards(batch, target.id)).previous);
+      for (const batch of chunks(chosen.map(entry => entry.card.id), BULK_BATCH)) {
+        const result = await api.moveCards(batch, target.id);
+        batches.push(result.previous); stampedIds.push(...result.finish_date_set);
+      }
     } catch (e) { failure = errorText(e, 'Could not move games'); }
     await refresh();
     const done = batches.reduce((sum, batch) => sum + batch.length, 0);
@@ -300,7 +307,7 @@ export default function LibraryPage() {
     else setError(done > 0 ? `${failure} (${done} of ${chosen.length} games were moved)` : failure);
     if (done > 0) {
       const what = done === chosen.length ? `${done} ${done === 1 ? 'game' : 'games'}` : `${done} of ${chosen.length} games`;
-      setToast({ message: `Moved ${what} to ${target.name}`, undo: () => { setToast(null); void undoMove(batches); } });
+      setToast({ message: `Moved ${what} to ${target.name}`, undo: () => { setToast(null); void undoMove(batches, stampedIds); } });
     }
     setBulkBusy(false);
   }

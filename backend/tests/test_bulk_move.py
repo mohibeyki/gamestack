@@ -122,10 +122,12 @@ def test_moving_into_completed_sets_a_missing_finish_date_and_keeps_an_existing_
     alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
     client.patch(f"/api/v1/cards/{beta}", json={"finish_date": "2024-02-03"})
 
-    client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": completed, "today": "2026-12-15"})
-    client.post(
+    single = client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": completed, "today": "2026-12-15"})
+    bulk = client.post(
         "/api/v1/cards/move", json={"card_ids": [beta, gamma], "target_column_id": completed, "today": "2026-12-16"}
     )
+    assert single.json()["finish_date_set"] == [alpha]
+    assert bulk.json()["finish_date_set"] == [gamma]
 
     def finish_date(card_id):
         with session_factory() as db:

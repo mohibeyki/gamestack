@@ -44,6 +44,8 @@ def _merge_into(kept: BoardCard, old: BoardCard, db: Session) -> None:
     kept.notes = "\n\n".join(text for text in (old.notes, kept.notes) if text)
     kept.created_at = _earliest(kept.created_at, old.created_at)
     kept.hidden = kept.hidden and old.hidden
+    pins = [pin for pin in (kept.up_next_position, old.up_next_position) if pin is not None]
+    kept.up_next_position = None if kept.hidden or not pins else min(pins)
     column = db.get(BoardColumn, kept.column_id)
     if column is not None and column.name.casefold() == "wishlist":
         kept.column_id, kept.position = old.column_id, old.position

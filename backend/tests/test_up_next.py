@@ -46,3 +46,16 @@ def test_queue_rejects_more_than_five_repeats_hidden_and_foreign_cards(client, s
     client.patch(f"/api/v1/cards/{mine[0]}", json={"hidden": True})
     assert [c["id"] for c in client.get("/api/v1/up-next").json()["cards"]] == [mine[1]]
     assert client.put("/api/v1/up-next", json={"card_ids": [mine[0]]}).status_code == 404
+
+
+def test_queue_put_unpins_cards_pinned_by_someone_else_without_loading_them(client, session_factory):
+    seed_board(session_factory, client)
+    alpha, beta, _ = card_ids(session_factory, 3)
+    client.put("/api/v1/up-next", json={"card_ids": [alpha]})
+    with session_factory() as db:
+        db.get(BoardCard, beta).up_next_position = 1
+        db.commit()
+    client.put("/api/v1/up-next", json={"card_ids": [alpha]})
+    with session_factory() as db:
+        pins = {c.id: c.up_next_position for c in db.scalars(select(BoardCard)) if c.up_next_position}
+    assert pins == {alpha: 1}

@@ -280,3 +280,11 @@ def test_a_link_name_is_looked_up_at_igdb_first_and_the_stored_row_is_the_fallba
 
         monkeypatch.setattr(igdb_module, "_request", down)
         assert igdb_module.add_game_by_slug(db, "stale").igdb_id == 400
+
+
+def test_merging_a_match_keeps_the_up_next_pin(client, factory, fake, monkeypatch):
+    synced_library(client, factory, fake, monkeypatch, ("Alpha", "Beta"), {"Alpha": 1, "Beta": 2})
+    old, kept = card(factory, 1).id, card(factory, 2).id
+    client.put("/api/v1/up-next", json={"card_ids": [old]})
+    client.post("/api/v1/games/1/match", json={"igdb_id": 2})
+    assert [c["id"] for c in client.get("/api/v1/up-next").json()["cards"]] == [kept]
