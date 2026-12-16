@@ -85,9 +85,14 @@ struct StoreCardView: View {
         switch action {
         case .sync:
             Button(action: onSync) {
-                Label(busy ? "Syncing…" : "Sync now", systemImage: busy ? "arrow.triangle.2.circlepath" : "arrow.clockwise")
+                if busy {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Syncing…") }
+                } else {
+                    Label("Sync now", systemImage: "arrow.triangle.2.circlepath")
+                }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
+            .tint(.accentColor)
             .disabled(busy || !canSync)
             .accessibilityLabel(busy ? "Syncing \(store.label)" : "Sync \(store.label) now")
             .accessibilityIdentifier("sync-\(store.rawValue)")

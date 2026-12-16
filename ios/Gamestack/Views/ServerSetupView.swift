@@ -69,10 +69,13 @@ struct ServerSetupView: View {
 /// A button that opens the server sheet.
 struct ChangeServerButton: View {
     let title: String
+    var inSettings = false
     @State private var showing = false
 
     var body: some View {
-        Button(title, systemImage: "server.rack") { showing = true }
+        Button { showing = true } label: {
+            if inSettings { SettingsLabel(title, symbol: "server.rack", color: .gray) } else { Label(title, systemImage: "server.rack") }
+        }
             .accessibilityIdentifier("change-server")
             .sheet(isPresented: $showing) { ServerSetupView() }
     }
