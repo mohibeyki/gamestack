@@ -93,6 +93,22 @@ struct Badge: View {
     }
 }
 
+/// The stores a game is owned on, as small white logos in a pill on its cover.
+struct StorePill: View {
+    let stores: [String]
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ForEach(stores, id: \.self) { Image("store-\($0.lowercased())").resizable().scaledToFit().frame(width: 12, height: 12) }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(.black.opacity(0.65), in: Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
 struct StarRating: View {
     let rating: Int?
     var onChange: ((Int?) -> Void)?

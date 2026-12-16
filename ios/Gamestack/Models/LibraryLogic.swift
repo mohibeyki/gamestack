@@ -115,8 +115,11 @@ extension Card {
         ServerURL.image(game.coverUrl) ?? stores.lazy.compactMap { ServerURL.image($0.imageUrl, large: false) }.first
     }
 
+    /// The stores the game is owned on, always in the same order.
+    var distinctStores: [String] { ["Steam", "PlayStation", "Xbox", "GOG", "Nintendo"].filter(hasStore) }
+
     var storeLabel: String {
-        let names = ["Steam", "PlayStation", "GOG", "Nintendo", "Xbox"].filter(hasStore)
+        let names = distinctStores
         if names.count > 1 { return names.map { $0 == "PlayStation" ? "PS" : $0 }.joined(separator: " + ") }
         return names.first ?? (stores.isEmpty ? "Library" : "Store")
     }

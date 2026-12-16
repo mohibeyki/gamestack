@@ -25,6 +25,16 @@ final class LibraryTests: GamestackUITestCase {
         expect(tile(1001))
     }
 
+    func testGamesOnTwoStoresShowTheirStoresOnTheCover() {
+        launch()
+        openStatus("Completed")
+        expect(tile(1002), "Celeste is on Steam and GOG")
+        XCTAssertTrue(tile(1002).label.contains("on Steam, GOG"), "Celeste reads \(tile(1002).label)")
+        expect(tile(1008), "Bloodborne is on PlayStation only")
+        XCTAssertFalse(tile(1008).label.contains(" on "), "Bloodborne reads \(tile(1008).label)")
+        shot("badges-completed")
+    }
+
     /// Drag a cover onto another cover of the same status: the dragged one goes in front (before_card_id).
     func testDragToReorderWithinStatus() {
         launch()

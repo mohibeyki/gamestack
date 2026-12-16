@@ -150,6 +150,7 @@ struct GameTile: View {
 
     @ViewBuilder private var badges: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if card.distinctStores.count > 1 { StorePill(stores: card.distinctStores) }
             if card.showsCompletionMark { PlatinumMark(label: card.platinumLabel) }
             if card.hasPSPlus { Badge(text: "PS Plus", tint: .blue.opacity(0.9)) }
             if let target = card.target {
@@ -198,6 +199,7 @@ struct GameTile: View {
 
     private var accessibilityLabel: String {
         var parts = [card.game.name]
+        if card.distinctStores.count > 1 { parts.append("on \(card.distinctStores.joined(separator: ", "))") }
         if showStatus { parts.append(entry.columnName) }
         if let hours = card.hoursPlayed { parts.append(hours > 0 ? "\(Format.hours(hours)) played" : "unplayed") }
         if let percent = card.achievementPercent { parts.append("\(percent) percent of achievements earned") }
