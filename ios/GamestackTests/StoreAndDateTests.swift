@@ -321,11 +321,12 @@ struct LibraryStoreTests {
 
     // MARK: sign-in
 
-    private func makeApp(token: String?) throws -> AppModel {
+    private func makeApp(token: String?, rememberedUser: Int? = nil) throws -> AppModel {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [StubProtocol.self]
         let defaults = try #require(UserDefaults(suiteName: "gs-test-\(UUID().uuidString)"))
         defaults.set("http://localhost:1", forKey: "serverURL")
+        if let rememberedUser { defaults.set(rememberedUser, forKey: "userId"); defaults.set(true, forKey: "wasReady") }
         let tokens = MemoryTokenStore(token.map { [URL(string: "http://localhost:1")!: $0] } ?? [:])
         return AppModel(defaults: defaults, session: URLSession(configuration: config), tokens: tokens)
     }
@@ -364,6 +365,28 @@ struct LibraryStoreTests {
         await app.refreshSession()
         #expect(app.authState == .signedOut(providers: ["steam"]))
         #expect(app.sessionToken == nil)
+    }
+
+    @Test func serverErrorAfterSignInKeepsTheLibraryOpenAndSaysSo() async throws {
+        let app = try makeApp(token: "abc")
+        let me = String(decoding: try fixture("auth_me"), as: UTF8.self)
+        StubProtocol.handler = { request in request.url?.path == "/api/auth/me" ? (200, me) : (200, #"{"auth":"accounts","providers":["steam"]}"#) }
+        await app.refreshSession()
+        StubProtocol.handler = { _ in (503, #"{"detail":"busy"}"#) }
+        await app.refreshSession()
+        #expect(app.user?.id == 3)
+        #expect(app.refreshError == "busy")
+    }
+
+    @Test func openingOfflineAsksAgainOnceTheServerAnswers() async throws {
+        let app = try makeApp(token: "abc", rememberedUser: 3)
+        StubProtocol.handler = { _ in (0, "") }
+        await app.refreshSession()
+        #expect(app.needsSessionRefresh && app.userId == 3)
+        let me = String(decoding: try fixture("auth_me"), as: UTF8.self)
+        StubProtocol.handler = { request in request.url?.path == "/api/auth/me" ? (200, me) : (200, #"{"auth":"accounts","providers":["steam"]}"#) }
+        await app.refreshSession()
+        #expect(!app.needsSessionRefresh && app.user?.id == 3)
     }
 
     @Test func exchangingTheCodeStoresTheToken() async throws {

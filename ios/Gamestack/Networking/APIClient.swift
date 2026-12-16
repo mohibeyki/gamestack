@@ -106,25 +106,28 @@ enum ServerURL {
     static func pixelBucket(_ pixels: CGFloat) -> Int { max(64, Int((pixels / 64).rounded(.up)) * 64) }
 }
 
-/// The one URLSession of the app: API calls and cover images share its on-disk cache (512 MB), so covers
-/// survive relaunches and the Settings button clears everything it holds.
+/// Cover images use `shared`, with an on-disk cache (512 MB) that survives relaunches and that the Settings button
+/// clears. API responses are private to the signed-in user, so `api` has no cache at all.
 enum AppSession {
-    static let shared: URLSession = {
+    static let shared = make(urlCache: URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20))
+    static let api = make(urlCache: nil)
+
+    private static func make(urlCache: URLCache?) -> URLSession {
         let config = URLSessionConfiguration.default
-        config.urlCache = URLCache(memoryCapacity: 64 << 20, diskCapacity: 512 << 20)
+        config.urlCache = urlCache
         config.requestCachePolicy = .useProtocolCachePolicy
         config.waitsForConnectivity = false
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         return URLSession(configuration: config)
-    }()
+    }
 }
 
 /// Talks to the Gamestack REST API. A value type: build a new one when the server or the session changes.
 struct APIClient: Sendable {
     let baseURL: URL
     var sessionToken: String?
-    var session: URLSession = AppSession.shared
+    var session: URLSession = AppSession.api
 
     private static let decoder: JSONDecoder = {
         let d = JSONDecoder()

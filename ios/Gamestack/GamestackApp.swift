@@ -27,6 +27,7 @@ struct GamestackApp: App {
             switch phase {
             case .active:
                 guard case .ready = app.authState else { return }
+                if app.needsSessionRefresh { Task { await app.refreshSession() } }
                 Task { await library.load(.background) }
                 activity.check()
             case .background: activity.stop()

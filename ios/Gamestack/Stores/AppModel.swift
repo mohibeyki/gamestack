@@ -132,8 +132,10 @@ final class AppModel {
     private(set) var authState: AuthState = .checking
     /// Set when a request says the session ended (401); the sign-in screen shows it.
     var notice: String?
+    /// Set when asking the server about the session failed while the library was open.
+    var refreshError: String?
 
-    init(defaults: UserDefaults = .standard, session: URLSession = AppSession.shared, tokens: any SessionTokenStore = KeychainTokenStore()) {
+    init(defaults: UserDefaults = .standard, session: URLSession = AppSession.api, tokens: any SessionTokenStore = KeychainTokenStore()) {
         self.defaults = defaults
         self.session = Debug.offlineSession ?? session
         self.tokens = tokens
@@ -174,6 +176,7 @@ final class AppModel {
     /// Asks the server whether sign-in is needed and, with a token, who is signed in.
     func refreshSession() async {
         guard let api else { return }
+        refreshError = nil
         do {
             let providers = try await api.authProviders()
             guard providers.needsSignIn else { return setReady(nil) }
@@ -181,11 +184,26 @@ final class AppModel {
             setReady(try await api.me())
         } catch APIError.signInRequired {
             await endSession(message: nil)
-        } catch let error as APIError where error.isUnreachable {
-            authState = defaults.bool(forKey: Key.wasReady) ? .ready(nil) : .failed(error.userMessage)
         } catch {
+            keepOrFail(error)
+        }
+    }
+
+    /// A server that answers with an error, or not at all, must not drop a board that is already open.
+    private func keepOrFail(_ error: Error) {
+        if case .ready = authState {
+            refreshError = error.userMessage
+        } else if (error as? APIError)?.isUnreachable == true, defaults.bool(forKey: Key.wasReady) {
+            authState = .ready(nil)
+        } else {
             authState = .failed(error.userMessage)
         }
+    }
+
+    /// True when the app opened offline and does not know who is signed in; the next time the server answers, it should ask again.
+    var needsSessionRefresh: Bool {
+        guard case .ready(nil) = authState else { return false }
+        return defaults.object(forKey: Key.user) != nil
     }
 
     func signIn(withCode code: String) async throws {
