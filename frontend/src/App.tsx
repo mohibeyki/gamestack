@@ -32,12 +32,12 @@ function Navigation() {
         <CalendarClock size={18} /><span className="nav-label">Upcoming</span></Link>
       <Link className={location.startsWith('/together') ? 'active' : ''} aria-current={location.startsWith('/together') ? 'page' : undefined} to="/together">
         <Users size={18} /><span className="nav-label">Play together</span></Link>
-      <Link className={location.startsWith('/stats') ? 'active' : ''} aria-current={location.startsWith('/stats') ? 'page' : undefined} to="/stats">
-        <BarChart3 size={18} /><span className="nav-label">Stats</span></Link>
       <Link className={location.startsWith('/achievements') ? 'active' : ''} aria-current={location.startsWith('/achievements') ? 'page' : undefined} to="/achievements">
         <Award size={18} /><span className="nav-label">Achievements</span></Link>
       <Link className={location.startsWith('/progress') ? 'active' : ''} aria-current={location.startsWith('/progress') ? 'page' : undefined} to="/progress">
         <Medal size={18} /><span className="nav-label">Progress</span></Link>
+      <Link className={location.startsWith('/stats') ? 'active' : ''} aria-current={location.startsWith('/stats') ? 'page' : undefined} to="/stats">
+        <BarChart3 size={18} /><span className="nav-label">Stats</span></Link>
       <Link className={location.startsWith('/sync') ? 'active' : ''} aria-current={location.startsWith('/sync') ? 'page' : undefined} to="/sync"><Cable size={18} />
         <span className="nav-label">Sync</span></Link>
     </nav>
