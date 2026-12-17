@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Play together is a tab; Stats moves into Settings.** iOS: the tabs are Home, Library, Upcoming, Play together, Settings (iPhone tab bar and iPad sidebar alike); the Play together button on Home is gone. Stats is a row near the top of Settings and opens the Stats screen with its Achievements and Progress rows; links to Stats, Achievements and Progress open them inside Settings. Web: the navigation order is Home, Library, Upcoming, Play together, then Achievements, Progress, Stats and Sync (the web has no Settings page, so Stats sits next to Sync); `/stats` is unchanged. No backend change.
+
 - **Upcoming refreshes every 6 hours.** A Vercel Schedule (`17 */6 * * *`, allowed on Hobby as a Schedule, not as a Cron Job) calls the new `POST /api/v1/internal/refresh-upcoming`, which asks IGDB again for the Upcoming queries (today's window, and tomorrow's when it differs) and saves the games. `GET /upcoming` now serves a cached answer even when it is past its 6 hours, so only a true cold miss waits on IGDB. Set `CRON_SECRET` in the Vercel project variables and deploy again (see docs/DEPLOYMENT.md); without it the endpoint answers `503`. No migration.
 
 - **Play together (MVP).** A new tab (web, iOS; on iPhone a button on Home, on iPad the sidebar) ranks the games a group of people on the server owns or wishlisted. Pick people, the list reloads at once, with a Multiplayer only switch and a reason per game. Everyone on the server counts as a friend. New `GET /people` and `GET /together`; multiplayer data comes from the stored IGDB `game_modes` (unknown stays unknown, no extra IGDB calls). Ranking rules in docs/API.md. No migration.
