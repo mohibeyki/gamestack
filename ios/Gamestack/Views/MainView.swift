@@ -7,11 +7,13 @@ struct MainView: View {
     @Environment(SyncActivity.self) private var activity
     @SceneStorage("destination") private var storedDestination = Destination.home.stored
     @State private var window = WindowState()
+    /// Play together is a tab (so a sidebar row) on iPad; on iPhone a sixth tab would create More, so Home has a button.
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         @Bindable var window = window
         TabView(selection: $window.tab) {
-            ForEach(AppTab.allCases) { tab in
+            ForEach(AppTab.allCases.filter { $0 != .together || sizeClass == .regular }) { tab in
                 Tab(tab.title, systemImage: tab.symbol, value: tab) {
                     TabContent(tab: tab)
                 }
@@ -134,6 +136,7 @@ private struct TabContent: View {
         case .home: HomeView()
         case .library: library
         case .upcoming: UpcomingView()
+        case .together: TogetherView()
         case .stats: StatsView()
         case .settings: SettingsView()
         }
@@ -148,7 +151,10 @@ private struct TabContent: View {
 }
 
 private extension View {
-    func gameDestinations() -> some View { navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) } }
+    func gameDestinations() -> some View {
+        navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
+            .navigationDestination(for: TogetherRoute.self) { _ in TogetherView() }
+    }
 }
 
 /// The Library's second level: All games, each status and, while any game is hidden, Hidden.

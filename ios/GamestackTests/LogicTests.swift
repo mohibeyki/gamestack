@@ -421,11 +421,12 @@ struct HomeLogicTests {
     }
 
     @Test func destinationsSurviveStorage() {
-        for destination in [Destination.home, .library(columnId: nil), .library(columnId: 4), .hidden, .sync, .settings] {
+        for destination in [Destination.home, .library(columnId: nil), .library(columnId: 4), .hidden, .together, .sync, .settings] {
             #expect(Destination(stored: destination.stored) == destination)
         }
         #expect(AppTab(.hidden) == .library)
         #expect(AppTab(.achievements) == .stats && AppTab(.progress) == .stats && AppTab(.account) == .settings)
-        #expect(AppTab.allCases.count == 5)
+        #expect(AppTab(.together) == .together)
+        #expect(AppTab.allCases.count == 6)
     }
 }

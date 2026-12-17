@@ -101,7 +101,7 @@ def _score(game: dict[str, Any], total: int) -> int:
 def together(db: Session, caller: Profile, people_ids: list[int], multiplayer_only: bool) -> dict[str, Any]:
     everyone = {p["id"]: p for p in people_of(db, caller)}
     selected = list(dict.fromkeys(i for i in people_ids if i in everyone))[:MAX_PEOPLE] or [caller.id]
-    names = {i: everyone[i]["name"] for i in selected}
+    names = {i: "You" if everyone[i]["me"] else everyone[i]["name"] for i in selected}
     stores = _store_rows(db, selected)
 
     cards = db.execute(

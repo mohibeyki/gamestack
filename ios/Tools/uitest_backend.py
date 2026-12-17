@@ -64,6 +64,11 @@ GAMES = [
     (1030, "Ghost of Tsushima Director's Cut", "Owned", None, None, (0, 5, False), None, (22, 29, 51)),
     (1031, "Untitled Goose Game", "Owned", 300, None, None, None, (3, 4, 6)),
 ]
+# IGDB game modes (1 single player, 2 multiplayer, 3 co-op) of the games Play together shows as multiplayer.
+GAME_MODES = {1001: [1], 1002: [1], 1005: [1, 2, 3], 1012: [1, 2, 3], 1013: [1]}
+# The friend Sam (a second user on the server) for Play together: igdb_id -> status, with a Steam row for the owned ones.
+FRIEND_NAME = "Sam"
+FRIEND_GAMES = {1001: "Owned", 1005: "Owned", 1012: "Owned", 1013: "Wishlist", 1002: "Completed"}
 # Hidden cards: kept in their status but left out of the columns, so the Library has a Hidden entry.
 HIDDEN = {1031}
 # Xbox rows (title id, minutes, achievements earned, total) on games that also have another store.
@@ -178,6 +183,7 @@ def seed_catalog(db, base: str, now: datetime) -> None:
                 "involved_companies": [{"developer": True, "company": {"name": "Seed Studio"}}],
                 "hue": hue,
                 "release_dates": release_dates,
+                **({"game_modes": GAME_MODES[igdb_id]} if igdb_id in GAME_MODES else {}),
                 **extra,
             },
         )
@@ -289,6 +295,27 @@ def seed_library(db, profile, base: str, now: datetime) -> None:
                             "wishlist_in_library": 3, "wishlist_added": 7}))
 
 
+def seed_friend(db) -> None:
+    """A second user with a small library that overlaps the main one, for Play together."""
+    from sqlalchemy import select
+
+    from app.board import create_profile
+    from app.models import BoardCard, BoardColumn, SteamLibraryItem, User
+
+    user = User(display_name=FRIEND_NAME)
+    db.add(user)
+    db.flush()
+    friend = create_profile(db, user.id)
+    db.flush()
+    columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == friend.id))}
+    for position, (igdb_id, status) in enumerate(FRIEND_GAMES.items(), 1):
+        db.add(BoardCard(profile_id=friend.id, igdb_id=igdb_id, column_id=columns[status].id, position=position * 1024,
+                         finish_date=date(2025, 5, 5) if status == "Completed" else None))
+        if status != "Wishlist":
+            db.add(SteamLibraryItem(profile_id=friend.id, app_id=str(igdb_id * 10), source_title=str(igdb_id), igdb_id=igdb_id,
+                                    match_method="steam_app_id", playtime_forever=600))
+
+
 def seed(base: str, accounts: bool = False) -> str | None:
     from app.board import create_profile
     from app.database import SessionLocal
@@ -307,6 +334,7 @@ def seed(base: str, accounts: bool = False) -> str | None:
         profile = create_profile(db, user.id if user else None)
         db.flush()
         seed_library(db, profile, base, now)
+        seed_friend(db)
         db.commit()
         if user is None:
             return None

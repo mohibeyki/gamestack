@@ -8,6 +8,7 @@ enum Destination: Hashable {
     case library(columnId: Int?) // nil = All
     case hidden
     case upcoming
+    case together
     case stats
     case achievements
     case progress
@@ -16,7 +17,7 @@ enum Destination: Hashable {
     case settings
 
     private static let names: [(name: String, destination: Destination)] = [
-        ("home", .home), ("library", .library(columnId: nil)), ("hidden", .hidden), ("upcoming", .upcoming), ("stats", .stats),
+        ("home", .home), ("library", .library(columnId: nil)), ("hidden", .hidden), ("upcoming", .upcoming), ("together", .together), ("stats", .stats),
         ("achievements", .achievements), ("progress", .progress), ("sync", .sync), ("account", .account), ("settings", .settings),
     ]
 
@@ -42,7 +43,7 @@ enum Destination: Hashable {
 
 /// The tabs, in the order the web's navigation lists them. Achievements and Progress open from Stats; Sync and Account from Settings.
 enum AppTab: String, CaseIterable, Identifiable {
-    case home, library, upcoming, stats, settings
+    case home, library, upcoming, together, stats, settings
     var id: String { rawValue }
 
     /// No destination is what the status list's selection becomes when its row is left: still the Library.
@@ -51,6 +52,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .home: self = .home
         case .library, .hidden: self = .library
         case .upcoming: self = .upcoming
+        case .together: self = .together
         case .stats, .achievements, .progress: self = .stats
         case .sync, .account, .settings: self = .settings
         }
@@ -58,13 +60,20 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var destination: Destination { Destination(stored: rawValue) ?? .home }
 
-    var title: String { self == .home ? "Home" : rawValue.capitalized }
+    var title: String {
+        switch self {
+        case .home: "Home"
+        case .together: "Play together"
+        default: rawValue.capitalized
+        }
+    }
 
     var symbol: String {
         switch self {
         case .home: "house"
         case .library: "books.vertical"
         case .upcoming: "calendar"
+        case .together: "person.2"
         case .stats: "chart.bar.xaxis"
         case .settings: "gearshape"
         }

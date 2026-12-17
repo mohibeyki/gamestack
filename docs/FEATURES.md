@@ -108,7 +108,7 @@ The Completion view shows your trophy case (every Steam game at 100% and every P
 
 ## Play together
 
-**Play together** (web tab, iOS: a button on Home, and the sidebar on iPad) suggests what to play with friends. Everyone on the server counts as a friend. Pick people with the chips at the top (you are selected first); the list updates at once. It shows the games the group owns or wishlisted, ranked: games everyone owns first, then by owners, then wishlisters, with a boost for multiplayer and co-op games, and games everyone finished at the end. Each row says why ("All 3 own it · Co-op"). The Multiplayer only switch keeps games IGDB lists as multiplayer. With only you selected it is a plain "what next" list of your own library. Details are in [docs/API.md](API.md#play-together).
+**Play together** (web tab, iOS: a button on Home on iPhone, a tab and sidebar row on iPad) suggests what to play with friends. Everyone on the server counts as a friend. Pick people with the chips at the top (you are selected first); the list updates at once. It shows the games the group owns or wishlisted, ranked: games everyone owns first, then by owners, then wishlisters, with a boost for multiplayer and co-op games, and games everyone finished at the end. Each row says why ("All 3 own it · Co-op"). The Multiplayer only switch keeps games IGDB lists as multiplayer. With only you selected it is a plain "what next" list of your own library. Details are in [docs/API.md](API.md#play-together).
 
 ## Upcoming
 

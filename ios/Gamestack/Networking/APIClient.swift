@@ -395,6 +395,18 @@ extension APIClient {
         return try await get("/api/v1/upcoming", query: query)
     }
 
+    func people() async throws -> [Person] {
+        struct Response: Decodable { let people: [Person] }
+        let response: Response = try await get("/api/v1/people")
+        return response.people
+    }
+
+    func together(people: [Int], multiplayerOnly: Bool) async throws -> Together {
+        var query = [URLQueryItem(name: "people", value: people.map(String.init).joined(separator: ","))]
+        if multiplayerOnly { query.append(URLQueryItem(name: "multiplayer", value: "1")) }
+        return try await get("/api/v1/together", query: query)
+    }
+
     /// `GET /api/v1/out-now`; `today` is the device's local date.
     func outNow(today: String = DateParsing.dayString(.now)) async throws -> OutNowResponse {
         try await get("/api/v1/out-now", query: [URLQueryItem(name: "today", value: today)])

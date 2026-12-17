@@ -21,6 +21,12 @@ struct HomeView: View {
             }
         }
         .navigationTitle("Now playing")
+        .toolbar {
+            ToolbarItem {
+                NavigationLink(value: TogetherRoute()) { Label("Play together", systemImage: "person.2") }
+                    .accessibilityIdentifier("home-together")
+            }
+        }
     }
 
     @ViewBuilder private var content: some View {

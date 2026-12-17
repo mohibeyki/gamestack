@@ -770,6 +770,41 @@ struct Upcoming: Codable, Sendable {
     let platforms: Platforms
 }
 
+/// `GET /people`: everyone on the server; the caller (`me`) comes first.
+struct Person: Codable, Hashable, Identifiable, Sendable {
+    let id: Int
+    let name: String
+    var avatarUrl: String?
+    let me: Bool
+}
+
+/// `GET /together`: what the chosen people could play, best first.
+struct Together: Codable, Sendable {
+    struct Member: Codable, Hashable, Sendable {
+        let id: Int
+        let status: String
+        var playtimeMinutes: Int?
+        let finished: Bool
+        var owned: Bool { status == "owned" }
+    }
+    struct Game: Codable, Hashable, Identifiable, Sendable {
+        let igdbId: Int
+        let title: String
+        var coverUrl: String?
+        var platforms: [String]
+        var multiplayer: Bool?
+        let reason: String
+        var people: [Member]
+        var id: Int { igdbId }
+    }
+    let people: [Int]
+    let games: [Game]
+    let total: Int
+}
+
+/// The route Home pushes to open Play together on an iPhone.
+struct TogetherRoute: Hashable {}
+
 /// `POST /cards/move`: where each card was before (`beforeCardId` is the card that followed it, or nil when it was last).
 struct BulkMoveResult: Codable, Sendable {
     struct Previous: Codable, Hashable, Sendable {
