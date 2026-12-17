@@ -64,7 +64,7 @@ describe('Gamestack workspace', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Now playing' })).toBeTruthy();
     const links = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link');
-    expect(links.map(link => link.textContent)).toEqual(['Home', 'Library', 'Upcoming', 'Stats', 'Achievements', 'Progress', 'Sync']);
+    expect(links.map(link => link.textContent)).toEqual(['Home', 'Library', 'Upcoming', 'Play together', 'Stats', 'Achievements', 'Progress', 'Sync']);
     expect(links[0].getAttribute('aria-current')).toBe('page');
     fireEvent.click(links[1]);
     expect(await screen.findByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();
