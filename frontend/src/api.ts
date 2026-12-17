@@ -23,6 +23,14 @@ export type Upcoming = {
   platforms: { available: UpcomingPlatform[]; selected: string[]; from_stores: boolean };
 };
 
+export type Person = { id: number; name: string; avatar_url: string | null; me: boolean };
+export type TogetherPerson = { id: number; status: 'owned' | 'wishlisted'; playtime_minutes: number | null; finished: boolean };
+export type TogetherGame = {
+  igdb_id: number; title: string; cover_url: string | null; platforms: string[]; modes: string[] | null; multiplayer: boolean | null;
+  score: number; all_finished: boolean; reason: string; people: TogetherPerson[];
+};
+export type Together = { people: number[]; games: TogetherGame[]; total: number };
+
 export type BulkPrevious = { card_id: number; column_id: number; position: number; before_card_id: number | null };
 
 export type DLC = GameSummary;
@@ -274,6 +282,8 @@ export const api = {
   stats: () => request<Stats>('/api/v1/stats'),
   activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
   upcoming: (platforms?: string[]) => request<Upcoming>(`/api/v1/upcoming?today=${localDate()}${platforms ? `&platforms=${platforms.join(',')}` : ''}`),
+  people: () => request<{ people: Person[] }>('/api/v1/people'),
+  together: (people: number[], multiplayer: boolean) => request<Together>(`/api/v1/together?people=${people.join(',')}${multiplayer ? '&multiplayer=1' : ''}`),
   review: (year: number) => request<YearReview>(`/api/v1/review/${year}`),
   gameActivity: (id: number) => request<GameActivity>(`/api/v1/games/${id}/activity`),
   board: () => request<Board>('/api/v1/board'),

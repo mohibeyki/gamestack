@@ -1,0 +1,22 @@
+/* Play together: people chips and the ranked list. */
+.together-page { max-width: 860px; }
+.together-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 18px 0 0; }
+.together-controls .chips { margin: 0; }
+.together-chip { display: inline-flex; align-items: center; gap: 7px; padding-left: 4px; }
+.together-avatar { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; flex: none; }
+.together-initial { display: inline-grid; place-items: center; background: var(--panel2); color: #cfc8ff; font-size: 11px; font-weight: 700; }
+.together-switch { display: inline-flex; align-items: center; gap: 7px; color: #a4adc0; font-size: 12.5px; font-weight: 550; }
+.together-updating, .together-count { color: var(--muted); font-size: 12.5px; }
+.together-list { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
+.together-item { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: start; gap: 14px; padding: 10px 14px 10px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.together-cover { display: block; width: 52px; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 8px; background: var(--panel2); }
+.together-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.together-cover-fallback { display: grid; place-items: center; width: 100%; height: 100%; color: #8f82ff; }
+.together-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.together-title { max-width: 100%; overflow: hidden; color: #f0f1fa; font-size: 14px; font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+a.together-title:hover { text-decoration: underline; }
+.together-reason { color: #e4e8f3; font-size: 12.5px; }
+.together-owners { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.together-owners .together-avatar { width: 20px; height: 20px; }
+.together-owner.is-wishlisted { opacity: 0.5; }
+.together-platforms { margin-left: 6px; color: var(--muted); font-size: 12px; }
