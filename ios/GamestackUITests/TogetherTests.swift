@@ -4,8 +4,7 @@ import XCTest
 @MainActor
 final class TogetherTests: GamestackUITestCase {
     func testPickingAFriendRanksSharedGamesAndMultiplayerOnlyFilters() throws {
-        launch(destination: isPad ? "together" : "home")
-        if !isPad { expect(element("home-together")).tap() }
+        launch(destination: "together")
         expect(app.navigationBars["Play together"].firstMatch)
         expect(element("together-row-1012"), "Alone, Baldur's Gate 3 is in your own library")
         XCTAssertTrue(element("together-row-1012").label.contains("Owned"), element("together-row-1012").label)

@@ -7,13 +7,11 @@ struct MainView: View {
     @Environment(SyncActivity.self) private var activity
     @SceneStorage("destination") private var storedDestination = Destination.home.stored
     @State private var window = WindowState()
-    /// Play together is a tab (so a sidebar row) on iPad; on iPhone a sixth tab would create More, so Home has a button.
-    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         @Bindable var window = window
         TabView(selection: $window.tab) {
-            ForEach(AppTab.allCases.filter { $0 != .together || sizeClass == .regular }) { tab in
+            ForEach(AppTab.allCases) { tab in
                 Tab(tab.title, systemImage: tab.symbol, value: tab) {
                     TabContent(tab: tab)
                 }
@@ -87,7 +85,7 @@ private struct TabContent: View {
     @Environment(WindowState.self) private var window
     @State private var compactColumn = NavigationSplitViewColumn.detail
     @ScaledMetric(relativeTo: .body) private var statusColumnWidth = 240
-    /// Stats and Settings push their own pages (Achievements, Progress, Sync, Account); a destination opens one.
+    /// Settings pushes its own pages (Stats, Achievements, Progress, Sync, Account); a destination opens one.
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -111,11 +109,7 @@ private struct TabContent: View {
     }
 
     private func pushedPath(for destination: Destination?) -> NavigationPath? {
-        switch tab {
-        case .stats: StatsPage(destination).map { NavigationPath([$0]) }
-        case .settings: SettingsPage(destination).map { NavigationPath([$0]) }
-        default: nil
-        }
+        tab == .settings ? SettingsPage.path(for: destination) : nil
     }
 
     @ViewBuilder private var selected: some View {
@@ -137,7 +131,6 @@ private struct TabContent: View {
         case .library: library
         case .upcoming: UpcomingView()
         case .together: TogetherView()
-        case .stats: StatsView()
         case .settings: SettingsView()
         }
     }
@@ -153,7 +146,6 @@ private struct TabContent: View {
 private extension View {
     func gameDestinations() -> some View {
         navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
-            .navigationDestination(for: TogetherRoute.self) { _ in TogetherView() }
     }
 }
 

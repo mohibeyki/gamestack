@@ -38,20 +38,23 @@ final class HomeTests: GamestackUITestCase {
         XCTAssertTrue(tile(1016).label.contains("pinned"), tile(1016).label)
 
         let tabs = isPad ? app.windows.firstMatch : app.tabBars.firstMatch
-        for label in ["Home", "Library", "Upcoming", "Stats", "Settings"] { XCTAssertTrue(tabs.buttons[label].exists, "No \(label) tab") }
+        for label in ["Home", "Library", "Upcoming", "Play together", "Settings"] { XCTAssertTrue(tabs.buttons[label].exists, "No \(label) tab") }
         tabs.buttons["Library"].firstMatch.tap()
         expect(app.navigationBars["All games"].firstMatch)
-        tabs.buttons["Stats"].firstMatch.tap()
-        expect(app.navigationBars["Stats"].firstMatch)
+        tabs.buttons["Play together"].firstMatch.tap()
+        expect(app.navigationBars["Play together"].firstMatch)
         tabs.buttons["Home"].firstMatch.tap()
         expect(app.navigationBars["Now playing"].firstMatch)
         XCTAssertFalse(tabs.buttons["More"].exists, "Every tab has its own place in the tab bar")
-        tabs.buttons["Stats"].firstMatch.tap()
+        tabs.buttons["Settings"].firstMatch.tap()
+        app.buttons["settings-stats"].firstMatch.tap()
+        expect(app.navigationBars["Stats"].firstMatch)
         app.buttons["stats-achievements-link"].firstMatch.tap()
         expect(app.navigationBars["Achievements"].firstMatch)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["stats-progress-link"].firstMatch.tap()
         expect(app.navigationBars["Progress"].firstMatch)
+        tabs.buttons["Home"].firstMatch.tap()
         tabs.buttons["Settings"].firstMatch.tap()
         app.staticTexts["Stores & Sync"].firstMatch.tap()
         expect(app.switches["wishlist-toggle"], "The Sync screen should open")

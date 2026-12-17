@@ -56,14 +56,19 @@ struct AvatarView: View {
 
 /// The screens Settings pushes. Sync and Account have their own destinations so the sync status bar and notices can open them.
 enum SettingsPage: Hashable {
-    case account, sync, statuses, server, storage, about
+    case account, sync, stats, statuses, server, storage, about
 
-    init?(_ destination: Destination?) {
+    static func path(for destination: Destination?) -> NavigationPath? {
+        var path = NavigationPath()
         switch destination {
-        case .account: self = .account
-        case .sync: self = .sync
+        case .account: path.append(SettingsPage.account)
+        case .sync: path.append(SettingsPage.sync)
+        case .stats: path.append(SettingsPage.stats)
+        case .achievements: path.append(SettingsPage.stats); path.append(StatsPage.achievements)
+        case .progress: path.append(SettingsPage.stats); path.append(StatsPage.progress)
         default: return nil
         }
+        return path
     }
 }
 
@@ -89,6 +94,10 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings-account")
             }
             Section {
+                row("Stats", symbol: "chart.bar.xaxis", color: .purple, page: .stats)
+                    .accessibilityIdentifier("settings-stats")
+            }
+            Section {
                 row("Stores & Sync", symbol: "arrow.triangle.2.circlepath", color: .green, page: .sync, value: connectedStores.map { "\($0) connected" })
                 row("Statuses", symbol: "list.bullet.rectangle", color: .indigo, page: .statuses)
             }
@@ -106,6 +115,7 @@ struct SettingsView: View {
             switch page {
             case .account: AccountView()
             case .sync: SyncView()
+            case .stats: StatsView()
             case .statuses: StatusesView()
             case .server: ServerSettingsView()
             case .storage: StorageSettingsView()

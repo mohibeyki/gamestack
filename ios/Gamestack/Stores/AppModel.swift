@@ -41,9 +41,9 @@ enum Destination: Hashable {
     }
 }
 
-/// The tabs, in the order the web's navigation lists them. Achievements and Progress open from Stats; Sync and Account from Settings.
+/// The tabs, in the order the web's navigation lists them. Stats (with Achievements and Progress), Sync and Account open from Settings.
 enum AppTab: String, CaseIterable, Identifiable {
-    case home, library, upcoming, together, stats, settings
+    case home, library, upcoming, together, settings
     var id: String { rawValue }
 
     /// No destination is what the status list's selection becomes when its row is left: still the Library.
@@ -53,8 +53,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .library, .hidden: self = .library
         case .upcoming: self = .upcoming
         case .together: self = .together
-        case .stats, .achievements, .progress: self = .stats
-        case .sync, .account, .settings: self = .settings
+        case .stats, .achievements, .progress, .sync, .account, .settings: self = .settings
         }
     }
 
@@ -74,7 +73,6 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .library: "books.vertical"
         case .upcoming: "calendar"
         case .together: "person.2"
-        case .stats: "chart.bar.xaxis"
         case .settings: "gearshape"
         }
     }

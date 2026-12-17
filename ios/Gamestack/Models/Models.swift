@@ -802,9 +802,6 @@ struct Together: Codable, Sendable {
     let total: Int
 }
 
-/// The route Home pushes to open Play together on an iPhone.
-struct TogetherRoute: Hashable {}
-
 /// `POST /cards/move`: where each card was before (`beforeCardId` is the card that followed it, or nil when it was last).
 struct BulkMoveResult: Codable, Sendable {
     struct Previous: Codable, Hashable, Sendable {

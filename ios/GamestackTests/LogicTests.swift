@@ -425,8 +425,8 @@ struct HomeLogicTests {
             #expect(Destination(stored: destination.stored) == destination)
         }
         #expect(AppTab(.hidden) == .library)
-        #expect(AppTab(.achievements) == .stats && AppTab(.progress) == .stats && AppTab(.account) == .settings)
+        #expect(AppTab(.stats) == .settings && AppTab(.achievements) == .settings && AppTab(.progress) == .settings && AppTab(.account) == .settings)
         #expect(AppTab(.together) == .together)
-        #expect(AppTab.allCases.count == 6)
+        #expect(AppTab.allCases.map(\.rawValue) == ["home", "library", "upcoming", "together", "settings"])
     }
 }
