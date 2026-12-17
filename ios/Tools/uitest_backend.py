@@ -452,7 +452,7 @@ def main() -> None:
 
     # Only the Upcoming gate sees IGDB as set up (its answers are stubbed); everything else, like Sync, still sees no keys.
     igdb.is_configured = lambda: sys._getframe(2).f_code.co_name == "get_upcoming"
-    igdb.upcoming_candidates = lambda db, since, until, platform_ids: upcoming_stub(f"http://127.0.0.1:{args.port}")
+    igdb.upcoming_candidates = lambda db, since, until, platform_ids, refresh=False: upcoming_stub(f"http://127.0.0.1:{args.port}")
 
     reset_database()
     migrate()
