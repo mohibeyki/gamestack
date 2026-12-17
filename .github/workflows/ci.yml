@@ -31,7 +31,7 @@ jobs:
         with: {python-version: "3.12"}
       - run: corepack enable
       - uses: actions/setup-node@v7
-        with: {node-version: 24, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml}
+        with: {node-version: 24}
       - run: pip install pip-audit && pip-audit -r requirements.txt --no-deps --disable-pip
       - run: cd frontend && pnpm audit --prod
   frontend:
