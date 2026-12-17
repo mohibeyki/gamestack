@@ -254,6 +254,31 @@ def out_now_card_ids(db: Session, profile_id: int, on: date | None = None) -> li
     return [card_id for _, card_id in sorted(released, reverse=True)]
 
 
+def _window(on: date) -> tuple[date, date]:
+    since = on - timedelta(days=OUT_NOW_DAYS + 1)
+    return since - timedelta(days=since.weekday()), date(on.year + YEARS_AHEAD, 12, 31)
+
+
+def _candidates(db: Session, on: date, refresh: bool = False) -> list[dict[str, Any]]:
+    since, until = _window(on)
+    all_ids = [id_ for platform in PLATFORMS for id_ in platform.igdb_ids]
+    return igdb.upcoming_candidates(db, since, until, all_ids, refresh)
+
+
+def refresh_cache(db: Session) -> dict[str, int]:
+    """Ask IGDB again for the Upcoming queries of today's window and of tomorrow's when that differs (the window
+    moves on a Tuesday and on the last day of the year), and save the games in the catalog. The queries do not
+    depend on the user, so every user shares them."""
+    utc_today = today()
+    days = {_window(on): on for on in (utc_today + timedelta(days=1), utc_today)}.values()
+    games = 0
+    for on in days:
+        candidates = _candidates(db, on, refresh=True)
+        _refresh_catalog(db, candidates)
+        games += len(candidates)
+    return {"windows": len(days), "games": games}
+
+
 def upcoming(
     db: Session, profile_id: int, on: date | None = None, platform_keys: list[str] | None = None
 ) -> dict[str, Any]:
@@ -261,10 +286,9 @@ def upcoming(
     stored_keys = store_platform_keys(db, profile_id)
     selected = platform_keys or stored_keys or ALL_PLATFORM_KEYS
     selected_ids = {id_ for key in selected for id_ in PLATFORMS_BY_KEY[key].igdb_ids}
-    all_ids = [id_ for platform in PLATFORMS for id_ in platform.igdb_ids]
     utc_today = today()
     last_day = date(utc_today.year + YEARS_AHEAD, 12, 31)
-    candidates = igdb.upcoming_candidates(db, utc_today - timedelta(days=OUT_NOW_DAYS + 1), last_day, all_ids)
+    candidates = _candidates(db, utc_today)
     from_igdb = {int(record["id"]) for record in candidates}
     library_records = _library_records(db, profile_id, now - timedelta(days=igdb.IMPRECISE_LOOKBACK_DAYS), last_day)
     cutoff = now - timedelta(days=OUT_NOW_DAYS)

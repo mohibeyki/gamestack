@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     # Unofficial GOG endpoints (the GOG Galaxy sign-in used by community tools).
     gog_auth_url: str = "https://auth.gog.com"
     gog_embed_url: str = "https://embed.gog.com"
+    # The scheduled job (Vercel Schedules) sends this as `Authorization: Bearer ...` to refresh Upcoming. Empty: off.
+    cron_secret: str = ""
     igdb_cache_ttl_hours: int = Field(168, ge=0)
     # Requests for a library start a background sync of each connected store last synced longer ago than
     # this. 0 turns automatic syncing off.

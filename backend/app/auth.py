@@ -76,7 +76,8 @@ OAUTH_KIND = "oauth"
 ONE_TIME_KIND = "one_time"
 OAUTH_TTL = 600  # seconds a started sign-in may take
 AUTH_HEADER = "X-Gamestack-Auth"  # on 401 answers that mean "sign in", so the UI can tell them from other 401s
-OPEN_PATHS = {"/api/v1/health", "/api/v1/ready"}
+REFRESH_UPCOMING_PATH = "/api/v1/internal/refresh-upcoming"  # checks its own secret
+OPEN_PATHS = {"/api/v1/health", "/api/v1/ready", REFRESH_UPCOMING_PATH}
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
 # Everything provider-specific that is table-shaped lives here: provider name -> (linked-account model, its external
 # id column, pattern of a valid id, what to call the id in messages). A new provider is one more row, plus its

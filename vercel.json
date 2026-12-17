@@ -14,5 +14,12 @@
       "includeFiles": "frontend/dist/**",
       "excludeFiles": "{{.venv,.git,.claude,.obsidian,.pi,.github,.vercel/python,ios,data,Games,docs,deploy,scripts,backups,backend/{.venv,tests,probes},frontend/{node_modules,src}}/**,**/.*_cache/**,games.csv,.env*}"
     }
+  },
+  "schedules": {
+    "refresh-upcoming": {
+      "schedule": "17 */6 * * *",
+      "path": "/api/v1/internal/refresh-upcoming",
+      "requestMethod": "POST"
+    }
   }
 }

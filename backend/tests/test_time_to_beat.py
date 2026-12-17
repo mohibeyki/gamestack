@@ -22,7 +22,7 @@ class FakeIGDB:
         self.fail = False
         monkeypatch.setattr(igdb, "_request", self)
 
-    def __call__(self, db, query, endpoint="games"):
+    def __call__(self, db, query, endpoint="games", **_):
         self.calls.append((endpoint, query))
         if self.fail:
             raise igdb.IGDBError("IGDB returned HTTP 500")
@@ -132,7 +132,7 @@ def test_adding_a_game_fetches_its_time_to_beat(factory, fake):
     fake.games[8] = {"id": 8, "name": "Other"}
     real = fake.__call__
 
-    def flaky(db, query, endpoint="games"):
+    def flaky(db, query, endpoint="games", **kwargs):
         if endpoint == igdb.TTB_ENDPOINT:
             raise igdb.IGDBError("down")
         return real(db, query, endpoint)

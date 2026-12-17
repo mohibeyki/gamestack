@@ -51,7 +51,7 @@ def igdb_answer(monkeypatch):
     def has_date(game):
         return any(entry.get("date_format") != 7 for entry in game["release_dates"])
 
-    def request(db, query, endpoint="games", ttl_hours=None):
+    def request(db, query, endpoint="games", ttl_hours=None, stale_ok=False):
         answer.queries.append(query)
         answer.endpoints.append(endpoint)
         if endpoint == "release_dates":
@@ -260,7 +260,7 @@ def test_a_full_page_of_release_dates_asks_for_the_next_page(client, igdb_answer
     games = [record(i, f"G{i}", [release((2027, 3, i))]) for i in (1, 2, 3)]
     pages = {0: [{"game": 1}, {"game": 2}], 2: [{"game": 3}]}
 
-    def request(db, query, endpoint="games", ttl_hours=None):
+    def request(db, query, endpoint="games", ttl_hours=None, stale_ok=False):
         igdb_answer.queries.append(query)
         if endpoint == "games" and "where id = (1,2,3)" in query:
             return games
@@ -321,15 +321,91 @@ def test_igdb_answers_are_cached_for_hours(client, monkeypatch, settings_env):
     assert len(calls) == 4 and first["count"] == 1
     assert client.get("/api/v1/upcoming").json() == first
     assert len(calls) == 4
+
+    age_cache(hours=igdb.UPCOMING_TTL_HOURS + 1)
+    assert client.get("/api/v1/upcoming").json() == first
+    assert len(calls) == 4
+
+
+def age_cache(hours):
     from app.database import SessionLocal
     from app.models import IGDBQueryCache
 
     with SessionLocal() as db:
         for row in db.query(IGDBQueryCache):
-            row.fetched_at = row.fetched_at - timedelta(hours=igdb.UPCOMING_TTL_HOURS + 1)
+            row.fetched_at = row.fetched_at - timedelta(hours=hours)
         db.commit()
-    client.get("/api/v1/upcoming")
-    assert len(calls) == 7
+
+
+@pytest.fixture
+def counted_igdb(monkeypatch, settings_env):
+    settings_env(igdb_client_id="id", igdb_client_secret="secret", cron_secret="s3cret-s3cret-s3cret")
+    monkeypatch.setattr(igdb, "_MIN_INTERVAL", 0)
+    monkeypatch.setattr(igdb, "_token_cache", {"id": ("token", 10**12)})
+    monkeypatch.setattr(upcoming, "today", lambda: TODAY)
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append(kwargs["content"])
+        hades = record(1, "Hades II", [release((2027, 3, 1))])
+        if url.endswith("/release_dates"):
+            rows = [{"game": 1}] if "date_format != 7" in kwargs["content"] else []
+        else:
+            rows = [hades] if "where id = (1)" in kwargs["content"] else []
+        return httpx.Response(200, json=rows, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(igdb.httpx, "post", post)
+    return calls
+
+
+REFRESH = "/api/v1/internal/refresh-upcoming"
+BEARER = {"Authorization": "Bearer s3cret-s3cret-s3cret"}
+
+
+def test_the_refresh_needs_the_secret(client, monkeypatch, settings_env):
+    settings_env(igdb_client_id="id", igdb_client_secret="secret")
+    assert client.post(REFRESH, headers=BEARER).status_code == 503
+    settings_env(cron_secret="s3cret-s3cret-s3cret")
+    assert client.post(REFRESH).status_code == 401
+    assert client.post(REFRESH, headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert client.post(REFRESH, headers={"Authorization": "s3cret-s3cret-s3cret"}).status_code == 401
+
+
+def test_the_refresh_is_open_to_the_scheduler_when_sign_in_is_on(client, counted_igdb, settings_env):
+    settings_env(gamestack_auth="accounts", gamestack_public_origin="http://localhost:5173")
+    assert client.post(REFRESH).status_code == 401
+    assert client.post(REFRESH, headers=BEARER).status_code == 200
+
+
+def test_the_refresh_asks_igdb_again_and_the_next_request_is_served_from_the_cache(client, counted_igdb):
+    first = client.get("/api/v1/upcoming").json()
+    assert len(counted_igdb) == 4
+    age_cache(hours=igdb.UPCOMING_TTL_HOURS + 1)
+    body = client.post(REFRESH, headers=BEARER).json()
+    assert body["windows"] == 1 and body["games"] == 1
+    assert len(counted_igdb) == 8
+    assert client.get("/api/v1/upcoming").json() == first
+    assert len(counted_igdb) == 8
+
+
+def test_the_refresh_warms_tomorrows_window_when_it_differs(client, counted_igdb, monkeypatch):
+    monkeypatch.setattr(upcoming, "today", lambda: date(2026, 12, 21))
+    assert client.post(REFRESH, headers=BEARER).json()["windows"] == 2
+    assert len(counted_igdb) == 8
+    monkeypatch.setattr(upcoming, "today", lambda: date(2026, 12, 22))
+    calls_before = len(counted_igdb)
+    assert client.get("/api/v1/upcoming").status_code == 200
+    assert len(counted_igdb) == calls_before
+
+
+def test_a_failed_refresh_keeps_the_old_answer(client, counted_igdb, monkeypatch):
+    first = client.get("/api/v1/upcoming").json()
+    age_cache(hours=100)
+    monkeypatch.setattr(
+        igdb.httpx, "post", lambda url, **kwargs: httpx.Response(400, request=httpx.Request("POST", url))
+    )
+    assert client.post(REFRESH, headers=BEARER).status_code == 502
+    assert client.get("/api/v1/upcoming").json() == first
 
 
 def test_igdb_not_set_up_and_igdb_down(client, monkeypatch, igdb_answer):
@@ -504,7 +580,7 @@ def test_a_full_set_of_release_date_pages_is_logged_as_cut(client, igdb_answer, 
     monkeypatch.setattr(
         igdb,
         "_request",
-        lambda db, query, endpoint="games", ttl_hours=None: [{"game": 1}] if endpoint == "release_dates" else [],
+        lambda db, query, endpoint="games", **_: [{"game": 1}] if endpoint == "release_dates" else [],
     )
     client.get("/api/v1/upcoming")
     assert "release dates were cut" in caplog.text

@@ -81,7 +81,7 @@ The other integrations have probes too: `just steam-probe --profile ID`, `just g
 
 ## Vercel and Neon
 
-Production runs as one Vercel Function (`server.py`, region `pdx1`) that serves the API and the web app, with a Neon database in `aws-us-west-2`. `vercel.json` sets the build, the region, the 300 second limit and the files left out of the function. There is no cron job and no `CRON_SECRET`: the open page drives syncs, and housekeeping runs as part of normal requests.
+Production runs as one Vercel Function (`server.py`, region `pdx1`) that serves the API and the web app, with a Neon database in `aws-us-west-2`. `vercel.json` sets the build, the region, the 300 second limit and the files left out of the function. The open page drives syncs, and housekeeping runs as part of normal requests. One scheduled job exists: a Vercel Schedule in `vercel.json` (`17 */6 * * *`) calls `POST /api/v1/internal/refresh-upcoming` so the Upcoming tab never waits on a cold IGDB poll. Vercel Hobby allows Schedules (beta) every 15 minutes at most, while the older Cron Jobs only run once a day. It needs the `CRON_SECRET` variable below, and no GitHub secret.
 
 **One-time setup**
 
@@ -97,6 +97,7 @@ Production runs as one Vercel Function (`server.py`, region `pdx1`) that serves 
 | `GAMESTACK_ALLOWED_HOSTS` | `gamestack.biook.me` (on Vercel, `VERCEL_PROJECT_PRODUCTION_URL` is allowed as well) |
 | `GAMESTACK_AUTH` | `accounts` |
 | `GAMESTACK_HSTS` | `true` |
+| `CRON_SECRET` | A random string of at least 16 characters (`openssl rand -hex 24`). Vercel sends it as `Authorization: Bearer ...` with the scheduled call, and the endpoint refuses everything else. It is read when a deployment is built: after setting or changing it, deploy again. Without it the endpoint answers `503` and the job does nothing. |
 | `GAMESTACK_ADMINS` | Your identity, e.g. `discord:<id>` |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`, `STEAM_API_KEY` | As in `.env` |
 | `XBOX_CLIENT_ID`, `XBOX_CLIENT_SECRET`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | As in `.env`, for the sign-ins you use |

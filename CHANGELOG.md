@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Upcoming refreshes every 6 hours.** A Vercel Schedule (`17 */6 * * *`, allowed on Hobby as a Schedule, not as a Cron Job) calls the new `POST /api/v1/internal/refresh-upcoming`, which asks IGDB again for the Upcoming queries (today's window, and tomorrow's when it differs) and saves the games. `GET /upcoming` now serves a cached answer even when it is past its 6 hours, so only a true cold miss waits on IGDB. Set `CRON_SECRET` in the Vercel project variables and deploy again (see docs/DEPLOYMENT.md); without it the endpoint answers `503`. No migration.
+
 - **Play together (MVP).** A new tab (web, iOS; on iPhone a button on Home, on iPad the sidebar) ranks the games a group of people on the server owns or wishlisted. Pick people, the list reloads at once, with a Multiplayer only switch and a reason per game. Everyone on the server counts as a friend. New `GET /people` and `GET /together`; multiplayer data comes from the stored IGDB `game_modes` (unknown stays unknown, no extra IGDB calls). Ranking rules in docs/API.md. No migration.
 
 - **Game page actions no longer wrap.** Add to / Remove from Up Next, Hide, Wrong game? Change match and Remove from library sit in one actions group (same order on web and iOS): full-width rows in a rounded card on iOS (Remove in red), a wrapping row of whole buttons on web that becomes a stacked list on phones. Cancel and Save stay in the sticky footer.

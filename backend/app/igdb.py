@@ -119,14 +119,18 @@ def _token() -> tuple[str, str]:
     return client_id, token
 
 
-def _request(db: Session, query: str, endpoint: str = "games", ttl_hours: float | None = None) -> list[dict[str, Any]]:
+def _request(
+    db: Session, query: str, endpoint: str = "games", ttl_hours: float | None = None, stale_ok: bool = False
+) -> list[dict[str, Any]]:
+    """The answer to a query: from the cache while it is younger than `ttl_hours`, or, with `stale_ok`, whatever the
+    cache holds however old (the scheduled refresh keeps it fresh). `ttl_hours=0` always asks IGDB."""
     settings = get_settings()
     max_age_seconds = (settings.igdb_cache_ttl_hours if ttl_hours is None else ttl_hours) * 3600
     key = hashlib.sha256(f"{endpoint}\0{query}".encode()).hexdigest()
     cached = db.get(IGDBQueryCache, key)
     if cached:
         age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
-        if age < max_age_seconds:
+        if stale_ok or age < max_age_seconds:
             return cached.raw_data
     client_id, token = _token()
     last_status = None
@@ -217,14 +221,16 @@ def search_games(
 GAME_BATCH_SIZE = 200
 
 
-def _fetch_games(db: Session, ids: list[int]) -> list[dict[str, Any]]:
+def _fetch_games(
+    db: Session, ids: list[int], ttl_hours: float | None = None, stale_ok: bool = False
+) -> list[dict[str, Any]]:
     """The full IGDB records of these games, asked for in batches that stay within IGDB's query limits."""
     ids = sorted(set(int(x) for x in ids if int(x) > 0))
     result: list[dict[str, Any]] = []
     for start in range(0, len(ids), GAME_BATCH_SIZE):
         batch = ids[start : start + GAME_BATCH_SIZE]
         query = f"fields {GAME_FIELDS}; where id = ({','.join(map(str, batch))}); limit 500;"
-        result.extend(_request(db, query))
+        result.extend(_request(db, query, ttl_hours=ttl_hours, stale_ok=stale_ok))
     return result
 
 
@@ -287,7 +293,7 @@ def _is_anticipated(game: dict[str, Any], hypes_min: int) -> bool:
     )
 
 
-def _releases_in_window(db: Session, where: str) -> list[int]:
+def _releases_in_window(db: Session, where: str, ttl_hours: float, stale_ok: bool) -> list[int]:
     """The ids of the games of the release dates matching `where`, oldest date first, read page by page up to a cap."""
     game_ids: dict[int, None] = {}
     for page in range(RELEASES_MAX_PAGES):
@@ -295,7 +301,7 @@ def _releases_in_window(db: Session, where: str) -> list[int]:
             f"fields game,date,date_format,platform; where {where};"
             f" sort date asc; limit {RELEASES_PAGE_SIZE}; offset {page * RELEASES_PAGE_SIZE};"
         )
-        rows = _request(db, query, endpoint="release_dates", ttl_hours=UPCOMING_TTL_HOURS)
+        rows = _request(db, query, endpoint="release_dates", ttl_hours=ttl_hours, stale_ok=stale_ok)
         game_ids.update((int(row["game"]), None) for row in rows if isinstance(row.get("game"), int))
         if len(rows) < RELEASES_PAGE_SIZE:
             break
@@ -307,29 +313,40 @@ def _releases_in_window(db: Session, where: str) -> list[int]:
     return list(game_ids)
 
 
-def upcoming_candidates(db: Session, since: date, until: date, platform_ids: list[int]) -> list[dict[str, Any]]:
+def upcoming_candidates(
+    db: Session, since: date, until: date, platform_ids: list[int], refresh: bool = False
+) -> list[dict[str, Any]]:
     """Anticipated main games on these platforms, from three queries that IGDB answers and the cache keeps for
     UPCOMING_TTL_HOURS: games with a release date entry on these platforms between `since` and `until` (not TBD),
     games whose month, quarter or year ended in the year before `since` (so they can show as TBA), and games without
     a date. `since` is rounded down to the week so the query text, and with it the cache row, stays the same
-    for days; callers filter the exact window themselves."""
+    for days; callers filter the exact window themselves. An answer past its age is still served (nobody waits on
+    IGDB when anything is cached); with `refresh` every answer is asked again (the scheduled refresh)."""
+    ttl_hours = 0 if refresh else UPCOMING_TTL_HOURS
+    stale_ok = not refresh
     since = since - timedelta(days=since.weekday())
     platforms = f"platform = ({','.join(map(str, sorted(platform_ids)))})"
     game_filter = f"game.hypes >= {DATED_HYPES_MIN} & game.game_type = ({','.join(map(str, MAIN_GAME_TYPES))})"
     window = f"date >= {_day_start(since)} & date < {_day_start(until + timedelta(days=1))}"
     lookback = f"date >= {_day_start(since - timedelta(days=IMPRECISE_LOOKBACK_DAYS))} & date < {_day_start(since)}"
     dated_ids = _releases_in_window(
-        db, f"{window} & {platforms} & date_format != {TBD_FORMAT} & {game_filter}"
+        db,
+        f"{window} & {platforms} & date_format != {TBD_FORMAT} & {game_filter}",
+        ttl_hours,
+        stale_ok,
     ) + _releases_in_window(
-        db, f"{lookback} & {platforms} & date_format = ({','.join(map(str, IMPRECISE_FORMATS))}) & {game_filter}"
+        db,
+        f"{lookback} & {platforms} & date_format = ({','.join(map(str, IMPRECISE_FORMATS))}) & {game_filter}",
+        ttl_hours,
+        stale_ok,
     )
-    games = _fetch_games(db, dated_ids)
+    games = _fetch_games(db, dated_ids, ttl_hours=0 if refresh else None, stale_ok=stale_ok)
     undated_query = (
         f"fields {GAME_FIELDS}; where game_type = ({','.join(map(str, MAIN_GAME_TYPES))}) & cover != null"
         f" & platforms = ({','.join(map(str, sorted(platform_ids)))}) & hypes >= {UNDATED_HYPES_MIN}"
         f" & first_release_date = null; sort hypes desc; limit {UNDATED_LIMIT};"
     )
-    undated = _request(db, undated_query, ttl_hours=UPCOMING_TTL_HOURS)
+    undated = _request(db, undated_query, ttl_hours=ttl_hours, stale_ok=stale_ok)
     wanted = [game for game in games if _is_anticipated(game, DATED_HYPES_MIN)]
     wanted += [game for game in undated if _is_anticipated(game, UNDATED_HYPES_MIN)]
     return list({game["id"]: game for game in wanted}.values())

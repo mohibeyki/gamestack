@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import threading
@@ -32,6 +33,7 @@ from . import together as together_data
 from . import upcoming as upcoming_data
 from .admin import router as admin_router
 from .auth import (
+    REFRESH_UPCOMING_PATH,
     ConfigError,
     current_profile,
     host_patterns,
@@ -934,6 +936,26 @@ def get_upcoming(
         return upcoming_data.upcoming(db, profile.id, today, platform_keys)
     except IGDBError as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+@app.post(REFRESH_UPCOMING_PATH)
+def refresh_upcoming(request: Request, db: Session = Depends(get_db)):
+    secret = get_settings().cron_secret
+    if not secret:
+        raise HTTPException(503, "CRON_SECRET is not set")
+    if not hmac.compare_digest(request.headers.get("authorization", "").encode(), f"Bearer {secret}".encode()):
+        raise HTTPException(401, "Unauthorized")
+    if not igdb.is_configured():
+        raise HTTPException(503, "IGDB is not set up")
+    started = time.monotonic()
+    try:
+        counts = upcoming_data.refresh_cache(db)
+    except IGDBError as exc:
+        logger.warning("Upcoming refresh failed: %s", exc)
+        raise HTTPException(502, str(exc)) from exc
+    counts["seconds"] = round(time.monotonic() - started, 1)
+    logger.info("Upcoming refreshed: %s", counts)
+    return counts
 
 
 @app.get("/api/v1/out-now")
