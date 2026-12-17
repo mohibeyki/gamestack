@@ -28,6 +28,7 @@ from . import completion as completion_data
 from . import gog, housekeeping, igdb, nintendo, psn, ratelimit, runs
 from . import progress as progress_data
 from . import review as review_data
+from . import together as together_data
 from . import upcoming as upcoming_data
 from .admin import router as admin_router
 from .auth import (
@@ -951,6 +952,22 @@ def get_out_now(
         )
     }
     return {"cards": [out for out in _cards_out(db, profile.id, [cards[i] for i in ids]) if out]}
+
+
+@app.get("/api/v1/people")
+def get_people(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    return {"people": together_data.people_of(db, profile)}
+
+
+@app.get("/api/v1/together")
+def get_together(
+    people: str = Query("", description="Comma-separated person ids from /people; default: the caller"),
+    multiplayer: bool = Query(False, description="Only games known to be multiplayer"),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    ids = [int(part) for part in people.split(",") if part.strip().isdigit()]
+    return together_data.together(db, profile, ids, multiplayer)
 
 
 @app.get("/api/v1/completion")

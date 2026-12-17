@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Play together (MVP).** A new tab (web, iOS; on iPhone a button on Home, on iPad the sidebar) ranks the games a group of people on the server owns or wishlisted. Pick people, the list reloads at once, with a Multiplayer only switch and a reason per game. Everyone on the server counts as a friend. New `GET /people` and `GET /together`; multiplayer data comes from the stored IGDB `game_modes` (unknown stays unknown, no extra IGDB calls). Ranking rules in docs/API.md. No migration.
+
 - **Game page actions no longer wrap.** Add to / Remove from Up Next, Hide, Wrong game? Change match and Remove from library sit in one actions group (same order on web and iOS): full-width rows in a rounded card on iOS (Remove in red), a wrapping row of whole buttons on web that becomes a stacked list on phones. Cancel and Save stay in the sticky footer.
 
 - **Store logos on covers.** A game owned on two or more stores shows their logos in a frosted pill at the top left of its cover, before the platinum, PS Plus and target badges (web and iOS). Order: Steam, PlayStation, Xbox, GOG, Nintendo. The tile's accessible name adds "on Steam, GOG". The "Steam + GOG" text under the title now uses the same order (Xbox before GOG). iOS gets five template vector logos built from the web paths. No backend change.

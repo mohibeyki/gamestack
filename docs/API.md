@@ -60,6 +60,7 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?, "today"? (`YYYY-MM-DD`, the client's local day)}`. Moving a card into a status named Finished or Completed (any case) sets its `finish_date` to `today` (UTC today when omitted) unless it already has one; moving out never clears it. Returns `{"ok", "card_id", "column_id", "position", "card", "finish_date_set"}` (`finish_date_set` is `[card_id]` when the move set the finish date, else `[]`), where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
 | `POST /cards/move` | Move several cards to one status at once (see "Moving several cards"). Takes `today` and sets finish dates like the single move. |
 | `GET /up-next`, `PUT /up-next` | The Up Next queue (see "Up Next"). |
+| `GET /people`, `GET /together?people=1,2&multiplayer=1` | Everyone on the server and what a group could play together (see "Play together"). |
 | `GET /out-now?today=YYYY-MM-DD` | Wishlist games that came out in the last 14 days (see "Out now"). |
 | `POST /cards/hidden` | Hide or unhide several cards at once (see "Hiding games"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
@@ -520,6 +521,22 @@ What removal means:
 ## Hiding games
 
 A card can be hidden: it keeps its status and position (unhiding puts it back exactly where it was) but leaves every list, count and statistic. Hiding is not removing: nothing is forgotten, and store syncs keep updating the game's store items.
+
+### Play together
+
+Everyone on the server counts as a friend. `GET /people` returns `{"people": [{"id", "name", "avatar_url", "me"}]}`: every library on the server (the id is the profile id), the caller first with `me: true`, then by name.
+
+`GET /together?people=1,2,3&multiplayer=1` returns `{"people": [ids used], "games": [...], "total"}`. `people` is a comma-separated list of ids from `/people` (unknown ids are ignored; none left means the caller alone, at most 20). `multiplayer=1` keeps only games known to be multiplayer. `games` has at most 100 entries; `total` counts them before the cap. Each game:
+
+```json
+{"igdb_id": 1, "title": "...", "cover_url": "...", "platforms": ["Steam"], "modes": ["Single player", "Co-op"],
+ "multiplayer": true, "score": 135, "all_finished": false, "reason": "All 2 own it · Co-op",
+ "people": [{"id": 7, "status": "owned", "playtime_minutes": 90, "finished": false}]}
+```
+
+Only visible cards count (hidden and removed games are left out, and so are cards in Gave up or Not gonna bother). A person **owns** a game when a store holds it or its card is not in the status named Wishlist; otherwise they **wishlisted** it. `finished` is a finish date, or the status Finished or Completed. `platforms` are the stores that hold the game for the selected people. `playtime_minutes` is the most any store of that person reports. `modes` and `multiplayer` come from the `game_modes` of the stored IGDB record (single player, multiplayer, co-op, split screen, MMO, battle royale); both are `null` when IGDB sent none. The request makes no IGDB calls.
+
+Ranking, highest score first: 100 when everyone selected owns it, plus 10 per owner, plus 3 per person who only wishlisted it, plus 15 when it is multiplayer (two or more people selected). Games that every selected person has and finished come last. Ties sort by title. `reason` explains it, for example `All 3 own it · Co-op` or `2 of 3 own · Sam wishlisted`. With one person the list is that library (owned first, unfinished first).
 
 ### Up Next
 

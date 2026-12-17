@@ -106,6 +106,10 @@ The **Stats** page summarises your library: games, total playtime, finished and 
 
 The Completion view shows your trophy case (every Steam game at 100% and every PlayStation platinum), games that are almost there (50% or more of the achievements, with the easiest ones left), quick wins (the unfinished games with the least time left to beat), games you probably finished (played past their main time, with a Mark finished button), your targets (Beat it or 100% it) and the games that have gone cold, and your pace (finished per month and the months to clear the backlog). Set yearly goals for games finished and platinums earned, and collect badges for finishing, platinums, achievements, rare unlocks and monthly streaks. Details are in [docs/API.md](API.md#completion).
 
+## Play together
+
+**Play together** (web tab, iOS: a button on Home, and the sidebar on iPad) suggests what to play with friends. Everyone on the server counts as a friend. Pick people with the chips at the top (you are selected first); the list updates at once. It shows the games the group owns or wishlisted, ranked: games everyone owns first, then by owners, then wishlisters, with a boost for multiplayer and co-op games, and games everyone finished at the end. Each row says why ("All 3 own it · Co-op"). The Multiplayer only switch keeps games IGDB lists as multiplayer. With only you selected it is a plain "what next" list of your own library. Details are in [docs/API.md](API.md#play-together).
+
 ## Upcoming
 
 The **Upcoming** page lists the notable games that came out in the last 14 days or are still to come, from IGDB, not only the ones in your library. Groups: Out now, This month, Next 3 months, Later this year, Next year and later, and TBA (highly anticipated games without a date). Each game shows its cover, date, the platforms you chose and, when it is in your library, a badge with its status; **Add to Wishlist** adds it with one tap (the badge then shows the status it landed in), and tapping the game opens its page.
