@@ -19,6 +19,7 @@ beforeEach(() => {
     const responses: Record<string, unknown> = {
       '/api/v1/board': { columns: [{ id: 1, name: 'Owned', position: 1, cards: [{ id: 9, igdb_id: 5, position: 1, notes: '', user_rating: null, finish_date: null, game, stores: [], dlc: [] }] }], hidden: [] },
       '/api/v1/games/5': { game, igdb_data: {}, card: { id: 9, column_id: 1, notes: '', user_rating: null, finish_date: null }, stores: [], dlc: [] },
+      '/api/v1/games/77': { game: { ...game, igdb_id: 77 }, igdb_data: {}, card: null, stores: [], dlc: [] },
       '/api/v1/games/5/activity': { points: [] },
       '/api/v1/games/5/achievements': { stores: [] },
       '/api/v1/integrations': { igdb: { configured: true }, steam: { configured: false }, psn: { configured: false }, gog: { configured: false } },
