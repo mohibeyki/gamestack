@@ -136,14 +136,14 @@ igdb-probe *args:
 import-csv *args:
     cd backend && ../.venv/bin/python -m app.import_csv {{args}}
 
-# Run the backend tests on PostgreSQL: the compose db by default, or the server in TEST_DATABASE_URL (each run uses its own schema).
+# Run the backend tests on PostgreSQL: the compose db by default, or the server in TEST_DATABASE_URL (each run and each parallel worker uses its own schema).
 test *args: db
-    cd backend && ../.venv/bin/python -m pytest -q {{args}}
+    cd backend && ../.venv/bin/python -m pytest -q -n auto {{args}}
 
 # Run checks without starting dev servers or contacting providers.
 check: db
     .venv/bin/python -m unittest discover -s scripts/tests
-    cd backend && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check . && ../.venv/bin/python -m pytest -q
+    cd backend && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check . && ../.venv/bin/python -m pytest -q -n auto
     cd frontend && corepack pnpm test && corepack pnpm build
 
 ios_xcodebuild := "xcodebuild -project ios/Gamestack.xcodeproj -scheme Gamestack -derivedDataPath ios/DerivedData"

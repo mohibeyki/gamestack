@@ -17,7 +17,12 @@ def _startup():
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("key", ["", "   ", "not-a-fernet-key", f"{Fernet.generate_key().decode()},oops"])
+VALID_KEY = Fernet.generate_key().decode()
+
+
+@pytest.mark.parametrize(
+    "key", ["", "   ", "not-a-fernet-key", f"{VALID_KEY},oops"], ids=["empty", "blank", "not-a-key", "key-then-garbage"]
+)
 def test_startup_fails_without_a_usable_encryption_key(settings_env, key):
     settings_env(app_encryption_key=key)
     with pytest.raises(security.CredentialError, match="APP_ENCRYPTION_KEY"):

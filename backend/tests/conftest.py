@@ -16,7 +16,7 @@ from app.config import DEV_DATABASE_URL
 
 _tmp = tempfile.mkdtemp(prefix="gamestack-tests-")
 POSTGRES_URL = os.environ.get("TEST_DATABASE_URL") or DEV_DATABASE_URL
-POSTGRES_SCHEMA = f"gamestack_test_{uuid.uuid4().hex[:10]}"
+POSTGRES_SCHEMA = f"gamestack_test_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}_{uuid.uuid4().hex[:10]}"
 
 
 def schema_url(base: URL, schema: str) -> str:
@@ -94,10 +94,13 @@ def _empty_tables(_app_schema):
     from app.database import Base
     from app.database import engine as app_engine
 
-    names = ", ".join(table.name for table in Base.metadata.sorted_tables)
+    tables = [table.name for table in Base.metadata.sorted_tables]
+    probe = " UNION ALL ".join(f"SELECT '{name}' WHERE EXISTS (SELECT 1 FROM {name})" for name in tables)
     with app_engine.begin() as conn:
         conn.execute(text("SET LOCAL lock_timeout = '5s'"))
-        conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+        used = [row[0] for row in conn.execute(text(probe))]
+        if used:
+            conn.execute(text(f"TRUNCATE {', '.join(used)} RESTART IDENTITY CASCADE"))
 
 
 @pytest.fixture(autouse=True)
