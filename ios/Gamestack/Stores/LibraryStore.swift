@@ -15,9 +15,14 @@ final class LibraryStore {
     private(set) var board: Board? {
         didSet {
             boardVersion &+= 1
-            if let board { widgetFeed.update(queue: Self.upNextCards(in: board)) }
+            refreshHomeLists()
+            if board != nil { widgetFeed.update(queue: upNext.map(\.card)) }
         }
     }
+    private(set) var upNext: [Entry] = []
+    private(set) var outNow: [Entry] = []
+    private(set) var savingUpNext = false
+    @ObservationIgnored private var outNowIds: [Int] = []
     private(set) var boardVersion = 0
     private(set) var phase: Phase = .idle
     private(set) var loadError: Error?
@@ -110,7 +115,7 @@ final class LibraryStore {
     private func run(_ mode: LoadMode, generation g: Int) async {
         guard let api = app.api else { return }
         let server = app.serverURL
-        let key = BoardCache.key(server: server, user: app.userId)
+        let key = BoardCache.key(server: server, user: app.userId, session: Debug.sessionToken)
         if board == nil {
             let directory = cacheDirectory
             if let saved = await Task.detached(operation: { BoardCache.load(key: key, in: directory) }).value, g == generation, board == nil {
@@ -166,7 +171,15 @@ final class LibraryStore {
 
     func move(cardId: Int, toColumn columnId: Int, before: Int? = nil) async {
         guard let api = app.api, before != cardId else { return }
-        if before == nil, let current = columns.first(where: { $0.cards.contains { $0.id == cardId } }), current.id == columnId { return }
+        let origin = columns.first { $0.cards.contains { $0.id == cardId } }
+        if before == nil, origin?.id == columnId { return }
+        let name = card(id: cardId)?.game.name
+        let previous = origin.flatMap { origin in
+            origin.cards.firstIndex { $0.id == cardId }.map { index in
+                BulkMoveResult.Previous(cardId: cardId, columnId: origin.id, position: index,
+                                        beforeCardId: origin.cards.indices.contains(index + 1) ? origin.cards[index + 1].id : nil)
+            }
+        }
         do {
             let result = try await api.moveCard(id: cardId, toColumn: columnId, before: before)
             if let card = result.card, let board, board.hidden?.contains(where: { $0.id == cardId }) != true {
@@ -174,40 +187,55 @@ final class LibraryStore {
             } else {
                 await load(.background)
             }
+            if let previous, let name, previous.columnId != columnId {
+                let stamped = result.finishDateSet ?? []
+                showToast("Moved \(name) to \(column(columnId)?.name ?? "the new status")") { [weak self] in await self?.undoMoves([[previous]], clearingFinishDatesOf: stamped) }
+            }
         } catch {
             app.handle(error)
             actionError = error.userMessage
         }
     }
 
-    private var outNowIds: [Int] = []
+    private func refreshHomeLists() {
+        guard let board else {
+            upNext = []
+            outNow = []
+            return
+        }
+        let entries = LibraryLogic.entries(in: board, columnId: nil)
+        upNext = entries.filter { $0.card.upNextPosition != nil }.sorted { ($0.card.upNextPosition ?? 0) < ($1.card.upNextPosition ?? 0) }
+        let byId = Dictionary(entries.map { ($0.card.id, $0) }, uniquingKeysWith: { first, _ in first })
+        outNow = outNowIds.compactMap { byId[$0] }.filter(\.isWishlist)
+    }
 
-    var outNow: [Entry] {
-        let entries = Dictionary(LibraryLogic.entries(in: board ?? Board(columns: [], syncing: nil), columnId: nil).map { ($0.card.id, $0) },
-                                 uniquingKeysWith: { first, _ in first })
-        return outNowIds.compactMap { entries[$0] }
+    func refreshOutNow() async {
+        guard let api = app.api else { return }
+        await loadOutNow(api)
     }
 
     private func loadOutNow(_ api: APIClient) async {
         outNowIds = (try? await api.outNow().cards.map(\.id)) ?? outNowIds
+        refreshHomeLists()
     }
 
     static let upNextLimit = 5
 
-    var upNext: [Entry] {
-        LibraryLogic.entries(in: board ?? Board(columns: [], syncing: nil), columnId: nil)
-            .filter { $0.card.upNextPosition != nil }
-            .sorted { ($0.card.upNextPosition ?? 0) < ($1.card.upNextPosition ?? 0) }
+    func setUpNext(_ ids: [Int]) async { await saveUpNext { _ in ids } }
+
+    func toggleUpNext(_ card: Card) async {
+        await saveUpNext { [weak self] api in
+            let current = (try? await api.upNext().cards.map(\.id)) ?? self?.upNext.map(\.id) ?? []
+            let others = current.filter { $0 != card.id }
+            return card.upNextPosition == nil ? others + [card.id] : others
+        }
     }
 
-    private static func upNextCards(in board: Board) -> [Card] {
-        board.columns.flatMap(\.cards)
-            .filter { $0.upNextPosition != nil }
-            .sorted { ($0.upNextPosition ?? 0) < ($1.upNextPosition ?? 0) }
-    }
-
-    func setUpNext(_ ids: [Int]) async {
-        guard let api = app.api else { return }
+    private func saveUpNext(_ chooseIds: (APIClient) async -> [Int]) async {
+        guard let api = app.api, !savingUpNext else { return }
+        savingUpNext = true
+        defer { savingUpNext = false }
+        let ids = await chooseIds(api)
         if var board {
             for c in board.columns.indices {
                 for i in board.columns[c].cards.indices {
@@ -223,11 +251,6 @@ final class LibraryStore {
             actionError = error.userMessage
         }
         await load(.background)
-    }
-
-    func toggleUpNext(_ card: Card) async {
-        let ids = upNext.map(\.id).filter { $0 != card.id }
-        await setUpNext(card.upNextPosition == nil ? ids + [card.id] : ids)
     }
 
     @discardableResult
@@ -318,7 +341,7 @@ final class LibraryStore {
                     restored.contains(follower) || column(item.columnId)?.cards.contains { $0.id == follower } == true ? follower : nil
                 }
                 do {
-                    _ = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: before)
+                    _ = try await api.moveCard(id: item.cardId, toColumn: item.columnId, before: before, stampFinish: false)
                     restored.insert(item.cardId)
                 } catch {
                     failed += 1
@@ -330,13 +353,17 @@ final class LibraryStore {
             }
         }
         var datesKept = 0
-        for id in stampedIds where stop == nil {
-            do { _ = try await api.updateCard(id: id, finishDate: .some(nil)) } catch { datesKept += 1 }
+        if stop == nil {
+            for ids in stampedIds.chunked(into: APIClient.bulkLimit) {
+                do { try await api.clearFinishDates(ids: ids) } catch { datesKept += ids.count }
+            }
         }
-        if datesKept > 0 { actionError = "\(datesKept) finish \(datesKept == 1 ? "date" : "dates") couldn't be cleared." }
+        var problems: [String] = []
         if failed > 0 {
-            actionError = "\(failed) of \(total) \(total == 1 ? "game" : "games") couldn't be put back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? "")
+            problems.append("\(failed) of \(total) \(total == 1 ? "game" : "games") couldn't be put back." + ((stop as? APIError).map { " \($0.userMessage)" } ?? ""))
         }
+        if datesKept > 0 { problems.append("\(datesKept) finish \(datesKept == 1 ? "date" : "dates") couldn't be cleared.") }
+        if !problems.isEmpty { actionError = problems.joined(separator: " ") }
         await load(.background)
     }
 
@@ -414,7 +441,7 @@ final class LibraryStore {
                 guard restoredColumn else { continue }
                 let follower = item.beforeCardId.map { newIds[$0] ?? $0 }
                 if let follower {
-                    do { _ = try await api.moveCard(id: newId, toColumn: item.columnId, before: follower) }
+                    do { _ = try await api.moveCard(id: newId, toColumn: item.columnId, before: follower, stampFinish: false) }
                     catch APIError.server(400, _) { /* the follower is gone: the end is fine */ }
                 }
             } catch is CancellationError {

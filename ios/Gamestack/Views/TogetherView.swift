@@ -7,6 +7,7 @@ struct TogetherView: View {
     @State private var multiplayerOnly = false
     @State private var result: Together?
     @State private var loadError: Error?
+    @State private var answered: Query?
 
     private struct Query: Equatable {
         let people: [Int]
@@ -15,7 +16,7 @@ struct TogetherView: View {
 
     private var chosen: [Int] { selected ?? people.filter(\.me).map(\.id) }
     private var query: Query { Query(people: chosen, multiplayerOnly: multiplayerOnly) }
-    private var me: Person? { people.first(where: \.me) }
+    private var updating: Bool { result != nil && loadError == nil && answered != query }
 
     var body: some View {
         Group {
@@ -38,6 +39,10 @@ struct TogetherView: View {
             Section {
                 peopleChips
                 Toggle("Multiplayer only", isOn: $multiplayerOnly).accessibilityIdentifier("together-multiplayer")
+                if updating { Text("Updating…").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("together-updating") }
+            }
+            if let loadError, result != nil {
+                Text(loadError.userMessage).foregroundStyle(.red)
             }
             if let result {
                 if result.games.isEmpty {
@@ -49,7 +54,7 @@ struct TogetherView: View {
                     .listRowBackground(Color.clear)
                 } else {
                     Section {
-                        ForEach(result.games) { game in TogetherRow(game: game, people: people, meOwnsIt: game.people.contains { $0.id == me?.id }) }
+                        ForEach(result.games) { game in TogetherRow(game: game, people: people) }
                     } footer: {
                         if result.total > result.games.count { Text("Top \(result.games.count) of \(result.total)") }
                     }
@@ -108,10 +113,11 @@ struct TogetherView: View {
 
     private func load() async {
         guard let api = app.api else { return }
+        let requested = query
         do {
-            let answer = try await api.together(people: chosen, multiplayerOnly: multiplayerOnly)
-            guard answer.people == chosen else { return }
+            let answer = try await api.together(people: requested.people, multiplayerOnly: requested.multiplayerOnly)
             result = answer
+            answered = requested
             loadError = nil
         } catch is CancellationError {
         } catch {
@@ -124,14 +130,9 @@ struct TogetherView: View {
 private struct TogetherRow: View {
     let game: Together.Game
     let people: [Person]
-    let meOwnsIt: Bool
 
     var body: some View {
-        if meOwnsIt {
-            NavigationLink(value: game.igdbId) { row }
-        } else {
-            row
-        }
+        NavigationLink(value: game.igdbId) { row }
     }
 
     private var row: some View {

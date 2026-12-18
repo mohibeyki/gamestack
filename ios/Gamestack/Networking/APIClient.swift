@@ -216,8 +216,9 @@ struct APIClient: Sendable {
 
     func boardData() async throws -> Data { try await send("GET", "/api/v1/board") }
 
-    func moveCard(id: Int, toColumn columnId: Int, before beforeCardId: Int? = nil) async throws -> MoveResult {
+    func moveCard(id: Int, toColumn columnId: Int, before beforeCardId: Int? = nil, stampFinish: Bool = true) async throws -> MoveResult {
         var body: [String: Any?] = ["target_column_id": columnId, "today": DateParsing.dayString(.now)]
+        if !stampFinish { body["stamp_finish"] = false }
         if let beforeCardId { body["before_card_id"] = beforeCardId }
         return try Self.decode(MoveResult.self, from: try await send("PATCH", "/api/v1/cards/\(id)/move", body: try json(body)))
     }
@@ -356,7 +357,7 @@ extension APIClient {
         return try await get("/api/v1/together", query: query)
     }
 
-    func outNow(today: String = DateParsing.dayString(.now)) async throws -> OutNowResponse {
+    func outNow(today: String = DateParsing.dayString(.now)) async throws -> CardList {
         try await get("/api/v1/out-now", query: [URLQueryItem(name: "today", value: today)])
     }
 
@@ -366,6 +367,14 @@ extension APIClient {
         do {
             return try Self.decode(BulkMoveResult.self, from: try await send("POST", "/api/v1/cards/move", body: try json(["card_ids": ids, "target_column_id": columnId, "today": DateParsing.dayString(.now)])))
         } catch { throw Self.unsupportedIfMissing(error) }
+    }
+
+    func clearFinishDates(ids: [Int]) async throws {
+        do { try await send("POST", "/api/v1/cards/clear-finish-date", body: try json(["card_ids": ids])) } catch { throw Self.unsupportedIfMissing(error) }
+    }
+
+    func upNext() async throws -> CardList {
+        try await get("/api/v1/up-next")
     }
 
     func removeCard(id: Int) async throws {

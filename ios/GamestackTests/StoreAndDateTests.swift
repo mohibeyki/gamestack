@@ -440,10 +440,11 @@ struct LibraryStoreTests {
         let bodies = try moves.map { try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[$0.offset].utf8)) as? [String: Any]) }
         #expect(bodies.map(Self.positionKeys) == [["target_column_id": 1, "before_card_id": 4], ["target_column_id": 1, "before_card_id": 2]])
         #expect(bodies.allSatisfy { $0["today"] as? String == DateParsing.dayString(.now) })
+        #expect(bodies.allSatisfy { $0["stamp_finish"] as? Bool == false })
         #expect(store.toast == nil)
     }
 
-    private static func positionKeys(_ body: [String: Any]) -> [String: Int] { body.filter { $0.key != "today" }.compactMapValues { $0 as? Int } }
+    private static func positionKeys(_ body: [String: Any]) -> [String: Int] { body.filter { $0.key != "today" && $0.key != "stamp_finish" }.compactMapValues { $0 as? Int } }
 
     @Test func bulkMoveSendsAtMostFiveHundredPerRequest() async throws {
         let (store, _) = try makeStore()
@@ -475,7 +476,7 @@ struct LibraryStoreTests {
         #expect(StubProtocol.requests.last == "DELETE /api/v1/cards/1")
     }
 
-    @Test func undoClearsTheFinishDatesTheMoveSet() async throws {
+    @Test func undoClearsTheFinishDatesTheMoveSetInOneCallAndNeverStampsAgain() async throws {
         let (store, _) = try makeStore()
         store.install(bigBoard)
         StubProtocol.requests = []
@@ -483,13 +484,33 @@ struct LibraryStoreTests {
         StubProtocol.handler = { request in
             let path = request.url?.path ?? ""
             if path == "/api/v1/board" { return (200, #"{"columns":[]}"#) }
-            if path == "/api/v1/cards/1" { return (200, #"{"id":1,"notes":"","finish_date":null}"#) }
+            if path == "/api/v1/cards/clear-finish-date" { return (200, #"{"ok":true,"card_ids":[1,2]}"#) }
             return (200, #"{"ok":true,"card":\#(Self.cardJSON(1))}"#)
         }
-        await store.undoMoves([[.init(cardId: 1, columnId: 1, position: 1, beforeCardId: nil)]], clearingFinishDatesOf: [1])
-        let patch = try #require(StubProtocol.requests.firstIndex { $0 == "PATCH /api/v1/cards/1" })
-        let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[patch].utf8)) as? [String: Any])
-        #expect(body["finish_date"] is NSNull)
+        await store.undoMoves([[.init(cardId: 1, columnId: 1, position: 1, beforeCardId: nil)]], clearingFinishDatesOf: [1, 2])
+        let move = try #require(StubProtocol.requests.firstIndex { $0 == "PATCH /api/v1/cards/1/move" })
+        let moveBody = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[move].utf8)) as? [String: Any])
+        #expect(moveBody["stamp_finish"] as? Bool == false)
+        #expect(StubProtocol.requests.filter { $0 == "POST /api/v1/cards/clear-finish-date" }.count == 1)
+        let clear = try #require(StubProtocol.requests.firstIndex { $0 == "POST /api/v1/cards/clear-finish-date" })
+        let clearBody = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[clear].utf8)) as? [String: Any])
+        #expect(clearBody["card_ids"] as? [Int] == [1, 2])
+    }
+
+    @Test func singleMoveIntoAnotherStatusOffersUndoThatClearsTheStampedDate() async throws {
+        let (store, _) = try makeStore()
+        store.install(board)
+        StubProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/v1/board" { return (200, #"{"columns":[]}"#) }
+            if path == "/api/v1/cards/clear-finish-date" { return (200, #"{"ok":true,"card_ids":[1]}"#) }
+            return (200, #"{"ok":true,"finish_date_set":[1],"card":\#(Self.cardJSON(1))}"#)
+        }
+        await store.move(cardId: 1, toColumn: 2)
+        let undo = try #require(store.toast?.undo)
+        StubProtocol.requests = []
+        await undo()
+        #expect(StubProtocol.requests.contains("POST /api/v1/cards/clear-finish-date"))
     }
 
     @Test func undoReloadsTheBoardFirstAndKeepsGoingAfterAFailure() async throws {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **iOS matches the web fixes.** A single move into Finished or Completed shows "Moved X to Y" with an Undo that clears the finish date it set; Undo and put-backs send `stamp_finish: false` and clear dates with one `POST /cards/clear-finish-date` per 500 cards. Out now lists only games still on the Wishlist and refreshes when the app returns to the foreground. Up Next reads the server queue before a change, disables its controls while saving, and the game page button shows when the queue is full. Play together always links to the game, shows "Updating…" while a request is in flight and shows errors above an older list. The game page follows a cleared finish date.
+
 - **Undo never sets a finish date.** Moves take `stamp_finish` (default `true`); the Undo put-back sends `false`, so a game that sat in Finished without a date does not get today's date. Undo clears the dates the move set with one `POST /cards/clear-finish-date` (new) instead of one request per card. The client's `today` is clamped to one day around UTC. Out now reads only the release dates of released Wishlist games, `GET /upcoming` serves a cached answer at most 48 hours old before it asks IGDB again, and Play together lists only people with an account (plus you). Web: Up Next ignores stale responses and disables its buttons while saving, "Updating…" in Play together clears reliably and also shows for the Multiplayer switch, and its rows always link to the game page.
 
 - **Tests no longer use the development database.** Without `TEST_DATABASE_URL` the backend tests run in a separate `gamestack_test` database on the compose server (created when missing).

@@ -134,9 +134,10 @@ private struct UpNextSection: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("up-next-\(card.igdbId)")
             Menu {
-                Button("Move up", systemImage: "arrow.up") { move(from: index, to: index - 1, in: ids) }.disabled(index == 0)
-                Button("Move down", systemImage: "arrow.down") { move(from: index, to: index + 1, in: ids) }.disabled(index == ids.count - 1)
+                Button("Move up", systemImage: "arrow.up") { move(from: index, to: index - 1, in: ids) }.disabled(library.savingUpNext || index == 0)
+                Button("Move down", systemImage: "arrow.down") { move(from: index, to: index + 1, in: ids) }.disabled(library.savingUpNext || index == ids.count - 1)
                 Button("Remove from Up Next", systemImage: "minus.circle", role: .destructive) { Task { await library.toggleUpNext(card) } }
+                    .disabled(library.savingUpNext)
             } label: {
                 Image(systemName: "ellipsis.circle").font(.title3).frame(width: 36, height: 36)
             }

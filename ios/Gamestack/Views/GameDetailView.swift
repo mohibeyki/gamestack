@@ -52,9 +52,8 @@ struct GameDetailView: View {
             if !Task.isCancelled { await saveNotes() }
         }
         .onChange(of: currentFinishDate) { _, day in
-            guard let finish = DateParsing.date(day) else { return }
-            hasFinishDate = true
-            finishDate = finish
+            hasFinishDate = day != nil
+            finishDate = DateParsing.date(day) ?? .now
         }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { Task { await saveNotes() } }
@@ -204,7 +203,9 @@ struct GameDetailView: View {
             }
             VStack(spacing: 0) {
                 if let card = entry?.card, !isHidden {
-                    Button(card.upNextPosition == nil ? "Add to Up Next" : "Remove from Up Next", systemImage: card.upNextPosition == nil ? "text.badge.plus" : "text.badge.minus") { Task { await library.toggleUpNext(card) } }
+                    let queueFull = card.upNextPosition == nil && library.upNext.count >= LibraryStore.upNextLimit
+                    Button(upNextTitle(card, full: queueFull), systemImage: card.upNextPosition == nil ? "text.badge.plus" : "text.badge.minus") { Task { await library.toggleUpNext(card) } }
+                        .disabled(library.savingUpNext || queueFull)
                         .accessibilityIdentifier("toggle-up-next")
                     Divider().padding(.leading, 48)
                     Button("Hide", systemImage: "eye.slash") { Task { await library.setHidden([card], true) } }
@@ -305,6 +306,11 @@ struct GameDetailView: View {
         } catch {
             library.actionError = error.userMessage
         }
+    }
+
+    private func upNextTitle(_ card: Card, full: Bool) -> String {
+        if full { return "Up Next is full (\(LibraryStore.upNextLimit) games)" }
+        return card.upNextPosition == nil ? "Add to Up Next" : "Remove from Up Next"
     }
 
     private func changeMatch(_ ref: MatchRef) async throws {

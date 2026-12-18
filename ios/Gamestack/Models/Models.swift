@@ -188,6 +188,7 @@ struct MoveResult: Codable, Sendable {
     var columnId: Int?
     var position: Int?
     var card: Card?
+    var finishDateSet: [Int]?
 }
 
 struct CardUpdateResult: Codable, Sendable {
@@ -673,7 +674,7 @@ struct YearReview: Codable, Sendable {
     let byMonth: [Month]
 }
 
-struct OutNowResponse: Codable, Sendable {
+struct CardList: Codable, Sendable {
     let cards: [Card]
 }
 
