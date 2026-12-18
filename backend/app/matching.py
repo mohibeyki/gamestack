@@ -1,5 +1,3 @@
-"""Matching a store item's title to an IGDB game: cleaning titles up, exact-name lookups and suggestions."""
-
 from __future__ import annotations
 
 import re
@@ -30,7 +28,6 @@ _EDITION = re.compile(
 
 
 def clean_title(title: str) -> str:
-    """Drop trademark symbols and trailing platform tags so the title can be compared with IGDB's."""
     text = " ".join(_SYMBOLS.sub("", title or "").split())
     while True:
         stripped = _PLATFORM_TAG.sub("", text).strip()
@@ -41,7 +38,6 @@ def clean_title(title: str) -> str:
 
 
 def title_variants(title: str) -> list[str]:
-    """The cleaned title, then the same without a trailing edition name ("... Deluxe Edition")."""
     cleaned = clean_title(title)
     variants = [cleaned]
     stripped = _EDITION.sub("", cleaned).strip()
@@ -51,7 +47,6 @@ def title_variants(title: str) -> list[str]:
 
 
 def match_exact_title(db: Session, title: str) -> IGDBGame | None:
-    """The single IGDB game whose normalized name equals the title's, or None when there are none or several."""
     if not title:
         return None
     results = search_games(db, title, limit=10)
@@ -75,10 +70,6 @@ TitleMatcher = Callable[[Session, str, list[int] | None], tuple[IGDBGame | None,
 
 
 def match_by_title(db: Session, title: str, platforms: list[int] | None = None) -> tuple[IGDBGame | None, str]:
-    """(game, method) for the title and then for the title without an edition suffix; only a single exact hit counts.
-
-    With `platforms` (IGDB platform ids), a search limited to them that also looks at alternative names comes first
-    (method "platform_search"); an exact search on the whole catalog follows (method "exact_title")."""
     for variant in title_variants(title):
         wanted = normalized_title(variant)
         if not wanted:
@@ -95,7 +86,6 @@ def match_by_title(db: Session, title: str, platforms: list[int] | None = None) 
 
 
 def unmatched_present(ctx: StepContext, model: Any, key: str, where: tuple[Any, ...] = ()) -> list[Any]:
-    """Filter for the game rows of this sync (`data["present"]` holds their keys) that have no match yet."""
     return [
         model.igdb_id.is_(None),
         model.app_type != "other",
@@ -113,8 +103,6 @@ def link_match(ctx: StepContext, row: Any, game: IGDBGame, method: str, default_
 def match_ids_phase(
     model: Any, key: str, source: int, method: str, count_key: str, default_column: Callable[[Any], str]
 ) -> Phase:
-    """Match the unmatched game rows of this sync by their store id (`source` is the IGDB external-game source).
-    One lookup plans the matches; the links are made one by one. A failed lookup is counted in `igdb_lookup_errors`."""
 
     def plan(ctx: StepContext) -> list[Any]:
         column = getattr(model, key)
@@ -149,9 +137,6 @@ def match_titles_phase(
     where: tuple[Any, ...] = (),
     match: TitleMatcher = match_by_title,
 ) -> Phase:
-    """Match the unmatched game rows of this sync by title, in key order, 50 rows per query. `platforms(row)` limits
-    the search to IGDB platforms; `where` narrows the rows; `match` finds the game. A failed lookup is counted in
-    `igdb_lookup_errors` and the row stays for the next sync."""
 
     def match_row(ctx: StepContext, row: Any) -> None:
         try:
@@ -174,7 +159,6 @@ def match_titles_phase(
 
 
 def suggestions(db: Session, title: str, platforms: list[int] | None = None, limit: int = 6) -> list[dict[str, Any]]:
-    """IGDB candidates for manual matching, exact name matches first. Not saved to the catalog."""
     variant = title_variants(title)[0]
     results = search_games(db, variant, limit=12, platforms=platforms, with_alternative_names=True) if platforms else []
     if not results:

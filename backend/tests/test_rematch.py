@@ -1,5 +1,3 @@
-"""Linking unmatched titles by IGDB id or link, and changing the IGDB game of a library entry."""
-
 import pytest
 from sqlalchemy import select
 

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Check the encryption key and the sign-in settings, apply database migrations, then hand over to the server (exec, so it receives SIGTERM directly).
 set -eu
 : "${DATABASE_URL:?ERROR: Set DATABASE_URL to the PostgreSQL database (postgresql+psycopg://user:password@host:5432/dbname). docker-compose.yml sets it for its db service.}"
 python -c "

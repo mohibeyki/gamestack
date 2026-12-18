@@ -1,11 +1,3 @@
-"""Upcoming releases from IGDB: anticipated main games that came out in the last two weeks or are still to come, in
-fixed groups, for the profile's platforms (taken from its connected stores unless the caller chooses).
-
-IGDB can know a release as an exact day, a month, a quarter or just a year (its `release_dates[].date_format`:
-0 day, 1 month, 2 year, 3-6 Q1-Q4, 7 to be determined). The date shown for a game is the earliest one on the
-chosen platforms, with the precision of that entry. The IGDB answer is cached for a few hours (see igdb.py).
-"""
-
 from __future__ import annotations
 
 import calendar
@@ -22,10 +14,10 @@ from .stores import STORES
 from .util import from_timestamp, https_url
 
 OUT_NOW_DAYS = 14
-YEARS_AHEAD = 2  # also the year after next: IGDB lists announced games that far ahead
+YEARS_AHEAD = 2
 TBD_FORMAT = igdb.TBD_FORMAT
 CATALOG_REFRESH_DAYS = 1
-# date_format -> (precision, quarter)
+
 FORMATS: dict[int, tuple[str, int | None]] = {
     0: ("day", None),
     1: ("month", None),
@@ -48,7 +40,7 @@ GROUPS = (
 @dataclass(frozen=True)
 class Platform:
     key: str
-    label: str  # short, also what a game lists
+    label: str
     igdb_ids: tuple[int, ...]
 
 
@@ -77,7 +69,6 @@ def today() -> date:
 
 
 def clamp_today(requested: date | None) -> date:
-    """The client's local date when given, kept within a day of UTC today (the furthest apart any time zones are)."""
     utc = today()
     if requested is None:
         return utc
@@ -85,7 +76,6 @@ def clamp_today(requested: date | None) -> date:
 
 
 def parse_platform_keys(text: str | None) -> list[str] | None:
-    """The platform keys of a comma-separated list; None when nothing is chosen. Raises ValueError on an unknown key."""
     keys = [key.strip() for key in (text or "").split(",") if key.strip()]
     unknown = [key for key in keys if key not in PLATFORMS_BY_KEY]
     if unknown:
@@ -94,7 +84,6 @@ def parse_platform_keys(text: str | None) -> list[str] | None:
 
 
 def store_platform_keys(db: Session, profile_id: int) -> list[str]:
-    """The platforms of the stores that have items in the profile's library; empty without any store."""
     connected = {
         key
         for store in STORES
@@ -124,7 +113,6 @@ def _game_platform_ids(record: dict[str, Any]) -> set[int]:
 
 
 def period_span(when: date, precision: str, quarter: int | None) -> tuple[date, date]:
-    """The first and last day a release of this precision can fall on."""
     if precision == "year":
         return date(when.year, 1, 1), date(when.year, 12, 31)
     if precision == "quarter" and quarter:
@@ -140,8 +128,6 @@ def period_span(when: date, precision: str, quarter: int | None) -> tuple[date, 
 
 
 def release_on(record: dict[str, Any], platform_ids: set[int], now: date) -> tuple[date, str, int | None] | None:
-    """(date, precision, quarter) of the earliest dated release on these platforms. A month, quarter or year that is
-    over only counts when nothing else is dated, and then it is no date at all: None, like a game without a date."""
     dated = []
     for entry in record.get("release_dates") or []:
         if not isinstance(entry, dict) or _id_of(entry.get("platform")) not in platform_ids:
@@ -181,7 +167,6 @@ def _coming_group(target: date, now: date) -> str:
 
 
 def group_key(release: tuple[date, str, int | None] | None, now: date) -> str:
-    """The group of a release; an imprecise one by its period, from today on."""
     if release is None:
         return "tba"
     when, precision, quarter = release
@@ -205,7 +190,6 @@ def _library_cards(db: Session, profile_id: int, igdb_ids: list[int]) -> dict[in
 
 
 def _library_records(db: Session, profile_id: int, first_day: date, last_day: date) -> list[dict[str, Any]]:
-    """The stored IGDB records of the profile's visible cards with a release date in the window."""
     owned = select(BoardCard.igdb_id).where(visible_cards(profile_id))
     rows = db.scalars(
         select(IGDBGame.raw_data).where(
@@ -216,8 +200,6 @@ def _library_records(db: Session, profile_id: int, first_day: date, last_day: da
 
 
 def _refresh_catalog(db: Session, records: list[dict[str, Any]]) -> None:
-    """Store the IGDB records that are not in the catalog yet or were saved long ago, so game pages and Add to
-    Wishlist work and the catalog follows IGDB. The records have the fields of a full game fetch."""
     ids = [int(record["id"]) for record in records]
     saved_at = dict(db.execute(select(IGDBGame.igdb_id, IGDBGame.fetched_at).where(IGDBGame.igdb_id.in_(ids))).all())
     stale_before = utcnow() - timedelta(days=CATALOG_REFRESH_DAYS)
@@ -231,8 +213,6 @@ def _refresh_catalog(db: Session, records: list[dict[str, Any]]) -> None:
 
 
 def out_now_card_ids(db: Session, profile_id: int, on: date | None = None) -> list[int]:
-    """Ids of the visible Wishlist cards whose game came out on an exact day in the last OUT_NOW_DAYS days (today
-    included), newest first. Read from the stored IGDB records: no IGDB call."""
     now = clamp_today(on)
     first_day = now - timedelta(days=OUT_NOW_DAYS)
     all_platform_ids = {id_ for platform in PLATFORMS for id_ in platform.igdb_ids}
@@ -266,9 +246,6 @@ def _candidates(db: Session, on: date, refresh: bool = False) -> list[dict[str, 
 
 
 def refresh_cache(db: Session) -> dict[str, int]:
-    """Ask IGDB again for the Upcoming queries of today's window and of tomorrow's when that differs (the window
-    moves on a Tuesday and on the last day of the year), and save the games in the catalog. The queries do not
-    depend on the user, so every user shares them."""
     utc_today = today()
     days = {_window(on): on for on in (utc_today + timedelta(days=1), utc_today)}.values()
     games = 0

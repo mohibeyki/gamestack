@@ -1,5 +1,3 @@
-"""Steam wishlist: the games on a profile's Steam wishlist, separate from the owned library."""
-
 import sqlalchemy as sa
 
 from alembic import op

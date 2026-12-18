@@ -41,7 +41,6 @@ def take(key: str) -> Any | None:
 
 
 def peek(key: str) -> tuple[Any, float] | None:
-    """The value and the seconds it still lives, without using it up."""
     row = _execute(
         f"SELECT value, {_SECONDS_LEFT} FROM ephemeral_state WHERE key = :key AND expires_at > now()", key=key
     )
@@ -49,7 +48,6 @@ def peek(key: str) -> tuple[Any, float] | None:
 
 
 def add_once(key: str, ttl_seconds: float) -> bool:
-    """False when the key is already there and not expired."""
     row = _execute(
         f"""INSERT INTO ephemeral_state (key, value, hits, expires_at) VALUES (:key, NULL, 0, {_EXPIRY})
         ON CONFLICT (key) DO UPDATE SET expires_at = EXCLUDED.expires_at, hits = 0
@@ -61,7 +59,6 @@ def add_once(key: str, ttl_seconds: float) -> bool:
 
 
 def incr(key: str, ttl_seconds: float) -> int:
-    """Count one more hit on the key (it starts at 1 and lives `ttl_seconds`); returns the new count."""
     row = _execute(
         f"""INSERT INTO ephemeral_state (key, value, hits, expires_at) VALUES (:key, NULL, 1, {_EXPIRY})
         ON CONFLICT (key) DO UPDATE SET hits = ephemeral_state.hits + 1 RETURNING hits""",

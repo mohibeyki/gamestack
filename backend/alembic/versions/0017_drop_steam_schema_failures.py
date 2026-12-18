@@ -1,5 +1,3 @@
-"""Drop the Steam schema failure table: a failed fetch is now an empty row in steam_app_schemas, retried after a day."""
-
 import sqlalchemy as sa
 
 from alembic import op

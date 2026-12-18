@@ -1,5 +1,3 @@
-"""Sync progress: a stage label and done/total counts on each sync run."""
-
 import sqlalchemy as sa
 
 from alembic import op

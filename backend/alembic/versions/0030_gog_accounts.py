@@ -1,5 +1,3 @@
-"""gog_accounts: the GOG account connected to a user (a connection, not a sign-in method)."""
-
 import sqlalchemy as sa
 
 from alembic import op

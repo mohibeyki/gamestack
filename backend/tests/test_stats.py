@@ -1,5 +1,3 @@
-"""The Stats endpoint: computations, profile isolation and empty profiles."""
-
 from datetime import date
 
 from app.models import IGDBGame, PSNLibraryItem, SteamLibraryItem
@@ -34,7 +32,7 @@ def test_stats_are_computed_per_game_across_stores(client, session_factory):
         add_card(db, profile, backlog, 1, "Alpha", user_rating=4)
         add_card(db, profile, backlog, 2, "Beta", user_rating=5, finish_date=date(2021, 5, 1))
         add_card(db, profile, done, 3, "Gamma", finish_date=date(2024, 1, 2))
-        add_card(db, profile, done, 4, "Delta")  # finished by status alone, no date
+        add_card(db, profile, done, 4, "Delta")
         add_card(db, profile, backlog, 5, "Epsilon")
         db.add_all(
             [
@@ -50,7 +48,6 @@ def test_stats_are_computed_per_game_across_stores(client, session_factory):
                     achievements_earned=5,
                     achievements_total=5,
                 ),
-                # Alpha is in both stores: playtime is summed once per game, never duplicated.
                 PSNLibraryItem(
                     profile_id=profile.id,
                     title_id="p1",
@@ -67,7 +64,6 @@ def test_stats_are_computed_per_game_across_stores(client, session_factory):
                     playtime_forever=600,
                     platinum=True,
                 ),
-                # Matched to a game with no card (e.g. DLC): not part of the library.
                 SteamLibraryItem(
                     profile_id=profile.id, app_id="z", source_title="Zed", igdb_id=None, playtime_forever=999
                 ),
@@ -85,8 +81,8 @@ def test_stats_are_computed_per_game_across_stores(client, session_factory):
         "xbox_minutes": 0,
         "played_games": 3,
     }
-    assert body["finished_count"] == 3  # Beta (date), Gamma (date + status), Delta (status)
-    assert body["perfect_count"] == 2  # Beta 100% on Steam, Gamma platinum
+    assert body["finished_count"] == 3
+    assert body["perfect_count"] == 2
     assert body["ratings"]["average"] == 4.5
     assert body["ratings"]["rated"] == 2 and body["ratings"]["unrated"] == 3
     assert {r["stars"]: r["count"] for r in body["ratings"]["distribution"]} == {1: 0, 2: 0, 3: 0, 4: 1, 5: 1}

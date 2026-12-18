@@ -1,5 +1,3 @@
-"""Record how a Steam source row was matched to IGDB."""
-
 import sqlalchemy as sa
 
 from alembic import op

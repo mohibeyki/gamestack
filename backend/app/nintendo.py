@@ -1,11 +1,3 @@
-"""Nintendo Switch play history through the Nintendo Switch Parental Controls app API (unofficial).
-
-Sign-in is the Nintendo Account session-token flow: the user opens a login link, copies the "Select this
-account" link, and pastes it back. The session token (valid about two years) is exchanged for an id token.
-This app client needs no f-token from a third-party service. The API only reports playtime per game per
-day for a console linked to Parental Controls; it has no owned-library endpoint.
-"""
-
 from __future__ import annotations
 
 import base64
@@ -62,22 +54,19 @@ MAX_MONTHS = 12
 
 
 ACCOUNT_URL = "https://api.accounts.nintendo.com/2.0.0/users/me"
-LOGIN_TTL = 15 * 60  # seconds the login link stays usable
+LOGIN_TTL = 15 * 60
 ALREADY_LINKED = "This Nintendo account is already connected to another Gamestack account"
 REJECTED = "Nintendo rejected the session token; link the account again"
 NO_DATA_NOTE = "no play data yet: Nintendo records playtime from the day the console was paired"
 
 
-class NintendoError(RuntimeError):
-    """A message that is safe to show to the user."""
+class NintendoError(RuntimeError): ...
 
 
-class NintendoLinkConflict(NintendoError):
-    """The Nintendo account belongs to another Gamestack account."""
+class NintendoLinkConflict(NintendoError): ...
 
 
-class NintendoAuthError(NintendoError):
-    """Nintendo rejected the stored session token itself, as opposed to a transient failure."""
+class NintendoAuthError(NintendoError): ...
 
 
 def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
@@ -101,7 +90,6 @@ def _random_text() -> str:
 
 
 def login_request() -> tuple[str, str]:
-    """The Nintendo login URL and the PKCE verifier that belongs to it."""
     verifier = _random_text()
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
     query = {
@@ -118,7 +106,6 @@ def login_request() -> tuple[str, str]:
 
 
 def parse_redirect(link: str) -> str:
-    """The session_token_code in the pasted `npf...://auth#session_token_code=...` link."""
     parts = urlparse((link or "").strip())
     code = (
         parse_qs(parts.fragment).get("session_token_code") or parse_qs(parts.query).get("session_token_code") or [""]
@@ -201,7 +188,6 @@ def fetch_daily_summaries(id_token: str, device_id: str) -> list[dict[str, Any]]
 
 
 def fetch_monthly_summaries(id_token: str, device_id: str) -> list[dict[str, Any]]:
-    """Every available monthly summary (newest first, at most MAX_MONTHS); each is the `summary` object."""
     listing = api_get(id_token, "/v2/actions/playSummary/fetchLatestMonthlySummary", deviceId=device_id)
     months = (listing.get("available") or [])[:MAX_MONTHS]
     out = []
@@ -219,7 +205,6 @@ def fetch_monthly_summaries(id_token: str, device_id: str) -> list[dict[str, Any
 
 
 def fetch_known_apps(id_token: str, device_id: str) -> list[dict[str, Any]]:
-    """Apps the console reported to Parental Controls (the allow list): title, applicationId, imageUri."""
     body = api_get(id_token, "/v2/actions/parentalControlSetting/fetchParentalControlSetting", deviceId=device_id)
     return body.get("whitelistedApplicationList") or []
 
@@ -227,7 +212,6 @@ def fetch_known_apps(id_token: str, device_id: str) -> list[dict[str, Any]]:
 def daily_minutes(
     daily: list[dict[str, Any]], monthly: list[dict[str, Any]]
 ) -> tuple[dict[tuple[str, str], int], dict[str, str]]:
-    """Minutes per (day, application id) summed over players, and the titles seen. Daily summaries win over monthly."""
     minutes: dict[tuple[str, str], int] = {}
     for summary in monthly:
         for day in (summary.get("overall") or {}).get("dailyStats") or []:
@@ -251,7 +235,6 @@ def daily_minutes(
 
 
 def played_titles(minutes: dict[tuple[str, str], int], titles: dict[str, str]) -> dict[str, dict[str, Any]]:
-    """Per application id: title, total minutes, first and last day with playtime, number of days played."""
     games: dict[str, dict[str, Any]] = {}
     for (day, app_id), spent in minutes.items():
         if spent <= 0:
@@ -263,13 +246,6 @@ def played_titles(minutes: dict[tuple[str, str], int], titles: dict[str, str]) -
         game["days"] += 1
         game["first"], game["last"] = min(game["first"], day), max(game["last"], day)
     return games
-
-
-# ---------------------------------------------------------------------------------------------------
-# connecting
-#
-# The login link carries a PKCE challenge, so the matching verifier must still be known when the user pastes
-# the "Select this account" link. It is kept in the database, one per profile, for LOGIN_TTL seconds, and is used once.
 
 
 def _login_key(profile_id: int) -> str:
@@ -299,7 +275,6 @@ def _id_token_claims(id_token: str) -> dict[str, Any]:
 
 
 def _fetch_account(access_token: str | None) -> dict[str, Any]:
-    """Best effort: the nickname is only shown, so any failure just means no name."""
     if not access_token:
         return {}
     try:
@@ -311,7 +286,6 @@ def _fetch_account(access_token: str | None) -> dict[str, Any]:
 
 
 def link_account(db: Session, user_id: int, account_id: str, nickname: str | None) -> None:
-    """Point the user's single Nintendo link at this account (no commit). An account of another user is refused."""
     link_connection(
         db,
         NintendoAccount,
@@ -324,8 +298,6 @@ def link_account(db: Session, user_id: int, account_id: str, nickname: str | Non
 
 
 def connect(db: Session, profile_id: int, link: str) -> dict[str, Any]:
-    """Turn the pasted "Select this account" link into a stored session token (encrypted), and record which Nintendo
-    account it is for the profile's user. Without a user (GAMESTACK_AUTH=none) there is nothing to link."""
     code = parse_redirect(link)
     session_token = exchange_session_token(code, _take_verifier(profile_id))
     tokens = fetch_tokens(session_token)
@@ -342,7 +314,7 @@ def connect(db: Session, profile_id: int, link: str) -> dict[str, Any]:
             db, profile_id, "nintendo", {"session_token": session_token, "nickname": nickname}, commit=False
         )
         db.commit()
-    except IntegrityError as exc:  # another account linked the same Nintendo account in between
+    except IntegrityError as exc:
         db.rollback()
         raise NintendoLinkConflict(ALREADY_LINKED) from exc
     except Exception:
@@ -352,7 +324,6 @@ def connect(db: Session, profile_id: int, link: str) -> dict[str, Any]:
 
 
 def disconnect(db: Session, profile_id: int) -> None:
-    """Forget the stored session token and the account link together."""
     user_id = profile_user_id(db, profile_id)
     if user_id is not None:
         db.execute(delete(NintendoAccount).where(NintendoAccount.user_id == user_id))
@@ -361,8 +332,6 @@ def disconnect(db: Session, profile_id: int) -> None:
 
 
 def _id_token(db: Session, profile_id: int) -> str:
-    """A fresh id token from the stored session token. A rejected session token is remembered, so the UI asks to
-    reconnect and the automatic sync stops trying."""
     creds = credentials_for(db, profile_id, "nintendo")
     if not nintendo_status(creds)["configured"]:
         raise NintendoError("Connect Nintendo first")
@@ -372,15 +341,6 @@ def _id_token(db: Session, profile_id: int) -> str:
         save_credentials(db, profile_id, "nintendo", {**creds, "needs_reconnect": True})
         raise
 
-
-# ---------------------------------------------------------------------------------------------------
-# library
-#
-# Parental Controls reports minutes per game per day for about the last 12 months and has no owned-library
-# endpoint, so a title exists once it has been played. Each title keeps its minutes per day (raw_data["days"]).
-# A sync merges the days it can see into the stored days, taking the larger value for a day, and sums them. The
-# same day seen twice (overlapping syncs, a day in both the daily and the monthly list) is never counted twice,
-# and a day that has dropped out of Nintendo's window is kept, so a total never shrinks.
 
 DAY_FORMAT = "%Y-%m-%d"
 
@@ -392,7 +352,6 @@ def _day_start(day: str) -> datetime:
 def _read_history(
     id_token: str, skipped: list[dict[str, str]]
 ) -> tuple[dict[tuple[str, str], int], dict[str, str], dict[str, str]]:
-    """Minutes per (day, title id) over all consoles, the names, and the image links (title id -> link)."""
     minutes: dict[tuple[str, str], int] = defaultdict(int)
     names: dict[str, str] = {}
     images: dict[str, str] = {}

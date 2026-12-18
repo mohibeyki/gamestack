@@ -1,5 +1,3 @@
-"""PostgreSQL specifics and the move of SQLite data (the SQLite file is only ever the source)."""
-
 from datetime import date, datetime, timezone
 
 import pytest
@@ -69,7 +67,7 @@ def test_moving_a_sqlite_database_keeps_ids_values_and_sequences(new_schema, tmp
     target = create_engine(schema_url)
     monkeypatch.setattr(migrate_to_postgres, "engine", target)
     monkeypatch.setattr(migrate, "engine", target)
-    monkeypatch.setattr("logging.config.fileConfig", lambda *args, **kwargs: None)  # alembic.ini would mute loggers
+    monkeypatch.setattr("logging.config.fileConfig", lambda *args, **kwargs: None)
 
     counts = migrate_to_postgres.move(sqlite_file)
 

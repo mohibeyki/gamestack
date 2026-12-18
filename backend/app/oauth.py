@@ -1,5 +1,3 @@
-"""Token handling shared by the PlayStation and GOG sign-ins (each keeps its own requests and payload)."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -23,12 +21,6 @@ def access_token(
     refresh: Callable[[dict[str, Any]], dict[str, Any]],
     auth_error: type[Exception],
 ) -> str:
-    """A valid access token: the stored one, or a refreshed one (saved on top of the other stored values).
-
-    `refresh(creds)` asks the store for new tokens and returns them as the values to store. When it raises
-    `auth_error` the store rejected the sign-in itself: that is remembered (the UI asks to reconnect and the
-    automatic sync stops trying). The stored row is locked while it is refreshed, and a token another request
-    refreshed in the meantime is used as it is."""
     if token := _unexpired_token(creds):
         return token
     creds = locked_credentials(db, profile_id, platform)
@@ -56,7 +48,6 @@ def _unexpired_token(creds: dict[str, Any]) -> str | None:
 def refresh_name(
     db: Session, profile_id: int, platform: str, key: str, token: str, fetch: Callable[[str], str | None]
 ) -> str | None:
-    """The account's display name from `fetch(token)` (else the stored one); the stored value follows it."""
     creds = credentials_for(db, profile_id, platform)
     name = fetch(token) or creds.get(key)
     if name != creds.get(key):

@@ -1,5 +1,3 @@
-"""Changing which IGDB game a library entry is: store items and the card move together."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -38,8 +36,6 @@ def _merge_dismissal(card: BoardCard, dismissed: DismissedGame | None) -> None:
 
 
 def _merge_into(kept: BoardCard, old: BoardCard, db: Session) -> None:
-    """The kept card takes what the old card has more of; the old card goes. A card still in Wishlist takes the
-    old card's status and position, since the old game was already placed further."""
     _fill_gaps(kept, old)
     kept.notes = "\n\n".join(text for text in (old.notes, kept.notes) if text)
     kept.created_at = _earliest(kept.created_at, old.created_at)
@@ -53,7 +49,6 @@ def _merge_into(kept: BoardCard, old: BoardCard, db: Session) -> None:
 
 
 def _dismiss(db: Session, profile_id: int, igdb_id: int, like: DismissedGame | None = None) -> None:
-    """Remember a game as removed, so a sync cannot bring it back. `like` supplies the fields to keep."""
     if db.get(DismissedGame, (profile_id, igdb_id)) is not None:
         return
     record = DismissedGame(profile_id=profile_id, igdb_id=igdb_id)
@@ -64,11 +59,6 @@ def _dismiss(db: Session, profile_id: int, igdb_id: int, like: DismissedGame | N
 
 
 def rematch_game(db: Session, profile_id: int, old_igdb_id: int, game: IGDBGame) -> BoardCard | None:
-    """Link every store item of the profile that points at the old game to the new one, as a manual match (syncs
-    only match items without a game, so it stays). The old card moves to the new game with all its fields. When the
-    profile already has a card for the new game, that card stays and the two are merged (see `_merge_into`).
-    The old game is then recorded as removed, so a sync cannot match an item back to it. Returns the card of the
-    new game, if any."""
     new_id = game.igdb_id
     if old_igdb_id == new_id:
         return _card_of(db, profile_id, new_id)

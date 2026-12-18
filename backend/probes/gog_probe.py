@@ -1,15 +1,3 @@
-"""Check the GOG Galaxy endpoints the app relies on, against a real account. Nothing is stored.
-
-    just gog-probe --profile ID [--save DIR]     (uses the profile's saved sign-in)
-    just gog-probe --code CODE_OR_URL                          (tests the code exchange with a fresh login code)
-
-The saved tokens are only read. A still-valid access token is used as it is. When it has expired the probe does
-NOT refresh it: run a GOG sync in the app first (that refreshes and stores the new tokens), or use --code.
-WARNING: --allow-refresh makes the probe refresh the token anyway and discard the result; if GOG rotates the
-refresh token (it may), the stored one stops working and you must reconnect GOG in the Sync tab. Tokens are never
-printed; --save writes responses with account ids removed. Exit code 1 on any FAIL.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -27,9 +15,6 @@ from .common import Checklist, Redactor, check_hosts, http, json_of, profile_cre
 
 
 def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[str, Any] | None:
-    """Try the token endpoint as the app does (GET with a query string). Only when GOG rejects the method itself
-    (a 4xx like 404/405) is POST tried, to tell which works. Never after a 5xx or network error, and never for a
-    refresh grant: a refresh that reached the server may already have rotated the token, so it is sent once."""
     refresh = params.get("grant_type") == "refresh_token"
     url = f"{get_settings().gog_auth_url}/token"
     base = {"client_id": GOG_CLIENT_ID, "client_secret": gog.CLIENT_SECRET, **params}
@@ -50,7 +35,7 @@ def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[st
                 )
             return body
         if method == "GET" and (refresh or not _method_rejected(response, body)):
-            break  # a rejected, failed or unanswered grant is not sent again: a code is single use
+            break
     response, body = results["GET"]
     report.fail(
         f"{what}: GOG rejected it",
@@ -61,7 +46,6 @@ def _token_call(report: Checklist, params: dict[str, str], what: str) -> dict[st
 
 
 def _method_rejected(response, body: Any) -> bool:
-    """A 4xx that says the GET form is not accepted, as opposed to the grant being refused or the server failing."""
     if response is None:
         return False
     if response.status_code in (404, 405, 415):
@@ -145,7 +129,6 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
     headers = {"Authorization": f"Bearer {token}"}
     embed = get_settings().gog_embed_url
 
-    # userData.json
     response = http("GET", f"{embed}/userData.json", headers=headers)
     data = json_of(response)
     where = "gog._fetch_username"
@@ -166,7 +149,6 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
     else:
         report.warn("userData.json unavailable (the account name is best effort)", where, _status(response))
 
-    # first page
     where = "gog.fetch_owned"
     url = f"{embed}/account/getFilteredProducts"
     response = http("GET", url, params={"mediaType": 1, "page": 1}, headers=headers)
@@ -198,7 +180,6 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
     )
     report.keep("filtered_products_page1", products)
 
-    # all pages
     try:
         owned, reported = gog.fetch_owned(token)
     except gog.GOGError as exc:
@@ -210,7 +191,6 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
         f"{len(owned)} unique products, GOG reported {reported}, {page.get('totalPages')} page(s)",
     )
 
-    # isGame / DLC / hidden
     values: dict[str, int] = {}
     for item in owned:
         key = repr(item["isGame"]) if "isGame" in item else "(absent)"
@@ -252,7 +232,6 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
     else:
         report.info("no hidden flag field on products (hidden games, if any, are not marked)", "gog._store_rows")
 
-    # image suffix
     where = "gog._image_url"
     sample = next((p for p in owned if p.get("image")), None)
     if sample is None:

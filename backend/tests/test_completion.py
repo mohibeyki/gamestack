@@ -1,5 +1,3 @@
-"""Completion, goals and badges: platinum, mastered and complete lists, the /completion sections, /goals, /badges."""
-
 from datetime import date, timedelta
 
 from sqlalchemy import select
@@ -10,7 +8,6 @@ from tests.helpers import add_game, new_profile, trophies, utc
 
 
 def on_board(factory, pid, igdb_id, name=None, status="Owned", **card):
-    """A game on the profile's Owned status (or `status`), with optional card fields (finish_date, created_at, ...)."""
     add_game(factory, igdb_id, name)
     with factory() as db:
         column = db.scalars(select(BoardColumn).where(BoardColumn.profile_id == pid, BoardColumn.name == status)).one()
@@ -19,7 +16,6 @@ def on_board(factory, pid, igdb_id, name=None, status="Owned", **card):
 
 
 def steam_list(factory, pid, igdb_id, app, rows):
-    """rows: (id, earned_at or None, rarity, hidden)."""
     with factory() as db:
         db.add(
             SteamLibraryItem(
@@ -33,7 +29,6 @@ def steam_list(factory, pid, igdb_id, app, rows):
 
 
 def psn_list(factory, pid, igdb_id, key, rows):
-    """rows: (id, earned_at or None, trophy_type, rarity[, group])."""
     with factory() as db:
         db.add(PSNLibraryItem(profile_id=pid, title_id=f"T{key}", source_title=f"Game {key}", igdb_id=igdb_id))
         db.commit()
@@ -76,10 +71,10 @@ def test_playstation_platinum_complete_and_mastered_without_a_platinum(client, f
     pid, headers = new_profile(client)
     for i in (1, 2, 3):
         on_board(factory, pid, i)
-    # 1: platinum earned, a DLC trophy still locked -> platinum, dated by the platinum trophy.
+
     psn_list(factory, pid, 1, "NPWR1", [("p", utc(2026, 3, 1), "platinum", 2.0, "default"), ("g", utc(2026, 3, 5), "gold", 30.0, "default"),
                                         ("d", None, "bronze", 5.0, "001")])  # fmt: skip
-    # 2: everything earned including the DLC group -> complete.
+
     psn_list(
         factory,
         pid,
@@ -87,7 +82,7 @@ def test_playstation_platinum_complete_and_mastered_without_a_platinum(client, f
         "NPWR2",
         [("p", utc(2026, 4, 1), "platinum", 3.0, "default"), ("d", utc(2026, 4, 9), "bronze", 1.0, "001")],
     )
-    # 3: no platinum trophy in the list, all earned -> mastered.
+
     psn_list(factory, pid, 3, "NPWR3", [("a", utc(2026, 5, 1), "gold", 8.0), ("b", utc(2026, 5, 2), "bronze", 9.0)])
     assert completion_of(client, headers, 1) == ["platinum"]
     assert completion_of(client, headers, 2) == ["complete"]
@@ -95,15 +90,15 @@ def test_playstation_platinum_complete_and_mastered_without_a_platinum(client, f
     case = client.get("/api/v1/completion", headers=headers).json()
     by_game = {c["igdb_id"]: c for c in case["trophy_case"]}
     assert by_game[1]["kind"] == "platinum" and by_game[1]["earned_at"].startswith("2026-03-01")
-    assert by_game[1]["rarest_rarity"] == 2.0  # the platinum trophy's own rarity, not the rarer DLC one
+    assert by_game[1]["rarest_rarity"] == 2.0
     assert by_game[2]["kind"] == "platinum" and by_game[3]["kind"] == "mastered"
-    assert [c["igdb_id"] for c in case["trophy_case"]] == [3, 2, 1]  # newest first
+    assert [c["igdb_id"] for c in case["trophy_case"]] == [3, 2, 1]
     assert case["totals"]["platinum"] == 2 and case["totals"]["mastered"] == 1
 
 
 def test_dismissed_and_off_board_games_do_not_count(client, factory):
     pid, headers = new_profile(client)
-    add_game(factory, 1)  # matched but not on the board
+    add_game(factory, 1)
     steam_list(factory, pid, 1, "10", [("a", utc(2026, 1, 1), 10.0, False)])
     assert client.get("/api/v1/completion", headers=headers).json()["trophy_case"] == []
 
@@ -113,7 +108,7 @@ def test_almost_there_orders_by_remaining_and_masks_hidden_achievements(client, 
     for i in (1, 2, 3, 4):
         on_board(factory, pid, i, f"G{i}")
     done = utc(2026, 1, 1)
-    # 1: 3 of 4 (1 left, hidden one next). 2: 5 of 8 (3 left). 3: 1 of 4 (under 50%). 4: 3 of 6 and also a 100% list -> mastered, left out.
+
     steam_list(
         factory,
         pid,
@@ -135,7 +130,7 @@ def test_almost_there_orders_by_remaining_and_masks_hidden_achievements(client, 
     assert [r["igdb_id"] for r in rows] == [1, 2]
     assert rows[0]["remaining"] == 1 and rows[0]["percent"] == 75 and rows[0]["earned"] == 3 and rows[0]["total"] == 4
     assert rows[0]["next"] == [{"id": "secret", "name": "Hidden achievement", "rarity": 3.0, "hidden": True}]
-    assert [n["id"] for n in rows[1]["next"]] == ["x", "y", "z"]  # most common first
+    assert [n["id"] for n in rows[1]["next"]] == ["x", "y", "z"]
 
 
 def test_quick_wins_use_main_time_minus_playtime_and_skip_finished_games(client, factory):
@@ -218,7 +213,7 @@ def test_pace_counts_the_last_year_and_rounds_months_up(client, factory):
     today = utcnow().date()
     for i in range(6):
         on_board(factory, pid, i + 1, finish_date=today - timedelta(days=30 * i))
-    on_board(factory, pid, 7, finish_date=today - timedelta(days=400))  # too old
+    on_board(factory, pid, 7, finish_date=today - timedelta(days=400))
     for i in (8, 9, 10):
         on_board(factory, pid, i)
     pace = client.get("/api/v1/completion", headers=headers).json()["pace"]
@@ -228,7 +223,7 @@ def test_pace_counts_the_last_year_and_rounds_months_up(client, factory):
 def test_months_to_clear_is_not_thrown_off_by_float_division(client, factory):
     pid, headers = new_profile(client)
     today = utcnow().date()
-    for i in range(8):  # 8 finishes in the year: 0.7 a month
+    for i in range(8):
         on_board(factory, pid, i + 1, finish_date=today - timedelta(days=10 * i))
     for i in range(21):
         on_board(factory, pid, i + 100)
@@ -237,7 +232,7 @@ def test_months_to_clear_is_not_thrown_off_by_float_division(client, factory):
         0.7,
         21,
         30,
-    )  # 21 / 0.7 is 30.000000000000004
+    )
 
 
 def test_pace_without_finishes_has_no_months_to_clear(client, factory):
@@ -248,17 +243,17 @@ def test_pace_without_finishes_has_no_months_to_clear(client, factory):
 
 def test_burndown_buckets_months_across_the_year_boundary(client, factory):
     pid, headers = new_profile(client)
-    on_board(factory, pid, 1, created_at=utc(2025, 11, 20), finish_date=date(2026, 1, 5))  # finished two months later
-    on_board(factory, pid, 2, created_at=utc(2025, 12, 31, 23), finish_date=date(2025, 12, 31))  # added and finished
+    on_board(factory, pid, 1, created_at=utc(2025, 11, 20), finish_date=date(2026, 1, 5))
+    on_board(factory, pid, 2, created_at=utc(2025, 12, 31, 23), finish_date=date(2025, 12, 31))
     on_board(factory, pid, 3, created_at=utc(2026, 2, 1))
-    on_board(factory, pid, 4, created_at=utc(2024, 5, 1))  # before the window, never finished
-    on_board(factory, pid, 5, created_at=utc(2024, 5, 1), finish_date=date(2025, 12, 10))  # old card, finished
+    on_board(factory, pid, 4, created_at=utc(2024, 5, 1))
+    on_board(factory, pid, 5, created_at=utc(2024, 5, 1), finish_date=date(2025, 12, 10))
     rows = progress.burndown(factory(), pid, today=date(2026, 2, 14))
     assert len(rows) == 12 and rows[0]["month"] == "2025-03" and rows[-1]["month"] == "2026-02"
     by = {r["month"]: r for r in rows}
-    assert by["2025-10"] == {"month": "2025-10", "added": 0, "finished": 0, "backlog": 2}  # cards 4 and 5
+    assert by["2025-10"] == {"month": "2025-10", "added": 0, "finished": 0, "backlog": 2}
     assert by["2025-11"] == {"month": "2025-11", "added": 1, "finished": 0, "backlog": 3}
-    assert by["2025-12"] == {"month": "2025-12", "added": 1, "finished": 2, "backlog": 2}  # 1 and 4 remain
+    assert by["2025-12"] == {"month": "2025-12", "added": 1, "finished": 2, "backlog": 2}
     assert by["2026-01"] == {"month": "2026-01", "added": 0, "finished": 1, "backlog": 1}
     assert by["2026-02"] == {"month": "2026-02", "added": 1, "finished": 0, "backlog": 2}
     assert client.get("/api/v1/completion", headers=headers).json()["burndown"][-1]["month"] == utcnow().strftime(
@@ -286,20 +281,20 @@ def test_goals_count_this_year_and_expected_by_now(client, factory):
     on_board(factory, pid, 2, finish_date=date(2025, 12, 31))
     on_board(factory, pid, 3)
     on_board(factory, pid, 4)
-    # Game 3 was platinumed last year and mastered again this year: not counted. Game 4 first platinumed this year.
+
     steam_list(factory, pid, 3, "13", [("a", utc(2025, 6, 1), 1.0, False)])
     steam_list(factory, pid, 4, "14", [("a", utc(2026, 3, 1), 1.0, False)])
     psn_list(factory, pid, 3, "NPWR3", [("p", utc(2026, 4, 1), "platinum", 1.0)])
     with factory() as db:
         profile = db.get(Profile, pid)
         profile.goal_finished_per_year, profile.goal_platinums_per_year = 10, 4
-        result = progress.goals(db, profile, today=date(2026, 7, 2))  # day 183 of 365
+        result = progress.goals(db, profile, today=date(2026, 7, 2))
     assert result["finished"] == {"goal": 10, "done": 1, "expected_by_now": 5.0, "on_track": False}
     assert result["platinums"] == {"goal": 4, "done": 1, "expected_by_now": 2.0, "on_track": False}
     with factory() as db:
         profile = db.get(Profile, pid)
         profile.goal_finished_per_year = 2
-        assert progress.goals(db, profile, today=date(2026, 7, 2))["finished"]["on_track"] is True  # 1 >= floor(1.0)
+        assert progress.goals(db, profile, today=date(2026, 7, 2))["finished"]["on_track"] is True
 
 
 def test_badge_tiers_are_dated_by_the_nth_event(client, factory):
@@ -330,17 +325,17 @@ def test_hunter_rare_and_undated_events(client, factory):
     rows = [(f"a{i}", utc(2026, 1, 1) + timedelta(days=i), 50.0, False) for i in range(97)]
     rows += [("r1", utc(2026, 6, 1), 4.0, False), ("u1", utc(2026, 7, 1), 0.5, False), ("nodate", None, 90.0, False)]
     steam_list(factory, pid, 1, "10", rows)
-    with factory() as db:  # an unlock whose date is unknown still counts, with a null date
+    with factory() as db:
         db.execute(Achievement.__table__.update().where(Achievement.achievement_id == "nodate").values(earned=True))
         db.commit()
     data = client.get("/api/v1/badges", headers=headers).json()
     badges = {b["id"]: b for b in data["badges"]}
     assert badges["hunter"]["value"] == 100 and badges["hunter"]["earned"][0]["threshold"] == 100
-    assert badges["hunter"]["earned"][0]["earned_at"] is None  # the 100th event is the undated one
+    assert badges["hunter"]["earned"][0]["earned_at"] is None
     assert badges["rare"]["value"] == 2 and badges["rare"]["earned"][0]["earned_at"].startswith("2026-06-01")
     assert badges["ultra_rare"]["value"] == 1
     undated = [m for m in data["milestones"] if m["earned_at"] is None]
-    assert undated and data["milestones"][-1]["earned_at"] is None  # undated tiers go last
+    assert undated and data["milestones"][-1]["earned_at"] is None
 
 
 def test_streak_is_the_longest_run_of_consecutive_months(client, factory):
@@ -395,5 +390,5 @@ def test_backlog_counts_leave_out_the_statuses_stats_leaves_out(client, factory)
     assert client.get("/api/v1/completion", headers=headers).json()["pace"]["backlog"] == 2
     with factory() as db:
         assert progress.burndown(db, pid, today=date(2026, 3, 1))[-1]["backlog"] == 2
-        # the same helper decides the Stats hours: both open games have no estimate here
+
         assert client.get("/api/v1/stats", headers=headers).json()["backlog"]["unknown"] == 2

@@ -1,5 +1,3 @@
-"""nintendo_accounts (the Nintendo account connected to a user) and nintendo_library_items (Switch titles with playtime)."""
-
 import sqlalchemy as sa
 
 from alembic import op

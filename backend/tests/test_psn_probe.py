@@ -88,7 +88,7 @@ def test_trophy_groups_fail_without_a_group_list(monkeypatch, capsys):
     psn_probe.check_trophy_groups(report, TOKEN, [title("NPWR1", "PS5")])
     out = capsys.readouterr().out
     assert report.counts["FAIL"] == 1 and "trophy groups (definitions), PS5: HTTP 404" in out
-    assert report.counts["WARN"] == 1  # the user-progress variant is not needed by the sync
+    assert report.counts["WARN"] == 1
 
 
 def test_the_online_id_is_never_printed(monkeypatch, capsys):
@@ -132,7 +132,7 @@ def test_the_probe_reports_each_step_and_saves_scrubbed_samples(fake_psn, monkey
     fake_psn.purchased = [bought("CUSA1", "Probe Game", 1)]
     fake_psn.trophies = [{**trophy("NPWR1_00", "Probe Game", progress=50), "accountId": "123"}]
     fake_psn.links = {"CUSA1": ["NPWR1_00"]}
-    monkeypatch.setattr(psn, "_request", psn._request)  # --verbose wraps it; restore it for later tests
+    monkeypatch.setattr(psn, "_request", psn._request)
     assert psn_probe.main(["--save", str(tmp_path), "--verbose"]) == 0
     out = capsys.readouterr().out
     assert "FAIL  trophy groups" not in out

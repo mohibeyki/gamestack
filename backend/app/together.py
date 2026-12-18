@@ -1,10 +1,3 @@
-"""Play together: what a group of people on this server could play. Everyone on the server counts as a friend.
-
-Ranking (highest score first; games every selected person finished go last):
-  100 if everyone owns it, +10 per owner, +3 per person who only wishlisted it,
-  +15 if it is known to be multiplayer (only with two or more people selected).
-"""
-
 from __future__ import annotations
 
 from typing import Any
@@ -37,7 +30,6 @@ def people_of(db: Session, caller: Profile) -> list[dict[str, Any]]:
 
 
 def _mode_ids(raw: Any) -> list[int] | None:
-    """The IGDB game modes of a stored record (ids, or objects with an id), None when IGDB sent none."""
     if not isinstance(raw, list):
         return None
     ids = [m.get("id") if isinstance(m, dict) else m for m in raw]
@@ -54,7 +46,6 @@ def _modes_out(mode_ids: list[int] | None) -> dict[str, Any]:
 
 
 def _store_rows(db: Session, profile_ids: list[int]) -> dict[tuple[int, int], dict[str, Any]]:
-    """Per (profile, igdb id): the stores that hold the game and the most playtime in minutes."""
     found: dict[tuple[int, int], dict[str, Any]] = {}
     for store in STORES:
         playtime = getattr(store.model, "playtime_forever", None)

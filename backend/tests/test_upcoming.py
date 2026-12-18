@@ -1,5 +1,3 @@
-"""GET /upcoming: IGDB candidates (mocked), platforms, groups, date precision, library badge, caching."""
-
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -36,7 +34,6 @@ def record(igdb_id, name, releases=None, platforms=(PC,), hypes=50, cover=True, 
 
 @pytest.fixture
 def igdb_answer(monkeypatch):
-    """IGDB is set up and answers with `answer.records`; `answer.queries` lists what was asked."""
 
     class Answer:
         records: list = []

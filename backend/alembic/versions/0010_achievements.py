@@ -1,5 +1,3 @@
-"""Per-achievement data: a profile's achievements and trophies, and a shared cache of Steam schemas."""
-
 import sqlalchemy as sa
 
 from alembic import op

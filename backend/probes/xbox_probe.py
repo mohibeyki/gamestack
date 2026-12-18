@@ -1,14 +1,3 @@
-"""Check Xbox sign-in and library against Microsoft's and Xbox Live's real servers, without touching the database.
-
-    cd backend && ../.venv/bin/python -m probes.xbox_probe [--redirect-uri URI] [--title ID] [--save DIR]
-
-Needs XBOX_CLIENT_ID and XBOX_CLIENT_SECRET (your Azure app) in the environment. Prints a Microsoft login link; after
-you sign in, copy the whole address of the page Microsoft sends you to (it can show an error page; the address is
-what counts) and paste it at the hidden prompt. Then it checks the tokens, the Xbox authorization, the title history,
-the achievements of one title and the playtime stat. Tokens, the xuid, the user hash and the gamertag are never printed
-or saved.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -37,12 +26,10 @@ PLAYTIME_SAMPLE = 5
 
 
 def upgraded(urls: list[Any]) -> list[str]:
-    """Xbox serves http image links; the app stores them as https, so that is what the CSP check should see."""
     return [u.replace("http://", "https://", 1) for u in urls if isinstance(u, str) and u]
 
 
 def parse_redirect(link: str, state: str) -> str:
-    """The authorization code in the pasted address, after checking the state and Microsoft's error field."""
     query = parse_qs(urlparse((link or "").strip()).query)
     error = (query.get("error") or [""])[0]
     if error:

@@ -1,5 +1,3 @@
-"""Play together: ownership merging, wishlist-only, finished games, multiplayer data and the ranking."""
-
 from datetime import date
 
 from sqlalchemy import select

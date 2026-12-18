@@ -1,5 +1,3 @@
-"""Year in review: finished games, trophies, playtime history limits, additions, genres and profile isolation."""
-
 from datetime import date
 
 from sqlalchemy import select
@@ -56,7 +54,7 @@ def test_finished_games_months_and_genres(client, factory):
     add_card(factory, pid, 1, date(2026, 3, 5), rating=5)
     add_card(factory, pid, 2, date(2026, 3, 1))
     add_card(factory, pid, 3, date(2025, 12, 31))
-    add_card(factory, pid, 4)  # no finish date: not finished for the review
+    add_card(factory, pid, 4)
     body = get(client, h)
     assert [g["title"] for g in body["finished"]["games"]] == ["Beta", "Alpha"]
     assert body["finished"]["games"][1] == {
@@ -90,15 +88,15 @@ def test_unlocks_rarest_and_perfect_games(client, factory):
         db.add(SteamLibraryItem(profile_id=pid, app_id="30", source_title="c", igdb_id=3))
         db.add(PSNLibraryItem(profile_id=pid, title_id="PPSA1", source_title="d", igdb_id=4))
         db.commit()
-    # 1: every achievement earned, the last one in 2026 -> a 100% in 2026
+
     trophies(factory, pid, "steam", "10", "10", [("a", utc(2025, 5, 1), None, 50.0), ("b", utc(2026, 1, 9), None, 3.5)])
-    # 2: completed, but in 2025
+
     trophies(
         factory, pid, "steam", "20", "20", [("a", utc(2025, 5, 1), None, 40.0), ("b", utc(2025, 6, 1), None, None)]
     )
-    # 3: not complete
+
     trophies(factory, pid, "steam", "30", "30", [("a", utc(2026, 2, 1), None, 9.0), ("b", None, None, 1.0)])
-    # 4: platinum in 2026 ahead of a DLC trophy still locked
+
     trophies(factory, pid, "psn", "NPWR1_00", "PPSA1", [
         ("0", utc(2026, 7, 2), "platinum", 1.2), ("1", utc(2026, 6, 1), "bronze", 60.0), ("2", None, "gold", 20.0),
     ])  # fmt: skip
@@ -124,7 +122,7 @@ def test_playtime_from_snapshots_partial_and_unavailable(client, factory):
     add_game(factory, 1, "Alpha")
     add_game(factory, 2, "Beta")
     steam_item(factory, pid, "10", 1)
-    snapshot(factory, pid, 100, utc(2026, 3, 10))  # baseline
+    snapshot(factory, pid, 100, utc(2026, 3, 10))
     snapshot(factory, pid, 160, utc(2026, 3, 20))
     snapshot(factory, pid, 400, utc(2026, 5, 2))
     record(factory, pid, [("20", 2, 10)], utc(2026, 4, 1))
@@ -134,7 +132,7 @@ def test_playtime_from_snapshots_partial_and_unavailable(client, factory):
         past = review.review(db, pid, 2025, NOW)
         future = review.review(db, pid, 2027, NOW)
     assert year["playtime"]["available"] and year["playtime"]["partial"]
-    assert year["playtime"]["total_minutes"] == 60 + 240 + 50  # Beta's first session counts: 0 then 10 then 50
+    assert year["playtime"]["total_minutes"] == 60 + 240 + 50
     assert [(g["title"], g["minutes"]) for g in year["playtime"]["top_games"]] == [("Alpha", 300), ("Beta", 50)]
     assert [m["minutes"] for m in year["by_month"]][2:5] == [60, 50, 240]
     assert not year["empty"]
@@ -148,7 +146,7 @@ def test_playtime_is_complete_when_history_predates_the_year(client, factory):
     steam_item(factory, pid, "10", 1)
     snapshot(factory, pid, 100, utc(2025, 12, 1))
     snapshot(factory, pid, 130, utc(2025, 12, 30))
-    snapshot(factory, pid, 200, utc(2026, 1, 3))  # measured against the December snapshot
+    snapshot(factory, pid, 200, utc(2026, 1, 3))
     with factory() as db:
         playtime = review.review(db, pid, 2026, NOW)["playtime"]
     assert playtime["available"] and not playtime["partial"] and playtime["total_minutes"] == 70
@@ -169,7 +167,7 @@ def test_review_is_isolated_between_profiles(client, factory):
     mine = get(client, ha)
     assert mine["finished"]["count"] == 1 and mine["added"]["count"] == 1 and mine["perfect"]["count"] == 1
     assert mine["playtime"]["available"]
-    assert mine["added"]["count"] == 1  # not the card of the other library
+    assert mine["added"]["count"] == 1
 
 
 def test_years_come_from_actual_data_in_each_source(client, factory):
@@ -185,4 +183,4 @@ def test_years_come_from_actual_data_in_each_source(client, factory):
     record(factory, pid, [("10", 1, 5)], utc(2023, 3, 3))
     record(factory, pid, [("10", 1, 9)], utc(2025, 3, 3))
     with factory() as db:
-        assert review.years_with_data(db, pid) == [2019, 2020, 2021, 2022, 2023, 2025]  # no 2024: nothing happened
+        assert review.years_with_data(db, pid) == [2019, 2020, 2021, 2022, 2023, 2025]

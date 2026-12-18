@@ -1,9 +1,3 @@
-"""Bring the database to the current schema. Run with: python -m app.migrate
-
-* Empty database  -> create the current schema and stamp it as up to date.
-* Existing database -> run the Alembic migrations.
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,7 +8,7 @@ from sqlalchemy.pool import NullPool
 
 from alembic import command
 
-from . import models  # noqa: F401  (registers tables on Base.metadata)
+from . import models  # noqa: F401
 from .config import get_settings
 from .database import Base, use_utc
 

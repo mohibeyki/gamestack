@@ -48,7 +48,7 @@ def test_all_assumptions_pass_and_nothing_secret_printed(router, factory, capsys
     assert "uid is the GOG product id" in out and "values are seconds" in out
     assert SECRET not in out and "bearer-xyz-123456" not in out and "FAIL" not in out
     assert all(SECRET not in p.read_text() for p in tmp_path.glob("*.json"))
-    with factory() as db:  # the app's query cache is untouched
+    with factory() as db:
         assert db.query(IGDBQueryCache).count() == 0
 
 

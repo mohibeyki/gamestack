@@ -1,5 +1,3 @@
-"""IGDB and the Steam Web API key are server-wide settings; store connections are per user."""
-
 import time
 
 import httpx
@@ -21,7 +19,6 @@ def _empty_token_cache():
 
 @pytest.fixture
 def twitch(monkeypatch, settings_env):
-    """The server is set up for IGDB; Twitch hands out one token per request and IGDB answers every search."""
     settings_env(igdb_client_id="server-id", igdb_client_secret="server-secret")
     monkeypatch.setattr(igdb, "_MIN_INTERVAL", 0)
     seen = {"tokens": [], "queries": []}

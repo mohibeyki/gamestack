@@ -13,7 +13,7 @@ from .util import format_exception_scrubbed
 
 logger = logging.getLogger(__name__)
 
-HOUSEKEEPING_EVERY = 3600  # seconds; how often one process cleans up
+HOUSEKEEPING_EVERY = 3600
 _next_run = 0.0
 _lock = threading.Lock()
 
@@ -37,8 +37,6 @@ def delete_expired(db: Session) -> None:
 
 
 def run(db: Session) -> None:
-    """Remove expired rows and fail stale sync runs. No cron job: runs on sign-in or an idle sync step.
-    Cheap, throttled, and it never raises."""
     if not _due():
         return
     try:

@@ -1,5 +1,3 @@
-"""Per-game targets (beat / complete) and the "gone cold" list of GET /completion."""
-
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -28,7 +26,7 @@ def test_target_is_validated_saved_and_cleared(client, factory):
     assert set_target(client, headers, cid, "beat").json()["target"] == "beat"
     assert set_target(client, headers, cid, "platinum").status_code == 422
     assert set_target(client, headers, cid, "").status_code == 422
-    # other fields leave it alone
+
     assert client.patch(f"/api/v1/cards/{cid}", json={"notes": "hi"}, headers=headers).json()["target"] == "beat"
     board = client.get("/api/v1/board", headers=headers).json()
     assert next(c for col in board["columns"] for c in col["cards"])["target"] == "beat"
@@ -63,7 +61,7 @@ def test_beat_target_progress_is_capped_until_the_game_is_finished(client, facto
         on_board(factory, pid, i, f"G{i}", target="beat")
     with factory() as db:
         for i in (1, 2, 3):
-            db.get(IGDBGame, i).ttb_normally = 10 * 3600  # game 4: unknown
+            db.get(IGDBGame, i).ttb_normally = 10 * 3600
         db.add(SteamLibraryItem(profile_id=pid, app_id="1", source_title="a", igdb_id=1, playtime_forever=300))
         db.add(SteamLibraryItem(profile_id=pid, app_id="2", source_title="b", igdb_id=2, playtime_forever=1500))
         db.add(SteamLibraryItem(profile_id=pid, app_id="3", source_title="c", igdb_id=3, playtime_forever=1500))
@@ -71,7 +69,7 @@ def test_beat_target_progress_is_capped_until_the_game_is_finished(client, facto
         db.commit()
     rows = client.get("/api/v1/completion", headers=headers).json()["targets"]
     got = [(r["igdb_id"], r["met"], r["progress"]) for r in rows]
-    # unmet first by progress (capped at 99, unknown last), then the met one
+
     assert got == [(2, False, 99), (1, False, 50), (4, False, None), (3, True, 100)]
     assert rows[0] == {
         "igdb_id": 2, "game_name": "G2", "cover_url": "https://images.igdb.com/2.jpg", "target": "beat", "met": False, "progress": 99,
@@ -84,7 +82,7 @@ def test_complete_target_is_met_by_platinum_or_mastered_and_shows_the_best_list(
         on_board(factory, pid, i, f"G{i}", target="complete")
     done = utc(2026, 1, 1)
     steam_list(factory, pid, 1, "11", [("a", done, 1.0, False), ("b", None, 1.0, False), ("c", None, 1.0, False)])
-    steam_list(factory, pid, 2, "12", [("a", done, 1.0, False)])  # mastered
+    steam_list(factory, pid, 2, "12", [("a", done, 1.0, False)])
     rows = client.get("/api/v1/completion", headers=headers).json()["targets"]
     assert [(r["igdb_id"], r["met"], r["progress"]) for r in rows] == [(1, False, 33), (3, False, None), (2, True, 100)]
 
@@ -97,7 +95,6 @@ def test_games_without_a_target_are_left_out(client, factory):
 
 
 def _played(factory, pid, igdb_id, minutes, days_ago, *, last_played=None):
-    """A Steam item at `minutes`, with a baseline then an increase `days_ago` before NOW."""
     app = str(igdb_id)
     with factory() as db:
         db.add(
@@ -138,15 +135,15 @@ def test_gone_cold_needs_an_hour_and_no_finish_date(client, factory):
 def test_gone_cold_prefers_the_newer_of_snapshot_and_store_last_played(client, factory):
     pid, _ = new_profile(client)
     on_board(factory, pid, 1, "Recent")
-    _played(factory, pid, 1, 120, 100, last_played=NOW - timedelta(days=5))  # played lately per the store
+    _played(factory, pid, 1, 120, 100, last_played=NOW - timedelta(days=5))
     on_board(factory, pid, 2, "Stale")
-    _played(factory, pid, 2, 120, 10, last_played=NOW - timedelta(days=90))  # a sync saw it 10 days ago
-    on_board(factory, pid, 3, "StoreOnly")  # no snapshots, only the store date
+    _played(factory, pid, 2, 120, 10, last_played=NOW - timedelta(days=90))
+    on_board(factory, pid, 3, "StoreOnly")
     with factory() as db:
         db.add(SteamLibraryItem(profile_id=pid, app_id="s3", source_title="s", igdb_id=3, playtime_forever=300,
                                 last_played_at=NOW - timedelta(days=50)))  # fmt: skip
         db.commit()
-    on_board(factory, pid, 4, "Never")  # played, but nothing says when
+    on_board(factory, pid, 4, "Never")
     with factory() as db:
         db.add(SteamLibraryItem(profile_id=pid, app_id="s4", source_title="s", igdb_id=4, playtime_forever=300))
         db.commit()
@@ -164,7 +161,7 @@ def test_gone_cold_is_sorted_by_hours_limited_to_ten_and_shaped(client, factory)
         "igdb_id": 3, "game_name": "G3", "cover_url": "https://images.igdb.com/3.jpg", "played_hours": 2.5,
         "last_played": "2026-10-10T14:00:00+00:00", "days_ago": 45,
     }  # fmt: skip
-    # served by the API as well (real clock: these are far in the past)
+
     assert "gone_cold" in client.get("/api/v1/completion", headers=headers).json()
 
 
@@ -187,10 +184,10 @@ def test_endless_games_are_out_of_every_backlog_figure_but_keep_achievements(cli
         for i in (1, 2):
             db.get(IGDBGame, i).ttb_normally = 10 * 3600
         db.commit()
-    # game 3 is half done on Steam: still almost there; game 2 is played past its main time
+
     steam_list(factory, pid, 3, "13", [("a", utc(2026, 1, 1), 1.0, False), ("b", None, 1.0, False)])
     _played(factory, pid, 2, 900, 40)
-    _played(factory, pid, 1, 300, 40)  # a non-endless game does show up
+    _played(factory, pid, 1, 300, 40)
     body = client.get("/api/v1/completion", headers=headers).json()
     assert [r["igdb_id"] for r in body["quick_wins"]] == [1]
     assert body["maybe_finished"] == []
@@ -201,7 +198,7 @@ def test_endless_games_are_out_of_every_backlog_figure_but_keep_achievements(cli
         assert [r["igdb_id"] for r in progress.gone_cold(db, pid, NOW)] == [1]
         assert progress.burndown(db, pid, today=date(2026, 3, 1))[-1]["backlog"] == 1
     assert client.get("/api/v1/stats", headers=headers).json()["backlog"] == {"hours": 10.0, "games": 1, "unknown": 0}
-    # judged by the current target, with no history: back to "beat" and it returns everywhere
+
     set_target(client, headers, card_id(factory, 2), "beat")
     body = client.get("/api/v1/completion", headers=headers).json()
     assert body["pace"]["backlog"] == 2
@@ -214,7 +211,7 @@ def test_endless_games_are_out_of_every_backlog_figure_but_keep_achievements(cli
 def test_endless_games_keep_their_trophies_goals_and_counts(client, factory):
     pid, headers = new_profile(client)
     on_board(factory, pid, 1, "Dota", target="endless")
-    steam_list(factory, pid, 1, "11", [("a", utc(2026, 1, 1), 1.0, False)])  # mastered
+    steam_list(factory, pid, 1, "11", [("a", utc(2026, 1, 1), 1.0, False)])
     body = client.get("/api/v1/completion", headers=headers).json()
     assert [r["igdb_id"] for r in body["trophy_case"]] == [1]
     assert body["totals"]["mastered"] == 1

@@ -1,5 +1,3 @@
-"""Steam wishlist: fetching, matching, adding to the Wishlist status, and the per-profile toggle."""
-
 import httpx
 import pytest
 from sqlalchemy import select
@@ -22,9 +20,6 @@ def reply(status, body):
     return httpx.Response(status, json=body, request=httpx.Request("GET", "https://steam.test"))
 
 
-# --- fetching ---------------------------------------------------------------------------------------------
-
-
 def test_fetch_wishlist_sends_steamid_and_key_and_dedupes(monkeypatch):
     seen = {}
 
@@ -44,7 +39,7 @@ def test_fetch_wishlist_needs_no_key(monkeypatch):
     monkeypatch.setattr(
         steam.httpx, "get", lambda url, params=None, **_: seen.update(params=params) or reply(200, {"response": {}})
     )
-    assert fetch_wishlist({"api_key": "", "steam_id": "1"}) == []  # an empty object is an empty wishlist
+    assert fetch_wishlist({"api_key": "", "steam_id": "1"}) == []
     assert seen["params"] == {"steamid": "1"}
 
 
@@ -56,9 +51,6 @@ def test_fetch_wishlist_failures_raise(monkeypatch, response, message):
     monkeypatch.setattr(steam.httpx, "get", lambda *a, **k: response)
     with pytest.raises(SteamError, match=message):
         fetch_wishlist(WISHLIST_CREDS)
-
-
-# --- sync -------------------------------------------------------------------------------------------------
 
 
 def card_column(db, uid, igdb_id):
@@ -82,7 +74,7 @@ def test_wishlist_games_are_added_to_wishlist_and_counted(session_factory, monke
         assert set(rows) == {"10", "20", "30"}
         assert rows["10"].igdb_id == 501 and rows["10"].priority == 2 and rows["10"].date_added is not None
         assert rows["30"].igdb_id is None
-        # Wishlisted games are not owned: no library rows, so nothing lands in "Unmatched titles".
+
         assert db.scalars(select(SteamLibraryItem)).all() == []
         assert summary["unmatched"] == 0
 
@@ -107,7 +99,7 @@ def test_leaving_the_wishlist_removes_the_row_but_keeps_the_card(session_factory
         run, _ = wishlist_sync(db, uid, monkeypatch, wishlist=[wish(20)], igdb_map={"10": 501, "20": 502})
         assert run.summary["wishlist_items"] == 1 and run.summary["wishlist_added"] == 0
         assert {r.app_id for r in db.scalars(select(SteamWishlistItem))} == {"20"}
-        assert card_column(db, uid, 501) == "Wishlist"  # the card stays
+        assert card_column(db, uid, 501) == "Wishlist"
 
 
 def test_a_card_moved_by_the_user_is_not_moved_back(session_factory, monkeypatch):
@@ -177,7 +169,7 @@ def test_an_igdb_failure_while_matching_is_a_skipped_source(session_factory, mon
         def boom(*_):
             raise IGDBError("IGDB is down")
 
-        wishlist_sync(db, uid, monkeypatch, wishlist=[], igdb_map={})  # warm: nothing
+        wishlist_sync(db, uid, monkeypatch, wishlist=[], igdb_map={})
         monkeypatch.setattr(igdb_module, "external_game_map", boom)
         run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
         db.add(run)
@@ -190,9 +182,9 @@ def test_an_igdb_failure_while_matching_is_a_skipped_source(session_factory, mon
         done = db.get(SyncRun, run.id)
         assert done.status == "completed"
         assert done.summary["skipped_sources"] == [{"source": "wishlist", "error": "IGDB is down"}]
-        # No half-filled wishlist figures: they are reported only when the whole step finished.
+
         assert not any(key.startswith("wishlist_") for key in done.summary)
-        # The wishlist itself was stored before matching failed, ready for the next sync.
+
         assert [r.app_id for r in db.scalars(select(SteamWishlistItem))] == ["10"]
 
 
@@ -203,7 +195,7 @@ def test_without_a_wishlist_status_nothing_is_added_and_it_is_reported(session_f
         assert run.status == "completed" and run.summary["wishlist_added"] == 0
         assert run.summary["skipped_sources"][0]["source"] == "wishlist"
         assert db.scalars(select(BoardCard)).all() == []
-        assert [c.name for c in db.scalars(select(BoardColumn))] == ["Owned"]  # no status was invented
+        assert [c.name for c in db.scalars(select(BoardColumn))] == ["Owned"]
 
 
 def test_wishlist_status_is_found_case_insensitively(session_factory, monkeypatch):
@@ -232,15 +224,12 @@ def test_profiles_wishlists_are_separate(session_factory, monkeypatch):
         assert card_column(db, alice, 502) is None and card_column(db, bob, 501) is None
 
 
-# --- the per-profile setting --------------------------------------------------------------------------------
-
-
 def test_import_wishlist_setting_defaults_on_and_can_be_switched_off(client):
     assert client.get("/api/v1/integrations").json()["steam"]["import_wishlist"] is True
     response = client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": False})
     assert response.status_code == 200 and response.json() == {"import_wishlist": False}
     assert client.get("/api/v1/integrations").json()["steam"]["import_wishlist"] is False
-    # An empty body changes nothing.
+
     assert client.put("/api/v1/integrations/steam/settings", json={}).json() == {"import_wishlist": False}
 
 
@@ -251,7 +240,7 @@ def test_saving_steam_credentials_keeps_the_wishlist_setting(client, settings_en
     assert saved.status_code == 200
     status = client.get("/api/v1/integrations").json()["steam"]
     assert status["import_wishlist"] is False and status["configured"] is True
-    # ...and the settings call keeps the credentials.
+
     client.put("/api/v1/integrations/steam/settings", json={"import_wishlist": True})
     status = client.get("/api/v1/integrations").json()["steam"]
     assert status["import_wishlist"] is True and status["configured"] is True
@@ -266,7 +255,7 @@ def test_buying_a_wishlisted_game_moves_it_to_owned(session_factory, monkeypatch
         run, _ = wishlist_sync(db, uid, monkeypatch, wishlist=[], owned=owned, igdb_map={"10": 501})
         assert run.status == "completed"
         assert card_column(db, uid, 501) == "Owned"
-        # A user who moves it back is not overridden: the game is matched already, so it is not re-attached.
+
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 501))
         card.column_id = db.scalar(select(BoardColumn.id).where(BoardColumn.name == "Wishlist"))
         db.commit()
@@ -304,11 +293,11 @@ def test_other_statuses_are_left_alone_when_a_game_is_attached(session_factory):
         db.add(IGDBGame(igdb_id=3, name="G3", raw_data={}))
         db.flush()
         ensure_card(db, uid, db.get(IGDBGame, 1), default_column="owned", promote_wishlist=True)
-        ensure_card(db, uid, db.get(IGDBGame, 2), default_column="owned")  # not promoted without the flag
+        ensure_card(db, uid, db.get(IGDBGame, 2), default_column="owned")
         assert (card_column(db, uid, 1), card_column(db, uid, 2)) == ("Playlist", "Wishlist")
         ensure_card(db, uid, db.get(IGDBGame, 2), default_column="owned", promote_wishlist=True)
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 2))
-        assert card_column(db, uid, 2) == "Owned" and card.position == 2048  # the end, behind game 3
+        assert card_column(db, uid, 2) == "Owned" and card.position == 2048
 
 
 def test_store_matching_promotes_for_psn_and_gog(session_factory):
@@ -325,7 +314,7 @@ def test_store_matching_promotes_for_psn_and_gog(session_factory):
         db.flush()
         plain = PSNLibraryItem(profile_id=uid, title_id="2", source_title="G2")
         platinum = PSNLibraryItem(profile_id=uid, title_id="3", source_title="G3", platinum=True)
-        ensure_card(db, uid, db.get(IGDBGame, 1), default_column="owned", promote_wishlist=True)  # GOG
+        ensure_card(db, uid, db.get(IGDBGame, 1), default_column="owned", promote_wishlist=True)
         for row, igdb_id in ((plain, 2), (platinum, 3)):
             ensure_card(
                 db, uid, db.get(IGDBGame, igdb_id), default_column=psn._default_column(row), promote_wishlist=True
@@ -340,9 +329,9 @@ def test_credential_updates_do_not_lose_a_concurrent_change(client, session_fact
         uid, _ = wishlist_profile(db)
         save_credentials(db, uid, "steam", {"steam_id": "1", "import_wishlist": True})
         with session_factory() as other:
-            stale = credentials_for(db, uid, "steam")  # this session now holds the row
+            stale = credentials_for(db, uid, "steam")
             assert stale["import_wishlist"] is True
             merge_credentials(other, uid, "steam", {"import_wishlist": False})
-        merge_credentials(db, uid, "steam", {"extra": "x"})  # must start from the other session's write
+        merge_credentials(db, uid, "steam", {"extra": "x"})
         final = credentials_for(db, uid, "steam")
         assert final["import_wishlist"] is False and final["steam_id"] == "1"

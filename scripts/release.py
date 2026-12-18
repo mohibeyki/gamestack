@@ -15,19 +15,26 @@ UNRELEASED_HEADING = "## Unreleased\n"
 
 
 def git(*args: str) -> str:
-    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout.strip()
 
 
 def replace_once(path: Path, pattern: str, replacement: str) -> None:
-    text, count = re.subn(pattern, replacement, path.read_text(), count=1, flags=re.MULTILINE)
+    text, count = re.subn(
+        pattern, replacement, path.read_text(), count=1, flags=re.MULTILINE
+    )
     if count != 1:
         raise SystemExit(f"Version not found in {path}")
     path.write_text(text)
 
 
 def set_marketing_version(path: Path, version: str) -> None:
-    """Every build configuration of the iOS project carries its own MARKETING_VERSION."""
-    text, count = re.subn(r"MARKETING_VERSION = [^;]+;", f"MARKETING_VERSION = {version};", path.read_text())
+    text, count = re.subn(
+        r"MARKETING_VERSION = [^;]+;",
+        f"MARKETING_VERSION = {version};",
+        path.read_text(),
+    )
     if count == 0:
         raise SystemExit(f"MARKETING_VERSION not found in {path}")
     path.write_text(text)
@@ -38,7 +45,9 @@ def release_changelog(version: str, released_on: date) -> None:
     if UNRELEASED_HEADING not in text:
         raise SystemExit("CHANGELOG.md has no Unreleased section")
     heading = f"## {version} \N{EM DASH} {released_on.isoformat()}\n"
-    CHANGELOG.write_text(text.replace(UNRELEASED_HEADING, f"{UNRELEASED_HEADING}\n{heading}", 1))
+    CHANGELOG.write_text(
+        text.replace(UNRELEASED_HEADING, f"{UNRELEASED_HEADING}\n{heading}", 1)
+    )
 
 
 def main() -> None:
@@ -56,7 +65,10 @@ def main() -> None:
     replace_once(PACKAGE_JSON, r'^  "version": "[^"]+"', f'  "version": "{version}"')
     set_marketing_version(IOS_PROJECT, version)
     release_changelog(version, date.today())
-    paths = [str(path.relative_to(ROOT)) for path in (CHANGELOG, VERSION_FILE, PYPROJECT, PACKAGE_JSON, IOS_PROJECT)]
+    paths = [
+        str(path.relative_to(ROOT))
+        for path in (CHANGELOG, VERSION_FILE, PYPROJECT, PACKAGE_JSON, IOS_PROJECT)
+    ]
     git("add", *paths)
     git("commit", "-m", f"chore: release {version}")
     git("tag", "-a", f"v{version}", "-m", f"Release {version}")

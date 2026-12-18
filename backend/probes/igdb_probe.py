@@ -1,11 +1,3 @@
-"""Check the IGDB assumptions the app makes, against the real API. Nothing is stored (the query cache is bypassed).
-
-    just igdb-probe [--gog-id 1495134320] [--save DIR] [--verbose]
-
-Uses the server's IGDB_CLIENT_ID and IGDB_CLIENT_SECRET to get a Twitch token held in
-memory only. Credentials and tokens are never printed. Exit code 1 on any FAIL.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -21,7 +13,7 @@ from app.config import get_settings
 from .common import Checklist, Redactor, http, json_of, shape
 
 GAMES = ("The Witcher 3: Wild Hunt", "Elden Ring", "Hades", "Celeste")
-WITCHER_GOG_ID = "1495134320"  # The Witcher 3: Wild Hunt - Game of the Year Edition
+WITCHER_GOG_ID = "1495134320"
 
 
 class Client:
@@ -29,7 +21,7 @@ class Client:
         self.client_id, self.token, self.verbose = client_id, token, verbose
 
     def query(self, endpoint: str, text: str) -> tuple[Any, Any]:
-        time.sleep(igdb._MIN_INTERVAL)  # IGDB allows 4 requests per second
+        time.sleep(igdb._MIN_INTERVAL)
         response = http(
             "POST", f"{get_settings().igdb_base_url}/{endpoint}", content=text,
             headers={
@@ -56,7 +48,6 @@ def _bad(response, body) -> str:
 def run(client: Client, gog_id: str, save: Path | None, redactor: Redactor) -> int:
     report = Checklist("IGDB probe", redactor, save)
 
-    # external game sources
     where = "igdb.EXTERNAL_GOG / EXTERNAL_STEAM / EXTERNAL_PLAYSTATION_STORE_US"
     response, body = client.query("external_game_sources", "fields name; limit 500;")
     sources = _rows(response, body)
@@ -72,7 +63,6 @@ def run(client: Client, gog_id: str, save: Path | None, redactor: Redactor) -> i
             name = names.get(const, "(missing)")
             (report.passed if expect in name.casefold() else report.fail)(f"{label} = {const} is '{name}'", where)
 
-    # GOG ids
     where = "igdb.external_game_map"
     query = (
         f'fields uid,game.name,external_game_source; where uid = ("{gog_id}") '
@@ -121,7 +111,6 @@ def run(client: Client, gog_id: str, save: Path | None, redactor: Redactor) -> i
                 "no GOG external game found for The Witcher 3 at all (source 5 or the query form is wrong)", where
             )
 
-    # time to beat
     where = "igdb.fetch_time_to_beat"
     ids: dict[int, str] = {}
     for name in GAMES:
@@ -173,7 +162,6 @@ def run(client: Client, gog_id: str, save: Path | None, redactor: Redactor) -> i
                 report.info("several rows per game occur (the app keeps the one with most submissions)", where)
             report.keep("game_time_to_beats", rows)
 
-    # release date formats
     where = "upcoming.FORMATS / upcoming._format_id"
     now = int(time.time())
     response, body = client.query(

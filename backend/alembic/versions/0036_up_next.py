@@ -1,5 +1,3 @@
-"""board_cards.up_next_position: the Up Next queue."""
-
 import sqlalchemy as sa
 
 from alembic import op

@@ -1,5 +1,3 @@
-"""Steam sign-in (OpenID 2.0), linking, invites, sign-up modes, admins, admin endpoints and the Steam connection prefill."""
-
 import logging
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
@@ -23,8 +21,6 @@ SIGNED = "signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_
 
 
 class FakeSteam:
-    """Stands in for steamcommunity.com (check_authentication) and the Steam Web API (GetPlayerSummaries)."""
-
     def __init__(self):
         self.valid = True
         self.checks = []
@@ -52,7 +48,6 @@ class FakeSteam:
 
 @pytest.fixture
 def steam(discord, monkeypatch, settings_env):
-    """Discord and Steam both mocked behind one transport; Steam sign-in works for STEAM_A and STEAM_B."""
     settings_env(gamestack_admins=f"discord:{ALICE}, steam:{STEAM_A}")
     fake = FakeSteam()
 
@@ -64,7 +59,6 @@ def steam(discord, monkeypatch, settings_env):
 
 
 def assertion(state, steam_id=STEAM_A, **override):
-    """What Steam appends to the return URL, with fields replaced (or removed with None)."""
     params = {
         "state": state,
         "openid.ns": "http://specs.openid.net/auth/2.0",
@@ -92,7 +86,7 @@ def steam_login_state(client, query=""):
 def sign_in_steam(client, steam, steam_id=STEAM_A, query="", **override):
     login = client.get(f"/api/auth/steam/login{query}")
     if not login.headers["location"].startswith(STEAM_OPENID):
-        return login  # refused before Steam was asked (a bad invite, no session to link to)
+        return login
     state = parse_qs(urlsplit(parse_qs(urlsplit(login.headers["location"]).query)["openid.return_to"][0]).query)[
         "state"
     ][0]
@@ -109,7 +103,6 @@ def gaby(steam, make_client):
 
 @pytest.fixture
 def invite_mode(settings_env):
-    """Sign-up closed to everyone without an invite. Request it after the accounts a test needs already exist."""
     settings_env(gamestack_signup="invite")
 
 
@@ -117,9 +110,6 @@ def admin_invite(client, days=None):
     response = client.post("/api/admin/invites", json={} if days is None else {"days": days})
     assert response.status_code == 201, response.text
     return response.json()
-
-
-# --- Steam OpenID ------------------------------------------------------------------------------
 
 
 def test_steam_login_redirects_to_steam_with_the_state_bound_to_the_browser(steam, make_client):
@@ -159,7 +149,7 @@ def test_a_valid_steam_sign_in_creates_the_account_and_is_verified_with_steam(
         assert db.scalars(select(DiscordAccount)).all() == []
     me = client.get("/api/auth/me").json()
     assert me["user"]["display_name"] == "Gaby" and me["user"]["providers"]["steam"]["id"] == STEAM_A
-    assert me["user"]["is_admin"] is True  # STEAM_A is listed in GAMESTACK_ADMINS
+    assert me["user"]["is_admin"] is True
 
 
 def test_without_a_server_key_the_steam_id_is_the_name(gaby, steam, factory):
@@ -175,7 +165,7 @@ def test_a_failing_persona_lookup_falls_back_to_the_steam_id(steam, make_client,
     client = make_client()
     sign_in_steam(client, steam, STEAM_B)
     me = client.get("/api/auth/me").json()
-    assert me["user"]["display_name"] == "Bee" and me["user"]["avatar_url"] is None  # avatar host not in the CSP list
+    assert me["user"]["display_name"] == "Bee" and me["user"]["avatar_url"] is None
 
 
 def test_steam_says_the_assertion_is_not_valid(steam, make_client, factory):
@@ -189,7 +179,7 @@ def test_steam_says_the_assertion_is_not_valid(steam, make_client, factory):
 
 def test_forged_assertions_are_refused_before_steam_is_asked(steam, make_client):
     def attempt(**override):
-        ratelimit.reset()  # a sign-in attempt per call; the limit is not what is tested here
+        ratelimit.reset()
         return error_of(sign_in_steam(make_client(), steam, **override))
 
     assert attempt(**{"openid.op_endpoint": "https://steamcommunity.com.evil.example/openid/login"}) == "steam_error"
@@ -205,12 +195,12 @@ def test_forged_assertions_are_refused_before_steam_is_asked(steam, make_client)
         "",
     ):
         assert attempt(**{"openid.claimed_id": claimed, "openid.identity": claimed}) == "steam_error", claimed
-    # identity must match claimed_id, and the fields that matter must be among the signed ones.
+
     assert attempt(**{"openid.identity": f"https://steamcommunity.com/openid/id/{STEAM_B}"}) == "steam_error"
     assert attempt(**{"openid.signed": "signed,assoc_handle"}) == "steam_error"
-    assert attempt(**{"openid.response_nonce": steam.nonce(age=3600)}) == "steam_error"  # stale
+    assert attempt(**{"openid.response_nonce": steam.nonce(age=3600)}) == "steam_error"
     assert attempt(**{"openid.response_nonce": "not-a-time"}) == "steam_error"
-    assert steam.checks == []  # none of these reached Steam
+    assert steam.checks == []
 
 
 def test_a_replayed_nonce_is_refused(steam, make_client):
@@ -219,18 +209,18 @@ def test_a_replayed_nonce_is_refused(steam, make_client):
     replay = sign_in_steam(make_client(), steam, **{"openid.response_nonce": nonce})
     assert error_of(replay) == "steam_error"
     assert len(steam.checks) == 1
-    assert sign_in_steam(make_client(), steam).headers["location"] == "/"  # a fresh nonce is fine
+    assert sign_in_steam(make_client(), steam).headers["location"] == "/"
 
 
 def test_the_steam_state_must_match_the_browsers_cookie_and_is_good_once(steam, make_client):
     client = make_client()
     state = steam_login_state(client)
-    other = make_client()  # another browser: no cookie
+    other = make_client()
     params = assertion(state, **{"openid.response_nonce": steam.nonce()})
     assert error_of(other.get("/api/auth/steam/callback", params=params)) == "state_mismatch"
     client.cookies.set(auth.OAUTH_COOKIE, "something-else", path="/api/auth")
     assert error_of(client.get("/api/auth/steam/callback", params=params)) == "state_mismatch"
-    client.cookies.set(auth.OAUTH_COOKIE, state, path="/api/auth")  # the state was burnt by the failed attempt
+    client.cookies.set(auth.OAUTH_COOKIE, state, path="/api/auth")
     assert error_of(client.get("/api/auth/steam/callback", params=params)) == "state_mismatch"
     assert steam.checks == []
 
@@ -255,7 +245,7 @@ def test_open_sign_up_creates_an_account_for_any_steam_id(steam, make_client, fa
     me = client.get("/api/auth/me").json()
     assert me["user"]["display_name"] == STEAM_C and me["user"]["is_admin"] is False
     with factory() as db:
-        assert len(db.scalars(select(Profile)).all()) == 1  # one automatic profile
+        assert len(db.scalars(select(Profile)).all()) == 1
 
 
 def test_the_discord_urls_are_under_discord_and_the_old_ones_are_gone(discord, make_client):
@@ -289,9 +279,6 @@ def test_providers_in_none_mode(client):
     assert client.get("/api/auth/steam/login").status_code == 404
 
 
-# --- linking -----------------------------------------------------------------------------------
-
-
 def link_steam(client, steam, steam_id=STEAM_B):
     return sign_in_steam(client, steam, steam_id, query="?link=1")
 
@@ -301,7 +288,7 @@ def test_a_signed_in_user_links_steam_and_both_methods_then_sign_in_to_one_accou
     assert response.status_code == 302 and response.headers["location"] == "/?linked=steam"
     providers = alice.get("/api/auth/me").json()["user"]["providers"]
     assert providers["steam"]["id"] == STEAM_B and providers["discord"]["id"] == ALICE
-    other = make_client()  # signing in with Steam now lands in Alice's account
+    other = make_client()
     assert sign_in_steam(other, steam, STEAM_B).headers["location"] == "/"
     assert other.get("/api/auth/me").json()["user"]["id"] == alice.get("/api/auth/me").json()["user"]["id"]
     with factory() as db:
@@ -326,7 +313,7 @@ def test_linking_needs_a_session(steam, make_client, factory):
 def test_a_link_flow_only_completes_for_the_user_who_started_it(alice, bob, steam):
     state = steam_login_state(alice, "?link=1")
     alice.cookies.delete(auth.SESSION_COOKIE)
-    alice.cookies.set(auth.SESSION_COOKIE, bob.cookies.get(auth.SESSION_COOKIE))  # now signed in as somebody else
+    alice.cookies.set(auth.SESSION_COOKIE, bob.cookies.get(auth.SESSION_COOKIE))
     params = assertion(state, STEAM_B, **{"openid.response_nonce": steam.nonce()})
     assert error_of(alice.get("/api/auth/steam/callback", params=params)) == "sign_in_required"
 
@@ -359,7 +346,7 @@ def test_unlinking(alice, steam, discord):
     link_steam(alice, steam)
     assert alice.delete("/api/auth/steam").status_code == 204
     assert alice.get("/api/auth/me").json()["user"]["providers"]["steam"] is None
-    assert alice.delete("/api/auth/steam").status_code == 404  # nothing to remove
+    assert alice.delete("/api/auth/steam").status_code == 404
     assert alice.delete("/api/auth/nonsense").status_code == 404
 
 
@@ -368,7 +355,7 @@ def test_the_last_sign_in_method_cannot_be_removed(alice, steam):
     assert response.status_code == 409 and "only sign-in method" in response.json()["detail"]
     link_steam(alice, steam)
     assert alice.delete("/api/auth/discord").status_code == 204
-    assert alice.delete("/api/auth/steam").status_code == 409  # now Steam is the last one
+    assert alice.delete("/api/auth/steam").status_code == 409
     assert alice.get("/api/auth/me").json()["user"]["providers"]["steam"]["id"] == STEAM_B
 
 
@@ -378,9 +365,6 @@ def test_unlinking_needs_a_session_and_keeps_the_origin_check(alice, steam, make
     assert alice.delete("/api/auth/steam", headers={"Origin": "https://evil.example"}).status_code == 403
     assert alice.get("/api/auth/me").json()["user"]["providers"]["steam"] is not None
     assert alice.delete("/api/auth/steam", headers={"Origin": "http://localhost"}).status_code == 204
-
-
-# --- the Steam connection ----------------------------------------------------------------------
 
 
 def steam_creds(factory, client):
@@ -487,7 +471,7 @@ def test_admins_come_from_the_environment_for_both_providers(alice, bob, steam, 
 def test_a_linked_identity_in_the_admin_list_makes_the_account_admin(bob, steam, settings_env):
     link_steam(bob, steam, STEAM_B)
     assert bob.get("/api/admin/users").status_code == 403
-    settings_env(gamestack_admins=f"steam:{STEAM_B}")  # editing the env and restarting takes effect for old accounts
+    settings_env(gamestack_admins=f"steam:{STEAM_B}")
     assert bob.get("/api/auth/me").json()["user"]["is_admin"] is True
     assert bob.get("/api/admin/users").status_code == 200
 
@@ -516,9 +500,6 @@ def test_a_malformed_admin_entry_stops_the_server_starting(entry):
     s = Settings(gamestack_auth="accounts", gamestack_public_origin="https://g.example", gamestack_admins=entry)
     with pytest.raises(auth.ConfigError, match="GAMESTACK_ADMINS"):
         auth.validate_auth_config(s)
-
-
-# --- invites -----------------------------------------------------------------------------------
 
 
 def test_an_admin_creates_a_link_and_only_the_hash_is_stored(alice, factory):
@@ -557,7 +538,7 @@ def test_an_invite_creates_an_account_with_either_provider_once(alice, steam, ma
     with factory() as db:
         row = db.scalar(select(Invite))
         assert row.used_by == me["user"]["id"] and row.used_at is not None
-    # Single use: a second person with the same link is refused, and so is the same link on the other provider.
+
     assert error_of(sign_in_steam(make_client(), steam, STEAM_B, query=f"?invite={invite}")) == "invite_invalid"
 
 
@@ -630,7 +611,7 @@ def test_an_invite_cookie_from_an_earlier_attempt_is_not_reused(alice, steam, ma
     client = make_client()
     steam_login_state(client, f"?invite={invite}")
     assert client.cookies.get(auth.INVITE_COOKIE) == invite
-    steam_login_state(client)  # a plain sign-in clears it
+    steam_login_state(client)
     assert client.cookies.get(auth.INVITE_COOKIE) is None
 
 
@@ -661,9 +642,6 @@ def test_the_invite_page_is_the_sign_in_screen_and_the_log_hides_tokens():
     assert "TOK" not in record.getMessage()
 
 
-# --- admin: users ------------------------------------------------------------------------------
-
-
 def test_an_admin_deletes_an_account_and_what_it_owns(alice, bob, factory):
     bobs = bob.get("/api/auth/me").json()["user"]["id"]
     listed = alice.get("/api/admin/users").json()["users"]
@@ -672,7 +650,7 @@ def test_an_admin_deletes_an_account_and_what_it_owns(alice, bob, factory):
         ("bob", False, ["discord"]),
     ]
     assert alice.delete(f"/api/admin/users/{bobs}").status_code == 204
-    assert bob.get("/api/auth/me").status_code == 401  # their sessions went with them
+    assert bob.get("/api/auth/me").status_code == 401
     with factory() as db:
         assert db.get(User, bobs) is None
         assert [p.user_id for p in db.scalars(select(Profile))] == [db.scalar(select(User.id))]
@@ -692,11 +670,8 @@ def test_an_admin_cannot_delete_themselves_and_deleting_keeps_used_invites_liste
     their_id = newcomer.get("/api/auth/me").json()["user"]["id"]
     assert alice.delete(f"/api/admin/users/{their_id}").status_code == 204
     [invite] = alice.get("/api/admin/invites").json()["invites"]
-    assert invite["status"] == "used" and invite["used_by"] is None  # still used, even though the account is gone
+    assert invite["status"] == "used" and invite["used_by"] is None
     assert error_of(sign_in_steam(make_client(), steam, STEAM_C, query=f"?invite={token}")) == "invite_invalid"
-
-
-# --- claim ---------------------------------------------------------------------------------------
 
 
 def unowned(db, games=0):
@@ -721,7 +696,7 @@ def test_a_bare_number_means_discord_and_an_empty_library_is_replaced(factory):
         user, _ = claim(db, ALICE)
         assert db.scalar(select(DiscordAccount.user_id).where(DiscordAccount.discord_id == ALICE)) == user.id
         second = unowned(db)
-        again, claimed = claim(db, f"discord:{ALICE}")  # the same account, not a new one
+        again, claimed = claim(db, f"discord:{ALICE}")
         assert again.id == user.id and claimed.id == second.id
         assert db.get(Profile, first.id) is None
 
@@ -732,7 +707,7 @@ def test_with_several_unowned_profiles_claim_lists_them_and_wants_an_id(factory)
         with pytest.raises(ClaimError) as error:
             claim(db, ALICE)
         assert f"id {first.id}: 3 games" in str(error.value) and f"id {second.id}: 1 games" in str(error.value)
-        assert db.scalar(select(DiscordAccount)) is None  # nothing was created
+        assert db.scalar(select(DiscordAccount)) is None
         _, claimed = claim(db, ALICE, second.id)
         assert claimed.id == second.id
         with pytest.raises(ClaimError, match="does not exist or already belongs"):
@@ -790,12 +765,8 @@ def test_every_account_has_a_linked_provider(discord, steam, make_client, factor
             assert linked, user.display_name
 
 
-# --- sync on sign-in ---------------------------------------------------------------------------------
-
-
 @pytest.fixture
 def started(factory, monkeypatch, settings_env):
-    """Automatic syncing on, the server set up for IGDB and Steam; returns the ids of the queued runs."""
     settings_env(auto_sync_hours="24", igdb_client_id="id", igdb_client_secret="secret", steam_api_key="server-key")
     monkeypatch.setattr(main, "SessionLocal", factory)
 

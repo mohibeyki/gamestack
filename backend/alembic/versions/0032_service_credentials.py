@@ -1,6 +1,3 @@
-"""IGDB and the Steam Web API key are server settings now: drop the per-profile IGDB credentials and every stored
-Steam api_key. The deleted values cannot be restored by a downgrade."""
-
 import json
 
 import sqlalchemy as sa
@@ -31,7 +28,7 @@ def upgrade() -> None:
     for profile_id, payload in steam_rows:
         try:
             values = json.loads(decrypt_secret(payload))
-        except Exception:  # not readable with the current key: leave it as it is
+        except Exception:
             continue
         if isinstance(values, dict) and "api_key" in values:
             values.pop("api_key")

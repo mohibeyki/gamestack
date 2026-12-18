@@ -1,10 +1,3 @@
-"""One account, one library: profiles lose their names, and user_id becomes unique.
-
-The account's display name replaces the profile name. A user who owns several profiles stops the upgrade; the
-message names them so the owner can delete or reassign all but one. Unowned profiles (user_id NULL) stay allowed.
-Downgrading restores the name columns (every profile named "Me" or "Profile <id>").
-"""
-
 import sqlalchemy as sa
 
 from alembic import op

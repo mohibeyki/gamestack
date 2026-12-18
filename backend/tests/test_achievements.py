@@ -1,5 +1,3 @@
-"""Per-achievement data: Steam and PlayStation syncs, schema caching, the API, stats and export."""
-
 from datetime import datetime, timedelta
 
 import pytest
@@ -63,7 +61,6 @@ def define(f, app="10"):
 
 
 def age_failed_schemas(factory, days=2):
-    """Make the failed (empty) definitions older than the one-day retry."""
     with factory() as db:
         for schema in db.scalars(select(SteamAppSchema)):
             if schema.achievements == []:
@@ -72,7 +69,6 @@ def age_failed_schemas(factory, days=2):
 
 
 def lists(factory, pid, store="steam"):
-    """The (item key, list key) pairs that have stored achievements."""
     with factory() as db:
         return {
             (r.item_key, r.game_key)
@@ -90,10 +86,6 @@ def rows(factory, pid, store="steam"):
             r.achievement_id: r
             for r in db.scalars(select(Achievement).where(Achievement.profile_id == pid, Achievement.store == store))
         }
-
-
-# ---------------------------------------------------------------------------------------------------
-# Steam sync
 
 
 def test_steam_sync_stores_definitions_rarity_hidden_and_unlock_times(client, factory, steam_fake, monkeypatch):
@@ -117,14 +109,14 @@ def test_schema_is_cached_across_profiles_and_playtime_changes(client, factory, 
     define(steam_fake)
     steam_sync(factory, one, owned(minutes=60), monkeypatch, igdb={"10": 500})
     steam_sync(factory, two, owned(minutes=90), monkeypatch, igdb={"10": 500})
-    assert steam_fake.count("schema") == 1 and steam_fake.count("player") == 2  # the second profile reused it
+    assert steam_fake.count("schema") == 1 and steam_fake.count("player") == 2
     assert set(rows(factory, two)) == {"A", "B", "C", "D"}
-    # An unlock changes the player's state only; the cached definitions are reused.
+
     steam_fake.player["10"][2] = {"apiname": "C", "achieved": 1, "unlocktime": 1700009999}
     steam_sync(factory, one, owned(minutes=120), monkeypatch, igdb={"10": 500})
     assert steam_fake.count("schema") == 1
     assert rows(factory, one)["C"].earned and not rows(factory, two)["C"].earned
-    # Unchanged playtime: no request at all.
+
     before = len(steam_fake.calls)
     steam_sync(factory, one, owned(minutes=120), monkeypatch, igdb={"10": 500})
     assert len(steam_fake.calls) == before
@@ -136,20 +128,20 @@ def test_failed_definitions_keep_the_progress_and_retry_next_sync(client, factor
     define(steam_fake)
     if failure == "http_500":
         steam_fake.schema_fails.add("10")
-    else:  # a game that has achievements but whose schema comes back empty
+    else:
         steam_fake.schema["10"] = []
     summary = steam_sync(factory, pid, owned(), monkeypatch)
     assert summary["achievement_details_failed"] == 1
     assert [s["source"] for s in summary["skipped_sources"]] == ["achievement details"]
     with factory() as db:
         item = db.get(SteamLibraryItem, (pid, "10"))
-        assert (item.achievements_earned, item.achievements_total) == (2, 4)  # aggregate still stored
-        assert item.achievements_playtime is None  # so the next sync looks again
+        assert (item.achievements_earned, item.achievements_total) == (2, 4)
+        assert item.achievements_playtime is None
     assert rows(factory, pid) == {}
     steam_fake.schema_fails.clear()
     define(steam_fake)
     summary = steam_sync(factory, pid, owned(), monkeypatch)
-    assert steam_fake.count("schema") == 1  # the failed app is not asked again right away
+    assert steam_fake.count("schema") == 1
     age_failed_schemas(factory)
     summary = steam_sync(factory, pid, owned(), monkeypatch)
     assert summary["skipped_sources"] == [] and len(rows(factory, pid)) == 4
@@ -171,9 +163,9 @@ def test_schema_requests_per_sync_are_bounded(client, factory, steam_fake, monke
         define(steam_fake, app)
     both = [{"appid": "10", "name": "A", "playtime_forever": 60}, {"appid": "20", "name": "B", "playtime_forever": 50}]
     steam_sync(factory, pid, both, monkeypatch)
-    assert steam_fake.count("schema") == 1 and len(rows(factory, pid)) == 4  # one game got its details
+    assert steam_fake.count("schema") == 1 and len(rows(factory, pid)) == 4
     steam_sync(factory, pid, both, monkeypatch)
-    assert steam_fake.count("schema") == 2  # the other follows on the next sync
+    assert steam_fake.count("schema") == 2
     with factory() as db:
         assert {r.item_key for r in db.scalars(select(Achievement))} == {"10", "20"}
 
@@ -185,10 +177,6 @@ def test_a_game_that_loses_its_achievements_or_is_removed_drops_the_rows(client,
     assert rows(factory, pid)
     steam_sync(factory, pid, [{"appid": "99", "name": "Other", "playtime_forever": 0}], monkeypatch)
     assert rows(factory, pid) == {}
-
-
-# ---------------------------------------------------------------------------------------------------
-# PlayStation sync
 
 
 def trophy_defs(prefix="T"):
@@ -264,7 +252,7 @@ def test_unchanged_trophy_lists_are_not_fetched_again(client, factory, fake, mon
     assert len(trophy_calls(fake)) == 2
     psn_run_sync(client, factory, h)
     assert len(trophy_calls(fake)) == 2
-    # An earned trophy changes progress and the marker.
+
     fake.trophies = [trophy("NPWR1_00", "Game One", platform="PS5", progress=70, last="2024-07-01T00:00:00Z")]
     fake.trophy_lists = {"NPWR1_00": (trophy_defs(), trophy_state(0, 1, 2))}
     psn_run_sync(client, factory, h)
@@ -342,7 +330,6 @@ def test_a_failed_refetch_keeps_the_names_already_stored(client, factory, fake, 
 
 
 def legacy_lists(factory, fake):
-    """Lists synced before group names were stored: trophies and markers are there, the group rows are not."""
     with factory() as db:
         db.execute(delete(TrophyGroup))
         db.commit()
@@ -372,7 +359,7 @@ def test_unchanged_lists_without_groups_get_them_backfilled_without_rereading_tr
     assert set(stored_groups(factory)) == {"default", "001"}
     assert not summary.get("skipped")
     psn_run_sync(client, factory, h)
-    assert len(group_calls(fake)) == 1  # has groups now
+    assert len(group_calls(fake)) == 1
 
 
 def test_lists_that_already_have_groups_are_not_fetched_again(client, factory, fake, monkeypatch):
@@ -387,10 +374,10 @@ def test_lists_that_already_have_groups_are_not_fetched_again(client, factory, f
 def test_group_backfill_is_capped_per_sync(client, factory, fake, monkeypatch):
     monkeypatch.setattr(psn, "GROUP_BACKFILL_LIMIT", 2)
     pid, h = many_lists(client, factory, fake, monkeypatch, 5)
-    fake.trophy_groups_status = 404  # the sync itself stores no names
+    fake.trophy_groups_status = 404
     psn_run_sync(client, factory, h)
     fake.trophy_groups_status = 200
-    with factory() as db:  # forget the failure marks: these lists are legacy
+    with factory() as db:
         for item in db.scalars(select(PSNLibraryItem)):
             item.raw_data = {k: v for k, v in item.raw_data.items() if k != "trophy_group_checks"}
         db.commit()
@@ -406,14 +393,14 @@ def test_group_backfill_is_capped_per_sync(client, factory, fake, monkeypatch):
 def test_failed_or_empty_group_lookups_do_not_break_the_sync_or_repeat_every_sync(client, factory, fake, monkeypatch):
     monkeypatch.setattr(psn, "_sleep", lambda s: None)
     pid, h = many_lists(client, factory, fake, monkeypatch, 2)
-    fake.trophy_groups["NPWR2_00"] = []  # answers, but with nothing
+    fake.trophy_groups["NPWR2_00"] = []
     fake.trophy_groups_status = 404
     status, summary, error = psn_run_sync(client, factory, h)
     assert status == "completed", error
     fake.trophy_groups_status = 200
     fake.calls.clear()
     psn_run_sync(client, factory, h)
-    assert group_calls(fake) == []  # backed off for a day
+    assert group_calls(fake) == []
     with factory() as db:
         for item in db.scalars(select(PSNLibraryItem)):
             checks = item.raw_data.get("trophy_group_checks") or {}
@@ -424,10 +411,10 @@ def test_failed_or_empty_group_lookups_do_not_break_the_sync_or_repeat_every_syn
         db.commit()
     psn_run_sync(client, factory, h)
     assert len(group_calls(fake)) == 2
-    assert {g for g in stored_groups(factory)} == {"default", "001"}  # NPWR1 got its names
+    assert {g for g in stored_groups(factory)} == {"default", "001"}
     fake.calls.clear()
     psn_run_sync(client, factory, h)
-    assert group_calls(fake) == []  # NPWR2 answered empty: marked done
+    assert group_calls(fake) == []
 
 
 def test_an_auth_error_stops_the_group_backfill(client, factory, fake, monkeypatch):
@@ -480,10 +467,6 @@ def test_trophy_detail_requests_per_sync_are_bounded(client, factory, fake, monk
     assert {c[1].split("/npCommunicationIds/")[1].split("/")[0] for c in trophy_calls(fake)} == {"NPWR1_00", "NPWR2_00"}
 
 
-# ---------------------------------------------------------------------------------------------------
-# API
-
-
 def test_game_achievements_are_sorted_summarised_and_hidden_ones_masked(client, factory):
     pid, h = new_profile(client)
     seed_library(factory, pid)
@@ -506,7 +489,7 @@ def test_game_achievements_are_sorted_summarised_and_hidden_ones_masked(client, 
     assert [a["id"] for a in store["achievements"]] == ["b", "f", "a", "c", "e", "d"]
     secret = store["achievements"][4]
     assert secret["name"] == "Hidden achievement" and secret["description"] is None and secret["hidden"] is True
-    assert store["achievements"][1]["name"] == "Secret earned"  # earned ones show their name
+    assert store["achievements"][1]["name"] == "Secret earned"
     revealed = client.get("/api/v1/games/500/achievements?reveal=1", headers=h).json()["stores"][0]["achievements"]
     assert next(a for a in revealed if a["id"] == "e")["name"] == "Secret"
 
@@ -561,7 +544,7 @@ def test_recent_unlocks_are_newest_first_limited_and_profile_scoped(client, fact
         ],
     )
     put(factory, other, [ach("z", "Not yours", earned=True, at=t(20))], key="77")
-    # Not in the library (no matched game): never listed.
+
     put(factory, me, [ach("q", "Orphan", earned=True, at=t(25))], key="999")
     body = client.get("/api/v1/achievements/recent", headers=h).json()
     assert [u["name"] for u in body["unlocks"]] == ["Late", "Early"]
@@ -599,7 +582,7 @@ def test_stats_include_totals_months_and_rarest_unlocks(client, factory):
     stats = client.get("/api/v1/stats", headers=h).json()["achievements"]
     assert (stats["total"], stats["unlocked"]) == (5, 4)
     assert len(stats["by_month"]) == 12 and stats["by_month"][-1] == {"month": now.strftime("%Y-%m"), "count": 3}
-    assert sum(m["count"] for m in stats["by_month"]) == 3  # the old unlock is outside the 12 months
+    assert sum(m["count"] for m in stats["by_month"]) == 3
     assert [r["name"] for r in stats["rarest"]] == ["Old", "Now too", "Now"]
     assert client.get("/api/v1/stats", headers=h).json()["achievements"]["rarest"][0]["game_key"] == "10"
 
@@ -614,15 +597,11 @@ def test_export_includes_achievements(client, factory):
         db.add(BoardCard(profile_id=pid, igdb_id=500, column_id=column.id, position=1))
         db.commit()
     put(factory, pid, [ach("s", "Secret", earned=False, hidden=True, rarity=3)])
-    put(factory, pid, [ach("a", "Mine", earned=True, at=t(2))], key="10", game_key="10")  # same list: replaced
+    put(factory, pid, [ach("a", "Mine", earned=True, at=t(2))], key="10", game_key="10")
     doc = client.get("/api/v1/export.json", headers=h).json()
     [entry] = doc["games"][0]["steam"]
     assert [a["name"] for a in entry["achievements"]] == ["Mine"] and entry["achievements"][0]["earned"] is True
     assert set(entry["achievements"][0]) >= {"id", "name", "description", "icon_url", "earned_at", "rarity", "hidden"}
-
-
-# ---------------------------------------------------------------------------------------------------
-# review fixes: backfill, backoff, refresh, concurrency, hidden icons, moving trophy lists
 
 
 def test_hidden_locked_achievements_do_not_leak_their_icons(client, factory):
@@ -657,14 +636,14 @@ def test_failing_schemas_are_retried_after_a_day_and_do_not_block_the_others(cli
     steam_fake.schema_fails.update(apps[:3])
     lib = [{"appid": a, "name": a, "playtime_forever": 60, "rtime_last_played": 2000 - int(a)} for a in apps]
     steam_sync(factory, pid, lib, monkeypatch)
-    # Every failure is stored as an empty row; the games behind them still get their details.
+
     assert {k for k, _ in lists(factory, pid)} == set(apps[3:]) and steam_fake.count("schema") == 6
     with factory() as db:
         empty = {s.app_id: aware(s.fetched_at) for s in db.scalars(select(SteamAppSchema)) if not s.achievements}
         assert set(empty) == set(apps[:3]) and all(utcnow() - at < timedelta(minutes=1) for at in empty.values())
     before = len(steam_fake.calls)
     steam_sync(factory, pid, lib, monkeypatch)
-    assert len(steam_fake.calls) == before  # the failing ones wait for their day
+    assert len(steam_fake.calls) == before
     age_failed_schemas(factory)
     steam_fake.schema_fails.clear()
     steam_sync(factory, pid, lib, monkeypatch)
@@ -678,7 +657,7 @@ def test_a_concurrent_insert_of_the_same_schema_does_not_fail_the_sync(client, f
 
     def racing(creds, app_id):
         definitions = real(creds, app_id)
-        with factory() as other:  # another profile's sync stored it while this one was fetching
+        with factory() as other:
             other.add(SteamAppSchema(app_id=app_id, achievements=[], fetched_at=utcnow() - timedelta(days=40)))
             other.commit()
         return definitions
@@ -687,7 +666,7 @@ def test_a_concurrent_insert_of_the_same_schema_does_not_fail_the_sync(client, f
     summary = steam_sync(factory, pid, owned(), monkeypatch)
     assert summary["skipped_sources"] == [] and len(rows(factory, pid)) == 4
     with factory() as db:
-        assert len(db.get(SteamAppSchema, "10").achievements) == 4  # the winner's row was updated
+        assert len(db.get(SteamAppSchema, "10").achievements) == 4
 
 
 def test_a_stale_schema_is_refreshed_when_its_game_is_checked_again_and_updates_other_profiles_later(
@@ -704,13 +683,13 @@ def test_a_stale_schema_is_refreshed_when_its_game_is_checked_again_and_updates_
     steam_fake.percents["10"][0]["percent"] = 10
     steam_fake.schema["10"][0]["displayName"] = "Renamed"
     steam_sync(factory, one, owned(minutes=60), monkeypatch)
-    assert steam_fake.count("schema") == 1  # playtime unchanged: no check, so no refresh
+    assert steam_fake.count("schema") == 1
     steam_sync(factory, one, owned(minutes=90), monkeypatch)
     assert steam_fake.count("schema") == 2
     assert rows(factory, one)["A"].rarity == 10.0 and rows(factory, one)["A"].name == "Renamed"
-    assert rows(factory, two)["A"].name == "First Steps"  # the other profile follows when its game is checked
+    assert rows(factory, two)["A"].name == "First Steps"
     steam_sync(factory, two, owned(minutes=90), monkeypatch)
-    assert steam_fake.count("schema") == 2 and rows(factory, two)["A"].name == "Renamed"  # fresh again
+    assert steam_fake.count("schema") == 2 and rows(factory, two)["A"].name == "Renamed"
 
 
 def test_failing_trophy_lists_are_retried_after_a_day_and_do_not_block_the_others(client, factory, fake, monkeypatch):
@@ -723,15 +702,15 @@ def test_failing_trophy_lists_are_retried_after_a_day_and_do_not_block_the_other
     ]
     for i in range(1, 6):
         fake.trophy_lists[f"NPWR{i}_00"] = (trophy_defs(), trophy_state())
-    fake.trophy_list_fails = {"NPWR5_00", "NPWR4_00", "NPWR3_00"}  # the most recent three  # fmt: skip
+    fake.trophy_list_fails = {"NPWR5_00", "NPWR4_00", "NPWR3_00"}  # fmt: skip
     status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed" and summary["achievements_failed"] == 3 and summary["achievements_checked"] == 0
-    _, summary, _ = psn_run_sync(client, factory, h)  # the failing three are left alone: the others get through
+    _, summary, _ = psn_run_sync(client, factory, h)
     assert summary["achievements_failed"] == 0 and summary["achievements_checked"] == 2
     assert {k for k, _ in lists(factory, pid, "psn")} == {"trophy:NPWR1_00", "trophy:NPWR2_00"}
     with factory() as db:
         marks = db.get(PSNLibraryItem, (pid, "trophy:NPWR5_00")).raw_data["trophy_failures"]["NPWR5_00"]
-        assert marks.keys() == {"retry_at"}  # a fixed day, no count
+        assert marks.keys() == {"retry_at"}
         assert timedelta(hours=23) < datetime.fromisoformat(marks["retry_at"]) - utcnow() <= timedelta(days=1)
     clear_psn_backoff(factory, pid)
     fake.trophy_list_fails = set()
@@ -749,7 +728,7 @@ def test_a_trophy_list_that_moves_between_items_takes_its_rows_and_marker_along(
     )  # fmt: skip
     psn_run_sync(client, factory, h)
     assert lists(factory, pid, "psn") == {("concept:1", "NPWR1_00")}
-    # As if the list had been stored under the other game before it was linked to this one.
+
     with factory() as db:
         one, two = db.get(PSNLibraryItem, (pid, "concept:1")), db.get(PSNLibraryItem, (pid, "concept:2"))
         markers = one.raw_data["trophy_markers"]
@@ -829,6 +808,6 @@ def test_a_steam_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory
         )
         failing_apps.clear()
         if changed:
-            failing_apps.update({"10", "20", "40"})  # three in a row: the streak spans steps of one item
+            failing_apps.update({"10", "20", "40"})
 
     assert_resumed_sync_equals_one_run(factory, "steam", pid, set_store, SteamLibraryItem, SteamWishlistItem)

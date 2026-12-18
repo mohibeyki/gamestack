@@ -1,5 +1,3 @@
-"""Playtime snapshots: cumulative playtime per store item over time, the source of the activity history."""
-
 import sqlalchemy as sa
 
 from alembic import op

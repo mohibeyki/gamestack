@@ -1,5 +1,3 @@
-"""A per-game target on the card ("beat" or "complete"), kept on dismissed games like notes and rating."""
-
 import sqlalchemy as sa
 
 from alembic import op

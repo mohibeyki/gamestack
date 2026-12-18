@@ -34,8 +34,8 @@ def _run_steam_sync(factory, monkeypatch, failure):
 @pytest.mark.parametrize(
     "failure",
     [
-        httpx.ConnectError(f"All connection attempts failed for {URL}"),  # a transport error that names the URL
-        RuntimeError(f"unexpected failure fetching {URL}"),  # an unplanned error: only its traceback is logged
+        httpx.ConnectError(f"All connection attempts failed for {URL}"),
+        RuntimeError(f"unexpected failure fetching {URL}"),
     ],
 )
 def test_steam_key_stays_out_of_logs_and_stored_errors(factory, monkeypatch, caplog, failure):
@@ -46,7 +46,7 @@ def test_steam_key_stays_out_of_logs_and_stored_errors(factory, monkeypatch, cap
     assert run.status == "failed"
     assert KEY not in (run.error_message or "")
     assert KEY not in caplog.text
-    assert "sync run" in caplog.text and "key=<redacted>" in caplog.text  # the URL was in the traceback, scrubbed
+    assert "sync run" in caplog.text and "key=<redacted>" in caplog.text
 
 
 def test_scrub_secrets():

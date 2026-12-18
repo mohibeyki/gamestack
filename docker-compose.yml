@@ -1,12 +1,3 @@
-# Gamestack: one app container (API + UI) and its PostgreSQL database. Reads settings from .env.
-#
-#   docker compose up --build -d                        # single host, http://127.0.0.1:8080
-#   docker compose up -d --wait db                      # development: only the database (`just dev` does this)
-#
-# Users sign in with Discord and/or Steam; set GAMESTACK_PUBLIC_ORIGIN and your own identity in GAMESTACK_ADMINS (and the
-# DISCORD_* settings for Discord) in .env; sign-up is open unless GAMESTACK_SIGNUP=invite; the container refuses to start without the origin. The port is published on
-# 127.0.0.1 only; change GAMESTACK_BIND only if you understand who can then reach it.
-# Set POSTGRES_PASSWORD in .env before the first start of a real install (the database keeps the password it was created with).
 services:
   db:
     image: postgres:17

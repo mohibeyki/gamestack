@@ -1,5 +1,3 @@
-"""Up Next queue: order, the limit of five, hidden cards and other profiles' cards."""
-
 from sqlalchemy import select
 
 from app.models import BoardCard, BoardColumn, Profile

@@ -1,9 +1,3 @@
-"""Badges: fixed tiers worked out live from the data on every request. Nothing is stored.
-
-Most badges count events (a finished game, an unlock, ...). The date of tier N is the date of the N-th event
-in date order; events without a date sort last and give a null `earned_at`.
-"""
-
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
@@ -39,8 +33,6 @@ def _in_order(events: list[datetime | None]) -> list[datetime | None]:
 
 
 def _streak(finish_dates: list[date]) -> tuple[int, dict[int, datetime]]:
-    """Longest run of consecutive calendar months with a finish, and for each run length the first month
-    (its first day) in which any run reached it."""
     months = sorted({d.year * 12 + d.month - 1 for d in finish_dates})
     longest, run, reached = 0, 0, {}
     for i, month in enumerate(months):
@@ -51,7 +43,6 @@ def _streak(finish_dates: list[date]) -> tuple[int, dict[int, datetime]]:
 
 
 def _two_stores(summaries: list[dict[str, Any]]) -> tuple[int, datetime | None]:
-    """Stores with a platinum or mastered list, and when the second one came (None while a date is missing)."""
     first: dict[str, datetime | None] = {}
     for s in summaries:
         if not s["kind"] or s["store"] not in ("steam", "psn"):
@@ -117,7 +108,7 @@ def _milestones(badges_out: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for b in badges_out
         for e in b["earned"]
     ]
-    # all UTC with an offset from iso_utc, so the strings sort in time order
+
     dated = sorted((r for r in rows if r["earned_at"]), key=lambda r: r["earned_at"], reverse=True)
     undated = [r for r in rows if not r["earned_at"]]
     return (dated + undated)[:MILESTONE_LIMIT]

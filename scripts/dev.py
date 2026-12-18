@@ -1,5 +1,3 @@
-"""Terminal-owned dev servers for macOS/Linux. No daemonization or detached logs."""
-
 import os
 import shutil
 import signal
@@ -13,16 +11,19 @@ PYTHON = ROOT / ".venv/bin/python"
 
 
 def dotenv_keys():
-    """Names set in .env, which the backend reads itself; values are not needed here."""
     try:
         lines = (ROOT / ".env").read_text(encoding="utf-8").splitlines()
     except OSError:
         return set()
-    return {line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")}
+    return {
+        line.split("=", 1)[0].strip()
+        for line in lines
+        if "=" in line and not line.lstrip().startswith("#")
+    }
 
 
 def stop_children(children):
-    # Signal whole groups: uvicorn's reloader and pnpm both spawn children.
+
     for child in children:
         try:
             os.killpg(child.pid, signal.SIGTERM)
@@ -50,7 +51,9 @@ def supervise(commands):
         nonlocal stopping
         stopping = True
 
-    previous = {sig: signal.signal(sig, request_stop) for sig in (signal.SIGINT, signal.SIGTERM)}
+    previous = {
+        sig: signal.signal(sig, request_stop) for sig in (signal.SIGINT, signal.SIGTERM)
+    }
     try:
         for name, command, cwd in commands:
             if stopping:
@@ -58,13 +61,17 @@ def supervise(commands):
             print(f"Starting {name}…", flush=True)
             children.append(subprocess.Popen(command, cwd=cwd, start_new_session=True))
         print(
-            "\nGamestack → http://localhost:5173\nAPI → http://127.0.0.1:8000\nCtrl-C stops both servers.\n", flush=True
+            "\nGamestack → http://localhost:5173\nAPI → http://127.0.0.1:8000\nCtrl-C stops both servers.\n",
+            flush=True,
         )
         while not stopping:
             for (name, _, _), child in zip(commands, children):
                 code = child.poll()
                 if code is not None:
-                    print(f"{name} exited ({code}); stopping both servers.", file=sys.stderr)
+                    print(
+                        f"{name} exited ({code}); stopping both servers.",
+                        file=sys.stderr,
+                    )
                     return code if code > 0 else 1
             time.sleep(0.1)
         return 130
@@ -75,38 +82,66 @@ def supervise(commands):
 
 
 def start_database():
-    """Start the compose PostgreSQL and wait until it accepts connections. Returns an exit code."""
     if not shutil.which("docker"):
-        print("Docker is not installed. Gamestack needs it for its PostgreSQL database.", file=sys.stderr)
+        print(
+            "Docker is not installed. Gamestack needs it for its PostgreSQL database.",
+            file=sys.stderr,
+        )
         return 1
     if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
-        print("Docker is not running. Start Docker, then run this again: the database runs in a container.", file=sys.stderr)
+        print(
+            "Docker is not running. Start Docker, then run this again: the database runs in a container.",
+            file=sys.stderr,
+        )
         return 1
-    return subprocess.run(["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT).returncode
+    return subprocess.run(
+        ["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT
+    ).returncode
 
 
 def main():
     if sys.argv[1:] == ["db"]:
         return start_database()
     if not PYTHON.exists() or not shutil.which("corepack"):
-        print("Missing dev dependencies. Install uv, Node/Corepack, then run `just setup`.", file=sys.stderr)
+        print(
+            "Missing dev dependencies. Install uv, Node/Corepack, then run `just setup`.",
+            file=sys.stderr,
+        )
         return 1
     if not (ROOT / "frontend/node_modules").is_dir():
-        print("Frontend dependencies are missing. Run `just setup` first.", file=sys.stderr)
+        print(
+            "Frontend dependencies are missing. Run `just setup` first.",
+            file=sys.stderr,
+        )
         return 1
-    # The dev servers listen on loopback only, so the sign-in is skipped unless the shell or .env asks for it.
-    for key, default in (("GAMESTACK_AUTH", "none"), ("GAMESTACK_COOKIE_SECURE", "false")):
+
+    for key, default in (
+        ("GAMESTACK_AUTH", "none"),
+        ("GAMESTACK_COOKIE_SECURE", "false"),
+    ):
         if key not in os.environ and key not in dotenv_keys():
             os.environ[key] = default
     if code := start_database():
         return code
     try:
-        subprocess.run([str(PYTHON), "-m", "app.migrate"], cwd=ROOT / "backend", check=True)
+        subprocess.run(
+            [str(PYTHON), "-m", "app.migrate"], cwd=ROOT / "backend", check=True
+        )
         return supervise(
             [
                 (
                     "API",
-                    [str(PYTHON), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000", "--reload"],
+                    [
+                        str(PYTHON),
+                        "-m",
+                        "uvicorn",
+                        "app.main:app",
+                        "--host",
+                        "127.0.0.1",
+                        "--port",
+                        "8000",
+                        "--reload",
+                    ],
                     ROOT / "backend",
                 ),
                 ("frontend", ["corepack", "pnpm", "dev"], ROOT / "frontend"),

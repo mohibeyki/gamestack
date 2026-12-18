@@ -6,13 +6,11 @@ from app.config import get_settings
 
 def test_login_is_limited_with_retry_after(client):
     for _ in range(10):
-        assert (
-            client.get("/api/auth/discord/login", follow_redirects=False).status_code == 404
-        )  # sign-in is off in tests
+        assert client.get("/api/auth/discord/login", follow_redirects=False).status_code == 404
     blocked = client.get("/api/auth/discord/login", follow_redirects=False)
     assert blocked.status_code == 429
     assert 1 <= int(blocked.headers["Retry-After"]) <= 60
-    # the callback shares the group
+
     assert client.get("/api/auth/discord/callback", follow_redirects=False).status_code == 429
 
 
@@ -21,7 +19,7 @@ def test_store_actions_and_igdb_have_their_own_groups(client):
         client.post("/api/v1/integrations/steam/test")
     assert client.post("/api/v1/integrations/steam/test").status_code == 429
     assert client.put("/api/v1/integrations/gog", json={"code": "x"}).status_code == 429
-    # IGDB search has its own, larger budget and the board is not limited at all
+
     assert client.get("/api/v1/igdb/search", params={"q": "zelda"}).status_code != 429
     assert client.get("/api/v1/board").status_code != 429
 
@@ -31,7 +29,7 @@ def test_fixed_window_resets_and_other_clients_are_independent():
     assert [ratelimit.check("1.1.1.1", "g", 2, now=start + t) for t in (0, 1, 2)] == [0, 0, 58]
     assert ratelimit.check("2.2.2.2", "g", 2, now=start + 2) == 0
     assert ratelimit.check("1.1.1.1", "other", 2, now=start + 2) == 0
-    assert ratelimit.check("1.1.1.1", "g", 2, now=start + 60) == 0  # the next window starts empty
+    assert ratelimit.check("1.1.1.1", "g", 2, now=start + 60) == 0
 
 
 def request_with(headers: dict[str, str], host: str = "10.0.0.1") -> Request:

@@ -1,5 +1,3 @@
-"""Playtime snapshots and the activity history: sync recording, derived activity, the API and cleanup."""
-
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -32,24 +30,19 @@ def get_activity(client, h, days=90):
 
 @pytest.fixture
 def frozen(monkeypatch):
-    """The API computes against the real clock; pin it to NOW."""
     from app import main
 
     real = activity.activity
     monkeypatch.setattr(main.activity_data, "activity", lambda db, pid, days=90, now=None: real(db, pid, days, NOW))
 
 
-# ---------------------------------------------------------------------------------------------------
-# recording
-
-
 def test_first_snapshot_is_a_baseline_and_only_changes_add_rows(client, factory):
     pid, _ = new_profile(client)
     assert record(factory, pid, [("10", None, 600), ("11", None, 0), ("12", None, None)], at(3)) == 2
-    assert record(factory, pid, [("10", None, 600), ("11", None, 0)], at(2)) == 0  # unchanged
+    assert record(factory, pid, [("10", None, 600), ("11", None, 0)], at(2)) == 0
     assert record(factory, pid, [("10", None, 660), ("11", None, 0)], at(1)) == 1
     assert snaps(factory, pid) == [("10", 600), ("11", 0), ("10", 660)]
-    assert record(factory, pid, [("13", None, 0)], at(0)) == 1  # a new item nobody played yet gets one 0 row
+    assert record(factory, pid, [("13", None, 0)], at(0)) == 1
     assert snaps(factory, pid)[-1] == ("13", 0)
 
 
@@ -92,18 +85,14 @@ def test_psn_sync_records_snapshots_only_when_playtime_changed(client, factory, 
     assert snaps(factory, pid, "psn") == [(key, 120), (key, 150)]
     fake.titles = []
     assert psn_run_sync(client, factory, h)[0] == "completed"
-    assert snaps(factory, pid, "psn") == [(key, 120), (key, 150)]  # the item is gone, its history stays
-
-
-# ---------------------------------------------------------------------------------------------------
-# derived activity
+    assert snaps(factory, pid, "psn") == [(key, 120), (key, 150)]
 
 
 def test_activity_counts_positive_deltas_on_the_later_snapshot_day(client, factory, frozen):
     pid, h = new_profile(client)
     game(factory, 1, "Alpha")
     steam_item(factory, pid, "10", 1)
-    record(factory, pid, [("10", 1, 1000)], at(10))  # baseline, not activity
+    record(factory, pid, [("10", 1, 1000)], at(10))
     record(factory, pid, [("10", 1, 1060)], at(5, 23))
     record(factory, pid, [("10", 1, 1090)], at(0, 1))
     body = get_activity(client, h, 7).json()
@@ -120,10 +109,10 @@ def test_negative_deltas_are_ignored_and_a_recovery_is_not_counted_twice(client,
     pid, h = new_profile(client)
     game(factory, 1)
     steam_item(factory, pid, "10", 1)
-    for days_ago, minutes in [(6, 500), (5, 100), (4, 130), (3, 520)]:  # dip, then back above the old high
+    for days_ago, minutes in [(6, 500), (5, 100), (4, 130), (3, 520)]:
         record(factory, pid, [("10", 1, minutes)], at(days_ago))
     body = get_activity(client, h, 30).json()
-    assert body["total_minutes"] == 20  # only what passed the high-water mark of 500
+    assert body["total_minutes"] == 20
     assert [d["minutes"] for d in body["by_day"] if d["minutes"]] == [20]
 
 
@@ -132,17 +121,15 @@ def test_window_bounds_use_whole_utc_days_and_the_snapshot_before_the_window(cli
     game(factory, 1)
     steam_item(factory, pid, "10", 1)
     record(factory, pid, [("10", 1, 100)], at(9))
-    record(factory, pid, [("10", 1, 150)], at(7, 23))  # last day outside a 7-day window: 50 not counted there
-    record(factory, pid, [("10", 1, 200)], datetime(2026, 11, 18, 0, 0, tzinfo=timezone.utc))  # first day inside
-    record(
-        factory, pid, [("10", 1, 230)], datetime(2026, 11, 24, 23, 59, tzinfo=timezone.utc)
-    )  # last day (later today)
+    record(factory, pid, [("10", 1, 150)], at(7, 23))
+    record(factory, pid, [("10", 1, 200)], datetime(2026, 11, 18, 0, 0, tzinfo=timezone.utc))
+    record(factory, pid, [("10", 1, 230)], datetime(2026, 11, 24, 23, 59, tzinfo=timezone.utc))
     week = get_activity(client, h, 7).json()
-    assert week["by_day"][0] == {"date": "2026-11-18", "minutes": 50}  # delta from the snapshot before the window
-    # the 23:59 snapshot is after "now" (15:00) and is not counted yet
+    assert week["by_day"][0] == {"date": "2026-11-18", "minutes": 50}
+
     assert week["total_minutes"] == 50
     assert get_activity(client, h, 1).json()["total_minutes"] == 0
-    assert get_activity(client, h, 30).json()["total_minutes"] == 50 + 50  # + the day-7 gain
+    assert get_activity(client, h, 30).json()["total_minutes"] == 50 + 50
     assert len(get_activity(client, h, 30).json()["by_day"]) == 30
 
 
@@ -151,7 +138,7 @@ def test_day_bucketing_is_utc(client, factory, frozen):
     steam_item(factory, pid, "10")
     plus_two = timezone(timedelta(hours=2))
     record(factory, pid, [("10", None, 10)], at(5))
-    # 00:30 at UTC+2 on the 22nd is 22:30 UTC on the 21st
+
     record(factory, pid, [("10", None, 40)], datetime(2026, 11, 22, 0, 30, tzinfo=plus_two))
     days = {d["date"]: d["minutes"] for d in get_activity(client, h, 10).json()["by_day"]}
     assert days["2026-11-21"] == 30 and days["2026-11-22"] == 0
@@ -209,10 +196,6 @@ def test_activity_is_isolated_between_profiles(client, factory, frozen):
     assert len(client.get("/api/v1/games/1/activity", headers=ha).json()["playtime_history"]) == 2
 
 
-# ---------------------------------------------------------------------------------------------------
-# one game
-
-
 def test_game_history_is_cumulative_across_stores(client, factory):
     pid, h = new_profile(client)
     game(factory, 1)
@@ -228,7 +211,7 @@ def test_game_history_is_cumulative_across_stores(client, factory):
     record(factory, pid, [("10", 1, 150)], at(1))
     body = client.get("/api/v1/games/1/activity", headers=h).json()
     assert body["igdb_id"] == 1
-    assert [p["minutes"] for p in body["playtime_history"]] == [190, 210]  # starts once both stores have a baseline
+    assert [p["minutes"] for p in body["playtime_history"]] == [190, 210]
     assert body["playtime_history"][0]["date"] == at(2).isoformat()
     assert client.get("/api/v1/games/999/activity", headers=h).status_code == 404
 
@@ -239,8 +222,8 @@ def test_first_session_of_an_item_new_to_a_store_with_history_counts(client, fac
     game(factory, 2)
     steam_item(factory, pid, "10", 1)
     steam_item(factory, pid, "20", 2)
-    record(factory, pid, [("10", 1, 600)], at(5))  # the store's history begins: baseline
-    record(factory, pid, [("10", 1, 660), ("20", 2, 300)], at(3))  # a new purchase, 300 min already played
+    record(factory, pid, [("10", 1, 600)], at(5))
+    record(factory, pid, [("10", 1, 660), ("20", 2, 300)], at(3))
     record(factory, pid, [("20", 2, 360)], at(2))
     assert snaps(factory, pid) == [("10", 600), ("10", 660), ("20", 0), ("20", 300), ("20", 360)]
     body = get_activity(client, h, 30).json()
@@ -253,7 +236,7 @@ def test_high_water_mark_carries_over_from_before_the_window(client, factory, fr
     game(factory, 1)
     steam_item(factory, pid, "10", 1)
     record(factory, pid, [("10", 1, 500)], at(20))
-    record(factory, pid, [("10", 1, 100)], at(12))  # dip, before the 7-day window
+    record(factory, pid, [("10", 1, 100)], at(12))
     record(factory, pid, [("10", 1, 530)], at(2))
     assert get_activity(client, h, 7).json()["total_minutes"] == 30
 
@@ -283,7 +266,7 @@ def test_game_history_has_no_fake_climb_when_a_second_store_joins(client, factor
         db.commit()
     record(factory, pid, [("10", 1, 600)], at(5))
     record(factory, pid, [("10", 1, 620)], at(4))
-    record(factory, pid, [("concept:1", 1, 300)], at(3), store="psn")  # PlayStation history begins here
+    record(factory, pid, [("concept:1", 1, 300)], at(3), store="psn")
     record(factory, pid, [("10", 1, 640)], at(2))
     history = client.get("/api/v1/games/1/activity", headers=h).json()["playtime_history"]
     assert [p["minutes"] for p in history] == [920, 940]
@@ -298,7 +281,3 @@ def test_game_history_has_one_point_per_capture_time(client, factory):
     record(factory, pid, [("10", 1, 110), ("11", 1, 70)], at(2))
     history = client.get("/api/v1/games/1/activity", headers=h).json()["playtime_history"]
     assert [p["minutes"] for p in history] == [150, 180]
-
-
-# ---------------------------------------------------------------------------------------------------
-# cleanup

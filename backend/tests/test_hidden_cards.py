@@ -1,5 +1,3 @@
-"""Hidden games: hide and unhide (one and many), exclusion from every list and total, syncs, export and import."""
-
 import csv
 import io
 from datetime import datetime, timedelta, timezone
@@ -26,10 +24,6 @@ def board_names(client):
     return {c["name"]: [card["game"]["name"] for card in c["cards"]] for c in body["columns"]}
 
 
-# ---------------------------------------------------------------------------------------------------
-# hide and unhide
-
-
 def test_hide_and_unhide_one_card_keeps_its_status_and_place(client, session_factory):
     wishlist, _, _ = seed_board(session_factory, client)
     alpha = card_id(session_factory, 101)
@@ -43,7 +37,7 @@ def test_hide_and_unhide_one_card_keeps_its_status_and_place(client, session_fac
     assert [(c["id"], c["column_id"]) for c in board["hidden"]] == [(alpha, wishlist)]
     assert board["hidden"][0]["game"]["name"] == "Alpha"
     detail = client.get("/api/v1/games/101").json()
-    assert detail["card"]["hidden"] is True and detail["card"]["column_id"] == wishlist  # its own page still opens
+    assert detail["card"]["hidden"] is True and detail["card"]["column_id"] == wishlist
 
     assert client.patch(f"/api/v1/cards/{alpha}", json={"hidden": False}).json()["hidden"] is False
     board = client.get("/api/v1/board").json()
@@ -79,7 +73,7 @@ def test_bulk_hide_and_unhide_are_all_or_nothing(client, session_factory):
 
     assert client.post("/api/v1/cards/hidden", json={"card_ids": [a, c], "hidden": False}).status_code == 200
     assert board_names(client) == {"Wishlist": ["Alpha", "Beta"], "Owned": ["Gamma"], "Completed": []}
-    assert b  # untouched throughout
+    assert b
 
 
 def test_another_profiles_card_cannot_be_hidden(client, session_factory):
@@ -107,14 +101,7 @@ def test_a_hidden_card_can_still_move_between_statuses_and_a_column_with_one_can
     assert board["hidden"][0]["column_id"] == owned
 
 
-# ---------------------------------------------------------------------------------------------------
-# exclusion: one library holding a visible game (1) and a hidden one (2) with the same kinds of data
-
-
 def seed_two(client, factory):
-    """Game 1 "Alpha Visible" and game 2 (HIDDEN_NAME): both unfinished on Owned, each with a Steam item with
-    playtime, a fully earned achievement list, an upcoming release, a rating, a target and playtime snapshots
-    that went quiet 45 days ago."""
     from tests.helpers import record
 
     pid, _ = new_profile(client)
@@ -188,7 +175,7 @@ def test_every_list_drops_a_hidden_game_and_brings_it_back_on_unhide(client, fac
     seed_two(client, factory)
     shown = client.get(path)
     assert shown.status_code == 200
-    assert HIDDEN_NAME in shown.text and "Alpha Visible" in shown.text  # the sweep is only meaningful if it shows
+    assert HIDDEN_NAME in shown.text and "Alpha Visible" in shown.text
     card = card_id(factory, 2)
     client.patch(f"/api/v1/cards/{card}", json={"hidden": True})
     hidden = client.get(path)
@@ -209,7 +196,7 @@ def test_stats_count_only_visible_games(client, factory):
     assert body["playtime"]["steam_minutes"] == 300 and body["store_counts"]["steam"] == 1
     assert [g["name"] for g in body["top_played"]] == ["Alpha Visible"]
     assert body["finished_count"] == 1 and body["ratings"]["rated"] == 1
-    assert body["backlog"]["games"] == 0  # the one visible card is finished
+    assert body["backlog"]["games"] == 0
     assert (body["achievements"]["total"], body["achievements"]["unlocked"]) == (1, 1)
     assert body["finished_by_year"][-1]["count"] == 1
 
@@ -273,11 +260,7 @@ def test_the_hidden_tab_data_still_carries_store_and_platinum_info(client, facto
     client.patch(f"/api/v1/cards/{card_id(factory, 2)}", json={"hidden": True})
     (hidden,) = client.get("/api/v1/board").json()["hidden"]
     assert hidden["stores"][0]["playtime_forever"] == 300
-    assert hidden["platinum"] is True  # a fully earned list ("mastered")
-
-
-# ---------------------------------------------------------------------------------------------------
-# syncs
+    assert hidden["platinum"] is True
 
 
 def test_a_steam_sync_neither_unhides_nor_moves_nor_duplicates_a_hidden_card(session_factory, monkeypatch):
@@ -289,11 +272,11 @@ def test_a_steam_sync_neither_unhides_nor_moves_nor_duplicates_a_hidden_card(ses
         assert card.column_id == cols["Wishlist"].id
         card.hidden = True
         db.commit()
-        # Now owned: a visible card would be promoted to Owned; a hidden one stays exactly where it is.
+
         wishlist_sync(db, uid, monkeypatch, wishlist=[wish(10)], owned=owned, igdb_map={"10": 501})
         cards = db.scalars(select(BoardCard).where(BoardCard.igdb_id == 501)).all()
         assert len(cards) == 1 and cards[0].hidden is True and cards[0].column_id == cols["Wishlist"].id
-        assert db.get(SteamLibraryItem, (uid, "10")).playtime_forever == 30  # the store data still updates
+        assert db.get(SteamLibraryItem, (uid, "10")).playtime_forever == 30
 
 
 def test_ensure_card_returns_the_hidden_card_unchanged(client, session_factory):
@@ -307,10 +290,6 @@ def test_ensure_card_returns_the_hidden_card_unchanged(client, session_factory):
         db.commit()
         assert found.id == card.id and found.hidden is True and found.column_id == wishlist
         assert len(db.scalars(select(BoardCard).where(BoardCard.igdb_id == 101)).all()) == 1
-
-
-# ---------------------------------------------------------------------------------------------------
-# export and import
 
 
 def test_export_includes_hidden_cards_with_the_flag(client, session_factory):

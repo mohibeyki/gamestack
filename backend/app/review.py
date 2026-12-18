@@ -1,10 +1,3 @@
-"""Year in review: one profile's year from the local database (finished games, trophies, playtime, additions).
-
-Everything is read from stored data; nothing talks to a store or to IGDB. Dates and months are UTC. Playtime comes
-from the snapshot history (see activity.py), which only exists since that feature shipped, so a year before the
-first snapshot has no playtime and the year the history started has partial playtime.
-"""
-
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -30,7 +23,7 @@ from .models import (
 from .util import https_url
 
 MIN_YEAR, MAX_YEAR = 1970, 2100
-ADDED_LISTED = 48  # the count is exact; only this many covers are listed
+ADDED_LISTED = 48
 TOP_PLAYED = 10
 TOP_GENRES = 6
 
@@ -56,8 +49,6 @@ def _genres(game: IGDBGame) -> list[str]:
 
 
 def _years(db: Session, column, query=None, *where) -> set[int]:
-    """Distinct years of a date or timestamp column (stored in UTC), computed by the database.
-    `query` is a select to narrow (default: the column's table); NULLs are skipped."""
     base = select(column) if query is None else query
     year = func.extract("year", column)
     rows = db.execute(base.with_only_columns(year).where(column.is_not(None), *where).distinct())
@@ -65,7 +56,6 @@ def _years(db: Session, column, query=None, *where) -> set[int]:
 
 
 def years_with_data(db: Session, profile_id: int) -> list[int]:
-    """Years (ascending) with a finish date, an unlock, an added game or a playtime snapshot."""
     cards = visible_cards(profile_id)
     years = _years(db, BoardCard.finish_date, None, cards)
     years |= _years(db, BoardCard.created_at, None, cards)
@@ -81,7 +71,6 @@ def years_with_data(db: Session, profile_id: int) -> list[int]:
 
 
 def _perfect(db: Session, profile_id: int, start: datetime, end: datetime, games: dict[int, IGDBGame]):
-    """Platinum trophies and completed lists (every achievement earned) whose last unlock falls in the year."""
     lists = {
         (row.store, row.game_key): igdb_id
         for row, igdb_id in db.execute(
@@ -104,7 +93,7 @@ def _perfect(db: Session, profile_id: int, start: datetime, end: datetime, games
     for (store, key), igdb_id in lists.items():
         rs = rows[(store, key)]
         platinum = [r for r in rs if r.trophy_type == "platinum"]
-        if platinum:  # PlayStation: the platinum is the completion, DLC groups come after it
+        if platinum:
             done = [r for r in platinum if r.earned and r.earned_at]
             when, kind = (aware(done[0].earned_at), "platinum") if done else (None, None)
         elif rs and all(r.earned for r in rs):
@@ -137,7 +126,7 @@ def review(db: Session, profile_id: int, year: int, now: datetime | None = None)
         (c for c in cards if start <= aware(c.created_at) < end), key=lambda c: (aware(c.created_at), c.igdb_id)
     )
     finished_by_month = Counter(c.finish_date.month for c in finished_cards)
-    finished_raw = (  # genres are only needed for the year's finished games
+    finished_raw = (
         db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_({c.igdb_id for c in finished_cards})))
         if finished_cards
         else []
@@ -210,8 +199,6 @@ def review(db: Session, profile_id: int, year: int, now: datetime | None = None)
             "unlocked": len(unlocks),
             "rarest": _unlock_out(rarest[0], games[rarest[1]]) if rarest and rarest[1] in games else None,
         },
-        # `available` is false (and the figures null) when no snapshot predates the end of the year; `partial` is
-        # true when history began during the year, so the total misses the months before it.
         "playtime": {
             "available": available,
             "partial": bool(available and first_snapshot > start),

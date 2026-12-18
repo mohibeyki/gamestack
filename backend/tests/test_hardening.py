@@ -73,7 +73,7 @@ def test_add_game_and_manual_match_use_the_right_columns(client, factory, monkey
     with factory() as db:
         uid = db.scalar(select(Profile.id))
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 5))
-        assert card.column_id == ids["Wishlist"]  # new games default to Wishlist
+        assert card.column_id == ids["Wishlist"]
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 9)) is None
         db.add(SteamLibraryItem(profile_id=uid, app_id="77", source_title="Seven", raw_data={}))
         db.commit()
@@ -93,7 +93,7 @@ def test_cache_write_race_between_users_is_harmless(factory, settings_env, monke
     key = hashlib.sha256(f"games\0{query}".encode()).hexdigest()
 
     def post(*_, **__):
-        # Someone else caches the very same query while our request is in flight.
+
         with factory() as other:
             other.add(IGDBQueryCache(cache_key=key, query_text=query, raw_data=[{"id": 1}], fetched_at=utcnow()))
             other.commit()
@@ -117,7 +117,7 @@ def test_caching_an_answer_leaves_the_callers_session_alone_and_prunes_old_ones(
         pending = Profile()
         db.add(pending)
         assert igdb._request(db, 1, "fields id; limit 2;") == [{"id": 2}]
-        assert pending in db.new  # neither committed nor rolled back by the cache write
+        assert pending in db.new
         assert db.get(IGDBQueryCache, "old") is None
         assert [row.raw_data for row in db.scalars(select(IGDBQueryCache))] == [[{"id": 2}]]
 

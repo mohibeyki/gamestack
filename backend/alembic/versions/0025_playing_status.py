@@ -1,5 +1,3 @@
-"""A Playing status after Owned on every board that has none (matched by name, ignoring case)."""
-
 import sqlalchemy as sa
 
 from alembic import op
@@ -22,11 +20,11 @@ def upgrade() -> None:
         if any(name.strip().lower() == "playing" for _, name, _ in rows):
             continue
         owned = next((position for _, name, position in rows if name.strip().lower() == "owned"), None)
-        if owned is None:  # no Owned to follow: append at the end
+        if owned is None:
             new_position = (rows[-1][2] + STEP) if rows else STEP
         else:
             new_position = owned + STEP
-            # Shift the later columns up by one step, last first, so the unique position never collides.
+
             for column_id, _, position in reversed(rows):
                 if position > owned:
                     conn.execute(
@@ -43,7 +41,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Remove each board's empty Playing status; one that holds games is kept (it is the owner's data)."""
     conn = op.get_bind()
     conn.execute(
         sa.text(

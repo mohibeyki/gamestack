@@ -1,10 +1,3 @@
-"""PlayStation Network library sync (unofficial API; the same flow the psn-api / PSNAWP libraries use).
-
-The user supplies an NPSSO token once. It is exchanged for an access/refresh token pair and then thrown
-away: only the tokens are stored (encrypted). Refresh tokens last about two months, after which the
-user has to reconnect.
-"""
-
 from __future__ import annotations
 
 import json
@@ -69,27 +62,19 @@ ALREADY_LINKED = "This PlayStation account is already connected to another Games
 EXPIRED = "Your PlayStation sign-in has expired. Reconnect PlayStation in the Sync tab."
 
 
-class PSNError(RuntimeError):
-    """A message that is safe to show to the user."""
+class PSNError(RuntimeError): ...
 
 
-class PSNLinkConflict(PSNError):
-    """The PlayStation account belongs to another Gamestack account."""
+class PSNLinkConflict(PSNError): ...
 
 
-class PSNAuthError(PSNError):
-    """Sony rejected the stored sign-in itself, as opposed to a transient failure."""
-
-
-# ---------------------------------------------------------------------------------------------------
-# input parsing
+class PSNAuthError(PSNError): ...
 
 
 _NPSSO = re.compile(r"[A-Za-z0-9]{40,128}")
 
 
 def parse_npsso(raw: str) -> str:
-    """Accept the bare token or the whole {"npsso": "..."} blob; raise ValueError if it is neither."""
     text = (raw or "").strip()
     if text.startswith("{"):
         try:
@@ -106,7 +91,6 @@ def parse_npsso(raw: str) -> str:
 
 
 def parse_duration_minutes(value: Any) -> int:
-    """ISO-8601 duration such as PT12H3M4S (or P1DT2H) in whole minutes; 0 when missing or malformed."""
     match = re.fullmatch(
         r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?", str(value or "").strip(), re.IGNORECASE
     )
@@ -114,10 +98,6 @@ def parse_duration_minutes(value: Any) -> int:
         return 0
     days, hours, minutes, seconds = (float(part) if part else 0 for part in match.groups())
     return int(days * 1440 + hours * 60 + minutes + seconds // 60)
-
-
-# ---------------------------------------------------------------------------------------------------
-# authentication
 
 
 def _token_url() -> str:
@@ -184,12 +164,10 @@ def _exchange_npsso(npsso: str) -> dict[str, Any]:
             {"code": code, "redirect_uri": REDIRECT_URI, "grant_type": "authorization_code", "token_format": "jwt"}
         )
     except PSNAuthError as exc:
-        # The code was just minted, so a 400 here is not "your sign-in expired".
         raise rejected from exc
 
 
 def _fetch_profile(access_token: str) -> dict[str, str | None] | None:
-    """Best effort: {online_id, account_id, avatar_url} of the signed-in account from one profile call, or None."""
     try:
         response = _request(
             "GET",
@@ -204,7 +182,7 @@ def _fetch_profile(access_token: str) -> dict[str, str | None] | None:
         avatars = [a for a in profile.get("avatarUrls") or [] if isinstance(a, dict)]
     except (PSNError, ValueError, AttributeError):
         return None
-    # Prefer the largest picture; https_url drops anything that is not on an allowed image host.
+
     avatars.sort(key=lambda a: {"xl": 0, "l": 1, "m": 2, "s": 3}.get(a.get("size"), 9))
     avatar = next((url for url in (https_url(a.get("avatarUrl"), AVATAR_URL_LENGTH) for a in avatars) if url), None)
     return {
@@ -220,8 +198,6 @@ def _fetch_online_id(access_token: str) -> str | None:
 
 
 def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
-    """Exchange an NPSSO for tokens and store them, and record which PSN account it is for the profile's user.
-    The NPSSO itself is never kept. Without a user (GAMESTACK_AUTH=none) there is nothing to link."""
     body = _exchange_npsso(npsso)
     payload = _token_payload(body, None)
     profile = _fetch_profile(payload["access_token"])
@@ -234,7 +210,7 @@ def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
             link_account(db, user_id, profile)
         save_credentials(db, profile_id, "psn", payload, commit=False)
         db.commit()
-    except IntegrityError as exc:  # another account linked the same PSN account in between
+    except IntegrityError as exc:
         db.rollback()
         raise PSNLinkConflict(ALREADY_LINKED) from exc
     except Exception:
@@ -244,7 +220,6 @@ def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
 
 
 def link_account(db: Session, user_id: int, profile: dict[str, str | None]) -> None:
-    """Point the user's single PSN link at this account (no commit). A PSN account of another user is refused."""
     fields = {"online_id": profile["online_id"] or "", "avatar_url": profile["avatar_url"]}
     link_connection(
         db, PsnAccount, "psn_account_id", user_id, str(profile["account_id"]), fields, PSNLinkConflict(ALREADY_LINKED)
@@ -252,7 +227,6 @@ def link_account(db: Session, user_id: int, profile: dict[str, str | None]) -> N
 
 
 def disconnect(db: Session, profile_id: int) -> None:
-    """Forget the stored sign-in and the account link together."""
     user_id = profile_user_id(db, profile_id)
     if user_id is not None:
         db.execute(delete(PsnAccount).where(PsnAccount.user_id == user_id))
@@ -261,7 +235,6 @@ def disconnect(db: Session, profile_id: int) -> None:
 
 
 def _access_token(db: Session, profile_id: int) -> str:
-    """A valid access token, refreshing (and persisting the new tokens) shortly before it expires."""
     creds = credentials_for(db, profile_id, "psn")
     if not psn_status(creds)["configured"]:
         raise PSNError("Connect PlayStation first")
@@ -285,26 +258,16 @@ def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
     return {"connected": True, "online_id": refresh_name(db, profile_id, "psn", "online_id", token, _fetch_online_id)}
 
 
-# ---------------------------------------------------------------------------------------------------
-# library: three PlayStation lists, merged into one item per game
-#
-#   purchased  web GraphQL getPurchasedGameList: PS4/PS5 games the account owns, PS Plus games flagged
-#   played     gamelist v2: PS4/PS5 games that have been launched, with playtime
-#   trophies   trophy titles: PS3/Vita/PS4/PS5, with completion; linked to games by title id or name
-#
-# Played is the backbone. Purchased and trophies are optional: if one fails, the sync still completes,
-# the failure is reported in the run summary, and nothing that only that list knew about is removed.
-
 PURCHASED_HASH = "827a423f6a8ddca4107ac01395af2ec0eafd8396fc7fa204aaf9b7ed2eefa168"
-PURCHASED_PAGE = 24  # what library.playstation.com asks for; larger pages are rejected with HTTP 400
+PURCHASED_PAGE = 24
 TROPHY_PAGE = 800
-LINK_BATCH = 5  # the trophy API takes at most five title ids per request
-MAX_LINK_REQUESTS = 40  # per sync; the rest are linked on later syncs or by name
+LINK_BATCH = 5
+MAX_LINK_REQUESTS = 40
 RETRIES = 3
 SOURCES = ("purchased", "played", "trophies")
 TROPHIES_STOPPED = "trophies_stopped"
 GROUPS_STOPPED = "groups_stopped"
-_sleep = time.sleep  # replaced in tests
+_sleep = time.sleep
 
 
 def _platform(value: Any) -> str | None:
@@ -313,7 +276,6 @@ def _platform(value: Any) -> str | None:
 
 
 def _get_json(url: str, token: str, params: dict[str, Any], what: str, headers: dict[str, str] | None = None) -> Any:
-    """GET with a bearer token, backing off on rate limits and server errors."""
     for attempt in range(RETRIES + 1):
         response = _request("GET", url, params=params, headers={"Authorization": f"Bearer {token}", **(headers or {})})
         if response.status_code == 429 or response.status_code >= 500:
@@ -337,7 +299,6 @@ def _get_json(url: str, token: str, params: dict[str, Any], what: str, headers: 
 
 
 def fetch_played(token: str) -> list[dict[str, Any]]:
-    """Every played PS4/PS5 title. Raises PSNError unless the list is complete."""
     url = f"{get_settings().psn_api_url}/api/gamelist/v2/users/me/titles"
     titles: list[dict[str, Any]] = []
     total: int | None = None
@@ -364,7 +325,6 @@ def fetch_played(token: str) -> list[dict[str, Any]]:
 
 
 def fetch_purchased(token: str) -> list[dict[str, Any]]:
-    """Owned PS4/PS5 games, including claimed PS Plus games (unofficial web GraphQL query)."""
     url = f"{get_settings().psn_graphql_url}/api/graphql/v1/op"
     extensions = json.dumps({"persistedQuery": {"version": 1, "sha256Hash": PURCHASED_HASH}})
     games: list[dict[str, Any]] = []
@@ -395,7 +355,6 @@ def fetch_purchased(token: str) -> list[dict[str, Any]]:
 
 
 def fetch_trophy_titles(token: str) -> list[dict[str, Any]]:
-    """Every trophy list on the account (PS3, Vita, PS4, PS5). Raises PSNError unless complete."""
     url = f"{get_settings().psn_api_url}/api/trophy/v1/users/me/trophyTitles"
     titles: list[dict[str, Any]] = []
     total: int | None = None
@@ -420,7 +379,6 @@ def fetch_trophy_titles(token: str) -> list[dict[str, Any]]:
 
 
 def fetch_trophy_links(token: str, title_ids: list[str]) -> dict[str, list[str]]:
-    """Map game title ids (CUSA…/PPSA…) to their trophy list ids (NPWR…). Unknown ids map to []."""
     url = f"{get_settings().psn_api_url}/api/trophy/v1/users/me/titles/trophyTitles"
     links: dict[str, list[str]] = {}
     for start in range(0, min(len(title_ids), LINK_BATCH * MAX_LINK_REQUESTS), LINK_BATCH):
@@ -468,13 +426,11 @@ def _concept_key(concept_id: Any, title_id: Any) -> str:
 def merge_titles(
     titles: list[dict[str, Any]], purchased: list[dict[str, Any]] | None = None
 ) -> dict[str, dict[str, Any]]:
-    """Collapse played (and purchased) titles into one entry per game concept (PS4 + PS5 = one item)."""
     merged: dict[str, dict[str, Any]] = {}
-    by_title: dict[str, str] = {}  # title id -> key of the entry holding it
+    by_title: dict[str, str] = {}
     for item in purchased or []:
         title_id = str(item.get("titleId") or "").strip()
-        # The purchased list usually has no concept id, so it is keyed by title id until a played title
-        # (which has one) or a same-named purchase claims it below.
+
         key = by_title.get(title_id) or _concept_key(item.get("conceptId"), title_id)
         if not key:
             continue
@@ -501,7 +457,7 @@ def merge_titles(
         ids = {raw_id} | {str(t).strip() for t in concept.get("titleIds") or [] if str(t).strip()}
         ids.discard("")
         for other in {by_title[t] for t in ids if t in by_title and by_title[t] != key}:
-            if other in merged:  # a purchase of this game, keyed by title id: fold it into the concept
+            if other in merged:
                 _absorb(merged.setdefault(key, _new_entry(name)), merged.pop(other))
         entry = merged.setdefault(key, _new_entry(name))
         for t in entry["title_ids"] | ids:
@@ -509,8 +465,7 @@ def merge_titles(
         entry["sources"].add("played")
         if item.get("category"):
             entry["categories"].add(str(item["category"]))
-        # The played list says how the game was obtained, so ownership and PS Plus are known even
-        # when the purchased list is unavailable. "other" covers trials, demos and free-to-play titles.
+
         service = str(item.get("service") or "").lower()
         if service.startswith("none"):
             entry["owned"] = True
@@ -540,7 +495,6 @@ def merge_titles(
 
 
 def _absorb(target: dict[str, Any], source: dict[str, Any]) -> None:
-    """Merge one entry into another (the same game seen under two keys)."""
     for field in ("platforms", "title_ids", "product_ids", "sources", "memberships", "categories"):
         target[field] |= source[field]
     target["titles"] += source["titles"]
@@ -556,11 +510,6 @@ def _absorb(target: dict[str, Any], source: dict[str, Any]) -> None:
 
 
 def _fold_by_name(merged: dict[str, dict[str, Any]]) -> None:
-    """Purchases still keyed by title id (no concept, never played) join a same-named entry.
-
-    That covers the PS4 and PS5 versions of one purchase, and a PS4 purchase played as its PS5 version.
-    A name shared by several concept entries is ambiguous, so those purchases are left alone.
-    """
     concepts: dict[str, list[str]] = {}
     for key, entry in merged.items():
         if key.startswith("concept:"):
@@ -645,7 +594,6 @@ _APPS = {
 
 
 def looks_like_non_game(entry: dict[str, Any]) -> bool:
-    """Apps, demos, betas and themes: stored, but not matched or listed as unmatched games."""
     if any("app" in c or "nongame" in c or "media" in c for c in entry.get("categories") or ()):
         return True
     name = clean_title(entry["title"])
@@ -656,11 +604,10 @@ UNPLAYED_PS_PLUS = and_(
     func.coalesce(PSNLibraryItem.ps_plus, False).is_(True),
     func.coalesce(PSNLibraryItem.playtime_forever, 0) <= 0,
     func.coalesce(PSNLibraryItem.trophy_progress, 0) <= 0,
-)  # a claimed PS Plus game with no playtime and no earned trophies: kept, but out of the library
+)
 
 
 def listed_unmatched() -> Any:
-    """SQL filter for rows shown as unmatched games (everything but UNPLAYED_PS_PLUS)."""
     return and_(
         PSNLibraryItem.igdb_id.is_(None),
         PSNLibraryItem.app_type.in_(["game", "dlc"]),
@@ -672,19 +619,15 @@ def listed_unmatched() -> Any:
     )
 
 
-# Trophies of one list: its definitions, and the account's earned state. At most this many lists per sync
-# (two requests each); the rest follow on later syncs, most recently played first.
 ACHIEVEMENT_LIST_LIMIT = 150
 TROPHY_TYPES = {"bronze", "silver", "gold", "platinum"}
 
 
 def trophy_service(platform: Any) -> str:
-    """npServiceName: PS5 lists use trophy2, PS3/PS4/Vita use trophy."""
     return "trophy2" if "PS5" in str(platform or "").upper() else "trophy"
 
 
 def trophy_marker(title: dict[str, Any]) -> str:
-    """Changes whenever Sony reports different progress for a trophy list, so unchanged lists are not fetched."""
     earned = title.get("earnedTrophies") if isinstance(title.get("earnedTrophies"), dict) else {}
     counts = ",".join(f"{kind}={earned.get(kind) or 0}" for kind in ("platinum", "gold", "silver", "bronze"))
     return f"{title.get('progress') or 0}|{counts}|{title.get('lastUpdatedDateTime') or ''}"
@@ -698,7 +641,6 @@ def _rate(value: Any) -> float | None:
 
 
 def fetch_trophy_list(token: str, np_id: str, service: str) -> list[dict[str, Any]]:
-    """Every trophy of one list with the account's earned state, as achievement dicts. Raises PSNError."""
     base = f"{get_settings().psn_api_url}/api/trophy/v1"
     path = f"npCommunicationIds/{quote(np_id, safe='')}/trophyGroups/all/trophies"
     params = {"npServiceName": service}
@@ -736,7 +678,6 @@ def fetch_trophy_list(token: str, np_id: str, service: str) -> list[dict[str, An
 
 
 def fetch_trophy_groups(token: str, np_id: str, service: str) -> list[dict[str, Any]]:
-    """The trophy groups of one list (the base game "default" and each DLC pack) with their names. Raises PSNError."""
     url = f"{get_settings().psn_api_url}/api/trophy/v1/npCommunicationIds/{quote(np_id, safe='')}/trophyGroups"
     body = _get_json(url, token, {"npServiceName": service}, "trophy groups")
     listed = body.get("trophyGroups") if isinstance(body, dict) else None
@@ -753,12 +694,10 @@ def fetch_trophy_groups(token: str, np_id: str, service: str) -> list[dict[str, 
     ]
 
 
-# A trophy list that failed is left alone for this long.
 TROPHY_RETRY = timedelta(days=1)
 
 
 def _backed_off(failure: Any) -> bool:
-    """Whether a list's failure marker ({"retry_at"} in raw_data) still says to leave it alone."""
     try:
         return datetime.fromisoformat(str(failure["retry_at"])) > utcnow()
     except (KeyError, TypeError, ValueError):
@@ -766,8 +705,6 @@ def _backed_off(failure: Any) -> bool:
 
 
 def _trophy_plan(db: Session, profile_id: int, merged: dict[str, dict[str, Any]]) -> list[list[Any]]:
-    """The trophy lists whose progress changed since they were last read, most recently played first, as
-    [number, item key, list id, service, marker, list ids the item has now]."""
     todo: list[tuple[str, str, dict[str, Any], str]] = []
     for key, entry in merged.items():
         row = db.get(PSNLibraryItem, (profile_id, key))
@@ -809,7 +746,6 @@ TROPHY_FIELDS = ("trophy_markers", "trophy_failures")
 
 
 def _other_holders(profile_id: int, key: str, np_id: str):
-    """The items other than `key` that still hold the trophy list, as a marker or as a failure."""
     raw = cast(PSNLibraryItem.raw_data, JSONB)
     return select(PSNLibraryItem).where(
         PSNLibraryItem.profile_id == profile_id,
@@ -819,9 +755,6 @@ def _other_holders(profile_id: int, key: str, np_id: str):
 
 
 def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
-    """Fetch the trophies of one list. Never raises: a list that fails is remembered on its item (`trophy_failures` in
-    raw_data) and tried again after a day, so lists that keep failing cannot block the others; three failures in a
-    row (or an expired sign-in) end the pass."""
     _, key, np_id, service, marker, current = item
     if ctx.data.get(TROPHIES_STOPPED):
         return
@@ -844,14 +777,13 @@ def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
         return
     ctx.data["trophy_failure_streak"] = 0
     replace_achievements(db, profile_id, "psn", key, np_id, items)
-    try:  # names are a nicety: without them groups show as "DLC 1", "DLC 2"; what was stored stays
+    try:
         groups = fetch_trophy_groups(_access_token(db, profile_id), np_id, service)
     except PSNError as exc:
         logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
     else:
         replace_trophy_groups(db, np_id, groups)
-    # A list can move between items (a new title link, a renamed game): the rows follow it, and the item
-    # it left no longer claims it. Rows of lists this item no longer has are dropped.
+
     db.execute(
         delete(Achievement).where(
             Achievement.profile_id == profile_id,
@@ -877,16 +809,10 @@ def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
     db.commit()
 
 
-# Trophy lists whose group names are looked up per sync, apart from the lists read in full.
 GROUP_BACKFILL_LIMIT = 100
 
 
 def _group_plan(ctx: StepContext) -> list[list[Any]]:
-    """The lists that have stored trophies but no `trophy_groups` rows, as [number, item key, list id, service].
-
-    Lists read before group names were stored are unchanged, so the pass above skips them. A list whose groups came
-    back empty is marked `done` and one that failed is marked with a `retry_at` a day away (both in the item's
-    `trophy_group_checks` raw_data), so neither is asked again on every sync."""
     candidates = ctx.data.pop("group_candidates", [])
     if ctx.data.get(TROPHIES_STOPPED):
         return []
@@ -907,8 +833,6 @@ def _group_plan(ctx: StepContext) -> list[list[Any]]:
 
 
 def _read_trophy_groups(ctx: StepContext, item: list[Any]) -> None:
-    """Fetch the group names of one list; only the groups endpoint is called, never the trophies. Best effort like
-    the fetch it repeats: an expired sign-in or three failures in a row end the pass."""
     _, key, np_id, service = item
     if ctx.data.get(GROUPS_STOPPED):
         return
@@ -939,10 +863,6 @@ def _read_trophy_groups(ctx: StepContext, item: list[Any]) -> None:
 def attach_trophies(
     merged: dict[str, dict[str, Any]], trophy_titles: list[dict[str, Any]], links: dict[str, list[str]]
 ) -> int:
-    """Attach trophy lists to games: by title-id link, else by unique matching name, else as their own item.
-
-    Returns how many trophy lists were attached to an existing game.
-    """
     by_trophy_id: dict[str, str] = {}
     for key, entry in merged.items():
         for title_id in entry["title_ids"]:
@@ -1001,7 +921,6 @@ def _sources_of(row: PSNLibraryItem) -> set[str]:
 
 
 def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]], failed: set[str]) -> None:
-    """Write merged entries. Fields that come from a list which failed this run keep their old values."""
     now = utcnow()
     stored: list[PSNLibraryItem] = []
     for key, entry in merged.items():
@@ -1025,7 +944,7 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
         known_platforms = set(split_list(row.platforms)) if previous & failed else set()
         row.platforms = ",".join(sorted(entry["platforms"] | known_platforms))
         if "played" not in failed:
-            played = "played" in entry["sources"]  # trophy-only and bought-but-never-played items have no playtime
+            played = "played" in entry["sources"]
             row.playtime_forever = entry["playtime"] if played else None
             row.play_count = entry["play_count"] if played else None
             row.first_played_at = entry["first"]
@@ -1055,27 +974,20 @@ def _store_rows(db: Session, profile_id: int, merged: dict[str, dict[str, Any]],
         )
 
 
-# ---------------------------------------------------------------------------------------------------
-# matching
-
-
 def igdb_platforms(row: PSNLibraryItem) -> list[int]:
     ids = [PLATFORM_IDS[p] for p in split_list(row.platforms) if p in PLATFORM_IDS]
     return ids or [PLATFORM_IDS["PS4"], PLATFORM_IDS["PS5"]]
 
 
 def _default_column(row: PSNLibraryItem) -> str:
-    """A new card goes to Completed when the trophies say so, otherwise Owned. Existing cards stay put."""
     return "completed" if is_perfect(row.platinum, row.trophy_progress) else "owned"
 
 
 def is_perfect(platinum: bool | None, trophy_progress: int | None) -> bool:
-    """Every trophy earned: a platinum, or 100% progress (games without a platinum trophy)."""
     return bool(platinum) or (trophy_progress or 0) >= 100
 
 
 def _plan_store_id_matches(ctx: StepContext) -> list[list[Any]]:
-    """[title id, IGDB id] for each game row of this sync whose Store product ids lead to exactly one game."""
     rows = ctx.db.scalars(
         select(PSNLibraryItem)
         .where(
@@ -1107,13 +1019,7 @@ def _link_store_id_match(ctx: StepContext, planned: list[Any]) -> None:
         ctx.counts["matched_by_store_id"] += 1
 
 
-# ---------------------------------------------------------------------------------------------------
-# sync
-
-
 def _fetch_library(ctx: StepContext) -> bool:
-    """Read all lists from Sony, merge them, store the rows and plan the rest of the sync. One call, as the lists are
-    merged as a whole."""
     started = time.monotonic()
     db, profile_id, counts = ctx.db, ctx.profile_id, ctx.counts
     token = _access_token(db, profile_id)
@@ -1149,7 +1055,6 @@ def _fetch_library(ctx: StepContext) -> bool:
 
     merged = merge_titles(played, purchased)
     if trophies:
-        # Title id -> trophy list links are cached on the rows; only ask Sony about new title ids.
         known: dict[str, list[str]] = {}
         for row in db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == profile_id)):
             known.update((row.raw_data or {}).get("trophy_links") or {})

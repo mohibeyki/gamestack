@@ -1,5 +1,3 @@
-"""Fake PlayStation, GOG and Steam services (stand-ins for httpx) and the sync drivers built on them."""
-
 import json
 
 import httpx
@@ -21,8 +19,6 @@ def reply(body, status=200):
 
 
 class FakeSteam:
-    """Stands in for httpx.get: per app id the player's list, the schema and the global percentages."""
-
     def __init__(self):
         self.player: dict[str, list[dict]] = {}
         self.schema: dict[str, list[dict]] = {}
@@ -84,8 +80,6 @@ def steam_sync(factory, pid, owned, monkeypatch, igdb=None):
 
 
 class FakePSN:
-    """Stands in for httpx.request; records calls and answers by URL."""
-
     def __init__(self):
         self.calls: list[tuple[str, str, dict]] = []
         self.titles: list[dict] = []
@@ -102,12 +96,12 @@ class FakePSN:
         self.trophies: list[dict] = []
         self.trophy_status = 200
         self.links: dict[str, list[str]] = {}
-        # npCommunicationId -> (trophy definitions, the account's earned state); unknown lists are empty.
+
         self.trophy_lists: dict[str, tuple[list[dict], list[dict]]] = {}
-        self.trophy_groups: dict[str, list[dict]] = {}  # npCommunicationId -> trophyGroups of the groups endpoint
+        self.trophy_groups: dict[str, list[dict]] = {}
         self.trophy_groups_status = 200
-        self.trophy_list_fails: set[str] = set()  # lists answering 404 while the others work
-        self.statuses: list[int] = []  # forced statuses for the next gamelist calls (rate-limit tests)
+        self.trophy_list_fails: set[str] = set()
+        self.statuses: list[int] = []
 
     def __call__(self, method, url, **kw):
         self.calls.append((method, url, kw))
@@ -208,8 +202,6 @@ def psn_connect(client, headers):
 
 
 def psn_fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] | None = None, alt=None, searches=None):
-    """Replace IGDB: title search returns `games` (name -> igdb_id) with optional alternative names, the
-    PlayStation Store id lookup returns `store`, and add_game_by_id creates the row."""
 
     def search(db, t, limit=10, **kw):
         if searches is not None:
@@ -272,8 +264,6 @@ def trophy(np_id, name, platform="PS4", progress=0, platinum=0, last="2024-05-01
 
 
 class FakeGOG:
-    """Stands in for httpx.request; records calls and answers by URL."""
-
     def __init__(self):
         self.calls: list[tuple[str, str, dict]] = []
         self.products: list[dict] = []
@@ -346,7 +336,6 @@ def gog_connect(client, headers, code=CODE):
 
 
 def gog_fake_igdb(monkeypatch, games: dict[str, int], *, ids: dict[str, int] | None = None, searches=None):
-    """Title search returns `games` (name -> igdb_id); the GOG id lookup returns `ids` (product id -> igdb_id)."""
 
     def search(db, t, limit=10, **kw):
         if searches is not None:
@@ -400,7 +389,6 @@ def wishlist_profile(db, name="Me", columns=("Wishlist", "Owned")):
 
 
 def wishlist_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_map=None, games=None):
-    """One Steam sync with everything external mocked. `wishlist` is a list, or an exception to raise."""
     run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
     db.add(run)
     db.commit()
@@ -431,9 +419,6 @@ def wishlist_sync(db, uid, monkeypatch, *, wishlist, owned=(), creds=None, igdb_
     return db.get(SyncRun, run.id), calls
 
 
-# ---------------------------------------------------------------------------------------------------
-# Xbox
-
 XUID = "2535400000000001"
 USER_HASH = "9876543210987654321"
 GAMERTAG = "MasterChief"
@@ -453,7 +438,6 @@ def xbox_title(
     total=0,
     played="2026-11-20T10:00:00.1234567Z",
 ):
-    """A titlehub title; `total` is the gamerscore the title offers."""
     return {
         "titleId": title_id,
         "name": name,
@@ -503,8 +487,6 @@ def xbox_legacy_achievement(ident, name, *, earned_at=None):
 
 
 class FakeXbox(Router):
-    """Microsoft sign-in, Xbox authorization, titlehub, achievements and userstats."""
-
     def __init__(self, monkeypatch):
         super().__init__(monkeypatch)
         self.xuid, self.gamertag = XUID, GAMERTAG

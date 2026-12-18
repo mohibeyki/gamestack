@@ -19,9 +19,6 @@ def fake(fake_psn):
     return fake_psn
 
 
-# ---------------------------------------------------------------------------------------------------
-
-
 def test_parse_npsso_accepts_bare_token_and_json_blob():
     assert psn.parse_npsso(f"  {NPSSO}\n") == NPSSO
     assert psn.parse_npsso(json.dumps({"npsso": NPSSO})) == NPSSO
@@ -119,7 +116,7 @@ def test_expired_access_token_is_refreshed_and_persisted(client, factory, fake):
         creds = credentials_for(db, pid, "psn")
     assert creds["access_token"] == "access-2" and creds["refresh_token"] == "refresh-2"
     assert creds["online_id"] == "PlayerOne"
-    # A still-valid access token is reused without another refresh.
+
     client.post("/api/v1/integrations/psn/test", headers=h)
     assert len([c for c in fake.calls if c[2].get("data", {}).get("grant_type") == "refresh_token"]) == 1
 
@@ -135,7 +132,7 @@ def test_expired_refresh_token_gives_a_clear_message(client, factory, fake):
     response = client.post("/api/v1/integrations/psn/test", headers=h)
     assert response.status_code == 502
     assert response.json()["detail"] == psn.EXPIRED
-    # Past the refresh token's own expiry the profile counts as not connected.
+
     with factory() as db:
         creds = credentials_for(db, pid, "psn")
         creds["refresh_expires_at"] = (utcnow() - timedelta(days=1)).isoformat()
@@ -234,7 +231,7 @@ def test_cleaned_exact_title_match_creates_an_owned_card_and_board_stores(client
     assert detail["stores"][0]["platform"] == "PlayStation"
     with factory() as db:
         assert db.get(PSNLibraryItem, (pid, "concept:5")).match_method == "platform_search"
-    # A second sync counts it as already matched and does not search again.
+
     status, summary, _ = psn_run_sync(client, factory, h)
     assert summary["already_matched"] == 1 and summary["matched_by_platform_search"] == 0
 
@@ -348,13 +345,13 @@ def test_double_start_is_refused_per_platform(client, factory, fake):
     assert first.status_code == 202
     second = client.post("/api/v1/sync/psn", headers=h)
     assert second.status_code == 409 and second.json()["detail"] == "A PlayStation sync is already in progress"
-    # A Steam run does not block PlayStation, and vice versa.
+
     with factory() as db:
         db.add(SyncRun(profile_id=pid, platform="steam", status="running", summary={}))
         db.commit()
     runs = client.get("/api/v1/sync/runs", headers=h).json()["runs"]
     assert {r["platform"] for r in runs} == {"psn", "steam"}
-    # Once it finishes, a new one can start.
+
     with factory() as db:
         db.get(SyncRun, first.json()["id"]).status = "completed"
         db.commit()

@@ -14,7 +14,6 @@ from app.models import Profile, SyncRun, utcnow
 
 @pytest.fixture
 def started(factory):
-    """The ids of the queued sync runs (nothing runs them: the web page drives them through /sync/step)."""
 
     def queued_ids() -> list[int]:
         with factory() as db:
@@ -54,7 +53,6 @@ def connect(factory, profile_id, *, steam=True, gog=False, nintendo=None):
 
 
 def new_profile(client, factory, **kw):
-    """Another library row; the client (no sign-in) uses the first one made."""
     with factory() as db:
         pid = create_profile(db, None).id
         db.commit()
@@ -157,7 +155,7 @@ def test_the_database_is_checked_at_most_every_few_minutes(client, factory, star
     pid, h = new_profile(client, factory)
     add_run(factory, pid, hours_ago=3)
     client.get("/api/v1/board", headers=h)
-    with factory() as db:  # the last sync becomes stale right after the check
+    with factory() as db:
         db.get(SyncRun, runs(factory, pid)[0].id).started_at = utcnow() - timedelta(hours=30)
         db.commit()
     client.get("/api/v1/board", headers=h)
@@ -195,7 +193,7 @@ def test_a_broken_check_never_breaks_the_request(client, factory, started, monke
 
 def test_board_reports_the_stores_it_queued_and_the_ones_still_running(client, factory, started):
     pid, h = new_profile(client, factory)
-    # The very request that queues the auto-sync already says so, with no race against /sync/runs.
+
     assert client.get("/api/v1/board", headers=h).json()["syncing"] == ["steam"]
     run_id = started()[0]
     with factory() as db:
@@ -211,7 +209,7 @@ def test_board_reports_the_stores_it_queued_and_the_ones_still_running(client, f
 def test_board_does_not_report_another_profiles_or_finished_runs(client, factory, started):
     pid, h = new_profile(client, factory)
     other, _ = new_profile(client, factory)
-    add_run(factory, pid, hours_ago=0)  # a recent Steam sync, so no automatic one starts
+    add_run(factory, pid, hours_ago=0)
     add_run(factory, other, hours_ago=0, status="running", platform="psn")
     add_run(factory, pid, hours_ago=0, status="completed", platform="gog")
     assert client.get("/api/v1/board", headers=h).json()["syncing"] == []

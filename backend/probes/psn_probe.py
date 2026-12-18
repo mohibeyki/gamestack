@@ -1,13 +1,3 @@
-"""Check the PlayStation integration against Sony's real servers, without touching the database.
-
-    cd backend && ../.venv/bin/python -m probes.psn_probe [--save DIR] [--verbose]
-
-Reads the NPSSO from $PSN_NPSSO, or asks for it (input hidden). Each step reports OK or the error, so a
-change on Sony's side shows exactly where it broke. --save writes small anonymised samples of each
-response (the first 20 games of each list, account ids removed) to help update the tests; review them
-before committing. Tokens and the NPSSO are never printed or saved.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -25,7 +15,6 @@ from .common import Checklist, Redactor, step
 
 
 def pick_trophy_lists(trophies: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
-    """One PS5-only, one PS4-only and one cross-gen (PS4,PS5) list, whichever the account has."""
     chosen: dict[str, dict[str, Any]] = {}
     for title in trophies:
         platforms = {p.strip().upper() for p in str(title.get("trophyTitlePlatform") or "").split(",") if p.strip()}
@@ -39,7 +28,6 @@ def pick_trophy_lists(trophies: list[dict[str, Any]]) -> list[tuple[str, dict[st
 
 
 def _probe_get(token: str, url: str, params: dict[str, Any]) -> tuple[int | None, Any]:
-    """One request without retries: (status, parsed body or None)."""
     try:
         response = psn._request("GET", url, params=params, headers={"Authorization": f"Bearer {token}"})
     except psn.PSNError:
@@ -51,7 +39,6 @@ def _probe_get(token: str, url: str, params: dict[str, Any]) -> tuple[int | None
 
 
 def check_trophy_details(report: Checklist, token: str, trophies: list[dict[str, Any]]) -> None:
-    """The trophy detail endpoints (psn.fetch_trophy_list): the app's service name first, then the other."""
     where = "psn.fetch_trophy_list / trophy_service"
     lists = pick_trophy_lists(trophies)
     if not lists:
@@ -139,7 +126,6 @@ def check_trophy_details(report: Checklist, token: str, trophies: list[dict[str,
 
 
 def check_trophy_groups(report: Checklist, token: str, trophies: list[dict[str, Any]]) -> None:
-    """The trophy group endpoints (psn.fetch_trophy_groups): the names of the base game and each DLC pack."""
     where = "psn.fetch_trophy_groups"
     lists = pick_trophy_lists(trophies)
     if not lists:
@@ -154,7 +140,6 @@ def check_trophy_groups(report: Checklist, token: str, trophies: list[dict[str, 
             status, body = _probe_get(token, url, params)
             groups = body.get("trophyGroups") if isinstance(body, dict) else None
             if status != 200 or not isinstance(groups, list):
-                # Only the definitions are needed by the sync; without them groups show as "DLC 1", "DLC 2".
                 report.add(
                     "FAIL" if label == "definitions" else "WARN",
                     f"trophy groups ({label}), {kind}: HTTP {status}, no trophyGroups list",
@@ -172,7 +157,6 @@ def check_trophy_groups(report: Checklist, token: str, trophies: list[dict[str, 
 
 
 def _trace_requests() -> None:
-    """Print method, host+path and status of every PlayStation request (no headers, bodies or tokens)."""
     original = psn._request
 
     def traced(method: str, url: str, **kwargs: Any):
@@ -180,7 +164,6 @@ def _trace_requests() -> None:
         parts = urlparse(url)
         print(f"        {method} {parts.netloc}{parts.path} -> HTTP {response.status_code}")
         if response.status_code >= 400 and response.text.strip():
-            # Sony's error text says why a request was refused; it carries no tokens.
             print(f"          {' '.join(response.text.split())[:400]}")
         return response
 
@@ -195,7 +178,6 @@ Nothing is stored; the code is used once to read your data.
 
 
 def profile_fields(token: str) -> str:
-    """Which profile fields the account link needs came back. The values are account identifiers: never printed."""
     profile = psn._fetch_profile(token)
     if not profile:
         raise psn.PSNError("the profile request failed")

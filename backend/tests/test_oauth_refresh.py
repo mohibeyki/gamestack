@@ -1,5 +1,3 @@
-"""A token another request already refreshed is reused, not refreshed again over it."""
-
 from datetime import timedelta
 
 from app.integrations import save_credentials

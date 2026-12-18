@@ -1,13 +1,3 @@
-"""GOG library sync (unofficial API; the GOG Galaxy sign-in that lgogdownloader, Heroic and gogdl use).
-
-GOG has no public API. The user signs in at GOG's own login page and pastes the `code` (or the whole
-final redirect URL) back. It is exchanged for an access/refresh token pair and thrown away: only the
-tokens are stored (encrypted). GOG documents no refresh-token lifetime, so the sign-in lasts until a
-refresh is rejected, after which the user has to reconnect.
-
-Only ownership and titles are synced: playtime would take one Galaxy gameplay request per game.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -54,8 +44,7 @@ from .util import https_url
 
 logger = logging.getLogger(__name__)
 
-# The GOG Galaxy client's own OAuth client. These are public values, published in every open-source GOG
-# client (lgogdownloader, Heroic, gogdl, minigalaxy), not a secret of this project.
+
 CLIENT_ID = GOG_CLIENT_ID
 CLIENT_SECRET = "9d85c43b1482497dbbce61f6e4aa173a433796eeae2ca8c5f6129f2dc4de46d9"
 MAX_PAGES = 100
@@ -63,26 +52,19 @@ ALREADY_LINKED = "This GOG account is already connected to another Gamestack acc
 EXPIRED = "Your GOG sign-in has expired. Reconnect GOG in the Sync tab."
 
 
-class GOGError(RuntimeError):
-    """A message that is safe to show to the user."""
+class GOGError(RuntimeError): ...
 
 
-class GOGLinkConflict(GOGError):
-    """The GOG account belongs to another Gamestack account."""
+class GOGLinkConflict(GOGError): ...
 
 
-class GOGAuthError(GOGError):
-    """GOG rejected the stored sign-in itself (invalid grant or 401), as opposed to a transient failure."""
+class GOGAuthError(GOGError): ...
 
-
-# ---------------------------------------------------------------------------------------------------
-# input parsing
 
 _CODE = re.compile(r"[A-Za-z0-9_\-]{10,512}")
 
 
 def parse_code(raw: str) -> str:
-    """Accept the bare code or the whole redirect URL (or anything containing `code=...`)."""
     text = (raw or "").strip().strip("\"'")
     found = re.search(r"[?&#]code=([^&#\s]+)", text) or re.match(r"code=([^&#\s]+)", text)
     if found:
@@ -93,10 +75,6 @@ def parse_code(raw: str) -> str:
     if not _CODE.fullmatch(text):
         raise ValueError("That doesn't look like a GOG code or redirect URL")
     return text
-
-
-# ---------------------------------------------------------------------------------------------------
-# authentication
 
 
 def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
@@ -115,7 +93,7 @@ def _error_code(response: httpx.Response) -> str:
 
 
 def _token_request(params: dict[str, str]) -> dict[str, Any]:
-    # The Galaxy client's token endpoint takes its parameters in the query string.
+
     response = _request(
         "GET",
         f"{get_settings().gog_auth_url}/token",
@@ -151,14 +129,12 @@ def _exchange_code(code: str) -> dict[str, Any]:
     try:
         return _token_request({"grant_type": "authorization_code", "code": code, "redirect_uri": gog_redirect_uri()})
     except GOGAuthError as exc:
-        # The code was just pasted, so a rejection here means the code is wrong, used up or too old.
         raise GOGError(
             "GOG rejected that code. Codes work once and expire quickly: sign in again and paste a fresh one."
         ) from exc
 
 
 def _fetch_username(access_token: str) -> str | None:
-    """Best effort: the library sync does not need it, so any failure just means no name is shown."""
     try:
         response = _request(
             "GET",
@@ -174,7 +150,6 @@ def _fetch_username(access_token: str) -> str | None:
 
 
 def link_account(db: Session, user_id: int, gog_user_id: str, username: str | None) -> None:
-    """Point the user's single GOG link at this account (no commit). A GOG account of another user is refused."""
     link_connection(
         db,
         GogAccount,
@@ -187,8 +162,6 @@ def link_account(db: Session, user_id: int, gog_user_id: str, username: str | No
 
 
 def connect(db: Session, profile_id: int, code: str) -> dict[str, Any]:
-    """Exchange a login code for tokens and store them, and record which GOG account it is for the profile's user.
-    The code itself is never kept. Without a user (GAMESTACK_AUTH=none) there is nothing to link."""
     payload = _token_payload(_exchange_code(code), None)
     payload["username"] = _fetch_username(payload["access_token"])
     user_id = profile_user_id(db, profile_id)
@@ -199,7 +172,7 @@ def connect(db: Session, profile_id: int, code: str) -> dict[str, Any]:
             link_account(db, user_id, payload["user_id"], payload["username"])
         save_credentials(db, profile_id, "gog", payload, commit=False)
         db.commit()
-    except IntegrityError as exc:  # another account linked the same GOG account in between
+    except IntegrityError as exc:
         db.rollback()
         raise GOGLinkConflict(ALREADY_LINKED) from exc
     except Exception:
@@ -209,7 +182,6 @@ def connect(db: Session, profile_id: int, code: str) -> dict[str, Any]:
 
 
 def disconnect(db: Session, profile_id: int) -> None:
-    """Forget the stored sign-in and the account link together."""
     user_id = profile_user_id(db, profile_id)
     if user_id is not None:
         db.execute(delete(GogAccount).where(GogAccount.user_id == user_id))
@@ -218,8 +190,6 @@ def disconnect(db: Session, profile_id: int) -> None:
 
 
 def _link_known_account(db: Session, profile_id: int, creds: dict[str, Any]) -> None:
-    """A connection made before accounts were linked gets its link once a sign-in works and the id is known.
-    Best effort: a GOG account that another user holds is left alone and the sync carries on."""
     user_id = profile_user_id(db, profile_id)
     gog_user_id = creds.get("user_id")
     if user_id is None or not gog_user_id or db.scalar(select(GogAccount.id).where(GogAccount.user_id == user_id)):
@@ -232,7 +202,6 @@ def _link_known_account(db: Session, profile_id: int, creds: dict[str, Any]) -> 
 
 
 def _access_token(db: Session, profile_id: int) -> str:
-    """A valid access token, refreshing (and persisting the new tokens) shortly before it expires."""
     creds = credentials_for(db, profile_id, "gog")
     if not gog_status(creds)["configured"]:
         raise GOGError("Connect GOG first")
@@ -253,16 +222,7 @@ def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
     return {"connected": True, "username": refresh_name(db, profile_id, "gog", "username", token, _fetch_username)}
 
 
-# ---------------------------------------------------------------------------------------------------
-# library
-#
-# account/getFilteredProducts?mediaType=1 lists the games the account owns with their titles and an
-# `isGame` flag, one page per request, so it needs the fewest calls (user/data/games has ids only, and
-# api.gog.com/products needs a second round of batch calls for titles and types).
-
-
 def fetch_owned(token: str) -> tuple[list[dict[str, Any]], int | None]:
-    """Every owned product (all pages) and the total GOG reported. Raises GOGError unless the list is complete."""
     url = f"{get_settings().gog_embed_url}/account/getFilteredProducts"
     products: dict[str, dict[str, Any]] = {}
     total_pages: int = 1
@@ -298,7 +258,6 @@ def fetch_owned(token: str) -> tuple[list[dict[str, Any]], int | None]:
 
 
 def _image_url(item: dict[str, Any]) -> str | None:
-    """Product images are listed as protocol-relative base URLs; GOG's image CDN adds the size suffix."""
     image = str(item.get("image") or "")
     if not image:
         return None
@@ -320,7 +279,6 @@ def _store_rows(db: Session, profile_id: int, products: list[dict[str, Any]]) ->
         current[product_id] = item
         row = db.get(GOGLibraryItem, (profile_id, product_id))
         if row is None:
-            # Classified once, on creation: a later sync must not undo the user's "Not a game / hide".
             row = GOGLibraryItem(
                 profile_id=profile_id,
                 product_id=product_id,
@@ -337,13 +295,9 @@ def _store_rows(db: Session, profile_id: int, products: list[dict[str, Any]]) ->
     return current
 
 
-# ---------------------------------------------------------------------------------------------------
-# sync
-
-
 def _fetch_library(ctx: StepContext) -> bool:
     products, reported_count = fetch_owned(_access_token(ctx.db, ctx.profile_id))
-    # Only reconcile once the complete list has been received and validated.
+
     progress_stage("Saving library")
     current = _store_rows(ctx.db, ctx.profile_id, products)
     ctx.db.commit()

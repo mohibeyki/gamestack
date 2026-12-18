@@ -1,6 +1,3 @@
-"""The stores a library can be synced from, described once. Endpoints, syncs, export and stats loop over STORES
-instead of repeating one block per store."""
-
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,25 +13,21 @@ from .util import https_url, split_list
 
 @dataclass(frozen=True)
 class Store:
-    name: str  # the platform in the API and in SyncRun
-    label: str  # shown to people; also the "platform" of a store entry on a card
+    name: str
+    label: str
     model: type
-    key: str  # the column holding the store's own id of an item
+    key: str
     sync: SyncSpec
-    unmatched: Callable[[], Any]  # SQL filter for the items listed as unmatched games
+    unmatched: Callable[[], Any]
     item_out: Callable[[Any], dict[str, Any]]
     unmatched_out: Callable[[Any], dict[str, Any]]
-    board_out: Callable[..., dict[str, Any]]  # the item as a store entry of a game card
-    not_configured: str  # the answer when a sync is started before connecting
-    needs_raw: bool = False  # board_out reads raw_data
+    board_out: Callable[..., dict[str, Any]]
+    not_configured: str
+    needs_raw: bool = False
 
     @property
     def item_label(self) -> str:
         return f"{self.label} library item"
-
-
-# ---------------------------------------------------------------------------------------------------
-# Steam
 
 
 def _steam_item_out(row: SteamLibraryItem) -> dict[str, Any]:
@@ -60,7 +53,6 @@ def _steam_unmatched_out(row: SteamLibraryItem) -> dict[str, Any]:
 
 
 def _achievement_progress(item: SteamLibraryItem | XboxLibraryItem) -> dict[str, Any]:
-    """The cover's progress figure from the item's achievement counts (the same fields as PlayStation trophies)."""
     out: dict[str, Any] = {"trophy_progress": None, "perfect": False}
     if item.achievements_total:
         out["trophy_progress"] = min((item.achievements_earned or 0) * 100 // item.achievements_total, 100)
@@ -90,16 +82,11 @@ def _steam_board_out(item: SteamLibraryItem, *, detailed: bool = False) -> dict[
     return out
 
 
-# ---------------------------------------------------------------------------------------------------
-# PlayStation
-
-
 def _psn_sources(item: PSNLibraryItem) -> list[str]:
     return split_list(item.sources) or ["played"]
 
 
 def _psn_owned(item: PSNLibraryItem) -> bool:
-    """Bought, per the purchased list or the played list's "how it was obtained" field."""
     return "purchased" in _psn_sources(item) or bool((item.raw_data or {}).get("owned"))
 
 
@@ -157,10 +144,6 @@ def _psn_unmatched_out(row: PSNLibraryItem) -> dict[str, Any]:
     return {k: v for k, v in _psn_item_out(row).items() if k in _PSN_UNMATCHED_KEYS}
 
 
-# ---------------------------------------------------------------------------------------------------
-# GOG
-
-
 def _gog_item_out(row: GOGLibraryItem) -> dict[str, Any]:
     return {
         "product_id": row.product_id,
@@ -172,7 +155,7 @@ def _gog_item_out(row: GOGLibraryItem) -> dict[str, Any]:
 
 
 def _gog_board_out(item: GOGLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
-    # No playtime or progress: the same keys as the other stores so covers and stats treat it alike.
+
     return {
         "platform": "GOG",
         "app_id": item.product_id,
@@ -184,10 +167,6 @@ def _gog_board_out(item: GOGLibraryItem, *, detailed: bool = False) -> dict[str,
         "platinum": False,
         "perfect": False,
     }
-
-
-# ---------------------------------------------------------------------------------------------------
-# Nintendo
 
 
 def _nintendo_item_out(row: NintendoLibraryItem) -> dict[str, Any]:
@@ -217,10 +196,6 @@ def _nintendo_board_out(item: NintendoLibraryItem, *, detailed: bool = False) ->
     }
 
 
-# ---------------------------------------------------------------------------------------------------
-# Xbox
-
-
 def _xbox_item_out(row: XboxLibraryItem) -> dict[str, Any]:
     return {
         "title_id": row.title_id,
@@ -240,7 +215,6 @@ def _xbox_board_out(item: XboxLibraryItem, *, detailed: bool = False) -> dict[st
     return {**_achievement_board_out("Xbox", item.title_id, item), "image_url": https_url(item.image_url)}
 
 
-# In the order the stores are listed in the UI.
 STORES = (
     Store(
         "steam",

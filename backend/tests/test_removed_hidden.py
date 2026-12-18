@@ -1,5 +1,3 @@
-"""A removed (dismissed) game is hidden from every list and total built from achievements and playtime history."""
-
 from datetime import datetime, timezone
 
 import pytest
@@ -49,7 +47,7 @@ def test_achievement_lists_and_totals_skip_removed_games(client, factory):
     assert (stats["total"], stats["unlocked"]) == (1, 1)
     assert [r["name"] for r in stats["rarest"]] == ["Kept"]
     assert sum(m["count"] for m in stats["by_month"]) == 1
-    # The detail page of the removed game still works.
+
     detail = client.get("/api/v1/games/501/achievements", headers=h).json()
     assert detail["stores"][0]["summary"]["total"] == 2
 

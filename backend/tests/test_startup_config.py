@@ -52,7 +52,7 @@ def test_old_keys_still_decrypt_and_the_first_key_encrypts(settings_env):
     settings_env(app_encryption_key=f"{new},{old}")
     assert security.decrypt_secret(token) == "hunter2"
     fresh = security.encrypt_secret("fresh")
-    settings_env(app_encryption_key=new)  # the old key can go once everything is re-encrypted
+    settings_env(app_encryption_key=new)
     assert security.decrypt_secret(fresh) == "fresh"
     with pytest.raises(security.CredentialError):
         security.decrypt_secret(token)

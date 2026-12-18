@@ -1,5 +1,3 @@
-"""sync_runs: resumable state, a lease for the one driver of a run, and one active run per profile and store."""
-
 import sqlalchemy as sa
 
 from alembic import op

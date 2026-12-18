@@ -1,5 +1,3 @@
-"""API polish: UTC timestamps with an offset, date-only fields, and the full card on move."""
-
 from datetime import date, datetime, timezone
 
 from sqlalchemy import select

@@ -1,5 +1,3 @@
-"""xbox_accounts (the Xbox identity linked to a user, a sign-in method) and xbox_library_items (played Xbox titles)."""
-
 import sqlalchemy as sa
 
 from alembic import op

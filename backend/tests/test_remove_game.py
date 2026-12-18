@@ -1,5 +1,3 @@
-"""Removing games from the library: DELETE /cards/{id}, POST /cards/delete, and syncs not re-adding them."""
-
 from datetime import datetime, timezone
 
 import pytest
@@ -92,7 +90,7 @@ def test_adding_again_clears_the_dismissal_and_restores_personal_fields(client, 
         assert db.scalars(select(DismissedGame)).all() == []
         card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101))
         assert card.column_id == owned and card.notes == "n" and card.finish_date.isoformat() == "2026-01-02"
-        assert card.created_at.replace(tzinfo=timezone.utc) == original  # the original added date comes back too
+        assert card.created_at.replace(tzinfo=timezone.utc) == original
 
 
 def test_a_steam_sync_does_not_re_add_a_removed_game_but_keeps_the_store_item(session_factory, monkeypatch):
@@ -135,7 +133,7 @@ def test_a_dismissal_does_not_outlive_its_card_after_a_lost_race(client, session
     with session_factory() as db:
         profile_id = db.scalar(select(Profile.id))
         game = db.get(IGDBGame, 101)
-        # A concurrent request creates the card between our lookup and our insert.
+
         db.add(BoardCard(profile_id=profile_id, igdb_id=101, column_id=wishlist, position=9999))
         db.flush()
         real = db.scalar
@@ -179,7 +177,7 @@ def test_a_store_row_matching_a_removed_game_creates_no_card_until_matched_by_ha
         assert row.igdb_id == 101
         assert db.scalar(select(BoardCard).where(BoardCard.igdb_id == 101)) is None
         assert db.get(DismissedGame, (profile_id, 101)) is not None
-        # Matching the row by hand counts as wanting the game again.
+
         assert ensure_card(db, profile_id, game, default_column="owned", explicit=True) is not None
         db.commit()
         assert db.scalars(select(DismissedGame)).all() == []

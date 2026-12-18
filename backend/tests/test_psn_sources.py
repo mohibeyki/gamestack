@@ -1,5 +1,3 @@
-"""PlayStation sync phases 2-5: purchased games, trophies, better matching, suggestions, reconnect, backoff."""
-
 import json
 
 import pytest
@@ -42,7 +40,7 @@ def test_purchased_games_merge_with_played_and_flag_ps_plus(client, factory, fak
     assert freebie.sources == "purchased" and freebie.ps_plus and freebie.platforms == "PS4"
     assert freebie.image_url == "https://image.api.playstation.com/CUSA2.png"
     assert freebie.raw_data["product_ids"] == ["UP0000-CUSA2_00-PRODUCT"]
-    assert not row(factory, pid, "concept:3").ps_plus  # bought outright as well
+    assert not row(factory, pid, "concept:3").ps_plus
 
 
 def test_a_failed_purchased_list_is_reported_and_keeps_what_only_it_knew(client, factory, fake, monkeypatch):
@@ -66,7 +64,7 @@ def test_every_list_failing_fails_the_run(client, factory, fake, monkeypatch):
     _, h = new_profile(client)
     psn_connect(client, h)
     monkeypatch.setattr(psn, "_sleep", lambda s: None)
-    fake.total = 9  # played: partial
+    fake.total = 9
     fake.purchased_status = 404
     fake.trophy_status = 404
     status, _, error = psn_run_sync(client, factory, h)
@@ -96,7 +94,7 @@ def test_trophies_link_by_title_id_then_by_name_and_old_consoles_become_items(cl
     assert named.platinum and named.trophy_progress == 100 and named.last_trophy_at.month == 6
     vita = row(factory, pid, "trophy:NPWR3_00")
     assert vita.platforms == "Vita" and vita.sources == "trophies" and vita.playtime_forever is None
-    # Links are cached on the rows: a second sync does not ask Sony again.
+
     link_calls = len([c for c in fake.calls if c[1].endswith("/titles/trophyTitles")])
     assert link_calls == 1
     psn_run_sync(client, factory, h)
@@ -115,7 +113,7 @@ def test_a_platinum_puts_a_new_card_in_completed_but_never_moves_an_existing_one
         assert db.get(BoardColumn, card.column_id).name == "Completed"
     stores = client.get("/api/v1/games/700", headers=h).json()["stores"]
     assert stores[0]["platinum"] is True and stores[0]["trophy_progress"] == 100
-    with factory() as db:  # the user moves the card; the next sync leaves it where it is
+    with factory() as db:
         owned = db.scalar(select(BoardColumn).where(BoardColumn.profile_id == pid, BoardColumn.name == "Owned"))
         db.scalar(select(BoardCard).where(BoardCard.profile_id == pid, BoardCard.igdb_id == 700)).column_id = owned.id
         db.commit()
@@ -157,7 +155,7 @@ def test_platform_search_uses_alternative_names_and_edition_suffixes(client, fac
 def test_ambiguous_titles_stay_unmatched_and_suggestions_rank_exact_first(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
     psn_connect(client, h)
-    psn_fake_igdb(monkeypatch, {"Doom": 1, "Doom ": 2})  # two games normalise to the same name
+    psn_fake_igdb(monkeypatch, {"Doom": 1, "Doom ": 2})
     fake.titles = [title("CUSA1", "Doom", "ps4_game", "PT1H", concept=1)]
     status, summary, _ = psn_run_sync(client, factory, h)
     assert summary["unmatched"] == 1
@@ -191,7 +189,7 @@ def test_a_rejected_refresh_asks_to_reconnect_and_stops_auto_sync(client, factor
     assert state["needs_reconnect"] is True and state["configured"] is False
     assert client.post("/api/v1/sync/psn", headers=h).status_code == 409
     fake.refresh_status = 200
-    psn_connect(client, h)  # a fresh NPSSO clears it
+    psn_connect(client, h)
     state = client.get("/api/v1/integrations", headers=h).json()["psn"]
     assert state["needs_reconnect"] is False and state["configured"] is True
 
@@ -209,7 +207,6 @@ def test_rate_limits_are_retried_with_backoff(client, factory, fake, monkeypatch
 
 
 def test_purchased_request_matches_the_web_library(client, factory, fake, monkeypatch):
-    """Sony rejects larger pages with HTTP 400; ask exactly like library.playstation.com does."""
     pid, h = new_profile(client)
     psn_connect(client, h)
     psn_fake_igdb(monkeypatch, {})
@@ -217,7 +214,7 @@ def test_purchased_request_matches_the_web_library(client, factory, fake, monkey
     psn_run_sync(client, factory, h)
     calls = [kw for method, url, kw in fake.calls if url.endswith("/graphql/v1/op")]
     sizes = [json.loads(kw["params"]["variables"])["size"] for kw in calls]
-    assert sizes == [24, 24]  # 30 games: one full page, then a short one
+    assert sizes == [24, 24]
     assert all(kw["headers"]["Content-Type"] == "application/json" for kw in calls)
     with factory() as db:
         assert len(db.scalars(select(PSNLibraryItem).where(PSNLibraryItem.profile_id == pid)).all()) == 30
@@ -250,10 +247,10 @@ def test_purchases_without_concept_join_their_played_and_same_named_entries():
         }
     ]
     purchased = [
-        bought("CUSA10", "Overlap Game", None, platform="PS4"),  # joined via the concept's title ids
-        bought("CUSA20", "Twin Game™", None, platform="PS4"),  # PS4 + PS5 copies of one purchase
+        bought("CUSA10", "Overlap Game", None, platform="PS4"),
+        bought("CUSA20", "Twin Game™", None, platform="PS4"),
         bought("PPSA20", "Twin Game", None, platform="PS5"),
-        bought("CUSA30", "Overlap Game", None, platform="PS4"),  # another edition: joins by name
+        bought("CUSA30", "Overlap Game", None, platform="PS4"),
     ]
     merged = psn.merge_titles(played, purchased)
     assert sorted(merged) == ["CUSA20", "concept:500"]
@@ -273,7 +270,7 @@ def test_non_games_are_stored_as_other_and_never_matched(client, factory, fake, 
         bought("CUSA2", "FIFA 16 DEMO", None),
         bought("CUSA3", "STAR WARS™ Battlefront™ Beta", None),
         bought("CUSA4", "Real Game", None),
-        bought("CUSA5", "Demon's Souls", None),  # "demo" only as a whole word
+        bought("CUSA5", "Demon's Souls", None),
     ]
     status, summary, _ = psn_run_sync(client, factory, h)
     assert status == "completed" and summary["other_items"] == 3

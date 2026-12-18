@@ -48,7 +48,7 @@ class CardUpdate(BaseModel):
     user_rating: int | None = Field(default=None, ge=1, le=5)
     finish_date: date | None = None
     target: Literal["beat", "complete", "endless"] | None = None
-    hidden: bool = False  # not nullable: send true to hide the game, false to bring it back
+    hidden: bool = False
 
 
 class AddIGDBGame(BaseModel):
@@ -57,8 +57,6 @@ class AddIGDBGame(BaseModel):
 
 
 class ManualMatch(BaseModel):
-    """The IGDB game to link: `igdb_id`, or `igdb_ref` (an IGDB ID or an igdb.com game link as typed)."""
-
     igdb_id: int | None = Field(default=None, gt=0)
     igdb_ref: str | None = Field(default=None, max_length=300)
 
@@ -120,7 +118,5 @@ class GOGCredentials(BaseModel):
 
 
 class GoalsUpdate(BaseModel):
-    """Both goals are replaced; one that is missing or null clears that goal."""
-
     goal_finished_per_year: int | None = Field(default=None, ge=1, le=1000, strict=True)
     goal_platinums_per_year: int | None = Field(default=None, ge=1, le=1000, strict=True)

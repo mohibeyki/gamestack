@@ -99,7 +99,7 @@ from .version import __version__
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("gamestack")
-# httpx logs every request URL at INFO, and Steam puts the API key in the query string.
+
 for _noisy in ("httpx", "httpcore"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
@@ -169,13 +169,12 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     for key, value in _SECURITY_HEADERS.items():
         response.headers.setdefault(key, value)
-    # request.url.scheme is https behind a proxy only when uvicorn's --proxy-headers is on (the image sets it).
+
     if request.url.scheme == "https" or get_settings().gamestack_hsts:
         response.headers.setdefault("Strict-Transport-Security", _HSTS)
     return response
 
 
-# Outermost, so a request for any other host name (DNS rebinding) is refused before anything else runs.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=host_patterns(settings))
 
 
@@ -184,12 +183,7 @@ async def credential_error(_: Request, exc: CredentialError):
     return JSONResponse({"detail": str(exc)}, status_code=503)
 
 
-# ---------------------------------------------------------------------------------------------------
-# helpers
-
-
 def _owned_or_404(db: Session, model: type, key: int, profile: Profile, label: str):
-    """Fetch a row by id only if it belongs to the profile; another profile's row looks like it doesn't exist."""
     row = db.get(model, key)
     if row is None or row.profile_id != profile.id:
         raise HTTPException(404, f"{label} not found")
@@ -201,7 +195,6 @@ def _hours(seconds: int | None) -> float | None:
 
 
 def _time_to_beat(game: IGDBGame) -> dict[str, Any] | None:
-    """IGDB time to beat in hours (one decimal); null when IGDB has no figure at all."""
     values = {"hastily": game.ttb_hastily, "normally": game.ttb_normally, "completely": game.ttb_completely}
     if not any(values.values()):
         return None
@@ -209,7 +202,6 @@ def _time_to_beat(game: IGDBGame) -> dict[str, Any] | None:
 
 
 def beat_seconds(game: IGDBGame) -> int | None:
-    """The one estimate used for the backlog total: the main story, else the rushed or the full time."""
     return game.ttb_normally or game.ttb_hastily or game.ttb_completely or None
 
 
@@ -228,8 +220,6 @@ def _game_summary(game: IGDBGame) -> dict[str, Any]:
 def _stores_by_game(
     db: Session, profile_id: int, igdb_ids: Collection[int] | None = None
 ) -> dict[int, list[dict[str, Any]]]:
-    """Every matched item of every store of the profile, grouped by IGDB id (one query per table).
-    `igdb_ids` limits it to those games; raw_data is only loaded where it is used (PlayStation ownership)."""
     stores: dict[int, list[dict[str, Any]]] = {}
     if igdb_ids is not None and not igdb_ids:
         return stores
@@ -257,7 +247,6 @@ def _card_fields(card: BoardCard) -> dict[str, Any]:
 
 
 def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict[str, Any] | None]:
-    """Board-card JSON for each card (None for a card whose game is missing), in the order given."""
     card_game_ids = {card.igdb_id for card in cards}
     stores_by_game = _stores_by_game(db, profile_id, card_game_ids)
     dlc_by_parent: dict[int, list[int]] = {}
@@ -295,7 +284,6 @@ def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dic
                 "game": _game_summary(game),
                 "stores": stores_by_game.get(game.igdb_id, []),
                 "platinum": any(s["kind"] for s in lists.get(game.igdb_id, [])),
-                # A game without achievements (a store said so, no store has a list) counts as platinumed: 100%.
                 "no_achievements": any(s["no_achievements"] for s in lists.get(game.igdb_id, [])),
                 "achievement_percent": max(
                     (
@@ -334,16 +322,12 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------------------------------
-# automatic sync: any request for a profile refreshes stores whose last sync is older than AUTO_SYNC_HOURS
-
-AUTO_SYNC_CHECK_EVERY = 300  # seconds; how often one process looks at the database for a given profile
-_auto_sync_checked: dict[int, float] = {}  # profile id -> when this process may look again (time.monotonic)
+AUTO_SYNC_CHECK_EVERY = 300
+_auto_sync_checked: dict[int, float] = {}
 _throttle_lock = threading.Lock()
 
 
 def _throttle(bucket: dict[int, float], profile_id: int, seconds: float) -> bool:
-    """True, and the next `seconds` are closed, when the profile's turn in this bucket has come; else False."""
     now = time.monotonic()
     with _throttle_lock:
         if bucket.get(profile_id, 0) > now:
@@ -353,7 +337,6 @@ def _throttle(bucket: dict[int, float], profile_id: int, seconds: float) -> bool
 
 
 def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
-    """Platforms with a queued or running sync, in the order they are listed in the UI."""
     platforms = set(
         db.scalars(
             select(SyncRun.platform).where(SyncRun.profile_id == profile_id, SyncRun.status.in_(["queued", "running"]))
@@ -363,23 +346,15 @@ def _syncing_platforms(db: Session, profile_id: int) -> list[str]:
 
 
 def maybe_auto_sync(profile: Profile, db: Session) -> list[str]:
-    """queue_due_syncs, looked at no more than once per AUTO_SYNC_CHECK_EVERY seconds for a profile."""
     if get_settings().auto_sync_hours <= 0 or not _throttle(_auto_sync_checked, profile.id, AUTO_SYNC_CHECK_EVERY):
         return []
     return queue_due_syncs(profile, db)
 
 
 def queue_due_syncs(profile: Profile, db: Session, just_linked: str | None = None) -> list[str]:
-    """Queue a sync for each connected store whose last sync started more than AUTO_SYNC_HOURS ago.
-
-    Failed runs count too, so a broken connection is retried once a day rather than on every request. A store that
-    needs reconnecting is not "configured", so it is skipped. The store named by `just_linked` is queued whatever its
-    last run, as the person has just reconnected it. Returns the platforms that were queued. Never raises:
-    this must not break the request it rides on.
-    """
     hours = get_settings().auto_sync_hours
     queued: list[str] = []
-    if hours <= 0 or not igdb.is_configured():  # without IGDB every sync would fail at the matching step
+    if hours <= 0 or not igdb.is_configured():
         return queued
     try:
         status = integration_status(db, profile.id)
@@ -398,7 +373,7 @@ def queue_due_syncs(profile: Profile, db: Session, just_linked: str | None = Non
                 _start_sync(profile, db, store)
                 queued.append(store.name)
             except HTTPException:
-                pass  # one is already running
+                pass
     except Exception:
         db.rollback()
         logger.error("Automatic sync check failed for profile %s\n%s", profile.id, format_exception_scrubbed())
@@ -406,8 +381,6 @@ def queue_due_syncs(profile: Profile, db: Session, just_linked: str | None = Non
 
 
 def sync_after_sign_in(user_id: int, just_linked: str | None = None) -> None:
-    """Right after a sign-in: queue the syncs of the overdue stores (the web page then drives them, step by step) and
-    clean up expired rows. Only quick inserts; never raises."""
     try:
         with SessionLocal() as db:
             profile = db.scalar(select(Profile).where(Profile.user_id == user_id))
@@ -422,13 +395,8 @@ auth_module.after_sign_in = sync_after_sign_in
 
 
 def active_profile(profile: Profile = Depends(current_profile), db: Session = Depends(get_db)) -> Profile:
-    """The chosen profile, plus a cheap check that queues any overdue store syncs."""
     maybe_auto_sync(profile, db)
     return profile
-
-
-# ---------------------------------------------------------------------------------------------------
-# health (open, so orchestrator probes work)
 
 
 @app.get("/api/v1/health")
@@ -443,10 +411,6 @@ def ready(db: Session = Depends(get_db)):
     except Exception as exc:
         raise HTTPException(503, "Database unavailable") from exc
     return {"ok": True}
-
-
-# ---------------------------------------------------------------------------------------------------
-# board
 
 
 @app.get("/api/v1/board")
@@ -465,7 +429,7 @@ def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(
     for card, out in zip(cards, _cards_out(db, profile.id, cards)):
         if not out:
             continue
-        if card.hidden:  # kept apart, so nothing that reads the columns can see a hidden game
+        if card.hidden:
             hidden.append({**out, "column_id": card.column_id})
         else:
             cards_by_column.setdefault(card.column_id, []).append(out)
@@ -474,10 +438,7 @@ def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(
             {"id": c.id, "name": c.name, "position": c.position, "cards": cards_by_column.get(c.id, [])}
             for c in columns
         ],
-        # Hidden games (each with the column_id of the status it keeps), for the Library's Hidden tab only.
         "hidden": hidden,
-        # Stores syncing right now (including ones this very request queued), so the UI can say so
-        # without racing a separate sync-runs request.
         "syncing": _syncing_platforms(db, profile.id),
     }
 
@@ -526,7 +487,7 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_pr
     by_id = {column.id: column for column in columns}
     if len(payload.column_ids) != len(columns) or set(payload.column_ids) != set(by_id):
         raise HTTPException(400, "column_ids must contain every board column exactly once")
-    # Temporary unique positions avoid unique-constraint collisions while swapping.
+
     for index, column_id in enumerate(payload.column_ids, 1):
         by_id[column_id].position = -index
     db.flush()
@@ -537,8 +498,6 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_pr
 
 
 def _stamp_finish_date(cards: list[BoardCard], target: BoardColumn, today: date | None) -> list[int]:
-    """Moving into Finished or Completed sets a missing finish date to the client's local day. A date that is
-    already set stays, and moving out of the status never clears it."""
     if target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
         return []
     stamped = [card for card in cards if card.finish_date is None and card.column_id != target.id]
@@ -591,7 +550,6 @@ def move_card(
 
 @app.post("/api/v1/cards/move")
 def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Move several cards to the end of one status, in the order given. All of them move or none does."""
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
@@ -604,10 +562,10 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
             .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
         )
     }
-    if len(found) != len(ids):  # another profile's card looks like a missing one
+    if len(found) != len(ids):
         raise HTTPException(404, "Card not found")
     cards = [found[card_id] for card_id in ids]
-    # before_card_id: the card that followed it in its old status (any card, moved or not), for an exact Undo.
+
     following: dict[int, int | None] = {}
     for column_id in {card.column_id for card in cards}:
         old_order = db.scalars(
@@ -651,8 +609,6 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
 
 
 def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
-    """Delete cards, remember the games as dismissed (with their personal fields) and reindex the columns.
-    Store items, playtime and achievements stay; the games simply leave the library."""
     columns = {card.column_id for card in cards}
     for card in cards:
         dismissed = db.get(DismissedGame, (profile_id, card.igdb_id))
@@ -672,12 +628,11 @@ def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
 
 @app.post("/api/v1/cards/delete", status_code=204)
 def delete_cards(payload: CardsDelete, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Remove several cards from the library. All of them go or none does."""
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
     cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
-    if len(cards) != len(ids):  # another profile's card looks like a missing one
+    if len(cards) != len(ids):
         raise HTTPException(404, "Card not found")
     _remove_cards(db, profile.id, list(cards))
     return Response(status_code=204)
@@ -685,7 +640,6 @@ def delete_cards(payload: CardsDelete, profile: Profile = Depends(active_profile
 
 @app.delete("/api/v1/cards/{card_id}", status_code=204)
 def delete_card(card_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Remove a card from the library (the game is not re-added by store syncs until added again)."""
     card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
     _remove_cards(db, profile.id, [card])
     return Response(status_code=204)
@@ -693,12 +647,11 @@ def delete_card(card_id: int, profile: Profile = Depends(active_profile), db: Se
 
 @app.post("/api/v1/cards/hidden")
 def set_cards_hidden(payload: CardsHide, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Hide or unhide several cards. A hidden card keeps its status and position. All of them change or none does."""
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
     cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
-    if len(cards) != len(ids):  # another profile's card looks like a missing one
+    if len(cards) != len(ids):
         raise HTTPException(404, "Card not found")
     for card in cards:
         card.hidden = payload.hidden
@@ -716,16 +669,13 @@ def update_card(
     for field in payload.model_fields_set:
         value = getattr(payload, field)
         if field == "notes" and value is None:
-            value = ""  # the column is NOT NULL; clearing notes means an empty string
+            value = ""
         setattr(card, field, value)
     if card.hidden:
         card.up_next_position = None
     db.commit()
     return {"id": card.id, **_card_fields(card)}
 
-
-# ---------------------------------------------------------------------------------------------------
-# Up Next queue
 
 UP_NEXT_LIMIT = 5
 
@@ -747,7 +697,6 @@ def get_up_next(profile: Profile = Depends(active_profile), db: Session = Depend
 
 @app.put("/api/v1/up-next")
 def set_up_next(payload: UpNextUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Replace the queue with these cards, in this order (at most 5, none hidden). Cards left out are unpinned."""
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
@@ -774,10 +723,6 @@ def set_up_next(payload: UpNextUpdate, profile: Profile = Depends(active_profile
         owned[card_id].up_next_position = index
     db.commit()
     return _up_next_out(db, profile.id)
-
-
-# ---------------------------------------------------------------------------------------------------
-# IGDB catalog
 
 
 @app.get("/api/v1/igdb/search", dependencies=[Depends(ratelimit.IGDB)])
@@ -863,7 +808,6 @@ def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db
 def change_game_match(
     igdb_id: int, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
-    """The game is not the one the library has: move its store items and card to the chosen IGDB game."""
     card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.igdb_id == igdb_id))
     if card is None and not any(
         db.scalar(select(store.model).where(store.model.profile_id == profile.id, store.model.igdb_id == igdb_id))
@@ -885,7 +829,6 @@ def get_game_achievements(
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    """Achievements and trophies of one game, per store list. `reveal=1` unmasks hidden locked ones."""
     if not db.get(IGDBGame, igdb_id):
         raise HTTPException(404, "IGDB game not found")
     return achievement_data.game_achievements(db, profile.id, igdb_id, reveal=reveal)
@@ -893,7 +836,6 @@ def get_game_achievements(
 
 @app.get("/api/v1/games/{igdb_id}/activity")
 def get_game_activity(igdb_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Cumulative playtime of one game over time, from the playtime snapshots (empty before the second sync)."""
     if not db.get(IGDBGame, igdb_id):
         raise HTTPException(404, "IGDB game not found")
     return {"igdb_id": igdb_id, "playtime_history": activity_data.game_history(db, profile.id, igdb_id)}
@@ -905,7 +847,6 @@ def get_activity(
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    """Playtime gained per UTC day and per game over the last `days` days (today included), from the snapshots."""
     return activity_data.activity(db, profile.id, days)
 
 
@@ -994,7 +935,6 @@ def get_together(
 
 @app.get("/api/v1/completion")
 def get_completion(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Trophy case, almost there, quick wins and pace (see docs/API.md)."""
     return progress_data.completion(db, profile)
 
 
@@ -1022,23 +962,17 @@ def recent_achievements(
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    """The profile's latest unlocks across its library, newest first."""
     return {"unlocks": achievement_data.recent_unlocks(db, profile.id, limit)}
-
-
-# ---------------------------------------------------------------------------------------------------
-# integrations (store connections are per profile; IGDB and the Steam key are server-wide, set in the environment)
 
 
 @app.get("/api/v1/integrations")
 def get_integrations(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    # Presence and masked ids only; a secret is never returned.
+
     return {**integration_status(db, profile.id), "service": service_status(db, profile)}
 
 
 @app.put("/api/v1/integrations/steam", dependencies=[Depends(ratelimit.STORE_ACTION)])
 def set_steam_id(payload: SteamCredentials, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Only for GAMESTACK_AUTH=none, where no sign-in can link a Steam account: type the SteamID64 here."""
     if profile.user_id is not None:
         raise HTTPException(409, "Link Steam on the Account page")
     steam_id = (payload.steam_id or "").strip()
@@ -1052,7 +986,6 @@ def set_steam_id(payload: SteamCredentials, profile: Profile = Depends(active_pr
 def set_steam_settings(
     payload: SteamSettings, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
-    """Per-profile Steam options. Only the fields sent change; credentials are left as they are."""
     if payload.import_wishlist is not None:
         merge_credentials(db, profile.id, "steam", {"import_wishlist": payload.import_wishlist})
     return {"import_wishlist": credentials_for(db, profile.id, "steam")["import_wishlist"]}
@@ -1150,12 +1083,7 @@ def disconnect_nintendo(profile: Profile = Depends(active_profile), db: Session 
     nintendo.disconnect(db, profile.id)
 
 
-# ---------------------------------------------------------------------------------------------------
-# sync
-
-
 def _start_sync(profile: Profile, db: Session, store: Store) -> dict[str, Any]:
-    """Queue a sync for one store. The database allows one queued or running run per profile and store."""
     if not integration_status(db, profile.id)[store.name]["configured"]:
         raise HTTPException(409, store.not_configured)
     runs.fail_stale_runs(db, profile.id)
@@ -1191,7 +1119,6 @@ def list_sync_runs(
 
 @app.post("/api/v1/sync/step")
 def sync_step(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Drive the profile's next unattended sync for a few seconds. The web page calls this while `pending` is true."""
     claimed = runs.claim(db, profile.id)
     if claimed:
         runs.advance(db, claimed.run_id, claimed.token, runs.SYNC_STEP_SECONDS)
@@ -1248,8 +1175,6 @@ def store_unmatched(store: str, profile: Profile = Depends(active_profile), db: 
     return {"items": [store.unmatched_out(row) for row in rows]}
 
 
-# PlayStation title ids look like "concept:123", so item keys take the rest of the path (the client may also
-# percent-encode them).
 @app.get("/api/v1/sync/psn/items/{title_id:path}/candidates")
 def psn_candidates(title_id: str, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
     row = _item_or_404(db, profile, STORES_BY_NAME["psn"], title_id)
@@ -1293,24 +1218,17 @@ def match_store_item(
     row = _item_or_404(db, profile, _store_or_404(store), key)
     game = _resolve_game(db, payload)
     link_item(db, row, game, "manual")
-    # Owned games default to Owned; an existing card keeps its placement.
+
     ensure_card(db, profile.id, game, default_column="owned", explicit=True)
     db.commit()
     return {"matched": True, "game": _game_summary(game)}
 
 
-# Which columns count as finished or closed (and the backlog definition) lives in progress.py, shared with Progress.
 FINISHED_STATUSES = progress_data.FINISHED_STATUSES
 
 
 @app.get("/api/v1/stats")
 def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    """Library statistics from the local database only, for the profile's cards (DLC has no card).
-
-    Backlog hours add up IGDB's time to beat for games that are not finished or closed.
-    Playtime is summed across stores per game, like the library cards. A game counts as finished when it
-    has a finish date or sits in a status named Finished or Completed; the per-year chart uses finish dates only.
-    """
     columns = db.scalars(
         select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
     ).all()
@@ -1346,7 +1264,7 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             top.append((total, card.game.name, card, image))
         if card.finish_date or column_names.get(card.column_id) in FINISHED_STATUSES:
             finished += 1
-        if progress_data.in_backlog(card.finish_date, card.target, card.column_id, column_names):  # endless: no ending
+        if progress_data.in_backlog(card.finish_date, card.target, card.column_id, column_names):
             estimate = beat_seconds(card.game)
             if estimate:
                 backlog_seconds += estimate
@@ -1372,7 +1290,6 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "xbox_minutes": minutes["Xbox"],
             "played_games": played,
         },
-        # Games per store (a game owned on two stores counts for both); GOG has no playtime.
         "store_counts": {
             "steam": store_games["Steam"],
             "playstation": store_games["PlayStation"],
@@ -1381,8 +1298,6 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "xbox": store_games["Xbox"],
         },
         "finished_count": finished,
-        # Estimated hours to beat every game outside the finished/closed statuses (see CLOSED_STATUSES) that has
-        # no finish date, from IGDB's main-story time; `unknown` counts such games without an estimate.
         "backlog": {"hours": round(backlog_seconds / 3600, 1), "games": backlog_known, "unknown": backlog_unknown},
         "perfect_count": perfect,
         "ratings": {
@@ -1391,7 +1306,6 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             "unrated": len(cards) - rated,
             "distribution": [{"stars": star, "count": n} for star, n in ratings.items()],
         },
-        # Only years that have a finish date: one mistyped year must not add thousands of empty bars.
         "finished_by_year": [{"year": year, "count": count} for year, count in sorted(by_year.items())],
         "achievements": achievement_data.stats_summary(db, profile.id),
         "top_played": [
@@ -1404,10 +1318,6 @@ def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_
             for total, name, card, image in top[:10]
         ],
     }
-
-
-# ---------------------------------------------------------------------------------------------------
-# export
 
 
 def _download(content: str, media_type: str, filename: str) -> Response:
@@ -1424,7 +1334,6 @@ def export_json(
     user: User | None = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    """The library as a versioned JSON document. Library data only; never credentials."""
     document = build_export(db, profile)
     return _download(
         json.dumps(document, indent=2, ensure_ascii=False) + "\n",
@@ -1439,16 +1348,12 @@ def export_library_csv(
     user: User | None = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    """One row per game; `just import-csv` reads it back (igdb_id and status columns)."""
     return _download(
         export_csv(build_export(db, profile)),
         "text/csv; charset=utf-8",
         filename_for(user and user.display_name, "csv"),
     )
 
-
-# ---------------------------------------------------------------------------------------------------
-# Frontend: serve the Vite bundle, falling back to index.html so client-side routes survive a reload.
 
 frontend_dist = Path(settings.frontend_dist).resolve()
 if (frontend_dist / "index.html").exists():
@@ -1459,9 +1364,8 @@ if (frontend_dist / "index.html").exists():
             raise HTTPException(404, "Not found")
         candidate = (frontend_dist / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(frontend_dist):
-            # Vite fingerprints everything under assets/, so it is safe to cache forever.
             cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
             return FileResponse(candidate, headers={"Cache-Control": cache})
         if path.startswith("assets/"):
-            raise HTTPException(404, "Not found")  # a missing bundle file must not masquerade as the app
+            raise HTTPException(404, "Not found")
         return FileResponse(frontend_dist / "index.html", headers={"Cache-Control": "no-cache"})

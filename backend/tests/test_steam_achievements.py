@@ -1,5 +1,3 @@
-"""Steam achievement progress: fetching, storage, Completed placement, and API output."""
-
 import httpx
 import pytest
 from sqlalchemy import select
@@ -33,7 +31,6 @@ PRIVATE = reply(200, {"playerstats": {"error": "Profile is not public", "success
 
 @pytest.fixture
 def api(monkeypatch):
-    """Maps app id to a response (or exception); records the app ids that were requested."""
     responses, calls = {}, []
     responses["schema_calls"] = []
 
@@ -89,7 +86,6 @@ def test_private_and_failing_responses_raise(api):
 
 
 def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
-    """Run a Steam sync for a fresh profile; returns (profile id, run summary)."""
     with factory() as db:
         user = Profile()
         db.add(user)
@@ -125,7 +121,6 @@ def run_sync(factory, monkeypatch, owned, existing=(), igdb=None):
 
 
 def sync_again(factory, monkeypatch, uid, owned):
-    """Another Steam sync for the profile that `run_sync` created."""
     with factory() as db:
         run = SyncRun(profile_id=uid, platform="steam", status="queued", summary={})
         db.add(run)
@@ -148,7 +143,7 @@ def test_sync_stores_progress_and_places_new_games(session_factory, api, monkeyp
         {"appid": "40", "name": "Never played", "playtime_forever": 0},
     ]
     uid, summary = run_sync(session_factory, monkeypatch, owned, igdb={"10": 910, "20": 920, "30": 930, "40": 940})
-    assert sorted(api["calls"]) == ["10", "20", "30"]  # unplayed games are not asked about
+    assert sorted(api["calls"]) == ["10", "20", "30"]
     assert summary["achievements_checked"] == 3 and summary["skipped_sources"] == []
     with session_factory() as db:
         half = db.get(SteamLibraryItem, (uid, "10"))
@@ -158,7 +153,7 @@ def test_sync_stores_progress_and_places_new_games(session_factory, api, monkeyp
         assert plain.achievements_total is None and plain.achievements_playtime == 30
         assert db.get(SteamLibraryItem, (uid, "40")).achievements_playtime is None
         assert column_of(db, uid, 910) == "Owned"
-        assert column_of(db, uid, 920) == "Completed"  # 100% goes straight to Completed
+        assert column_of(db, uid, 920) == "Completed"
         assert column_of(db, uid, 930) == "Owned"
 
 
@@ -185,7 +180,7 @@ def test_a_game_already_in_the_library_is_not_moved(session_factory, api, monkey
     with session_factory() as db:
         db.add(IGDBGame(igdb_id=920, name="Game 920", raw_data={"game_type": 0}))
         db.commit()
-    # The card is created in Owned by a first sync without achievements, then achievements arrive.
+
     api["20"] = stats(1, 4)
     uid, _ = run_sync(
         session_factory, monkeypatch, [{"appid": "20", "name": "Perfect", "playtime_forever": 60}], igdb={"20": 920}
@@ -205,13 +200,13 @@ def test_a_private_game_stops_the_checks_and_retries_next_sync(session_factory, 
         {"appid": "30", "name": "C", "playtime_forever": 30, "rtime_last_played": 100},
     ]
     uid, summary = run_sync(session_factory, monkeypatch, owned, igdb={"10": 910, "20": 920})
-    assert api["calls"] == ["10", "20"]  # the first private answer stops the pass
+    assert api["calls"] == ["10", "20"]
     assert [s["source"] for s in summary["skipped_sources"]] == ["achievements"]
     assert "private" in summary["skipped_sources"][0]["error"]
     assert summary["achievements_failed"] == 1 and summary["achievements_checked"] == 1
     with session_factory() as db:
-        assert db.get(SteamLibraryItem, (uid, "10")).achievements_total == 4  # checked before the failure
-        for app_id in ("20", "30"):  # the failing game is retried next sync, the one behind it was never asked
+        assert db.get(SteamLibraryItem, (uid, "10")).achievements_total == 4
+        for app_id in ("20", "30"):
             row = db.get(SteamLibraryItem, (uid, app_id))
             assert row.achievements_total is None and row.achievements_playtime is None
 
@@ -225,7 +220,7 @@ def test_three_failures_in_a_row_stop_the_checks(session_factory, api, monkeypat
     uid, summary = run_sync(session_factory, monkeypatch, owned)
     assert api["calls"] == ["10", "20", "30"] and summary["achievements_failed"] == 3
     assert summary["skipped_sources"][0]["source"] == "achievements"
-    with session_factory() as db:  # all four are left for the next sync
+    with session_factory() as db:
         assert all(db.get(SteamLibraryItem, (uid, a)).achievements_playtime is None for a in ("10", "20", "30", "40"))
 
 
@@ -237,9 +232,9 @@ def test_resync_keeps_a_classification_the_user_changed(session_factory, monkeyp
         apps = [{"appid": "1", "name": "Some Tool"}, {"appid": "2", "name": "Game Soundtrack"}]
         steam._store_source_rows(db, user.id, apps)
         assert db.get(SteamLibraryItem, (user.id, "1")).app_type == "game"
-        assert db.get(SteamLibraryItem, (user.id, "2")).app_type == "other"  # derived for a new row
-        db.get(SteamLibraryItem, (user.id, "1")).app_type = "other"  # "Not a game / hide"
-        db.get(SteamLibraryItem, (user.id, "2")).app_type = "game"  # "this is a game"
+        assert db.get(SteamLibraryItem, (user.id, "2")).app_type == "other"
+        db.get(SteamLibraryItem, (user.id, "1")).app_type = "other"
+        db.get(SteamLibraryItem, (user.id, "2")).app_type = "game"
         db.commit()
         steam._store_source_rows(db, user.id, apps)
         db.commit()
@@ -267,10 +262,10 @@ def test_one_failing_game_keeps_its_old_values_and_the_rest_continue(session_fac
     with session_factory() as db:
         assert db.get(SteamLibraryItem, (uid, "10")).achievements_total == 5
         assert db.get(SteamLibraryItem, (uid, "20")).achievements_earned == 2
-        assert db.get(SteamLibraryItem, (uid, "10")).achievements_playtime == 90  # the failure is remembered
+        assert db.get(SteamLibraryItem, (uid, "10")).achievements_playtime == 90
     api["calls"].clear()
     sync_again(session_factory, monkeypatch, uid, owned)
-    assert api["calls"] == []  # the failing game stays quiet until its playtime changes, and so does the checked one
+    assert api["calls"] == []
     sync_again(session_factory, monkeypatch, uid, [{**owned[0], "playtime_forever": 120}, owned[1]])
     assert api["calls"] == ["10"]
 
@@ -321,10 +316,6 @@ def test_api_exposes_progress_like_trophies(client, session_factory, monkeypatch
     assert detail["achievements_total"] == 7 and detail["perfect"] is True
 
 
-# ---------------------------------------------------------------------------------------------------
-# "no achievements" is recorded only on Steam's definitive answer
-
-
 def flags(session_factory, uid, *apps):
     with session_factory() as db:
         return {a: db.get(SteamLibraryItem, (uid, a)).no_achievements for a in apps}
@@ -333,11 +324,11 @@ def flags(session_factory, uid, *apps):
 def test_definitive_none_is_recorded_and_nothing_else_is(session_factory, api, monkeypatch):
     api.update(
         {
-            "10": NO_STATS,  # "Requested app has no stats"
-            "20": reply(200, {"playerstats": {"success": True}}),  # a successful answer without achievements
-            "30": reply(400, {}),  # unclear
+            "10": NO_STATS,
+            "20": reply(200, {"playerstats": {"success": True}}),
+            "30": reply(400, {}),
             "40": stats(1, 2),
-            "50": reply(500, {}),  # failed
+            "50": reply(500, {}),
         }
     )
     owned = [
@@ -356,7 +347,7 @@ def test_a_private_profile_never_counts_as_none(session_factory, api, monkeypatc
     owned = [{"appid": a, "name": a, "playtime_forever": 60, "rtime_last_played": 900 - int(a)} for a in ("10", "20")]
     uid, summary = run_sync(session_factory, monkeypatch, owned)
     assert "private" in summary["skipped_sources"][0]["error"]
-    assert flags(session_factory, uid, "10", "20") == {"10": False, "20": False}  # the pass ended at the private answer
+    assert flags(session_factory, uid, "10", "20") == {"10": False, "20": False}
 
 
 def test_unplayed_games_are_not_asked_so_they_are_not_flagged(session_factory, api, monkeypatch):
@@ -369,9 +360,9 @@ def test_the_flag_is_cleared_when_achievements_appear_and_kept_through_a_failure
     owned = [{"appid": "10", "name": "A", "playtime_forever": 60}]
     uid, _ = run_sync(session_factory, monkeypatch, owned)
     assert flags(session_factory, uid, "10") == {"10": True}
-    api["10"] = reply(500, {})  # the next check fails: the earlier answer stays
+    api["10"] = reply(500, {})
     sync_again(session_factory, monkeypatch, uid, [{"appid": "10", "name": "A", "playtime_forever": 90}])
     assert flags(session_factory, uid, "10") == {"10": True}
-    api["10"] = stats(1, 3)  # the developer added achievements
+    api["10"] = stats(1, 3)
     sync_again(session_factory, monkeypatch, uid, [{"appid": "10", "name": "A", "playtime_forever": 120}])
     assert flags(session_factory, uid, "10") == {"10": False}

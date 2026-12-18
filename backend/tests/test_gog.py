@@ -1,5 +1,3 @@
-"""GOG: code/URL sign-in, token refresh and reconnect, paginated library sync, matching, isolation and secrets."""
-
 import csv
 import io
 import json
@@ -29,9 +27,6 @@ def expire_access(factory, pid):
         creds = credentials_for(db, pid, "gog")
         creds["access_expires_at"] = (utcnow() - timedelta(minutes=5)).isoformat()
         save_credentials(db, pid, "gog", creds)
-
-
-# ---------------------------------------------------------------------------------------------------
 
 
 def test_parse_code_accepts_bare_code_and_whole_redirect_url():
@@ -136,7 +131,7 @@ def test_expired_access_token_is_refreshed_and_persisted(client, factory, fake):
         creds = credentials_for(db, pid, "gog")
     assert creds["access_token"] == "access-2" and creds["refresh_token"] == "refresh-2"
     assert creds["username"] == "galaxy_fan" and creds["user_id"] == LOGIN_TOKEN
-    # A still-valid access token is reused without another refresh.
+
     client.post("/api/v1/integrations/gog/test", headers=h)
     assert len([c for c in fake.calls if c[2].get("params", {}).get("grant_type") == "refresh_token"]) == 1
 
@@ -155,7 +150,7 @@ def test_failed_refresh_asks_to_reconnect_and_stops_auto_sync(client, factory, f
         "login_url": GALAXY_LOGIN_URL,
     }
     assert client.post("/api/v1/sync/gog", headers=h).status_code == 409
-    # Connecting again with a fresh code clears it.
+
     fake.refresh_status = 200
     gog_connect(client, h)
     assert client.get("/api/v1/integrations", headers=h).json()["gog"]["needs_reconnect"] is False
@@ -180,7 +175,7 @@ def test_sync_paginates_filters_non_games_and_matches_by_gog_id_then_title(clien
     assert all(c[2]["headers"] == {"Authorization": "Bearer access-1"} for c in fake.calls[-3:])
     assert summary["gog_items"] == 5 and summary["matched_by_gog_id"] == 1 and summary["matched_by_title"] == 2
     assert summary["unmatched"] == 1 and summary["other_items"] == 1 and summary["removed"] == 0
-    assert seen == [(["101", "102", "104", "105"], 5)]  # the soundtrack is never looked up
+    assert seen == [(["101", "102", "104", "105"], 5)]
     assert "Beta" in searches and "Gamma Soundtrack" not in searches
     with factory() as db:
         rows = {r.product_id: r for r in db.scalars(select(GOGLibraryItem))}
@@ -324,10 +319,6 @@ def test_detail_stats_and_export_include_gog(client, factory, fake, monkeypatch)
     assert {r["igdb_id"]: r["gog_product_id"] for r in rows} == {"1": "1", "2": "2"}
 
 
-# ---------------------------------------------------------------------------------------------------
-# review fixes
-
-
 def test_resync_keeps_what_the_user_classified(client, factory, fake, monkeypatch):
     pid, h = new_profile(client)
     gog_connect(client, h)
@@ -384,7 +375,7 @@ def test_the_reported_total_is_stored_as_reported(client, factory, fake, monkeyp
     pid, h = new_profile(client)
     gog_connect(client, h)
     fake.products = [product(1, "Alpha"), product(2, "Beta"), product(3, "Gamma")]
-    fake.reported_total = "3"  # GOG may send numbers as strings
+    fake.reported_total = "3"
     gog_fake_igdb(monkeypatch, {})
     status, summary, _ = gog_run_sync(client, factory, h)
     assert status == "completed"

@@ -1,13 +1,3 @@
-"""Check the Steam Web API shapes the app relies on, against a real account. Nothing is stored.
-
-    just steam-probe --profile ID [--app APPID ...] [--save DIR] [--verbose]
-    just steam-probe --steamid ID --key KEY        (the key defaults to $STEAM_API_KEY)
-
-Each line is PASS, WARN (works but differs from what the code expects, or could not be tested) or FAIL, with
-the module and function that makes the assumption. The key and SteamID are never printed; --save writes the
-responses with them removed. Exit code 1 on any FAIL.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -21,7 +11,7 @@ from app.config import get_settings
 
 from .common import Checklist, Redactor, check_hosts, http, json_of, profile_credentials, shape
 
-TRY_LIMIT = 25  # owned games tried (most played first) while looking for one with and one without achievements
+TRY_LIMIT = 25
 
 
 def _call(path: str, params: dict[str, Any], verbose: bool, redactor: Redactor):
@@ -33,7 +23,6 @@ def _call(path: str, params: dict[str, Any], verbose: bool, redactor: Redactor):
 
 
 def classify_achievements(response, body: Any) -> tuple[str, str]:
-    """('achievements'|'no_stats'|'private'|'other', Steam's own message) for a GetPlayerAchievements reply."""
     stats = body.get("playerstats") if isinstance(body, dict) else None
     stats = stats if isinstance(stats, dict) else {}
     message = str(stats.get("error") or "")
@@ -54,7 +43,6 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
     report = Checklist("Steam probe", redactor, save)
     creds = {"api_key": key, "steam_id": steam_id}
 
-    # 1. owned games
     response, body = _call(
         "IPlayerService/GetOwnedGames/v0001/",
         {"key": key, "steamid": steam_id, "include_appinfo": "true", "include_played_free_games": "true",
@@ -98,7 +86,6 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
                 "empty response: the profile's game details look private" if private_profile else shape(body),
             )
 
-    # 2. GetPlayerAchievements
     where = "steam.fetch_player_achievements"
     ordered = sorted(games, key=lambda g: g.get("playtime_forever") or 0, reverse=True)
     candidates = list(dict.fromkeys([*apps, *(str(g["appid"]) for g in ordered[:TRY_LIMIT] if "appid" in g)]))
@@ -154,7 +141,7 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
         except steam.SteamError as exc:
             report.fail("game without stats: treated as 'no achievements'", where, f"{detail}; SteamError: {exc}")
         else:
-            (report.passed if ours == [] else report.fail)(  # [] is the definitive "no achievements"
+            (report.passed if ours == [] else report.fail)(
                 "game without stats: recorded as definitively 'no achievements'", where, detail
             )
     else:
@@ -176,7 +163,6 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
     else:
         report.info("private-profile answer not testable (this profile is public)", where)
 
-    # 3. schema
     where = "steam.fetch_schema"
     schema_app = found["achievements"][2] if "achievements" in found else (apps[0] if apps else None)
     definitions: list[dict[str, Any]] = []
@@ -220,7 +206,7 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
             icons = [d[k] for d in definitions for k in ("icon", "icongray") if d.get(k)]
             check_hosts(report, icons, "main._SECURITY_HEADERS img-src", "achievement icons")
             report.keep("schema", definitions)
-        # 4. global percentages
+
         response, body = _call(
             "ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/",
             {"gameid": schema_app, "format": "json"},
@@ -253,7 +239,6 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
     else:
         report.warn("schema and percentages skipped: no game with achievements", where)
 
-    # 5. wishlist
     where = "steam.fetch_wishlist"
     for label, params in (("with key", {"steamid": steam_id, "key": key}), ("without key", {"steamid": steam_id})):
         response, body = _call("IWishlistService/GetWishlist/v1/", params, verbose, redactor)

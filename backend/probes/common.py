@@ -1,9 +1,3 @@
-"""Shared pieces of the live API probes: a PASS/WARN/FAIL checklist,
-redaction of secrets and account ids, and the Content-Security-Policy image-host check.
-
-A probe never stores anything: credentials are read from a profile or the environment, tokens live in memory.
-"""
-
 from __future__ import annotations
 
 import json
@@ -13,7 +7,6 @@ from urllib.parse import urlparse
 
 import httpx
 
-# Keys whose values identify an account or are secrets; removed from saved samples.
 PRIVATE_KEYS = {
     "accountid", "onlineid", "npid", "accountuuid", "steamid", "steam_id", "user_id", "userid", "username",
     "avatar", "avatarfull", "personaname", "profileurl", "access_token", "refresh_token", "session_id",
@@ -23,8 +16,6 @@ PRIVATE_KEYS = {
 
 
 class Redactor:
-    """Removes known secret strings (keys, tokens, account ids) and private fields from anything shown or saved."""
-
     def __init__(self, *secrets: str | None):
         self.secrets = sorted({s for s in secrets if s and len(s) >= 4}, key=len, reverse=True)
 
@@ -48,8 +39,6 @@ class Redactor:
 
 
 class Checklist:
-    """Collects PASS/WARN/FAIL lines. FAIL makes the exit code non-zero; WARN and INFO do not."""
-
     def __init__(self, title: str, redactor: Redactor, save: Path | None = None):
         self.title, self.redactor, self.save = title, redactor, save
         self.counts = {"PASS": 0, "WARN": 0, "FAIL": 0, "INFO": 0}
@@ -100,14 +89,12 @@ def step(
     expected: type[Exception],
     describe: Callable[[Any], str] = lambda _: "",
 ) -> Any:
-    """Run one probe step: PASS with a description of the result, or FAIL with the error. Returns the result.
-    `expected` is the store client's own error type, whose message is safe to show."""
     try:
         result = action()
     except expected as exc:
         report.fail(name, detail=exc)
         return None
-    except Exception as exc:  # report anything, this is a diagnostic tool
+    except Exception as exc:
         report.fail(name, detail=f"unexpected {type(exc).__name__}: {exc}")
         return None
     report.passed(name, detail=describe(result))
@@ -119,7 +106,6 @@ def field_names(rows: list[Any]) -> str:
 
 
 def http(method: str, url: str, **kwargs: Any) -> httpx.Response | None:
-    """One request; None when the network fails. Callers decide what a status means."""
     try:
         return httpx.request(method, url, timeout=45, **kwargs)
     except httpx.HTTPError:
@@ -134,7 +120,6 @@ def json_of(response: httpx.Response | None) -> Any:
 
 
 def shape(value: Any, depth: int = 3) -> Any:
-    """The structure of a response with the values dropped, to print what Steam/GOG/IGDB actually returned."""
     if isinstance(value, dict):
         return {k: shape(v, depth - 1) if depth > 0 else "..." for k, v in list(value.items())[:25]}
     if isinstance(value, list):
@@ -142,12 +127,7 @@ def shape(value: Any, depth: int = 3) -> Any:
     return type(value).__name__
 
 
-# ------------------------------------------------------------------------------------------------
-# Content-Security-Policy
-
-
 def csp_img_sources() -> list[str]:
-    """The img-src entries of the CSP the app sends (imported from main, so the check cannot drift)."""
     from app.main import _SECURITY_HEADERS
 
     for directive in _SECURITY_HEADERS["Content-Security-Policy"].split(";"):
@@ -158,7 +138,6 @@ def csp_img_sources() -> list[str]:
 
 
 def host_allowed(url: str, sources: list[str] | None = None) -> bool:
-    """Would the browser load this image URL under the app's img-src?"""
     sources = csp_img_sources() if sources is None else sources
     parsed = urlparse(url)
     host = (parsed.hostname or "").casefold()
@@ -177,7 +156,6 @@ def host_allowed(url: str, sources: list[str] | None = None) -> bool:
 
 
 def check_hosts(report: Checklist, urls: list[str], where: str, what: str) -> None:
-    """PASS when every image host in `urls` is allowed by the CSP, else FAIL naming the hosts (hosts are public)."""
     hosts = sorted({urlparse(u).hostname or "?" for u in urls if u})
     if not hosts:
         report.warn(f"{what}: no image URLs to check against the CSP", where)
@@ -196,7 +174,6 @@ def check_hosts(report: Checklist, urls: list[str], where: str, what: str) -> No
 
 
 def profile_credentials(profile_id: int, platform: str) -> dict[str, Any]:
-    """A profile's saved credentials, read only (nothing is written back). Raises ValueError with a readable reason."""
     from sqlalchemy.exc import OperationalError
 
     from app.database import SessionLocal

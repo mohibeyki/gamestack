@@ -1,5 +1,3 @@
-"""Yearly goals on the profile: games to finish and platinums to earn per year (NULL: no goal)."""
-
 import sqlalchemy as sa
 
 from alembic import op

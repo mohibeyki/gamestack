@@ -1,5 +1,3 @@
-"""Server-wide services (IGDB, the Steam key, the Xbox Azure app): set in the environment, shared by every user."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -20,7 +18,6 @@ XBOX_FOR_USER = "Xbox is not set up on this server yet"
 
 
 def _sees_setup_steps(db: Session, profile: Profile) -> bool:
-    """Who owns the server: with sign-in off, whoever uses it; otherwise a user listed in GAMESTACK_ADMINS."""
     if get_settings().gamestack_auth == "none":
         return True
     return is_admin(db, db.get(User, profile.user_id) if profile.user_id is not None else None)

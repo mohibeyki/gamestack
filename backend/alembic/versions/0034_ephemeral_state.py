@@ -1,5 +1,3 @@
-"""ephemeral_state: short-lived shared state (sign-in flows, one-time codes, replay guards, cached tokens)."""
-
 import sqlalchemy as sa
 
 from alembic import op

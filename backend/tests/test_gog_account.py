@@ -1,6 +1,3 @@
-"""GOG as a connected (not sign-in) account: the gog_accounts link, the 409 for a taken account, disconnect,
-/api/auth/me connections, none mode, links made for older connections, and the migration."""
-
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -120,7 +117,7 @@ def test_a_refresh_does_not_take_a_gog_account_another_user_holds(alice, bob, fa
         pid = profile_of(factory, bob)
         save_credentials(db, pid, "gog", {"refresh_token": "r", "access_token": "a", "user_id": LOGIN_TOKEN,
                                           "access_expires_at": "2000-01-01T00:00:00+00:00"})  # fmt: skip
-    assert bob.post("/api/v1/integrations/gog/test").status_code == 200  # still works, just not linked
+    assert bob.post("/api/v1/integrations/gog/test").status_code == 200
     assert [link.user_id for link in links(factory)] == [links(factory)[0].user_id]
     assert gog_connection(bob)["linked_at"] is None
 
@@ -154,6 +151,6 @@ def test_the_migration_adds_the_table_to_a_populated_database(new_schema):
             con.execute(insert, (1, "8"))
     with raw(url) as con:
         con.execute("DELETE FROM users WHERE id = 1")
-        assert con.execute("SELECT COUNT(*) FROM gog_accounts").fetchone() == (0,)  # ON DELETE CASCADE
+        assert con.execute("SELECT COUNT(*) FROM gog_accounts").fetchone() == (0,)
     alembic(url, "downgrade", "0029_steam_no_achievements")
     assert not table_exists(url, "gog_accounts")

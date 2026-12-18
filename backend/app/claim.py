@@ -1,14 +1,3 @@
-"""Give an unowned profile (a library made before accounts existed) to an account:
-
-    python -m app.claim discord:<id> | steam:<id> [--profile ID]      (just claim ...; a bare number means Discord)
-
-Nobody can open an unowned profile while sign-in is on. With exactly one, --profile is optional; with several, the
-command lists them and asks for --profile. The account is created if no account has that identity yet (its name is
-filled in at the first sign-in). If the account already has a library with games, nothing happens; if it only has the
-empty one made when it signed in, that one is deleted and the claimed profile takes its place.
-It never makes the account an admin; that is what GAMESTACK_ADMINS is for.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -22,8 +11,7 @@ from .models import BoardCard, Profile, User, utcnow
 from .stores import STORES
 
 
-class ClaimError(Exception):
-    """Nothing was changed; the message says why."""
+class ClaimError(Exception): ...
 
 
 def _games(db: Session, profile: Profile) -> int:
@@ -31,7 +19,6 @@ def _games(db: Session, profile: Profile) -> int:
 
 
 def _has_games(db: Session, profile: Profile) -> bool:
-    """Cards or store items: more than the columns and the Steam id a new account starts with."""
     return _games(db, profile) > 0 or any(
         db.scalar(select(store.model).where(store.model.profile_id == profile.id).limit(1)) for store in STORES
     )
@@ -77,7 +64,7 @@ def claim(db: Session, account_ref: str, profile_id: int | None = None) -> tuple
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="python -m app.claim", description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(prog="python -m app.claim")
     parser.add_argument("account", help="discord:<id> or steam:<17-digit id>")
     parser.add_argument("--profile", type=int, help="the unowned profile to claim (needed when there are several)")
     args = parser.parse_args(argv)

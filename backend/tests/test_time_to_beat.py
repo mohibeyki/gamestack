@@ -1,5 +1,3 @@
-"""IGDB time to beat: fetching and caching, the backfill after syncs, the API fields and the backlog statistics."""
-
 from datetime import timedelta
 
 import pytest
@@ -13,8 +11,6 @@ HOUR = 3600
 
 
 class FakeIGDB:
-    """Stands in for igdb._request: answers game_time_to_beats and games queries from canned data."""
-
     def __init__(self, monkeypatch):
         self.ttb: list[dict] = []
         self.games: dict[int, dict] = {}
@@ -44,7 +40,6 @@ def fake(monkeypatch):
 
 
 def profile_with_games(factory, specs):
-    """specs: (igdb_id, status name, ttb dict or None). Returns (profile id, request headers)."""
     with factory() as db:
         profile = Profile()
         db.add(profile)
@@ -74,10 +69,6 @@ def game(factory, igdb_id):
         return db.get(IGDBGame, igdb_id)
 
 
-# ---------------------------------------------------------------------------------------------------
-# fetching
-
-
 def test_fetch_saves_seconds_and_remembers_games_without_a_figure(factory, fake):
     pid, _ = profile_with_games(factory, [(1, "Owned", None), (2, "Owned", None)])
     fake.ttb = [{"game_id": 1, "hastily": 36000, "normally": 43200, "completely": 72000, "count": 14}]
@@ -94,11 +85,11 @@ def test_fetch_batches_by_game_id_and_picks_the_best_supported_row(factory, fake
     fake.ttb = [
         {"game_id": 5, "normally": 3600, "count": 1},
         {"game_id": 5, "normally": 7200, "count": 9},
-        {"game_id": 6, "hastily": 0, "normally": None, "completely": 1800},  # zero and null are "unknown"
+        {"game_id": 6, "hastily": 0, "normally": None, "completely": 1800},
     ]
     with factory() as db:
         igdb.fetch_time_to_beat(db, list(range(1, 251)))
-    assert len(fake.ttb_calls()) == 2  # 200 + 50 ids, not one request per game
+    assert len(fake.ttb_calls()) == 2
     assert game(factory, 5).ttb_normally == 7200
     six = game(factory, 6)
     assert (six.ttb_hastily, six.ttb_normally, six.ttb_completely) == (None, None, 1800)
@@ -117,7 +108,7 @@ def test_igdb_failure_marks_nothing_and_helpers_swallow_it(factory, fake):
     with factory() as db, pytest.raises(igdb.IGDBError):
         igdb.fetch_time_to_beat(db, [1])
     with factory() as db:
-        igdb.refresh_time_to_beat(db, [1])  # no exception
+        igdb.refresh_time_to_beat(db, [1])
     assert game(factory, 1).ttb_checked_at is None
 
 
@@ -128,7 +119,7 @@ def test_adding_a_game_fetches_its_time_to_beat(factory, fake):
     with factory() as db:
         added = igdb.add_game_by_id(db, 7)
     assert added.ttb_normally == 18000
-    # a failing time-to-beat lookup does not fail adding the game
+
     fake.games[8] = {"id": 8, "name": "Other"}
     real = fake.__call__
 
@@ -142,10 +133,6 @@ def test_adding_a_game_fetches_its_time_to_beat(factory, fake):
         assert igdb.add_game_by_id(db, 8).name == "Other"
 
 
-# ---------------------------------------------------------------------------------------------------
-# backfill
-
-
 def test_backfill_is_bounded_and_asks_never_checked_games_first(factory, fake):
     pid, _ = profile_with_games(factory, [(i, "Owned", None) for i in range(1, 6)] + [(6, "Owned", {"normally": 2})])
     with factory() as db:
@@ -156,7 +143,7 @@ def test_backfill_is_bounded_and_asks_never_checked_games_first(factory, fake):
     with factory() as db:
         igdb.backfill_time_to_beat(db, limit=3)
     asked = {int(x) for x in fake.ttb_calls()[1].split("game_id = (")[1].split(")")[0].split(",")}
-    assert asked == {4, 5}  # 1-3 were just checked and 6 has a recent figure
+    assert asked == {4, 5}
 
 
 def test_unknown_games_are_asked_again_only_after_a_month(factory, fake):
@@ -168,7 +155,7 @@ def test_unknown_games_are_asked_again_only_after_a_month(factory, fake):
         one, two = db.get(IGDBGame, 1), db.get(IGDBGame, 2)
         one.ttb_checked_at = two.ttb_checked_at = utcnow() - igdb.TTB_RECHECK_UNKNOWN - timedelta(days=1)
         db.commit()
-        assert igdb.backfill_time_to_beat(db) == 0  # the unknown game is asked again, the known one is not
+        assert igdb.backfill_time_to_beat(db) == 0
         assert len(fake.ttb_calls()) == 2 and "game_id = (1);" in fake.ttb_calls()[1]
         two.ttb_checked_at = utcnow() - igdb.TTB_RECHECK_KNOWN - timedelta(days=1)
         db.commit()
@@ -185,10 +172,6 @@ def test_the_backfill_covers_every_stored_game_not_only_the_ones_on_a_card(facto
     assert "game_id = (1,50);" in fake.ttb_calls()[0]
 
 
-# ---------------------------------------------------------------------------------------------------
-# API
-
-
 def test_board_and_game_detail_expose_hours_and_null_when_unknown(client, factory):
     pid, h = profile_with_games(
         factory,
@@ -203,14 +186,14 @@ def test_board_and_game_detail_expose_hours_and_null_when_unknown(client, factor
     assert cards[2]["game"]["time_to_beat"] is None
     assert client.get("/api/v1/games/1", headers=h).json()["game"]["time_to_beat"]["normally"] == 12.0
     assert client.get("/api/v1/games/2", headers=h).json()["game"]["time_to_beat"] is None
-    partial = client.get("/api/v1/games/3", headers=h).json()["game"]["time_to_beat"]  # missing fields stay null
+    partial = client.get("/api/v1/games/3", headers=h).json()["game"]["time_to_beat"]
     assert partial == {"hastily": None, "normally": None, "completely": 30.0, "count": None}
 
 
 def test_loading_the_board_never_calls_igdb(client, factory, fake):
     _, h = profile_with_games(factory, [(1, "Owned", None)])
     assert client.get("/api/v1/board", headers=h).status_code == 200
-    assert fake.calls == []  # the request path reads only the local database
+    assert fake.calls == []
 
 
 def test_a_sync_backfills_the_profiles_due_games_at_its_end(factory, fake, monkeypatch):
@@ -223,7 +206,7 @@ def test_a_sync_backfills_the_profiles_due_games_at_its_end(factory, fake, monke
         run = db.get(SyncRun, run_id)
         assert run.status == "completed" and "time_to_beat_errors" not in run.summary
     assert game(factory, 1).ttb_normally == 7200 and len(fake.ttb_calls()) == 1
-    assert "game_id = (1);" in fake.ttb_calls()[0]  # game 2 has a recent figure
+    assert "game_id = (1);" in fake.ttb_calls()[0]
 
 
 def test_the_backfill_after_a_sync_is_capped(factory, fake, monkeypatch):
@@ -263,24 +246,20 @@ def test_a_failed_sync_does_not_backfill(factory, fake, monkeypatch):
     assert fake.ttb_calls() == []
 
 
-# ---------------------------------------------------------------------------------------------------
-# stats
-
-
 def test_backlog_hours_cover_open_statuses_only(client, factory):
     _, h = profile_with_games(
         factory,
         [
             (1, "Playlist", {"normally": 10}),
-            (2, "Wishlist", {"hastily": 4}),  # wished for, not backlog
-            (10, "Owned", {"hastily": 4}),  # no main story figure: the rushed time is used
-            (3, "Owned", None),  # unknown
+            (2, "Wishlist", {"hastily": 4}),
+            (10, "Owned", {"hastily": 4}),
+            (3, "Owned", None),
             (4, "Finished", {"normally": 100}),
             (5, "Completed", {"normally": 100}),
             (6, "Gave up", {"normally": 100}),
             (7, "Not gonna bother", {"normally": 100}),
-            (8, "completed", {"normally": 100}),  # case-insensitive
-            (9, "Playlist", {"normally": 100}),  # has a finish date: counted as finished
+            (8, "completed", {"normally": 100}),
+            (9, "Playlist", {"normally": 100}),
         ],
     )
     with factory() as db:
@@ -289,7 +268,7 @@ def test_backlog_hours_cover_open_statuses_only(client, factory):
         db.scalar(select(BoardCard).where(BoardCard.igdb_id == 9)).finish_date = date(2024, 1, 1)
         db.commit()
     backlog = client.get("/api/v1/stats", headers=h).json()["backlog"]
-    assert backlog == {"hours": 14.0, "games": 2, "unknown": 1}  # 10 h + 4 h; the wishlist is left out
+    assert backlog == {"hours": 14.0, "games": 2, "unknown": 1}
 
 
 def test_games_that_are_not_due_cannot_starve_due_ones(factory, fake):
@@ -297,10 +276,10 @@ def test_games_that_are_not_due_cannot_starve_due_ones(factory, fake):
     specs = [(i, "Owned", {"normally": 2}) for i in range(1, 8)] + [(8, "Owned", None), (9, "Owned", None)]
     pid, _ = profile_with_games(factory, specs)
     with factory() as db:
-        for i in range(1, 8):  # figures asked a day ago: fresh, and they sort ahead of the stale ones
+        for i in range(1, 8):
             db.get(IGDBGame, i).ttb_checked_at = now - timedelta(days=1)
-        db.get(IGDBGame, 8).ttb_checked_at = now - igdb.TTB_RECHECK_UNKNOWN - timedelta(days=1)  # no figure, due
-        db.get(IGDBGame, 9).ttb_checked_at = now - igdb.TTB_RECHECK_UNKNOWN + timedelta(days=1)  # no figure, not yet
+        db.get(IGDBGame, 8).ttb_checked_at = now - igdb.TTB_RECHECK_UNKNOWN - timedelta(days=1)
+        db.get(IGDBGame, 9).ttb_checked_at = now - igdb.TTB_RECHECK_UNKNOWN + timedelta(days=1)
         db.commit()
         igdb.backfill_time_to_beat(db, limit=1)
     asked = {int(x) for x in fake.ttb_calls()[0].split("game_id = (")[1].split(")")[0].split(",")}

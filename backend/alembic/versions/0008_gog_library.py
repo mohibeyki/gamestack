@@ -1,5 +1,3 @@
-"""GOG library items, one row per owned product per profile."""
-
 import sqlalchemy as sa
 
 from alembic import op

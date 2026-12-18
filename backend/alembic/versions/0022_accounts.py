@@ -1,11 +1,3 @@
-"""Accounts: users with linked Discord and Steam sign-ins, sessions, invites, and an owner on every profile.
-
-`profiles.user_id` is NULL until the profile is claimed (`just claim`). Profile names become unique per owner
-instead of globally (0023 drops names altogether). The revision id is the one the unreleased 0020-0022 chain ended
-on, so a database already at that head needs nothing; one left at 0020 or 0021 is unsupported (restore its
-`.bak-<revision>` backup and upgrade from there).
-"""
-
 import sqlalchemy as sa
 
 from alembic import op
@@ -15,7 +7,7 @@ down_revision = "0019_card_target"
 branch_labels = None
 depends_on = None
 
-# Lets batch mode find the unnamed UNIQUE constraint SQLite kept from the original CREATE TABLE.
+
 _NAMING = {"uq": "uq_%(table_name)s_%(column_0_name)s"}
 
 

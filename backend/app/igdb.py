@@ -28,7 +28,7 @@ class IGDBError(RuntimeError):
 TOKEN_SAFETY_SECONDS = 60
 _token_cache: dict[str, tuple[str, float]] = {}
 _token_lock = threading.Lock()
-# IGDB allows 4 requests/second per client; all users of an instance may share one client.
+
 _MIN_INTERVAL = 0.27
 _throttle_lock = threading.Lock()
 _last_call = 0.0
@@ -59,7 +59,6 @@ def _token_key(client_id: str) -> str:
 
 
 def _cached_token(client_id: str) -> str | None:
-    """The service-wide Twitch app token while it is still good: this process first, then the shared table."""
     with _token_lock:
         cached = _token_cache.get(client_id)
     if cached and cached[1] > time.monotonic():
@@ -122,8 +121,6 @@ def _token() -> tuple[str, str]:
 def _request(
     db: Session, query: str, endpoint: str = "games", ttl_hours: float | None = None, stale_ok: bool = False
 ) -> list[dict[str, Any]]:
-    """The answer to a query: from the cache while it is younger than `ttl_hours`, or, with `stale_ok`, whatever the
-    cache holds however old (the scheduled refresh keeps it fresh). `ttl_hours=0` always asks IGDB."""
     settings = get_settings()
     max_age_seconds = (settings.igdb_cache_ttl_hours if ttl_hours is None else ttl_hours) * 3600
     key = hashlib.sha256(f"{endpoint}\0{query}".encode()).hexdigest()
@@ -161,7 +158,6 @@ def _request(
             token_renewed = True
             continue
         if response.status_code != 200:
-            # Do not include provider response bodies; they can echo sensitive data.
             raise IGDBError(f"IGDB returned HTTP {response.status_code}")
         try:
             data = response.json()
@@ -175,8 +171,6 @@ def _request(
 
 
 def _remember(db: Session, key: str, query: str, data: list[dict[str, Any]]) -> None:
-    """Cache an answer in a short session of its own, so the caller's session is never committed or rolled back.
-    Expired answers are removed on the way. The cache is only a shortcut: a failed write is ignored."""
     now = utcnow()
     try:
         with Session(db.get_bind()) as cache:
@@ -195,10 +189,9 @@ def _remember(db: Session, key: str, query: str, data: list[dict[str, Any]]) -> 
         logger.info("IGDB answer was not cached (another request may have cached it first)")
 
 
-# IGDB platform ids for PlayStation consoles.
 PLATFORM_IDS = {"PS3": 9, "Vita": 46, "PS4": 48, "PS5": 167}
-XBOX_PLATFORM_IDS = {"Xbox360": 12, "XboxOne": 49, "XboxSeries": 169, "PC": 6}  # titlehub device name -> IGDB id
-SWITCH_PLATFORM_IDS = [130, 508]  # Nintendo Switch, Nintendo Switch 2
+XBOX_PLATFORM_IDS = {"Xbox360": 12, "XboxOne": 49, "XboxSeries": 169, "PC": 6}
+SWITCH_PLATFORM_IDS = [130, 508]
 
 
 def search_games(
@@ -224,7 +217,6 @@ GAME_BATCH_SIZE = 200
 def _fetch_games(
     db: Session, ids: list[int], ttl_hours: float | None = None, stale_ok: bool = False
 ) -> list[dict[str, Any]]:
-    """The full IGDB records of these games, asked for in batches that stay within IGDB's query limits."""
     ids = sorted(set(int(x) for x in ids if int(x) > 0))
     result: list[dict[str, Any]] = []
     for start in range(0, len(ids), GAME_BATCH_SIZE):
@@ -238,8 +230,7 @@ def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
     result = _fetch_games(db, ids)
     if not result:
         return []
-    # Fetch related DLC/expansions in batches so their IGDB payloads and hierarchy
-    # are available locally too. Do not repeatedly fetch records already stored.
+
     present = {int(item["id"]) for item in result if item.get("id")}
     related_ids: set[int] = set()
     for item in result:
@@ -261,16 +252,13 @@ def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
     return result
 
 
-# ---------------------------------------------------------------------------------------------------
-# upcoming releases
-
 UPCOMING_TTL_HOURS = 6
-MAIN_GAME_TYPES = (0, 8, 9)  # IGDB game_type: main game, remake, remaster (no DLC, bundles, ports, mods)
-DATED_HYPES_MIN = 10  # IGDB "hypes": people who pressed Hyped. Below this a dated game is mostly shovelware
-UNDATED_HYPES_MIN = 25  # a game without a date must be clearly anticipated to be worth listing as TBA
-UNLISTED_GAME_STATUSES = (6, 7)  # IGDB game_status ids: cancelled, rumored. A game without a status is listed
+MAIN_GAME_TYPES = (0, 8, 9)
+DATED_HYPES_MIN = 10
+UNDATED_HYPES_MIN = 25
+UNLISTED_GAME_STATUSES = (6, 7)
 TBD_FORMAT = 7
-IMPRECISE_FORMATS = (1, 2, 3, 4, 5, 6)  # month, year, Q1-Q4: IGDB dates these at the end of the period
+IMPRECISE_FORMATS = (1, 2, 3, 4, 5, 6)
 RELEASES_PAGE_SIZE = 500
 RELEASES_MAX_PAGES = 4
 IMPRECISE_LOOKBACK_DAYS = 365
@@ -294,7 +282,6 @@ def _is_anticipated(game: dict[str, Any], hypes_min: int) -> bool:
 
 
 def _releases_in_window(db: Session, where: str, ttl_hours: float, stale_ok: bool) -> list[int]:
-    """The ids of the games of the release dates matching `where`, oldest date first, read page by page up to a cap."""
     game_ids: dict[int, None] = {}
     for page in range(RELEASES_MAX_PAGES):
         query = (
@@ -316,12 +303,6 @@ def _releases_in_window(db: Session, where: str, ttl_hours: float, stale_ok: boo
 def upcoming_candidates(
     db: Session, since: date, until: date, platform_ids: list[int], refresh: bool = False
 ) -> list[dict[str, Any]]:
-    """Anticipated main games on these platforms, from three queries that IGDB answers and the cache keeps for
-    UPCOMING_TTL_HOURS: games with a release date entry on these platforms between `since` and `until` (not TBD),
-    games whose month, quarter or year ended in the year before `since` (so they can show as TBA), and games without
-    a date. `since` is rounded down to the week so the query text, and with it the cache row, stays the same
-    for days; callers filter the exact window themselves. An answer past its age is still served (nobody waits on
-    IGDB when anything is cached); with `refresh` every answer is asked again (the scheduled refresh)."""
     ttl_hours = 0 if refresh else UPCOMING_TTL_HOURS
     stale_ok = not refresh
     since = since - timedelta(days=since.weekday())
@@ -352,16 +333,14 @@ def upcoming_candidates(
     return list({game["id"]: game for game in wanted}.values())
 
 
-# IGDB external_game_source ids.
 EXTERNAL_STEAM = 1
 EXTERNAL_GOG = 5
 EXTERNAL_PLAYSTATION_STORE_US = 36
 
 
 def external_game_map(db: Session, uids: list[str], source: int) -> dict[str, int]:
-    """Store ids (uids) that IGDB maps to exactly one game, for one external source."""
     candidates: dict[str, set[int]] = {}
-    # Group conditions into batches to avoid one IGDB request per title.
+
     for start in range(0, len(uids), 40):
         batch = uids[start : start + 40]
         escaped = ",".join('"' + uid.replace("\\", "").replace('"', "") + '"' for uid in batch)
@@ -373,14 +352,11 @@ def external_game_map(db: Session, uids: list[str], source: int) -> dict[str, in
             uid, game = external.get("uid"), external.get("game")
             if uid is not None and game:
                 candidates.setdefault(str(uid), set()).add(int(game))
-    # If IGDB has multiple mappings for a store id, force manual resolution.
+
     return {uid: next(iter(ids)) for uid, ids in candidates.items() if len(ids) == 1}
 
 
 def games_for_store_ids(db: Session, uids: list[str], source: int) -> dict[str, IGDBGame]:
-    """The IGDB games that IGDB maps one-to-one to these store ids (one external source), saved to the catalog.
-
-    One lookup of the ids and one fetch of the games, however many ids there are. Raises IGDBError."""
     mapping = external_game_map(db, uids, source) if uids else {}
     ids = sorted(set(mapping.values()))
     records = get_games_by_ids(db, ids) if ids else []
@@ -391,11 +367,10 @@ def games_for_store_ids(db: Session, uids: list[str], source: int) -> dict[str, 
 
 
 def upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBGame]:
-    """Save IGDB records into the shared catalog, tolerating another user inserting the same game at once."""
     try:
         return _upsert_igdb_games(db, records)
     except IntegrityError:
-        db.rollback()  # the rows we lost the race for now exist, so a second pass updates instead of inserting
+        db.rollback()
         return _upsert_igdb_games(db, records)
 
 
@@ -428,8 +403,6 @@ def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBG
         saved.append(game)
     db.flush()
 
-    # Persist known parent/child relationships in the shared IGDB catalog. Only look at the ids that
-    # these records mention, so the cost does not grow with the size of the whole catalog.
     def _ref(value: Any) -> int | None:
         if isinstance(value, dict):
             value = value.get("id")
@@ -500,7 +473,6 @@ IGDB_REF_HELP = "Enter an IGDB ID or an IGDB game link like https://www.igdb.com
 
 
 def parse_igdb_ref(text: str) -> int | str:
-    """The IGDB id (an int) or the slug (a str) named by an ID or an igdb.com game link."""
     text = text.strip()
     if text.isascii() and text.isdigit() and int(text) > 0:
         return int(text)
@@ -511,7 +483,6 @@ def parse_igdb_ref(text: str) -> int | str:
 
 
 def add_game_by_slug(db: Session, slug: str) -> IGDBGame:
-    """The game with this IGDB link name. IGDB answers first; a stored game is used only when IGDB is unavailable."""
     try:
         records = _request(db, f'fields id; where slug = "{slug}"; limit 1;')
     except IGDBError:
@@ -524,11 +495,8 @@ def add_game_by_slug(db: Session, slug: str) -> IGDBGame:
     return add_game_by_id(db, int(records[0]["id"]))
 
 
-# ---------------------------------------------------------------------------------------------------
-# time to beat (IGDB game_time_to_beats; values are seconds)
-
 TTB_ENDPOINT = "game_time_to_beats"
-# A game IGDB has no figure for is asked again rarely; one with a figure is refreshed now and then.
+
 TTB_RECHECK_UNKNOWN = timedelta(days=30)
 TTB_RECHECK_KNOWN = timedelta(days=90)
 
@@ -542,11 +510,6 @@ def _seconds(value: Any) -> int | None:
 
 
 def fetch_time_to_beat(db: Session, ids: list[int]) -> int:
-    """Ask IGDB for the time to beat of stored games (batched by id) and save it. Returns how many have a figure.
-
-    Every asked game gets `ttb_checked_at`, also those IGDB knows nothing about. Raises IGDBError when IGDB cannot
-    be reached; nothing is marked as checked then. Ids that are not stored yet are ignored.
-    """
     ids = sorted({int(x) for x in ids if int(x) > 0})
     found = 0
     for start in range(0, len(ids), 200):
@@ -562,7 +525,7 @@ def fetch_time_to_beat(db: Session, ids: list[int]) -> int:
                 game_id = int(record["game_id"])
             except (KeyError, TypeError, ValueError):
                 continue
-            # IGDB may hold several rows per game; the one with the most submissions is the most reliable.
+
             if game_id not in by_game or (record.get("count") or 0) > (by_game[game_id].get("count") or 0):
                 by_game[game_id] = record
         now = utcnow()
@@ -570,7 +533,7 @@ def fetch_time_to_beat(db: Session, ids: list[int]) -> int:
             record = by_game.get(game.igdb_id)
             game.ttb_checked_at = now
             if record is None:
-                continue  # keep an earlier figure rather than erase it
+                continue
             game.ttb_hastily = _seconds(record.get("hastily"))
             game.ttb_normally = _seconds(record.get("normally"))
             game.ttb_completely = _seconds(record.get("completely"))
@@ -581,15 +544,13 @@ def fetch_time_to_beat(db: Session, ids: list[int]) -> int:
 
 
 def refresh_time_to_beat(db: Session, ids: list[int]) -> None:
-    """fetch_time_to_beat for code that must not fail because of it (syncs, adding a game)."""
     try:
         fetch_time_to_beat(db, ids)
-    except Exception:  # IGDBError, or a database hiccup: the lazy backfill will try again later
+    except Exception:
         db.rollback()
 
 
 def _ttb_due_clause(now: datetime):
-    """Never asked, or no figure and asked before the short recheck, or asked before the long."""
     no_figure = and_(
         *(
             or_(column.is_(None), column == 0)
@@ -604,11 +565,6 @@ def _ttb_due_clause(now: datetime):
 
 
 def backfill_time_to_beat(db: Session, limit: int = 100) -> int:
-    """Look up time to beat for at most `limit` stored games never asked about, or due again.
-
-    Never-asked games come first, then the longest overdue. The due test runs in SQL before the limit, so games that
-    are not due can never crowd out ones that are. One IGDB request per 200 games, so a call is cheap and bounded.
-    """
     due = db.scalars(
         select(IGDBGame.igdb_id)
         .where(_ttb_due_clause(utcnow()))

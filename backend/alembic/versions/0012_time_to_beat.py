@@ -1,5 +1,3 @@
-"""IGDB time to beat (seconds) on the shared game catalog."""
-
 import sqlalchemy as sa
 
 from alembic import op

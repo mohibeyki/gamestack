@@ -1,16 +1,3 @@
-"""Xbox sign-in and library through Xbox Live (the web APIs that xbox-webapi-python and Home Assistant use).
-
-The user signs in at Microsoft with an Azure app that the server owner registered (XBOX_CLIENT_ID and
-XBOX_CLIENT_SECRET). The Microsoft access token becomes an Xbox user token and then an XSTS token, which carries
-the xuid, the gamertag and the user hash for the `XBL3.0 x={uhs};{token}` header. Microsoft rotates the refresh
-token on every refresh, so the newest one is always stored.
-
-Title history (titlehub) lists the titles the account has played, with achievement progress and images. There is no
-owned-library endpoint, so a title exists once it has been played. Achievements come from achievements.xboxlive.com
-(Xbox One and Series titles, and Xbox 360 titles through the older endpoint) and playtime from the MinutesPlayed
-stat of userstats.xboxlive.com.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -83,24 +70,18 @@ XSTS_REASONS = {
 
 
 class XboxError(RuntimeError):
-    """A message that is safe to show to the user. `reason` is a short code the sign-in page can explain."""
-
     def __init__(self, message: str, reason: str = "") -> None:
         super().__init__(message)
         self.reason = reason
 
 
-class XboxAuthError(XboxError):
-    """Microsoft rejected the stored refresh token itself, as opposed to a transient failure."""
+class XboxAuthError(XboxError): ...
 
 
-class XboxRateLimited(XboxError):
-    """Xbox Live answered HTTP 429."""
+class XboxRateLimited(XboxError): ...
 
 
 class XboxHttpError(XboxError):
-    """Xbox Live answered an HTTP status other than 200 and 429."""
-
     def __init__(self, message: str, status: int) -> None:
         super().__init__(message)
         self.status = status
@@ -150,10 +131,6 @@ def _json(response: httpx.Response, what: str) -> Any:
         raise XboxError(f"{what} returned invalid JSON") from exc
 
 
-# ---------------------------------------------------------------------------------------------------
-# sign-in
-
-
 def login_url(redirect_uri: str, state: str, verifier: str, native: bool = False) -> str:
     query = {
         "client_id": get_settings().xbox_client_id,
@@ -189,7 +166,6 @@ def _token_request(data: dict[str, str]) -> dict[str, Any]:
 
 
 def token_payload(body: dict[str, Any]) -> dict[str, Any]:
-    """The values to store from a token answer: the access token with its expiry, and the refresh token."""
     try:
         return {
             "access_token": str(body["access_token"]),
@@ -220,7 +196,6 @@ def refresh_tokens(refresh_token: str) -> dict[str, Any]:
 
 
 def xbox_session(access_token: str) -> XboxSession:
-    """Trade a Microsoft access token for the Xbox identity (user token, then XSTS)."""
     headers = {"x-xbl-contract-version": "1"}
     user = _json(
         _request(
@@ -269,17 +244,12 @@ def xbox_session(access_token: str) -> XboxSession:
         raise XboxError("Xbox returned an unexpected authorization response") from exc
 
 
-# ---------------------------------------------------------------------------------------------------
-# library
-
-
 def api_get(session: XboxSession, url: str, contract: str, what: str, **params: Any) -> Any:
     headers = {"Authorization": session.authorization, "x-xbl-contract-version": contract, "Accept-Language": "en-US"}
     return _json(_request("GET", url, params=params, headers=headers), what)
 
 
 def fetch_title_history(session: XboxSession, decorations: str = DECORATIONS) -> list[dict[str, Any]]:
-    """Every title the account has played (titlehub), newest first, with the requested decorations."""
     body = api_get(
         session,
         f"{TITLEHUB_URL}/users/xuid({session.xuid})/titles/titlehistory/decoration/{decorations}",
@@ -302,7 +272,6 @@ def is_legacy(title: dict[str, Any]) -> bool:
 
 
 def fetch_achievements(session: XboxSession, title_id: str, legacy: bool) -> list[dict[str, Any]]:
-    """Every achievement of a title with this account's progress, as the dicts `replace_achievements` takes."""
     path, contract, read = (
         ("titleachievements", LEGACY_CONTRACT, _legacy_item) if legacy else ("achievements", ONE_CONTRACT, _one_item)
     )
@@ -361,7 +330,6 @@ def _legacy_item(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def fetch_minutes_played(session: XboxSession, scid: str) -> int | None:
-    """The MinutesPlayed stat of a title; None when the title does not record playtime."""
     body = api_get(
         session,
         f"{USERSTATS_URL}/users/xuid({session.xuid})/scids/{scid}/stats/MinutesPlayed",
@@ -378,14 +346,6 @@ def fetch_minutes_played(session: XboxSession, scid: str) -> int | None:
     return None
 
 
-# ---------------------------------------------------------------------------------------------------
-# library sync
-#
-# Title history lists the titles the account has played and has no owned list. A title's achievements and playtime
-# are read again only when its last played time or achievement progress changed (`raw_data["latest"]` against
-# `raw_data["read"]`), and at most DETAIL_LIMIT titles per sync, newest first, so a big library is read over a few
-# syncs and stays inside Xbox Live's rate limits.
-
 DETAIL_LIMIT = 100
 MAX_FAILURES_IN_A_ROW = 3
 CONSOLE_PLATFORMS = [XBOX_PLATFORM_IDS[name] for name in ("Xbox360", "XboxOne", "XboxSeries")]
@@ -393,8 +353,6 @@ NO_DATA_NOTE = "no played titles yet: Xbox lists a title once it has been played
 
 
 def _session(db: Session, profile_id: int) -> XboxSession:
-    """The Xbox identity for the profile, refreshing the Microsoft tokens when needed. A rejected refresh token is
-    remembered, so the UI asks to reconnect and the automatic sync stops trying."""
     creds = credentials_for(db, profile_id, "xbox")
     if not xbox_status(creds)["configured"]:
         raise XboxError("Connect Xbox first")
@@ -480,7 +438,6 @@ def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> l
 
 
 def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLibraryItem) -> bool:
-    """Read the playtime and achievements of one title. Returns False when Xbox refused its achievements for good."""
     raw = dict(row.raw_data or {})
     complete = True
     refused = False
@@ -517,7 +474,6 @@ def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLib
 
 
 def _record_failure(db: Session, row: XboxLibraryItem, exc: XboxError) -> None:
-    """Remember that the title failed, so it waits behind the others. A final answer from Xbox also ends its turn."""
     raw = dict(row.raw_data or {})
     raw["failed"] = True
     if isinstance(exc, XboxHttpError) and exc.is_final:
@@ -537,7 +493,6 @@ def _present_rows(ctx: StepContext) -> list[XboxLibraryItem]:
 
 
 def _plan_reads(ctx: StepContext) -> list[list[Any]]:
-    """The titles to read this sync as [position, title_id], in the order they are read: newest first, failed last."""
     due = [
         row
         for row in _present_rows(ctx)
@@ -553,8 +508,6 @@ def _is_unauthorized(exc: XboxError) -> bool:
 
 
 def _read_one(ctx: StepContext, session: XboxSession, row: XboxLibraryItem, retry_unauthorized: bool = True) -> bool:
-    """Read one title and count it. Returns True when the reading must end for this sync. A 401 is raised once, so
-    the caller can sign in again."""
     try:
         read_fully = _read_title(ctx.db, ctx.profile_id, session, row)
     except XboxError as exc:

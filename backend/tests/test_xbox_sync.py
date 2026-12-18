@@ -1,5 +1,3 @@
-"""The Xbox library sync: played titles, playtime, achievements, completion, matching and the reconnect rules."""
-
 from datetime import timedelta
 
 import pytest
@@ -18,7 +16,6 @@ EARNED = "2026-11-01T12:00:00.0000000Z"
 
 @pytest.fixture
 def library(xbox, alice, factory, monkeypatch):
-    """A linked account that played Halo (2 of 3 achievements), Fable II on the 360 (all of 1) and an app."""
     xbox_sign_in(alice, "?link=true")
     xbox.titles = [
         xbox_title(HALO, "Halo 5: Guardians", total=1000, current=2, played="2026-11-20T10:00:00.5Z"),

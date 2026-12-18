@@ -1,5 +1,3 @@
-"""board_cards.hidden: games the owner hid. They keep their status and leave every list except the Hidden tab."""
-
 import sqlalchemy as sa
 
 from alembic import op

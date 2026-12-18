@@ -1,5 +1,3 @@
-"""Drop the sync run heartbeat: one process runs the syncs, so a leftover active run is failed at startup."""
-
 import sqlalchemy as sa
 
 from alembic import op

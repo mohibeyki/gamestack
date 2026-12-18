@@ -1,5 +1,3 @@
-"""Admin-only: invite links and deleting accounts."""
-
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -38,7 +36,6 @@ def _names(db: Session) -> dict[int, str]:
 
 @router.post("/invites", status_code=201)
 def create_invite(payload: NewInvite, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """The only answer that ever contains the token (and so the link); only its hash is stored."""
     open_count = db.scalar(select(func.count(Invite.id)).where(Invite.used_at.is_(None), Invite.expires_at > utcnow()))
     if (open_count or 0) >= invites.MAX_OPEN:
         raise HTTPException(409, f"At most {invites.MAX_OPEN} unused invites at a time; revoke some first")
@@ -56,7 +53,6 @@ def list_invites(_: User = Depends(require_admin), db: Session = Depends(get_db)
 
 @router.delete("/invites/{invite_id}", status_code=204)
 def revoke_invite(invite_id: int, _: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """Revoking deletes the invite, so its link stops working (a used one just leaves the list)."""
     invite = db.get(Invite, invite_id)
     if invite is None:
         raise HTTPException(404, "Invite not found")
@@ -83,9 +79,6 @@ def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
 
 @router.delete("/users/{user_id}", status_code=204)
 def delete_user(user_id: int, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    """Delete an account with its sessions, linked sign-in methods and library. The only
-    way to cut someone off, since an existing account always signs in. Admins cannot delete
-    themselves, so there is always one."""
     user = db.get(User, user_id)
     if user is None:
         raise HTTPException(404, "User not found")

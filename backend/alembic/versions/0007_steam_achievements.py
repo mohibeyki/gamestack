@@ -1,5 +1,3 @@
-"""Steam achievement progress."""
-
 import sqlalchemy as sa
 
 from alembic import op

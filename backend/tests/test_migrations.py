@@ -1,5 +1,3 @@
-"""Migrations: the upgraded schema equals the models, every downgrade runs, and the data migrations keep data."""
-
 import json
 
 import pytest
@@ -13,7 +11,6 @@ from tests.helpers import alembic, column_names, raw, table_exists
 
 
 def schema(engine):
-    """Everything about every table that a migration could get wrong: columns, keys, indexes and cascades."""
     insp = inspect(engine)
     tables = {}
     for name in sorted(set(insp.get_table_names()) - {"alembic_version"}):
@@ -84,7 +81,6 @@ def test_downgrading_to_the_profiles_migration_and_upgrading_again_restores_the_
         db.commit()
     engine.dispose()
 
-    # Downgrading below the profiles migration is refused on purpose (it would merge every profile's data).
     alembic(url, "downgrade", "0004_profiles")
     with raw(url) as con:
         assert con.execute("SELECT igdb_id, notes FROM board_cards").fetchall() == [(5, "keep me")]
@@ -106,7 +102,6 @@ def test_the_single_user_migrations_downgrade_to_nothing(new_schema):
 
 
 def _legacy_db(new_schema, with_data):
-    """A single-user (pre-profiles) database, upgraded to head."""
     url = new_schema()
     alembic(url, "upgrade", "0003_user_rating_1_to_5")
     if with_data:
@@ -192,7 +187,7 @@ def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
     cfg = Config()
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
     script = ScriptDirectory.from_config(cfg)
-    accounts = script.get_revision("0022_admins_from_env")  # a database already at the old head needs no re-run
+    accounts = script.get_revision("0022_admins_from_env")
     assert accounts.down_revision == "0019_card_target"
     ids = [rev.revision for rev in script.walk_revisions()]
     assert not [i for i in ids if i.startswith(("0020", "0021"))]
@@ -213,7 +208,7 @@ def test_accounts_migration_from_0019_keeps_profiles_and_their_data(new_schema):
         assert con.execute("SELECT name, user_id FROM profiles ORDER BY id").fetchall() == [("Me", None), ("Sam", None)]
         con.execute("INSERT INTO users (display_name, created_at) VALUES ('a', '2026-01-01')")
         con.execute("INSERT INTO users (display_name, created_at) VALUES ('b', '2026-01-01')")
-        # Here a name still belongs to one user at a time, as before 0023.
+
         con.execute("INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'X', 'x', '2026-01-01')")
     with pytest.raises(IntegrityError):
         with raw(url) as con:
@@ -249,7 +244,7 @@ def test_a_database_at_the_old_head_keeps_its_users_and_loses_only_the_names(new
         con.execute(
             "INSERT INTO profiles (user_id, name, name_key, created_at) VALUES (1, 'Alice', 'alice', '2026-01-01')"
         )
-        con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Old', 'old', '2026-01-01')")  # unowned
+        con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Old', 'old', '2026-01-01')")
         con.execute("INSERT INTO profiles (name, name_key, created_at) VALUES ('Older', 'older', '2026-01-01')")
         con.execute(
             "INSERT INTO board_columns (profile_id, name, position, created_at) VALUES (1, 'A', 1, '2026-01-01')"
@@ -260,7 +255,7 @@ def test_a_database_at_the_old_head_keeps_its_users_and_loses_only_the_names(new
         assert con.execute("SELECT display_name FROM users ORDER BY id").fetchall() == [("alice",), ("bob",)]
         assert con.execute("SELECT user_id, token_hash FROM sessions").fetchall() == [(1, "h")]
         assert con.execute("SELECT profile_id FROM board_columns WHERE name != 'Playing'").fetchall() == [(1,)]
-    with pytest.raises(IntegrityError):  # one profile per user from now on
+    with pytest.raises(IntegrityError):
         with raw(url) as con:
             con.execute("INSERT INTO profiles (user_id, created_at) VALUES (1, '2026-01-01')")
 
@@ -279,15 +274,14 @@ def test_one_profile_per_account_refuses_to_upgrade_when_a_user_has_several(new_
         alembic(url, "upgrade", "head")
     with raw(url) as con:
         assert con.execute("SELECT version_num FROM alembic_version").fetchone() == ("0022_admins_from_env",)
-        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (3,)  # nothing was deleted or changed
+        assert con.execute("SELECT COUNT(*) FROM profiles").fetchone() == (3,)
         con.execute("UPDATE profiles SET user_id = NULL WHERE id > 1")
-    alembic(url, "upgrade", "head")  # after the owner reassigns two of them it goes through
+    alembic(url, "upgrade", "head")
     with raw(url) as con:
         assert con.execute("SELECT id, user_id FROM profiles ORDER BY id").fetchall() == [(1, 1), (2, None), (3, None)]
 
 
 def _boards_at_0024(new_schema, boards):
-    """A database at 0024 with one profile per entry of `boards` (a list of (name, position) lists); returns its file."""
     url = new_schema()
     alembic(url, "upgrade", "0024_sync_progress")
     with raw(url) as con:
@@ -349,7 +343,7 @@ def test_playing_status_downgrade_removes_it_only_when_empty(new_schema):
         )
     alembic(url, "downgrade", "0024_sync_progress")
     assert [n for n, _ in _names(url, 1)] == ["Wishlist", "Owned", "Playlist", "Finished"]
-    assert "Playing" in [n for n, _ in _names(url, 2)]  # holds a game: kept, never deleted
+    assert "Playing" in [n for n, _ in _names(url, 2)]
 
 
 def test_new_libraries_start_with_a_playing_status_after_owned(client):

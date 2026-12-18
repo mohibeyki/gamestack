@@ -3,12 +3,10 @@ from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from .config import get_settings
 
 
-class CredentialError(RuntimeError):
-    """The encryption key is missing/invalid or no longer matches the stored data. Message is safe to show."""
+class CredentialError(RuntimeError): ...
 
 
 def _fernet() -> MultiFernet:
-    """APP_ENCRYPTION_KEY is one Fernet key, or a comma-separated list: the first encrypts, every one decrypts."""
     raw = get_settings().app_encryption_key
     keys = [part.strip() for part in raw.split(",") if part.strip()]
     if not keys:
@@ -20,7 +18,6 @@ def _fernet() -> MultiFernet:
 
 
 def validate_key() -> None:
-    """Raise CredentialError if the configured key cannot be used."""
     _fernet()
 
 
@@ -38,7 +35,6 @@ def decrypt_secret(value: str) -> str:
 
 
 def rotate_secret(value: str) -> str:
-    """The same secret encrypted with the first (newest) key."""
     try:
         return _fernet().rotate(value.encode()).decode()
     except InvalidToken as exc:

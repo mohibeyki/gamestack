@@ -1,9 +1,3 @@
-"""Per-achievement data (Steam and Xbox achievements, PlayStation trophies): storage and read models.
-
-Everything is scoped to a profile. The read models back `GET /api/v1/games/{igdb_id}/achievements`,
-`GET /api/v1/achievements/recent`, the stats panel and the JSON export. Nothing here talks to a store.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -37,19 +31,12 @@ def all_earned(item: Any) -> bool:
 
 
 def icon_url(url: Any) -> str | None:
-    """An achievement icon URL to store or serve: Steam's legacy image path moved to the current one, then the
-    image host check."""
     return https_url(steam_image_url(url))
-
-
-# ---------------------------------------------------------------------------------------------------
-# storage (used by the syncs)
 
 
 def replace_achievements(
     db: Session, profile_id: int, store: str, item_key: str, game_key: str, items: list[dict[str, Any]]
 ) -> None:
-    """Make the stored list for one game match `items` (dicts with the Achievement column names)."""
     existing = {
         row.achievement_id: row
         for row in db.scalars(
@@ -86,7 +73,6 @@ def replace_achievements(
 
 
 def replace_trophy_groups(db: Session, np_id: str, groups: list[dict[str, Any]]) -> None:
-    """Make the stored group names of one trophy list match `groups` (dicts with group_id, name, icon_url)."""
     db.execute(delete(TrophyGroup).where(TrophyGroup.np_communication_id == np_id))
     seen: set[str] = set()
     for group in groups:
@@ -113,12 +99,7 @@ def delete_item(db: Session, profile_id: int, store: str, item_key: str) -> None
     )
 
 
-# ---------------------------------------------------------------------------------------------------
-# read models
-
-
 def achievement_out(row: Achievement, *, reveal: bool = False) -> dict[str, Any]:
-    """A hidden achievement that is still locked shows no name, description or icon unless revealed."""
     masked = row.hidden and not row.earned and not reveal
     return {
         "id": row.achievement_id,
@@ -136,7 +117,6 @@ def achievement_out(row: Achievement, *, reveal: bool = False) -> dict[str, Any]
 
 
 def sort_key(row: Achievement) -> tuple:
-    """Earned first, newest unlock first; then locked, most common (highest rarity percent) first."""
     if row.earned:
         when = aware(row.earned_at)
         return (0, -when.timestamp() if when else float("inf"), row.name.casefold())
@@ -163,10 +143,6 @@ def summary_of(rows: list[Achievement]) -> dict[str, Any]:
 
 
 def groups_of(db: Session, np_id: str, rows: list[Achievement]) -> list[dict[str, Any]]:
-    """The trophy groups of one list with their progress: "default" first, then the DLC packs in id order.
-
-    A group without a stored name is "Base game" or "DLC n" (n counting the packs, from 1).
-    """
     stored = {g.group_id: g for g in db.scalars(select(TrophyGroup).where(TrophyGroup.np_communication_id == np_id))}
     ids = sorted({row.group_id or "default" for row in rows}, key=lambda g: (g != "default", g))
     out = []
@@ -191,7 +167,6 @@ def groups_of(db: Session, np_id: str, rows: list[Achievement]) -> list[dict[str
 
 
 def status_of(store: str, total: int, earned: int, platinum_earned: bool) -> str | None:
-    """ "complete", "platinum", "mastered" or None for one list; `complete` wins over `platinum`."""
     if store == "psn" and platinum_earned:
         return "complete" if earned == total else "platinum"
     if total > 0 and earned == total:
@@ -200,7 +175,6 @@ def status_of(store: str, total: int, earned: int, platinum_earned: bool) -> str
 
 
 def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: bool = False) -> dict[str, Any]:
-    """Achievements of one game, per store list (a PS4/PS5 pair gives two lists)."""
     items: dict[tuple[str, str], str] = {}
     for item in db.scalars(
         select(SteamLibraryItem).where(SteamLibraryItem.profile_id == profile_id, SteamLibraryItem.igdb_id == igdb_id)
@@ -239,17 +213,14 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
                 "achievements": [achievement_out(row, reveal=reveal) for row in rows],
             }
         )
-    # Imported here: completion.py builds on this module.
+
     from .completion import no_achievement_games
 
-    # True when the game counts as platinumed without achievements (a store said it has none, no store has a list).
     none = igdb_id in no_achievement_games(db, profile_id, {igdb_id}, include_hidden=True)
     return {"igdb_id": igdb_id, "no_achievements": none, "stores": stores}
 
 
 def library_achievements(profile_id: int, include_hidden: bool = False):
-    """(Achievement, igdb_id) for achievements of store items matched to a game in the library, a select to
-    extend. Games the profile removed from its library, and hidden ones unless `include_hidden`, are left out."""
     steam, psn, xbox = SteamLibraryItem, PSNLibraryItem, XboxLibraryItem
     matched = func.coalesce(steam.igdb_id, psn.igdb_id, xbox.igdb_id)
     return (
@@ -316,7 +287,6 @@ def recent_unlocks(db: Session, profile_id: int, limit: int) -> list[dict[str, A
 
 
 def stats_summary(db: Session, profile_id: int, now: datetime | None = None) -> dict[str, Any]:
-    """Totals, unlocks per month for the last 12 months (UTC, oldest first) and the five rarest unlocks."""
     now = now or utcnow()
     months = []
     year, month = now.year, now.month
@@ -350,7 +320,6 @@ def stats_summary(db: Session, profile_id: int, now: datetime | None = None) -> 
 
 
 def export_by_item(db: Session, profile_id: int) -> dict[tuple[str, str], list[dict[str, Any]]]:
-    """Every achievement of the profile for the JSON export, by (store, item key). Hidden ones are not masked."""
     out: dict[tuple[str, str], list[dict[str, Any]]] = {}
     rows = db.scalars(
         select(Achievement).where(Achievement.profile_id == profile_id).order_by(Achievement.game_key, Achievement.id)

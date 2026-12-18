@@ -1,5 +1,3 @@
-"""Sync run heartbeat, so a run is only called stale when it stopped reporting progress."""
-
 import sqlalchemy as sa
 
 from alembic import op

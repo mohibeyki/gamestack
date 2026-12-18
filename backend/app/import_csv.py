@@ -1,18 +1,3 @@
-"""One-off import of a CSV of games (with an igdb_id column) into a profile (an account's library).
-
-    cd backend && ../.venv/bin/python -m app.import_csv PATH --profile ID [--status STATUS] [--dry-run]
-
-Each row is added by IGDB ID the same way the app does it (metadata is fetched and cached from IGDB, so
-the profile needs IGDB credentials). Games already in the profile's library are left where they are, and
-rows without an igdb_id are skipped, so running it twice adds nothing the second time. --dry-run reports
-what would happen without writing or contacting IGDB.
-
-A `hidden` column (true) hides the added game, as in an export.
-
-Without --status, each row goes to the status named in its `status` column (as in a Gamestack CSV export);
-an unknown or empty status is an error reported before anything is added.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -31,8 +16,7 @@ from .igdb import IGDBError, add_game_by_id
 from .models import BoardCard, BoardColumn, Profile, User
 
 
-class CSVImportError(Exception):
-    """A problem with the arguments or the file, reported without a traceback."""
+class CSVImportError(Exception): ...
 
 
 @dataclass
@@ -80,12 +64,10 @@ def find_status(db: Session, profile: Profile, name: str) -> BoardColumn:
 
 
 def _unescape_status(name: str) -> str:
-    """Undo the export's formula guard: "'=x" was written for "=x" so spreadsheets do not evaluate it."""
     return name[1:] if name[:1] == "'" and name[1:2] in ("=", "+", "-", "@") else name
 
 
 def row_columns(db: Session, profile: Profile, rows: list[dict[str, str]]) -> list[BoardColumn | None]:
-    """The status of every row from its `status` column. Raises, listing them all, if any is unknown or empty."""
     columns = {
         c.name.casefold(): c
         for c in db.scalars(
@@ -98,7 +80,7 @@ def row_columns(db: Session, profile: Profile, rows: list[dict[str, str]]) -> li
     bad: list[str] = []
     for row in rows:
         if not (row.get("igdb_id") or "").strip():
-            resolved.append(None)  # skipped later, whatever its status
+            resolved.append(None)
             continue
         name = (row.get("status") or "").strip()
         column = columns.get(name.casefold()) or columns.get(_unescape_status(name).casefold())
@@ -116,7 +98,6 @@ def row_columns(db: Session, profile: Profile, rows: list[dict[str, str]]) -> li
 def import_rows(
     db: Session, profile: Profile, column: BoardColumn | None, rows: list[dict[str, str]], dry_run: bool = False
 ) -> Summary:
-    """Add rows to `column`, or to each row's own `status` column when `column` is None."""
     summary = Summary()
     row_targets = [column] * len(rows) if column else row_columns(db, profile, rows)
     seen: set[int] = set()
@@ -149,14 +130,14 @@ def import_rows(
                 continue
             card = ensure_card(db, profile.id, game, target.id, explicit=True)
             if card is not None and (row.get("hidden") or "").strip().casefold() in ("true", "1", "yes"):
-                card.hidden = True  # as written by the export
+                card.hidden = True
             db.commit()
-            seen.add(igdb_id)  # only after it worked, so a duplicate row can still retry a failed one
+            seen.add(igdb_id)
         except IGDBError as exc:
             db.rollback()
             summary.failed.append(f"{label}: {exc}")
             continue
-        except Exception as exc:  # one bad row must not stop the rest
+        except Exception as exc:
             db.rollback()
             summary.failed.append(f"{label}: unexpected {type(exc).__name__}: {exc}")
             continue

@@ -12,7 +12,7 @@ def test_headers_on_every_answer(client):
     assert headers["cross-origin-opener-policy"] == "same-origin"
     assert headers["cross-origin-resource-policy"] == "same-origin"
     assert "camera=()" in headers["permissions-policy"]
-    assert "strict-transport-security" not in headers  # plain http
+    assert "strict-transport-security" not in headers
 
 
 def test_csp_img_src_comes_from_the_shared_host_list(client):
@@ -31,7 +31,7 @@ def test_hsts_only_over_https_or_when_enabled(factory, settings_env):
 
 
 def test_login_link_still_redirects_to_discord(client, settings_env):
-    # The sign-in is a plain navigation (a link and a 302), which form-action does not restrict.
+
     settings_env(
         gamestack_auth="accounts",
         discord_client_id="id",
@@ -51,14 +51,14 @@ def test_cover_urls_only_from_known_image_hosts():
         "https://shared.akamaihd.net/a/b.jpg",
         "https://cdn.discordapp.com/avatars/1/2.png",
         "https://IMAGES.IGDB.COM/a.jpg",
-        "http://images.igdb.com/a.jpg",  # upgraded to https
+        "http://images.igdb.com/a.jpg",
     ]
     bad = [
         "http://evil.example/a.jpg",
         "https://evil.example/a.jpg",
         "https://images.igdb.com.evil.example/a.jpg",
         "https://evilgog.com/a.jpg",
-        "https://gog.com/a.jpg",  # *.gog.com does not cover the bare domain
+        "https://gog.com/a.jpg",
         "https://images.igdb.com@evil.example/a.jpg",
         "https://images.igdb.com:8443/a.jpg",
         "javascript:alert(1)",

@@ -1,5 +1,3 @@
-"""The resumable sync engine: claims and leases, steps that resume, and progress."""
-
 from datetime import timedelta
 
 import pytest
@@ -20,7 +18,6 @@ class Clock:
 
 
 def three_phase_store(monkeypatch, clock=None):
-    """Three phases over the same 10 items; each item takes one tick of `clock` and adds to its phase's count."""
 
     def phase(name):
         def work(ctx):
@@ -42,7 +39,6 @@ def summary_of(factory, run_id):
 
 
 def drive(factory, run_id, clock, budget):
-    """Steps until the run ends; returns how many steps it took."""
     steps = 0
     with factory() as db:
         while db.get(SyncRun, run_id, populate_existing=True).status in ("queued", "running"):
@@ -107,7 +103,7 @@ def test_a_run_whose_lease_ended_is_claimed_again_with_more_attempts(factory):
     run_id = queue_run(factory)
     with factory() as db:
         assert runs.claim(db).run_id == run_id
-        assert runs.claim(db) is None  # the lease is alive
+        assert runs.claim(db) is None
     expire_lease(factory, run_id)
     with factory() as db:
         assert runs.claim(db).run_id == run_id
@@ -180,9 +176,6 @@ def client_profile(factory, client):
         return db.query(Profile).first().id
 
 
-# --- progress ---------------------------------------------------------------------------------------------------
-
-
 def progress_of(factory, run_id):
     with factory() as db:
         run = db.get(SyncRun, run_id)
@@ -196,7 +189,7 @@ def test_progress_writes_a_stage_at_once_and_counts_at_most_once_a_second(factor
         progress = runs.Progress(db, run_id, clock=clock)
         progress.stage("Reading trophy lists", 100)
         assert progress_of(factory, run_id) == ("Reading trophy lists", 0, 100)
-        progress.step(1)  # too soon after the stage write
+        progress.step(1)
         clock.now = 0.5
         progress.step(2)
         assert progress_of(factory, run_id) == ("Reading trophy lists", 0, 100)
@@ -209,7 +202,7 @@ def test_progress_writes_a_stage_at_once_and_counts_at_most_once_a_second(factor
         clock.now = 2.1
         progress.step(10)
         assert progress_of(factory, run_id)[1] == 10
-        progress.stage("Matching games")  # a stage without a countable total
+        progress.stage("Matching games")
         assert progress_of(factory, run_id) == ("Matching games", None, None)
 
 
@@ -225,7 +218,7 @@ def test_a_running_sync_shows_its_progress_through_the_api(client, factory, monk
     run_id = queue_run(factory)
     with factory() as db:
         runs.run_sync(db, run_id)
-        runs.progress_stage("outside a run")  # no sync in this context: ignored
+        runs.progress_stage("outside a run")
     assert seen[0]["status"] == "running"
     assert seen[0]["progress"] == {"stage": "Reading trophy lists", "done": 0, "total": 4}
     listed = client.get("/api/v1/sync/runs").json()["runs"]

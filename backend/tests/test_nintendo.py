@@ -1,5 +1,3 @@
-"""Nintendo as a connected account and a store: login state, linking, reconnect, and the play history sync."""
-
 import base64
 import hashlib
 import json
@@ -52,7 +50,6 @@ def day(date, *games):
 
 
 def month(*days):
-    """days: (date, {app id: minutes})"""
     return {
         "summary": {
             "overall": {
@@ -221,15 +218,11 @@ def test_the_migration_adds_the_tables_to_a_populated_database(new_schema):
             con.execute(insert, (1, "8"))
     with raw(url) as con:
         con.execute("DELETE FROM users WHERE id = 1")
-        assert con.execute("SELECT COUNT(*) FROM nintendo_accounts").fetchone() == (0,)  # ON DELETE CASCADE
+        assert con.execute("SELECT COUNT(*) FROM nintendo_accounts").fetchone() == (0,)
         assert con.execute("SELECT COUNT(*) FROM nintendo_library_items").fetchone() == (0,)
     alembic(url, "downgrade", "0030_gog_accounts")
     assert not table_exists(url, "nintendo_accounts")
     assert not table_exists(url, "nintendo_library_items")
-
-
-# ---------------------------------------------------------------------------------------------------
-# sync
 
 
 def run(client, factory):
@@ -248,7 +241,6 @@ def items(factory):
 
 @pytest.fixture
 def library(client, factory, fake, monkeypatch):
-    """A connected account whose consoles played Mario Kart in two months and the last days, and Animal Crossing once."""
     fake.daily = [
         day("2026-11-28", played(MARIO, "Mario Kart 8 Deluxe", 90)),
         day("2026-11-27", played(MARIO, "Mario Kart 8 Deluxe", 30)),
@@ -269,7 +261,7 @@ def test_a_sync_merges_daily_and_monthly_play_and_makes_cards(client, factory, l
     assert (status, error) == ("completed", None)
     rows = items(factory)
     mario = rows[MARIO]
-    # 90 (daily 28th) + 30 (the 27th, in the daily and the monthly list: once) + 60 (10th) + 60 (Oct 3rd)
+
     assert mario.playtime_forever == 240
     assert mario.source_title == "Mario Kart 8 Deluxe"
     assert (mario.first_played_at.date().isoformat(), mario.last_played_at.date().isoformat()) == (
@@ -292,7 +284,7 @@ def test_a_second_sync_never_double_counts_or_shrinks(client, factory, library):
     run(client, factory)
     run(client, factory)
     assert items(factory)[MARIO].playtime_forever == 240
-    library.months.pop((2026, 10))  # October dropped out of Nintendo's window
+    library.months.pop((2026, 10))
     run(client, factory)
     mario = items(factory)[MARIO]
     assert mario.playtime_forever == 240

@@ -1,5 +1,3 @@
-"""Library export: content, profile isolation, no secrets and the CSV round trip into import_csv."""
-
 import csv
 import io
 import json
@@ -83,12 +81,12 @@ def test_json_export_content_and_download_headers(client, session_factory):
     response = client.get("/api/v1/export.json")
     assert response.status_code == 200
     disposition = response.headers["content-disposition"]
-    assert re.fullmatch(r'attachment; filename="gamestack-\d{4}-\d{2}-\d{2}\.json"', disposition)  # no sign-in: no name
+    assert re.fullmatch(r'attachment; filename="gamestack-\d{4}-\d{2}-\d{2}\.json"', disposition)
     doc = response.json()
     assert doc["format"] == "gamestack-export" and doc["version"] == 1 and doc["exported_at"]
     assert "profile" not in doc
     assert [s["name"] for s in doc["statuses"]] == ["Backlog", "Done"]
-    assert [g["title"] for g in doc["games"]] == ["Alpha", "Gamma", "Beta"]  # status order, then position
+    assert [g["title"] for g in doc["games"]] == ["Alpha", "Gamma", "Beta"]
     alpha = doc["games"][0]
     assert alpha["igdb_id"] == 1 and alpha["status"] == "Backlog" and alpha["rating"] == 4
     assert alpha["cover_url"] == "https://images.igdb.com/1" and alpha["added"]
@@ -174,7 +172,7 @@ def test_csv_round_trips_into_import_csv_with_formula_like_statuses_guarded(
     with session_factory() as db:
         me_id, _ = seed(db)
         mine = db.scalars(select(BoardColumn).where(BoardColumn.profile_id == me_id).order_by(BoardColumn.position))
-        for column, name in zip(mine, ("=Backlog", "-Done")):  # statuses a spreadsheet would run as formulas
+        for column, name in zip(mine, ("=Backlog", "-Done")):
             column.name = name
         empty, _ = make_profile(db, ("=Backlog", "-Done"))
         db.commit()

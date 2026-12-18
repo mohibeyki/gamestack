@@ -1,10 +1,3 @@
-"""Sign in with Steam: OpenID 2.0 against steamcommunity.com. No registration and no secret.
-
-The browser is sent to Steam with a return URL that carries our state; Steam sends it back with a signed assertion
-of the SteamID. We check that the assertion is for this request (endpoint, return URL, nonce, claimed id), then ask
-Steam to verify its own signature (check_authentication), so a forged callback cannot sign anybody in.
-"""
-
 from __future__ import annotations
 
 import logging
@@ -23,9 +16,9 @@ logger = logging.getLogger("gamestack.auth")
 OPENID_NS = "http://specs.openid.net/auth/2.0"
 IDENTIFIER_SELECT = f"{OPENID_NS}/identifier_select"
 CLAIMED_ID = re.compile(r"^https://steamcommunity\.com/openid/id/(\d{17})$")
-# What Steam must have signed for the assertion to mean what we think it means.
+
 REQUIRED_SIGNED = {"op_endpoint", "claimed_id", "identity", "return_to", "response_nonce"}
-NONCE_TTL = 600  # seconds a seen nonce is remembered
+NONCE_TTL = 600
 NONCE_SKEW = timedelta(minutes=5)
 
 
@@ -52,7 +45,6 @@ def login_url(settings: Settings, state: str) -> str:
 
 
 def _fresh_nonce(nonce: str) -> bool:
-    """Steam's nonce starts with its UTC time (2026-11-27T12:00:00Z...); old or future ones are refused."""
     try:
         issued = datetime.strptime(nonce[:20], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     except ValueError:
@@ -61,12 +53,10 @@ def _fresh_nonce(nonce: str) -> bool:
 
 
 def _remember_nonce(nonce: str) -> bool:
-    """False if this nonce was already used within the last few minutes."""
     return ephemeral.add_once(ephemeral.key_for("steam_nonce", nonce), NONCE_TTL)
 
 
 def verify(http: httpx.Client, settings: Settings, params: dict[str, str], state: str) -> str | None:
-    """The SteamID64 Steam vouches for, or None (the reason is logged without the assertion's contents)."""
 
     def refuse(reason: str) -> None:
         logger.warning("Steam sign-in refused: %s", reason)
@@ -104,8 +94,6 @@ def verify(http: httpx.Client, settings: Settings, params: dict[str, str], state
 
 
 def persona(http: httpx.Client, settings: Settings, steam_id: str) -> tuple[str, str | None]:
-    """Name and avatar of the account. Without a server Steam Web API key, or when Steam does not answer, the name
-    is the SteamID and there is no avatar."""
     if not settings.steam_api_key:
         return steam_id, None
     try:

@@ -1,5 +1,3 @@
-"""PlayStation library items, one row per game concept per profile."""
-
 import sqlalchemy as sa
 
 from alembic import op

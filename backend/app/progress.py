@@ -1,9 +1,3 @@
-"""Backlog progress for `GET /completion` and `GET/PUT /goals`: trophy case, almost there, quick wins, maybe finished,
-targets, gone cold, pace, burndown, goals.
-
-Fixed rules, read from the local database on every request. Dates are UTC.
-"""
-
 from __future__ import annotations
 
 import calendar
@@ -29,26 +23,20 @@ COLD_MIN_DAYS = 30
 COLD_MAX_DAYS = 365
 
 
-# Endless games (target "endless", e.g. Dota 2) never end, so they are not part of the unfinished backlog.
-# Judged by the card's current target, with no history.
 ENDLESS = "endless"
 
 
-# Column names (lower case) that count as finished even without a finish date.
 FINISHED_STATUSES = {"finished", "completed"}
-# Columns whose games are not part of the backlog: done with, one way or another, or only wished for.
+
 CLOSED_STATUSES = FINISHED_STATUSES | {"gave up", "not gonna bother", "wishlist"}
 
 
 def column_names(db: Session, profile_id: int) -> dict[int, str]:
-    """Column id -> lower-cased name, for the profile."""
     rows = db.execute(select(BoardColumn.id, BoardColumn.name).where(BoardColumn.profile_id == profile_id))
     return {column_id: name.strip().lower() for column_id, name in rows}
 
 
 def in_backlog(finish_date: Any, target: str | None, column_id: int, names: dict[int, str]) -> bool:
-    """The one definition of an unfinished backlog game, used by Stats and Progress: no finish date, not in a
-    closed column (Finished, Completed, Gave up, Not gonna bother, Wishlist) and not an endless game."""
     return finish_date is None and names.get(column_id) not in CLOSED_STATUSES and target != ENDLESS
 
 
@@ -57,7 +45,6 @@ def backlog_cards(cards: list[BoardCard], names: dict[int, str]) -> list[BoardCa
 
 
 def without_endless(cards: list[BoardCard]) -> list[BoardCard]:
-    """For the lists of games to pick up (quick wins, gone cold), which only skip endless games."""
     return [card for card in cards if card.target != ENDLESS]
 
 
@@ -75,10 +62,9 @@ def _game_fields(game: IGDBGame | None, igdb_id: int) -> dict[str, Any]:
 
 
 def trophy_case(db: Session, summaries: list[dict[str, Any]]) -> dict[str, Any]:
-    """Every platinum or mastered list, newest first (undated last). Totals count lists, not games."""
     lists = [s for s in summaries if s["kind"]]
     games = _games(db, {s["igdb_id"] for s in lists})
-    # newest first; the undated (mastered without dates, games without achievements) come last, by title
+
     lists.sort(
         key=lambda s: (
             s["earned_at"] is None,
@@ -125,7 +111,7 @@ def _next_locked(db: Session, profile_id: int, summary: dict[str, Any]) -> list[
     return [
         {
             "id": r.achievement_id,
-            "name": HIDDEN_NAME if r.hidden else r.name,  # locked, so a hidden one stays masked
+            "name": HIDDEN_NAME if r.hidden else r.name,
             "rarity": r.rarity,
             "hidden": bool(r.hidden),
         }
@@ -134,7 +120,6 @@ def _next_locked(db: Session, profile_id: int, summary: dict[str, Any]) -> list[
 
 
 def almost_there(db: Session, profile_id: int, summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Board games not platinumed or mastered with a list at 50% or more: their best list, closest first."""
     done = {s["igdb_id"] for s in summaries if s["kind"]}
     best: dict[int, dict[str, Any]] = {}
     for s in summaries:
@@ -161,7 +146,6 @@ def almost_there(db: Session, profile_id: int, summaries: list[dict[str, Any]]) 
 
 
 def playtime_minutes(db: Session, profile_id: int) -> dict[int, int]:
-    """Playtime summed across stores per game, like the board's covers (GOG has none)."""
     out: dict[int, int] = {}
     for store in STORES:
         column = getattr(store.model, "playtime_forever", None)
@@ -181,7 +165,6 @@ def _board_cards(db: Session, profile_id: int) -> list[BoardCard]:
 
 
 def _unfinished_with_time(cards: list[BoardCard], played: dict[int, int]) -> list[tuple[BoardCard, float, float]]:
-    """Unfinished cards with a known main-story time: (card, main_hours, played_hours)."""
     return [
         (card, card.game.ttb_normally / 3600, played.get(card.igdb_id, 0) / 60)
         for card in cards
@@ -190,8 +173,6 @@ def _unfinished_with_time(cards: list[BoardCard], played: dict[int, int]) -> lis
 
 
 def quick_wins(unfinished: list[tuple[BoardCard, float, float]]) -> list[dict[str, Any]]:
-    """Unfinished board games with a known main-story time, the least time left first. Games played at
-    least as long as their main time (unrounded) are left out (see `maybe_finished`)."""
     rows = []
     for card, main_hours, played_hours in unfinished:
         if played_hours >= main_hours:
@@ -212,7 +193,6 @@ def quick_wins(unfinished: list[tuple[BoardCard, float, float]]) -> list[dict[st
 
 
 def maybe_finished(unfinished: list[tuple[BoardCard, float, float]]) -> list[dict[str, Any]]:
-    """Unfinished board games played at least as long as their main-story time, most played first."""
     found = [t for t in unfinished if t[2] >= t[1]]
     found.sort(key=lambda t: (-t[2], t[0].game.name.casefold(), t[0].igdb_id))
     return [
@@ -229,11 +209,6 @@ def maybe_finished(unfinished: list[tuple[BoardCard, float, float]]) -> list[dic
 
 
 def targets(cards: list[BoardCard], played: dict[int, int], summaries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Board games with a target: unmet first, then by progress, highest first (unknown last).
-
-    beat: met with a finish date; progress is playtime over the main-story time to beat, 99 at most until met.
-    complete: met when the game is platinumed or mastered; progress is its best achievement list percent.
-    """
     done = {s["igdb_id"] for s in summaries if s["kind"]}
     best: dict[int, int] = {}
     for s in summaries:
@@ -281,11 +256,6 @@ def gone_cold(
     cards: list[BoardCard] | None = None,
     played: dict[int, int] | None = None,
 ) -> list[dict[str, Any]]:
-    """Unfinished board games with at least an hour played whose last activity was 30 to 365 days ago.
-
-    Last activity is the newest playtime increase seen by a sync (see activity.py) or a store's own
-    `last_played_at`, whichever is newer. Most played first, at most 10.
-    """
     now = aware(now or utcnow())
     cards = without_endless(_board_cards(db, profile_id) if cards is None else cards)
     played = playtime_minutes(db, profile_id) if played is None else played
@@ -327,7 +297,6 @@ def gone_cold(
 
 
 def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, Any]:
-    """Finished in the last 365 days (finish dates up to today), per month, the backlog and months to clear it."""
     today = today or utcnow().date()
     finish = BoardCard.finish_date
     dates = list(db.scalars(select(finish).where(visible_cards(profile_id), finish.is_not(None))))
@@ -343,8 +312,6 @@ def pace(db: Session, profile_id: int, today: date | None = None) -> dict[str, A
 
 
 def burndown(db: Session, profile_id: int, today: date | None = None) -> list[dict[str, Any]]:
-    """The last 12 calendar months, oldest first: cards added, cards finished, and the backlog at month end
-    (created by then and not finished by then). Months are UTC; 'YYYY-MM' strings compare in order."""
     today = today or utcnow().date()
     months = []
     year, month = today.year, today.month
@@ -358,7 +325,7 @@ def burndown(db: Session, profile_id: int, today: date | None = None) -> list[di
         )
     )
     names = column_names(db, profile_id)
-    # No history: a card's current column and target decide, like for an endless game.
+
     cards = [
         (
             aware(created).strftime("%Y-%m"),
@@ -395,10 +362,6 @@ def completion(db: Session, profile: Profile) -> dict[str, Any]:
         "pace": pace(db, profile.id),
         "burndown": burndown(db, profile.id),
     }
-
-
-# ---------------------------------------------------------------------------------------------------
-# goals
 
 
 def _goal(goal: int | None, done: int, today: date) -> dict[str, Any]:

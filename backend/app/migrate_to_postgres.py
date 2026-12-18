@@ -1,14 +1,3 @@
-"""Copy an old SQLite file into an empty PostgreSQL database. Run with: python -m app.migrate_to_postgres SQLITE_FILE
-SQLite is read here only.
-
-DATABASE_URL names the PostgreSQL target. A target without tables gets the current schema first. The SQLite file
-is brought to the newest revision on a temporary copy first (the original is never changed).
-The target must have no rows. Ids are kept,
-sequences continue after the highest id, and the row counts of every table are compared before the copy is committed.
-The SQLite file is only read, in one transaction, so every table comes from the same moment. Before anything is copied,
-rows that point to a missing parent row and values longer than their PostgreSQL column are listed and the move refuses.
-"""
-
 from __future__ import annotations
 
 import sqlite3
@@ -25,7 +14,7 @@ from sqlalchemy.exc import DatabaseError
 
 from alembic import command
 
-from . import models  # noqa: F401  (registers tables on Base.metadata)
+from . import models  # noqa: F401
 from .database import Base, engine
 from .migrate import BACKEND, migrate
 

@@ -1,5 +1,3 @@
-"""Discord sign-in, sessions, one library per account, self-service, the Origin and Host checks and the startup refusals."""
-
 import hashlib
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -13,8 +11,6 @@ from app.auth import ConfigError, validate_auth_config
 from app.config import Settings, get_settings
 from app.models import AuthSession, BoardCard, BoardColumn, DiscordAccount, IGDBGame, Profile, User, utcnow
 from tests.helpers import ALICE, EVE, error_of, expire_ephemeral_state, profile_of, sign_in
-
-# --- the sign-in flow --------------------------------------------------------------------------
 
 
 def test_login_redirects_to_discord_with_state_and_pkce(discord, make_client):
@@ -36,7 +32,7 @@ def test_an_allowed_account_signs_in_and_gets_a_hardened_session_cookie(discord,
     client = make_client()
     discord.signing_in = ALICE
     login = client.get("/api/auth/discord/login")
-    settings_env(gamestack_cookie_secure="true")  # after the login, whose own cookie would then not be sent over http
+    settings_env(gamestack_cookie_secure="true")
     state = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
     response = client.get("/api/auth/discord/callback", params={"code": "the-code", "state": state})
     assert response.status_code == 302 and response.headers["location"] == "/"
@@ -45,7 +41,7 @@ def test_an_allowed_account_signs_in_and_gets_a_hardened_session_cookie(discord,
     for flag in ("HttpOnly", "Secure", "SameSite=lax", "Path=/", f"Max-Age={30 * 86400}"):
         assert flag in session_cookie
     token = session_cookie.split(";")[0].split("=", 1)[1]
-    # PKCE: the verifier that went with the challenge reaches Discord, with the code and the secret.
+
     sent = discord.token_requests[0]
     assert sent["code"] == ["the-code"] and sent["client_secret"] == ["client-secret"] and sent["code_verifier"]
     with factory() as db:
@@ -99,7 +95,7 @@ def test_a_new_account_gets_one_profile_and_is_not_an_admin_unless_listed(discor
 def test_a_wrong_state_is_refused(discord, make_client, factory):
     client = make_client()
     assert error_of(sign_in(client, discord, state="forged")) == "state_mismatch"
-    # No cookie at all (the callback was opened in another browser), and no prior login.
+
     assert (
         error_of(make_client().get("/api/auth/discord/callback", params={"code": "c", "state": "s"}))
         == "state_mismatch"
@@ -141,9 +137,6 @@ def test_discord_failures_and_denials_never_echo_upstream_text(discord, make_cli
     assert error_of(denied) == "denied"
 
 
-# --- sessions ----------------------------------------------------------------------------------
-
-
 def test_the_api_needs_a_session_except_the_probes(discord, make_client):
     client = make_client()
     for path in ("/api/v1/board", "/api/v1/stats", "/api/v1/export.json", "/api/v1/nonsense"):
@@ -174,7 +167,7 @@ def test_a_session_works_across_requests_and_logout_ends_it(alice, factory):
     assert "Max-Age=0" in logout.headers["set-cookie"]
     with factory() as db:
         assert db.scalars(select(AuthSession)).all() == []
-    alice.cookies.set(auth.SESSION_COOKIE, token)  # a stolen copy of the cookie is dead too
+    alice.cookies.set(auth.SESSION_COOKIE, token)
     assert alice.get("/api/v1/board").status_code == 401
 
 
@@ -195,7 +188,7 @@ def test_the_session_slides_but_is_written_at_most_hourly(alice, factory):
 
     first = row()
     alice.get("/api/auth/me")
-    assert row().last_seen_at == first.last_seen_at  # inside the hour: nothing written
+    assert row().last_seen_at == first.last_seen_at
     with factory() as db:
         stale = db.scalar(select(AuthSession))
         stale.last_seen_at = utcnow() - timedelta(hours=2)
@@ -215,9 +208,6 @@ def test_signing_in_again_replaces_the_old_session_and_keeps_the_profiles(discor
     with factory() as db:
         assert len(db.scalars(select(AuthSession)).all()) == 1
         assert len(db.scalars(select(Profile)).all()) == 1
-
-
-# --- ownership ---------------------------------------------------------------------------------
 
 
 def test_each_account_has_its_own_library(alice, bob, factory):
@@ -250,9 +240,9 @@ def test_an_unowned_profile_is_not_reachable_and_a_missing_profile_is_created(al
         db.add(old)
         db.commit()
         old_id = old.id
-        db.delete(db.get(Profile, profile_of(factory, alice)))  # e.g. a library lost by hand
+        db.delete(db.get(Profile, profile_of(factory, alice)))
         db.commit()
-    assert alice.get("/api/v1/board").status_code == 200  # a new empty one is made, not the unowned one
+    assert alice.get("/api/v1/board").status_code == 200
     assert profile_of(factory, alice) not in (None, old_id)
     with factory() as db:
         assert db.get(Profile, old_id).user_id is None
@@ -265,14 +255,11 @@ def test_auto_sync_only_runs_for_the_owner(alice, bob, monkeypatch, factory):
     assert seen == [profile_of(factory, alice)]
 
 
-# --- self-service: /api/auth/me ----------------------------------------------------------------
-
-
 def test_the_display_name_can_be_changed_and_is_cleaned(alice):
     response = alice.patch("/api/auth/me", json={"display_name": "  Al \x00 ice\x07  "})
     assert response.status_code == 200
     assert response.json()["user"]["display_name"] == "Al ice"
-    assert response.json()["user"]["providers"]["discord"]["id"] == ALICE  # the same shape as GET
+    assert response.json()["user"]["providers"]["discord"]["id"] == ALICE
     assert alice.get("/api/auth/me").json()["user"]["display_name"] == "Al ice"
     for bad in ("", "x" * 101, " \x00 ", None):
         assert alice.patch("/api/auth/me", json={"display_name": bad}).status_code in (400, 422), bad
@@ -298,7 +285,7 @@ def test_deleting_the_account_needs_the_name_and_removes_everything(alice, bob, 
         assert db.get(Profile, mine) is None
         assert db.scalars(select(BoardColumn).where(BoardColumn.profile_id == mine)).all() == []
         assert [u.display_name for u in db.scalars(select(User))] == ["bob"]
-        assert len(db.scalars(select(AuthSession)).all()) == 1  # Bob's
+        assert len(db.scalars(select(AuthSession)).all()) == 1
     assert alice.get("/api/auth/me").status_code == 401
     assert bob.get("/api/v1/board").status_code == 200
 
@@ -306,9 +293,6 @@ def test_deleting_the_account_needs_the_name_and_removes_everything(alice, bob, 
 def test_the_account_routes_do_not_exist_without_sign_in(client):
     assert client.patch("/api/auth/me", json={"display_name": "x"}).status_code == 404
     assert client.request("DELETE", "/api/auth/me", json={"confirm": "x"}).status_code == 404
-
-
-# --- CSRF and Host -----------------------------------------------------------------------------
 
 
 def test_a_cross_origin_write_is_refused(alice):
@@ -322,15 +306,15 @@ def test_a_cross_origin_write_is_refused(alice):
         == 403
     )
     assert alice.post("/api/auth/logout", headers={"Origin": "https://evil.example"}).status_code == 403
-    assert alice.get("/api/auth/me").json()["user"]["display_name"] == "Alice A"  # the refused writes did nothing
-    # Reads are not state-changing; no Origin (curl, the iOS app) and the site's own origins pass.
+    assert alice.get("/api/auth/me").json()["user"]["display_name"] == "Alice A"
+
     assert alice.get("/api/v1/board", headers={"Origin": "https://evil.example"}).status_code == 200
     assert alice.patch("/api/auth/me", json={"display_name": "A"}).status_code == 200
     assert (
         alice.patch("/api/auth/me", json={"display_name": "B"}, headers={"Origin": "http://localhost"}).status_code
         == 200
     )
-    public = {"Origin": "http://localhost:8000"}  # GAMESTACK_PUBLIC_ORIGIN, for a proxy that rewrites Host
+    public = {"Origin": "http://localhost:8000"}
     assert alice.patch("/api/auth/me", json={"display_name": "C"}, headers=public).status_code == 200
 
 
@@ -358,9 +342,6 @@ def test_allowed_hosts_include_the_redirect_uri_and_public_origin():
     assert auth.trusted_origins(s) == {"https://games.example.com", "https://other.example.org"}
 
 
-# --- startup refusals and modes ----------------------------------------------------------------
-
-
 def test_the_vercel_production_host_is_allowed_only_on_vercel():
     values = {"gamestack_public_origin": "https://games.example.com", "vercel_project_production_url": "app.vercel.app"}
     assert auth.allowed_hosts(Settings(serverless=True, **values))[-1] == "app.vercel.app"
@@ -380,13 +361,13 @@ def test_none_mode_is_only_allowed_on_loopback():
     for hosts in ("localhost,games.example.com", "192.168.1.5", "*", "0.0.0.0"):
         with pytest.raises(ConfigError, match="loopback"):
             validate_auth_config(settings(gamestack_allowed_hosts=hosts))
-    with pytest.raises(ConfigError, match="loopback"):  # the redirect URI's host counts too
+    with pytest.raises(ConfigError, match="loopback"):
         validate_auth_config(settings(discord_redirect_uri="https://games.example.com/api/auth/discord/callback"))
 
 
 def test_accounts_mode_needs_the_public_origin_and_a_complete_discord_pair():
     steam_only = {"gamestack_auth": "accounts", "gamestack_public_origin": "https://games.example.com"}
-    validate_auth_config(Settings(**steam_only))  # Steam needs no secret, so this is a usable setup
+    validate_auth_config(Settings(**steam_only))
     validate_auth_config(Settings(**steam_only, discord_client_id="i", discord_client_secret="s"))
     assert auth.enabled_providers(Settings(**steam_only)) == ["steam"]
     assert auth.enabled_providers(Settings(**steam_only, discord_client_id="i", discord_client_secret="s")) == [
@@ -399,7 +380,7 @@ def test_accounts_mode_needs_the_public_origin_and_a_complete_discord_pair():
     for bad in ("", "games.example.com", "https://games.example.com/app"):
         with pytest.raises(ConfigError, match="GAMESTACK_PUBLIC_ORIGIN"):
             validate_auth_config(Settings(**{**steam_only, "gamestack_public_origin": bad}))
-    with pytest.raises(ConfigError, match="GAMESTACK_PUBLIC_ORIGIN"):  # a redirect URI alone is no longer enough
+    with pytest.raises(ConfigError, match="GAMESTACK_PUBLIC_ORIGIN"):
         validate_auth_config(
             Settings(gamestack_auth="accounts", discord_redirect_uri="http://localhost/api/auth/discord/callback")
         )
@@ -422,14 +403,14 @@ def test_the_server_refuses_to_start_with_an_unsafe_configuration(settings_env, 
 
 def test_the_default_mode_is_accounts():
     assert Settings.model_fields["gamestack_auth"].default == "accounts"
-    assert get_settings().gamestack_auth == "none"  # only because the test suite sets it
+    assert get_settings().gamestack_auth == "none"
 
 
 def test_none_mode_reports_it_and_has_no_sign_in(client):
     assert client.get("/api/auth/me").json() == {"auth": "none", "user": None}
     assert client.get("/api/auth/discord/login").status_code == 404
     assert client.post("/api/auth/logout").status_code == 404
-    assert client.get("/api/v1/board").status_code == 200  # open, on the lowest-id profile (made on first use)
+    assert client.get("/api/v1/board").status_code == 200
 
 
 def test_none_mode_uses_the_lowest_id_profile_and_creates_one_when_there_is_none(client, factory):
@@ -443,7 +424,7 @@ def test_none_mode_uses_the_lowest_id_profile_and_creates_one_when_there_is_none
         db.commit()
     client.get("/api/v1/board")
     with factory() as db:
-        assert len(db.scalars(select(Profile)).all()) == 2  # no third one was made
+        assert len(db.scalars(select(Profile)).all()) == 2
         db.add(BoardColumn(profile_id=first.id, name="Marker", position=99999))
         db.commit()
     assert "Marker" in [c["name"] for c in client.get("/api/v1/board").json()["columns"]]

@@ -1,5 +1,3 @@
-"""Native app sign-in: the one-time code, bearer sessions, the link ticket and the redirects back to the app."""
-
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 

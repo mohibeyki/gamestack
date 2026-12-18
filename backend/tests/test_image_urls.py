@@ -1,5 +1,3 @@
-"""Image URLs leave the API only when they are https on an allowed host, whatever is stored."""
-
 from datetime import datetime, timezone
 
 import pytest
@@ -18,7 +16,6 @@ BAD = (
 
 
 def urls(node, found=None):
-    """Every value under a key ending in `_url` (not avatars) anywhere in a response."""
     found = [] if found is None else found
     if isinstance(node, dict):
         for key, value in node.items():
@@ -84,7 +81,7 @@ def test_disallowed_image_urls_come_back_null_in_every_response(client, session_
         response = client.get(path)
         assert response.status_code == 200, path
         found = urls(response.json())
-        assert found and set(found) == {None}, (path, found)  # the fields are there, and all empty
+        assert found and set(found) == {None}, (path, found)
 
 
 def test_allowed_image_urls_pass_through(client, session_factory):
@@ -112,7 +109,7 @@ def test_real_provider_hosts_are_allowed():
     ):
         assert https_url(url) == url
     assert https_url("//images.igdb.com/a.jpg") == "https://images.igdb.com/a.jpg"
-    assert https_url("http://images.igdb.com/a.jpg") == "https://images.igdb.com/a.jpg"  # older data said http
+    assert https_url("http://images.igdb.com/a.jpg") == "https://images.igdb.com/a.jpg"
     assert https_url("HTTP://steamcdn-a.akamaihd.net/i.jpg") == "https://steamcdn-a.akamaihd.net/i.jpg"
 
 

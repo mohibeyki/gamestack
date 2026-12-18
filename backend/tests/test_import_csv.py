@@ -133,7 +133,7 @@ def test_formula_guarded_status_names_still_match(setup, tmp_path):
         summary = import_csv.import_rows(db, profile, None, import_csv.read_rows(path))
         assert summary.failed == [] and len(summary.added) == 2
         placed = {c.igdb_id: c.column.name for c in db.scalars(select(BoardCard))}
-    assert placed == {1: "=Odd", 2: "'Quoted"}  # only a quote before a formula character is undone
+    assert placed == {1: "=Odd", 2: "'Quoted"}
 
 
 def test_a_failed_row_does_not_hide_a_later_duplicate(setup, tmp_path, monkeypatch):

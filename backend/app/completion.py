@@ -1,17 +1,3 @@
-"""Completion of achievement lists: platinum, mastered, complete.
-One list is a Steam app, an Xbox title or a PlayStation trophy list.
-
-The rules are fixed and small:
-- platinum: PlayStation, the platinum trophy is earned.
-- complete: PlayStation, the platinum and every other trophy (DLC groups too) are earned.
-- mastered: every achievement of the list is earned (and there is at least one) without a platinum trophy
-  being involved, so a Steam app or an Xbox title at 100% (neither has platinums) or a PlayStation list without one.
-A game counts as platinumed when any of its lists is platinum, complete or mastered.
-
-A game without achievements counts as platinumed too (the owner's rule), but only when a store said so for sure
-and no store has a list: see `no_achievement_games`. That is the single place to change the rule.
-"""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -25,7 +11,6 @@ from .models import BoardCard, SteamLibraryItem, aware, dismissed_igdb_ids, excl
 
 
 def kind_of(status: str | None) -> str | None:
-    """The trophy case kind: "platinum" (platinum or complete), "mastered" or None."""
     return {"complete": "platinum", "platinum": "platinum", "mastered": "mastered"}.get(status or "")
 
 
@@ -36,25 +21,12 @@ def percent_of(summary: dict[str, Any]) -> int:
 
 
 def has_progress(summary: dict[str, Any]) -> bool:
-    """True when `percent_of` means something: a list with achievements, or a game without any that counts."""
     return bool(summary["total"]) or bool(summary.get("no_achievements"))
 
 
 def no_achievement_games(
     db: Session, profile_id: int, igdb_ids: set[int] | None = None, *, include_hidden: bool = False
 ) -> dict[int, str]:
-    """THE rule for "a game without achievements counts as platinumed": igdb_id -> the Steam app that says so.
-
-    Only a store's definitive answer counts, never missing data (a private profile, a failed or unclear answer, a
-    game not checked yet):
-    - Steam: the app is a game whose last achievements check got Steam's "this app has no achievements"
-      (`SteamLibraryItem.no_achievements`).
-    - PlayStation: a title without a stored trophy list could just as well be unsynced, so it never counts.
-    - GOG: has no achievement data at all, so it never counts. Manual games without a store do not count either.
-    A game counts only when no store has an achievement list; with any list the normal rules apply.
-    `igdb_ids` narrows it to those games. Only games with a card count; hidden ones are left out unless
-    `include_hidden`, removed ones always.
-    """
     steam = SteamLibraryItem
     cards = BoardCard.profile_id == profile_id if include_hidden else visible_cards(profile_id)
     query = select(steam.igdb_id, steam.app_id).where(
@@ -79,15 +51,6 @@ def no_achievement_games(
 def list_summaries(
     db: Session, profile_id: int, igdb_ids: set[int] | None = None, include_hidden: bool = False
 ) -> list[dict[str, Any]]:
-    """One row per achievement list of a game on the profile's board, from one grouped query.
-
-    Keys: igdb_id, store, game_key, total, earned, status, kind, earned_at (the platinum trophy's date, or the
-    latest unlock; None when unknown) and rarest_rarity (the platinum trophy's rarity on PlayStation, else the
-    lowest rarity of the list). `igdb_ids` narrows it to those games.
-    Hidden games are left out unless `include_hidden` (the Library's Hidden tab).
-    A game that counts as platinumed without achievements (`no_achievement_games`) gets one extra row: total 0,
-    `kind` "platinum", `no_achievements` True and no date. Every figure built on these rows includes it.
-    """
     base = library_achievements(profile_id, include_hidden).subquery()
     cards = BoardCard.profile_id == profile_id if include_hidden else visible_cards(profile_id)
     platinum = (base.c.trophy_type == "platinum") & base.c.earned.is_(True)
@@ -148,12 +111,10 @@ def list_summaries(
 
 
 def earliest(a: datetime | None, b: datetime | None) -> datetime | None:
-    """The earlier of two dates, ignoring a missing one."""
     return min((d for d in (a, b) if d), default=None)
 
 
 def platinum_dates(summaries: list[dict[str, Any]]) -> dict[int, datetime | None]:
-    """igdb_id -> when the game was first platinumed (None when no list has a date), for platinumed games."""
     out: dict[int, datetime | None] = {}
     for row in summaries:
         if not row["kind"]:

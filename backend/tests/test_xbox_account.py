@@ -1,5 +1,3 @@
-"""Xbox as a sign-in method and a connected store: login state, linking, reconnect, unlink and the server setup."""
-
 from urllib.parse import parse_qs, urlsplit
 
 import pytest

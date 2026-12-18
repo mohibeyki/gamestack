@@ -1,5 +1,3 @@
-"""trophy_groups: the names and icons of PlayStation trophy groups (base game and DLC packs)."""
-
 import sqlalchemy as sa
 
 from alembic import op

@@ -1,5 +1,3 @@
-"""PlayStation items: which lists they came from, PS Plus, and trophy progress."""
-
 import sqlalchemy as sa
 
 from alembic import op
@@ -16,7 +14,7 @@ def upgrade() -> None:
     op.add_column("psn_library_items", sa.Column("trophy_progress", sa.Integer))
     op.add_column("psn_library_items", sa.Column("platinum", sa.Boolean, nullable=False, server_default=sa.false()))
     op.add_column("psn_library_items", sa.Column("last_trophy_at", sa.DateTime(timezone=True)))
-    # Everything synced before this came from the played-games list.
+
     op.execute("UPDATE psn_library_items SET sources = 'played' WHERE sources = ''")
 
 

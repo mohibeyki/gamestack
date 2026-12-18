@@ -1,5 +1,3 @@
-"""Dismissed games: games a profile removed from its library, which store syncs must not re-add."""
-
 import sqlalchemy as sa
 
 from alembic import op

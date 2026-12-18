@@ -1,5 +1,3 @@
-"""Steam achievement icons: the legacy `/steamcommunity/public/images/` path is rewritten to the one the CDN serves."""
-
 import pytest
 from sqlalchemy import select
 
@@ -72,7 +70,7 @@ def test_stored_legacy_rows_are_served_on_the_new_path_without_a_migration(clien
     pid, h = new_profile(client)
     seed_library(factory, pid)
     put(factory, pid, [ach("a", "A", earned=True, at=t(3)), ach("b", "B", earned=False)])
-    with factory() as db:  # rows written before the fix keep the legacy URL
+    with factory() as db:
         for row in db.scalars(select(Achievement)):
             row.icon_url = f"https://steamcdn-a.akamaihd.net{LEGACY_PATH}"
             row.icon_locked_url = f"https://cdn.fastly.steamstatic.com{LEGACY_PATH}"

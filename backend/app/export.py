@@ -1,10 +1,3 @@
-"""Export one library as a versioned JSON document or a flat CSV.
-
-Everything here is scoped to the given profile (library). Only library data is exported: never API keys, tokens,
-encrypted credentials or account identifiers (a Steam app id, PlayStation title id or GOG product id
-identifies a game, not an account). The CSV uses the columns `app.import_csv` reads (igdb_id, title, status).
-"""
-
 from __future__ import annotations
 
 import csv
@@ -61,7 +54,6 @@ CSV_COLUMNS = [
 
 
 def filename_for(display_name: str | None, extension: str, now: datetime | None = None) -> str:
-    """gamestack-<account name>-<date>.<ext>, with the name reduced to safe ASCII (left out without one)."""
     safe = re.sub(r"[^a-z0-9]+", "-", (display_name or "").casefold().encode("ascii", "ignore").decode()).strip("-")
     stamp = (now or datetime.now(timezone.utc)).date().isoformat()
     return "-".join(part for part in ("gamestack", safe[:40].strip("-"), stamp) if part) + f".{extension}"
@@ -112,7 +104,6 @@ def _gog_out(item: GOGLibraryItem, _achievements: list[dict[str, Any]]) -> dict[
     return {"product_id": item.product_id, "title": item.source_title}
 
 
-# How each store appears in a game of the export: its key in the JSON and how an item is written.
 def _nintendo_out(item: NintendoLibraryItem, _achievements: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "title_id": item.title_id,
@@ -213,7 +204,6 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
 
 
 def _text(value: str | None) -> str:
-    """Neutralise spreadsheet formulas in user-controlled text (a leading = + - @ would be evaluated)."""
     value = value or ""
     return "'" + value if value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
 

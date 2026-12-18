@@ -5,8 +5,6 @@ from tests.helpers import _run_unlimited, library_snapshot, queue_run, run_in_st
 
 
 def assert_resumed_sync_equals_one_run(factory, platform, connected_profile_id, set_store, *models):
-    """Gives two copies of a connected profile the same first sync (`set_store(False)` sets the fake store), changes
-    the fake store with `set_store(True)`, then syncs again: one copy without a budget, one in one-item steps. The stored rows and the summary must match."""
     outcomes = []
     for budget in (None, 1.5):
         with factory() as db:

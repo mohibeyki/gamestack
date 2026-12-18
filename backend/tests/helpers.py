@@ -1,5 +1,3 @@
-"""Small helpers shared by the test modules: profiles, board seeds, playtime and achievement rows."""
-
 import os
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -26,12 +24,10 @@ from app.runs import Phase, SyncSpec
 from app.stores import STORES_BY_NAME
 
 BACKEND = Path(__file__).resolve().parents[1]
-ALICE, BOB, EVE = "111111111111111111", "222222222222222222", "333333333333333333"  # Discord user ids
+ALICE, BOB, EVE = "111111111111111111", "222222222222222222", "333333333333333333"
 
 
 def new_profile(client):
-    """The library of a `none`-mode client (the first request creates it unless a test already did), as
-    (profile id, headers); there are no headers any more, the empty dict keeps call sites uniform."""
     assert client.get("/api/v1/board").status_code == 200
     gen = client.app.dependency_overrides[get_db]()
     db = next(gen)
@@ -42,7 +38,6 @@ def new_profile(client):
 
 
 def other_profile(factory):
-    """Another library row, to check that the client's own (the lowest id) never shows it."""
     with factory() as db:
         profile = create_profile(db, None)
         db.commit()
@@ -148,7 +143,6 @@ def add_game(factory, igdb_id, name=None, genres=()):
 
 
 def trophies(factory, pid, store, key, item, rows):
-    """rows: (id, earned_at or None, trophy_type, rarity)."""
     with factory() as db:
         for ach_id, when, kind, rarity in rows:
             db.add(
@@ -172,7 +166,6 @@ CREDS = {"api_key": "x", "steam_id": "1"}
 
 
 def seed_library(factory, pid, igdb_id=500, *, steam_app="10"):
-    """A matched Steam item with achievements, for read-only API tests."""
     with factory() as db:
         if not db.get(IGDBGame, igdb_id):
             db.add(
@@ -204,13 +197,12 @@ def ach(i, name, *, earned=False, at=None, rarity=None, hidden=False, **extra):
 
 
 def alembic(database_url, *args):
-    """Run an Alembic command (`alembic(url, "upgrade", "head")` style) in-process against a database URL."""
     from alembic.config import Config
 
     from alembic import command
     from app.config import get_settings
 
-    cfg = Config()  # no ini file: Alembic must not reconfigure the test run's logging
+    cfg = Config()
     cfg.set_main_option("script_location", str(BACKEND / "alembic"))
     previous = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = database_url
@@ -223,8 +215,6 @@ def alembic(database_url, *args):
 
 
 class RawConnection:
-    """Plain SQL for migration tests, with `?` placeholders. The transaction commits when the block ends."""
-
     def __init__(self, connection):
         self.connection = connection
 
@@ -258,9 +248,6 @@ def table_exists(database_url, table):
         engine.dispose()
 
 
-# --- accounts mode ---
-
-
 def sign_in(client, discord, discord_id=ALICE, state=None):
     discord.signing_in = discord_id
     login = client.get("/api/auth/discord/login")
@@ -270,7 +257,6 @@ def sign_in(client, discord, discord_id=ALICE, state=None):
 
 
 def xbox_sign_in(client, query="", state=None):
-    """Sign in with (or, with query "?link=true", link) the Xbox account the fake Microsoft answers for."""
     login = client.get(f"/api/auth/xbox/login{query}")
     assert login.status_code == 302
     sent = parse_qs(urlsplit(login.headers["location"]).query)["state"][0]
@@ -283,7 +269,6 @@ def error_of(response):
 
 
 def profile_of(factory, client):
-    """The profile id of the signed-in account behind an accounts-mode client."""
     user_id = client.get("/api/auth/me").json()["user"]["id"]
     with factory() as db:
         return db.scalar(select(Profile.id).where(Profile.user_id == user_id))
@@ -303,13 +288,11 @@ def expire_ephemeral_state(key_prefix: str = "") -> None:
 
 
 def fake_store(monkeypatch, *phase_fns, user_errors=(), count_keys=()):
-    """Register the platform "fake", whose sync is the given phases (functions of a StepContext)."""
     phases = tuple(Phase(f"phase{i}", f"Phase {i}", fn) for i, fn in enumerate(phase_fns))
     monkeypatch.setitem(STORES_BY_NAME, "fake", SimpleNamespace(sync=SyncSpec(count_keys, user_errors, phases)))
 
 
 def queue_run(factory, profile_id=None, platform="fake", **fields):
-    """A queued SyncRun (of a new profile unless one is given); returns its id."""
     with factory() as db:
         if profile_id is None:
             profile = Profile()
@@ -323,8 +306,6 @@ def queue_run(factory, profile_id=None, platform="fake", **fields):
 
 
 class TickClock:
-    """A clock that moves one second on every reading, so a budget of 1.5 seconds allows one item per step."""
-
     now = 0.0
 
     def __call__(self):
@@ -333,7 +314,6 @@ class TickClock:
 
 
 def run_in_steps(factory, run_id, budget):
-    """Drives the run with a `budget` of seconds per step on a `TickClock`; returns the number of steps."""
     clock, steps = TickClock(), 0
     with factory() as db:
         while db.get(SyncRun, run_id, populate_existing=True).status in ("queued", "running"):
@@ -346,7 +326,6 @@ def run_in_steps(factory, run_id, budget):
 
 
 def library_snapshot(factory, profile_id, *models):
-    """The stored rows of the profile without ids and times, and its cards, in a fixed order."""
     with factory() as db:
         rows = [
             sorted(
@@ -371,8 +350,6 @@ def library_snapshot(factory, profile_id, *models):
 
 
 def assert_steps_equal_one_run(factory, platform, connected_profile_id, *models):
-    """Syncs two copies of a connected profile, one without a budget and one in one-item steps; the stored rows, the
-    cards and the summary must be the same. Set up the store's fakes first."""
     outcomes = []
     for budget in (None, 1.5):
         with factory() as db:

@@ -1,5 +1,3 @@
-"""POST /cards/move: several cards to one status, in order, all or nothing, scoped to the profile."""
-
 from sqlalchemy import select
 
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile
@@ -34,10 +32,10 @@ def test_moves_cards_to_the_end_in_the_given_order(client, session_factory):
 def test_undo_recipe_restores_from_the_highest_old_position_down(client, session_factory):
     wishlist, owned, _ = seed_board(session_factory, client)
     alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
-    # The request order differs from the board order on purpose.
+
     body = client.post("/api/v1/cards/move", json={"card_ids": [beta, alpha, gamma], "target_column_id": owned}).json()
     previous = {p["card_id"]: p for p in body["previous"]}
-    assert previous[alpha]["before_card_id"] == beta  # Beta followed Alpha in the Wishlist, moved or not
+    assert previous[alpha]["before_card_id"] == beta
     assert previous[beta]["before_card_id"] is None and previous[gamma]["before_card_id"] is None
     assert [(previous[c]["column_id"], previous[c]["position"]) for c in (alpha, beta, gamma)] == [
         (wishlist, 1024),
@@ -58,7 +56,7 @@ def test_the_cards_left_behind_are_reindexed_and_a_card_already_there_goes_last(
     alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
     client.post("/api/v1/cards/move", json={"card_ids": [alpha, gamma], "target_column_id": wishlist})
     assert names(client, wishlist) == ["Beta", "Alpha", "Gamma"]
-    # Beta is already in the target: it moves to the end behind the others.
+
     client.post("/api/v1/cards/move", json={"card_ids": [beta], "target_column_id": wishlist})
     assert names(client, wishlist) == ["Alpha", "Gamma", "Beta"]
     with session_factory() as db:

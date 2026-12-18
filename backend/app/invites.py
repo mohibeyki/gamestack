@@ -1,5 +1,3 @@
-"""Invite links: a random token (only its SHA-256 is stored) that lets one new person create an account, once."""
-
 from __future__ import annotations
 
 import hashlib
@@ -13,7 +11,7 @@ from .models import Invite, aware, utcnow
 
 DEFAULT_DAYS = 7
 MAX_DAYS = 30
-MAX_OPEN = 50  # unused, unexpired invites at one time
+MAX_OPEN = 50
 
 
 def _hash(token: str) -> str:
@@ -32,7 +30,6 @@ def create(db: Session, created_by: int, days: int = DEFAULT_DAYS) -> tuple[Invi
 
 
 def find_valid(db: Session, token: str) -> Invite | None:
-    """The unused, unexpired invite for this token, if any."""
     if not token or len(token) > 100:
         return None
     return db.scalar(
@@ -41,7 +38,6 @@ def find_valid(db: Session, token: str) -> Invite | None:
 
 
 def consume(db: Session, invite: Invite, user_id: int) -> bool:
-    """Mark the invite used by this user. False if somebody else used (or revoked) it first; nothing is committed."""
     now = utcnow()
     result = db.execute(
         update(Invite)

@@ -1,12 +1,9 @@
-"""A game without achievements counts as platinumed, but only when a store said so for sure."""
-
 from app.models import GOGLibraryItem, PSNLibraryItem, SteamLibraryItem
 from tests.helpers import alembic, column_names, new_profile, raw, utc
 from tests.test_completion import on_board, psn_list, steam_list
 
 
 def steam_none(factory, pid, igdb_id, app="570", *, none=True, app_type="game"):
-    """A matched Steam item; `none` is the flag the sync sets on Steam's definitive answer."""
     with factory() as db:
         db.add(
             SteamLibraryItem(
@@ -34,7 +31,7 @@ def test_nothing_but_the_definitive_flag_counts(client, factory):
     pid, h = new_profile(client)
     for igdb_id, name in enumerate(["Unchecked", "Unsynced GOG", "PSN without list", "Manual", "Dlc app"], 1):
         on_board(factory, pid, igdb_id, name)
-    steam_none(factory, pid, 1, "1", none=False)  # private, failed, unclear or not synced yet: the flag stays off
+    steam_none(factory, pid, 1, "1", none=False)
     with factory() as db:
         db.add(GOGLibraryItem(profile_id=pid, product_id="g", source_title="G", igdb_id=2, raw_data={}))
         db.add(PSNLibraryItem(profile_id=pid, title_id="T3", source_title="P", igdb_id=3))
@@ -86,7 +83,7 @@ def test_trophy_case_counts_them_after_the_dated_entries(client, factory):
     assert body["trophy_case"][1]["total"] == 0
     assert body["trophy_case"][1]["store"] == "steam" and body["trophy_case"][1]["game_key"] == "570"
     assert body["totals"]["platinum"] == 2 and body["totals"]["mastered"] == 1
-    assert body["totals"]["by_year"] == [{"year": 2026, "count": 1}]  # no date, no year
+    assert body["totals"]["by_year"] == [{"year": 2026, "count": 1}]
 
 
 def test_badges_goals_stats_and_targets_include_them(client, factory):
@@ -98,7 +95,7 @@ def test_badges_goals_stats_and_targets_include_them(client, factory):
     assert badges["platinum"]["value"] == 1 and badges["platinum"]["tier"] == 1
     assert badges["platinum"]["earned"][0]["earned_at"] is None
     assert client.get("/api/v1/stats", headers=h).json()["perfect_count"] == 1
-    assert client.get("/api/v1/goals", headers=h).json()["platinums"]["done"] == 0  # undated: no year to credit
+    assert client.get("/api/v1/goals", headers=h).json()["platinums"]["done"] == 0
     [target] = client.get("/api/v1/completion", headers=h).json()["targets"]
     assert target["met"] is True and target["progress"] == 100
 
@@ -113,7 +110,7 @@ def test_hidden_and_removed_games_stay_excluded(client, factory):
     assert client.get("/api/v1/stats", headers=h).json()["perfect_count"] == 0
     assert {b["id"]: b for b in client.get("/api/v1/badges", headers=h).json()["badges"]}["platinum"]["value"] == 0
     hidden = client.get("/api/v1/board", headers=h).json()["hidden"]
-    assert hidden[0]["no_achievements"] is True  # the Hidden tab still shows it as it is
+    assert hidden[0]["no_achievements"] is True
 
 
 def test_migration_adds_the_flag_and_queues_unflagged_games_for_one_more_check(new_schema):

@@ -1,5 +1,3 @@
-"""GET /out-now: Wishlist games released on an exact day in the last 14 days."""
-
 from datetime import date
 
 from sqlalchemy import select

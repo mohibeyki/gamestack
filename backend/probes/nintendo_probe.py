@@ -1,13 +1,3 @@
-"""Check Nintendo Switch play history against Nintendo's real servers, without touching the database.
-
-    cd backend && ../.venv/bin/python -m probes.nintendo_probe [--print-session-token] [--save DIR]
-
-Asks for the link copied from Nintendo's "Select this account" button (input hidden), or reads the session
-token from $NINTENDO_SESSION_TOKEN to skip the login. Only the Nintendo Switch Parental Controls app API
-reports play history, and it needs a console linked to Parental Controls. Tokens, the session token and
-account or device ids are never printed or saved, except the session token with --print-session-token.
-"""
-
 from __future__ import annotations
 
 import argparse

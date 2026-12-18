@@ -1,11 +1,3 @@
-"""Profiles: per-profile boards, Steam libraries, sync history and credentials.
-
-Existing single-user data is assigned to one profile named "Me" (rename it in the app); a database with
-no data gets no profile and the app starts at the profile picker. The IGDB
-catalog tables stay shared. Tables whose keys change are rebuilt (create new, copy, drop old, rename)
-because that works the same on SQLite and PostgreSQL.
-"""
-
 from datetime import datetime, timezone
 
 import sqlalchemy as sa
@@ -139,7 +131,6 @@ def upgrade() -> None:
         _copy("sync_runs", ["id", "platform", "status", "started_at", "finished_at", "summary", "error_message"], pid)
         _copy("integration_credentials", ["platform", "encrypted_payload", "updated_at"], pid)
 
-    # Children before parents.
     for table in ("board_cards", "board_columns", "steam_library_items", "sync_runs", "integration_credentials"):
         op.drop_table(table)
     for table in ("board_columns", "board_cards", "steam_library_items", "sync_runs", "integration_credentials"):

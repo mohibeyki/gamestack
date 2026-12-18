@@ -1,8 +1,3 @@
-"""Isolate the suite from the developer's real database, credentials and identity settings.
-
-This must run before `app` is imported, because the engine and settings are built at import time.
-"""
-
 import os
 import tempfile
 import uuid
@@ -24,7 +19,6 @@ def schema_url(base: URL, schema: str) -> str:
 
 
 def _test_database_url() -> str:
-    """A schema made for this run in the PostgreSQL server (dropped at the end)."""
     base = make_url(POSTGRES_URL)
     admin = create_engine(base, isolation_level="AUTOCOMMIT")
     try:
@@ -50,9 +44,7 @@ os.environ.update(
         "XBOX_CLIENT_ID": "",
         "XBOX_CLIENT_SECRET": "",
         "CORS_ORIGINS": "http://localhost:5173",
-        # Automatic syncing is exercised explicitly in test_auto_sync.py.
         "AUTO_SYNC_HOURS": "0",
-        # Most tests exercise the app itself, not sign-in; test_auth.py switches Discord mode on.
         "GAMESTACK_AUTH": "none",
         "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
         "GAMESTACK_SIGNUP": "open",
@@ -90,7 +82,6 @@ def _app_schema():
 
 @pytest.fixture(autouse=True)
 def _empty_tables(_app_schema):
-    """Every test starts with empty tables and restarted ids."""
     from app.database import Base
     from app.database import engine as app_engine
 
@@ -105,7 +96,6 @@ def _empty_tables(_app_schema):
 
 @pytest.fixture(autouse=True)
 def _fresh_rate_limits():
-    """Every test starts with empty limiter buckets (they are keyed by the test client's one address)."""
     from app import ratelimit
 
     ratelimit.reset()
@@ -113,7 +103,6 @@ def _fresh_rate_limits():
 
 @pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch):
-    """A test that forgets to mock IGDB or a store must fail, never reach out."""
     import httpx
 
     def blocked(*args, **kwargs):
@@ -125,8 +114,6 @@ def _no_real_network(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _empty_steam_wishlist(monkeypatch):
-    """Steam syncs fetch the wishlist after the owned games; tests of other things see an empty one.
-    test_steam_wishlist.py patches the HTTP layer or this function itself."""
     from app import steam
 
     monkeypatch.setattr(steam, "fetch_wishlist", lambda creds: [])
@@ -134,7 +121,6 @@ def _empty_steam_wishlist(monkeypatch):
 
 @pytest.fixture
 def factory():
-    """A session factory over the emptied test schema."""
     from app.database import SessionLocal
 
     opened = []
@@ -144,13 +130,12 @@ def factory():
         return opened[-1]
 
     yield tracked
-    for session in opened:  # an unclosed session would keep its locks
+    for session in opened:
         session.close()
 
 
 @pytest.fixture
 def new_schema():
-    """Makes new, empty schemas in the test server and returns a URL into each; they are dropped afterwards."""
     base = make_url(POSTGRES_URL)
     admin = create_engine(base, isolation_level="AUTOCOMMIT")
     names = []
@@ -175,7 +160,6 @@ def session_factory(factory):
 
 @pytest.fixture
 def client(factory):
-    """The API over the per-test database; no profile is chosen."""
     from app import main
     from app.database import get_db
 
@@ -235,12 +219,7 @@ def steam_fake(monkeypatch):
     return f
 
 
-# --- accounts mode: a mocked Discord and signed-in browsers (used by test_auth.py and test_accounts.py) ---------
-
-
 class FakeDiscord:
-    """Stands in for discord.com: the token endpoint and /users/@me, over httpx's MockTransport."""
-
     def __init__(self):
         self.users = {
             ALICE: {"id": ALICE, "username": "alice", "global_name": "Alice A", "avatar": "abc123"},
@@ -320,7 +299,6 @@ def bob(discord, make_client, alice):
 
 @pytest.fixture
 def xbox(discord, settings_env, monkeypatch):
-    """The server owns an Azure app, and Microsoft and Xbox Live are faked."""
     from tests.fakes import FakeXbox
 
     settings_env(xbox_client_id="azure-id", xbox_client_secret="azure-secret-zzzz")

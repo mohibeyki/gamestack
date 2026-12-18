@@ -1,5 +1,3 @@
-"""Convert personal ratings from IGDB's 0-100 scale to a 1-5 scale."""
-
 from alembic import op
 
 revision = "0003_user_rating_1_to_5"

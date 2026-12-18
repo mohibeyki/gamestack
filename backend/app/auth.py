@@ -1,18 +1,3 @@
-"""Accounts: sign-in with Discord (OAuth2 authorization code with state and PKCE), Steam (OpenID 2.0) or Xbox
-(a Microsoft OAuth2 authorization code, whose tokens also read the Xbox library), sessions and the checks around them.
-
-* `GAMESTACK_AUTH=accounts` (default): every /api route except the health probes and /api/auth/* needs a valid
-  session cookie. A user is an account with one Discord, Steam and/or Xbox identity linked, and one library (a Profile
-  row, created with the account).
-  With GAMESTACK_SIGNUP=open (default) any identity that is not linked yet creates an account; with `invite` only a
-  valid unused invite does. An identity that is already linked to an account can always sign in. Accounts are never
-  merged. Admins are the accounts with a linked identity listed in GAMESTACK_ADMINS (checked on every request).
-* `GAMESTACK_AUTH=none`: no sign-in; the lowest-id profile is the library (local development on loopback only).
-
-The session cookie holds a random token; the database keeps only its SHA-256, so a copy of the database cannot be
-replayed. Nothing here logs tokens, codes or the client secret, and the providers' error text is never shown to users.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -69,19 +54,18 @@ SESSION_COOKIE = "gamestack_session"
 OAUTH_COOKIE = "gamestack_oauth"
 INVITE_COOKIE = "gamestack_invite"
 NATIVE_SCHEME = "gamestack://auth"
-ONE_TIME_TTL = 60  # seconds a native sign-in code or a link ticket lives
+ONE_TIME_TTL = 60
 SESSION_DAYS = 30
-SESSION_TOUCH = timedelta(hours=1)  # last_seen_at (and the sliding expiry) are written at most this often
+SESSION_TOUCH = timedelta(hours=1)
 OAUTH_KIND = "oauth"
 ONE_TIME_KIND = "one_time"
-OAUTH_TTL = 600  # seconds a started sign-in may take
-AUTH_HEADER = "X-Gamestack-Auth"  # on 401 answers that mean "sign in", so the UI can tell them from other 401s
-REFRESH_UPCOMING_PATH = "/api/v1/internal/refresh-upcoming"  # checks its own secret
+OAUTH_TTL = 600
+AUTH_HEADER = "X-Gamestack-Auth"
+REFRESH_UPCOMING_PATH = "/api/v1/internal/refresh-upcoming"
 OPEN_PATHS = {"/api/v1/health", "/api/v1/ready", REFRESH_UPCOMING_PATH}
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
-# Everything provider-specific that is table-shaped lives here: provider name -> (linked-account model, its external
-# id column, pattern of a valid id, what to call the id in messages). A new provider is one more row, plus its
-# sign-in flow, _fill_account and _look.
+
+
 ACCOUNT_PROVIDERS = {
     "discord": (DiscordAccount, "discord_id", r"\d{1,32}", "<user id>"),
     "steam": (SteamAccount, "steam_id", r"\d{17}", "<17-digit SteamID64>"),
@@ -89,8 +73,8 @@ ACCOUNT_PROVIDERS = {
 }
 ProviderAccount = DiscordAccount | SteamAccount | XboxAccount
 PROVIDERS = tuple(ACCOUNT_PROVIDERS)
-# Linked accounts that are not sign-in methods: they are never accepted in GAMESTACK_ADMINS or `claim`, never counted
-# by the "last sign-in method" rule, and shown under /api/auth/me `user.connections` instead of `user.providers`.
+
+
 CONNECTION_MODELS = (PsnAccount, GogAccount, NintendoAccount)
 _AVATAR = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -102,9 +86,6 @@ _SECRET_PATH = re.compile(r"(/invite/)[^/?\s]+")
 
 
 class RedactOAuthQuery(logging.Filter):
-    """uvicorn's access log prints the request path; keep OAuth codes, states, Steam assertions and invite tokens
-    out of it."""
-
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple):
             record.args = tuple(
@@ -117,12 +98,7 @@ class RedactOAuthQuery(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(RedactOAuthQuery())
 
 
-class ConfigError(RuntimeError):
-    """The auth settings are unusable; the message tells the operator what to change."""
-
-
-# ---------------------------------------------------------------------------------------------------
-# configuration
+class ConfigError(RuntimeError): ...
 
 
 def format_account_ref(provider: str, external_id: str) -> str:
@@ -130,7 +106,6 @@ def format_account_ref(provider: str, external_id: str) -> str:
 
 
 def parse_account_ref(text: str, bare_is_discord: bool = False) -> tuple[str, str]:
-    """ "<provider>:<id>" (see ACCOUNT_PROVIDERS) as (provider, id); bare_is_discord reads a bare number as Discord."""
     text = text.strip()
     if bare_is_discord and text.isdigit():
         text = format_account_ref("discord", text)
@@ -142,12 +117,10 @@ def parse_account_ref(text: str, bare_is_discord: bool = False) -> tuple[str, st
 
 
 def admin_refs(settings: Settings) -> set[tuple[str, str]]:
-    """Identities listed in GAMESTACK_ADMINS."""
     return {parse_account_ref(part) for part in settings.gamestack_admins.split(",") if part.strip()}
 
 
 def is_admin(db: Session, user: User | None) -> bool:
-    """True when any identity linked to the user is listed in GAMESTACK_ADMINS."""
     admins = admin_refs(get_settings())
     if user is None or not admins:
         return False
@@ -160,7 +133,6 @@ def is_admin(db: Session, user: User | None) -> bool:
 
 
 def enabled_providers(settings: Settings) -> list[str]:
-    """Steam needs no secret, so it is always on; Discord and Xbox need their client id and secret."""
     ready = {
         "discord": bool(settings.discord_client_id and settings.discord_client_secret),
         "xbox": bool(settings.xbox_client_id and settings.xbox_client_secret),
@@ -186,7 +158,6 @@ def xbox_redirect_uri(settings: Settings) -> str:
 
 
 def allowed_hosts(settings: Settings) -> list[str]:
-    """Host names the server answers to: the configured ones plus those of the redirect URI and public origin."""
     hosts = [part.strip().strip("[]").lower() for part in settings.gamestack_allowed_hosts.split(",") if part.strip()]
     for url in (redirect_uri(settings), settings.gamestack_public_origin):
         host = urlsplit(url).hostname
@@ -199,7 +170,6 @@ def allowed_hosts(settings: Settings) -> list[str]:
 
 
 def host_patterns(settings: Settings) -> list[str]:
-    """allowed_hosts() as TrustedHostMiddleware matches them (it keeps the brackets of IPv6 literals)."""
     hosts = allowed_hosts(settings)
     return hosts + [f"[{host}]" for host in hosts if ":" in host]
 
@@ -223,7 +193,6 @@ def _is_loopback(host: str) -> bool:
 
 
 def validate_auth_config(settings: Settings) -> None:
-    """Refuse to start with a configuration that would leave the API open or sign-in unusable."""
     if settings.gamestack_auth == "none":
         exposed = [host for host in allowed_hosts(settings) if not _is_loopback(host)]
         if exposed:
@@ -253,10 +222,6 @@ def validate_auth_config(settings: Settings) -> None:
         raise ConfigError(f"GAMESTACK_ADMINS: {exc}") from exc
 
 
-# ---------------------------------------------------------------------------------------------------
-# sessions
-
-
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -280,10 +245,9 @@ def _clear_session_cookie(response: Response) -> None:
 
 
 def create_session(db: Session, user: User) -> str:
-    """A new session row for the user; returns the raw token (only its hash is stored)."""
     token = secrets.token_urlsafe(32)
     now = utcnow()
-    db.execute(delete(AuthSession).where(AuthSession.expires_at < now))  # housekeeping, once per sign-in
+    db.execute(delete(AuthSession).where(AuthSession.expires_at < now))
     db.add(
         AuthSession(
             user_id=user.id,
@@ -298,7 +262,6 @@ def create_session(db: Session, user: User) -> str:
 
 
 def _request_token(request: Request) -> tuple[str, bool]:
-    """The session token of a request and whether it came from the cookie. The cookie wins over a bearer header."""
     cookie = request.cookies.get(SESSION_COOKIE)
     if cookie:
         return cookie, True
@@ -307,10 +270,6 @@ def _request_token(request: Request) -> tuple[str, bool]:
 
 
 def authenticate(request: Request, response: Response, db: Session) -> User | None:
-    """The signed-in user of this request, or None. In `none` mode there is no user (and none is needed).
-
-    An existing account always signs in, whatever GAMESTACK_SIGNUP says. To cut someone off, an admin deletes the
-    account (which ends its sessions)."""
     settings = get_settings()
     if settings.gamestack_auth == "none":
         return None
@@ -346,7 +305,6 @@ def _sign_in_required() -> HTTPException:
 
 
 def require_user(user: User | None = Depends(optional_user)) -> User | None:
-    """For code that needs the owner of the request. None means `none` mode (everything is open)."""
     if user is None and get_settings().gamestack_auth != "none":
         raise _sign_in_required()
     return user
@@ -359,7 +317,6 @@ def require_admin(user: User | None = Depends(require_user), db: Session = Depen
 
 
 def require_login(request: Request, response: Response, db: Session = Depends(get_db)) -> None:
-    """App-wide dependency: a valid session for every /api route except the probes and /api/auth/*."""
     path = request.url.path
     if not path.startswith("/api/") or path in OPEN_PATHS or path.startswith("/api/auth/"):
         return
@@ -367,13 +324,7 @@ def require_login(request: Request, response: Response, db: Session = Depends(ge
         raise _sign_in_required()
 
 
-# ---------------------------------------------------------------------------------------------------
-# the library of a request, and deleting accounts
-
-
 def current_profile(db: Session = Depends(get_db), user: User | None = Depends(require_user)) -> Profile:
-    """The signed-in user's profile, created on first use. With sign-in off (`none`) it is the lowest-id profile,
-    created if there is none."""
     stmt = select(Profile).order_by(Profile.id).limit(1)
     if user is not None:
         stmt = stmt.where(Profile.user_id == user.id)
@@ -382,15 +333,13 @@ def current_profile(db: Session = Depends(get_db), user: User | None = Depends(r
         try:
             profile = create_profile(db, user.id if user else None)
             db.commit()
-        except IntegrityError:  # a parallel request made it first
+        except IntegrityError:
             db.rollback()
             profile = db.scalar(stmt)
     return profile
 
 
 def delete_account(db: Session, user: User) -> None:
-    """Remove a user with their sessions, linked sign-ins and profile, and everything the profile owns (no commit).
-    Cards go before columns (columns are RESTRICTed)."""
     for profile in db.scalars(select(Profile).where(Profile.user_id == user.id)).all():
         delete_profile(db, profile)
     for model in (AuthSession, *CONNECTION_MODELS, *(spec[0] for spec in ACCOUNT_PROVIDERS.values())):
@@ -414,10 +363,6 @@ def delete_profile(db: Session, profile: Profile) -> None:
     db.delete(profile)
 
 
-# ---------------------------------------------------------------------------------------------------
-# CSRF: a browser tells us which page sent a state-changing request. Anything but this site is refused.
-
-
 def origin_allowed(request: Request) -> bool:
     origin = request.headers.get("origin")
     if origin is None or request.method not in STATE_CHANGING or not request.url.path.startswith("/api/"):
@@ -435,16 +380,11 @@ async def origin_guard(request: Request, call_next):
     return await call_next(request)
 
 
-# ---------------------------------------------------------------------------------------------------
-# Sign-in flows. State (and the PKCE verifier) live in the ephemeral_state table for ten minutes, and
-# the browser holds the state in an HttpOnly cookie, so a callback only completes in the browser that started it.
-
-
 @dataclass
 class Pending:
     provider: str
     verifier: str
-    link_user_id: int | None  # set when the flow attaches the identity to this signed-in user
+    link_user_id: int | None
     native: bool
 
 
@@ -464,7 +404,7 @@ def _take(state: str) -> Pending | None:
 
 @dataclass
 class OneTime:
-    kind: str  # "login": exchanged for a session token; "link": starts a link flow; "link_result": finishes one
+    kind: str
     user_id: int
     ident: "Identity | None" = None
 
@@ -480,7 +420,6 @@ def _issue(kind: str, user_id: int, ident: "Identity | None" = None) -> str:
 
 
 def _redeem(code: str, kind: str) -> OneTime | None:
-    """The entry behind a code of this kind; a code is good once, even when redeemed with the wrong kind."""
     stored = ephemeral.take(ephemeral.key_for(ONE_TIME_KIND, code))
     if stored is None or stored["kind"] != kind:
         return None
@@ -504,7 +443,6 @@ def _clear_flow_cookies(response: Response) -> None:
 
 
 def _failure(code: str, native: bool) -> RedirectResponse:
-    """Back to the web page, or to the app when the flow is native."""
     if native:
         return _app_redirect(error=code)
     response = RedirectResponse(f"/?{urlencode({'auth_error': code})}", status_code=302)
@@ -535,7 +473,6 @@ def _flow_cookie(response: Response, name: str, value: str) -> None:
 def _begin(
     provider: str, request: Request, db: Session, link: bool, invite: str, native: bool, ticket: str, url_for
 ) -> Response:
-    """Start a flow: remember the state, then send the browser to the provider. `url_for(state)` builds that URL."""
     link_user_id = None
     if link:
         if native:
@@ -562,9 +499,6 @@ def _begin(
 
 
 def _check_state(request: Request, state: str, provider: str) -> tuple[Pending | None, bool]:
-    """The pending flow for a callback, only when the browser's cookie names the same state, and whether the
-    browser's own flow is native (for the failure redirect). A state is good for one callback only, even a failed
-    one."""
     cookie_state = request.cookies.get(OAUTH_COOKIE, "")
     pending = _take(state) if state else None
     own = _take(cookie_state) if cookie_state and cookie_state != state else pending
@@ -579,8 +513,8 @@ class Identity:
     provider: str
     id: str
     name: str
-    avatar: str | None  # Discord: the avatar hash; Steam: the avatar URL; Xbox: none
-    credentials: dict | None = None  # Xbox: the tokens to store for the user's library
+    avatar: str | None
+    credentials: dict | None = None
 
     @property
     def avatar_url(self) -> str | None:
@@ -591,9 +525,6 @@ class Identity:
 
 def discord_avatar_url(discord_id: str, avatar: str | None) -> str | None:
     return f"https://cdn.discordapp.com/avatars/{discord_id}/{avatar}.png?size=64" if avatar else None
-
-
-# -- Discord -----------------------------------------------------------------------------------------
 
 
 @router.get("/discord/login", dependencies=[Depends(ratelimit.AUTH)])
@@ -627,7 +558,6 @@ def login_discord(
 
 
 def _discord_user(settings: Settings, code: str, verifier: str) -> dict | None:
-    """Exchange the code and read the account. None on any upstream failure (logged without detail)."""
     try:
         with _http_client() as http:
             token = http.post(
@@ -679,9 +609,6 @@ def callback_discord(request: Request, code: str = "", state: str = "", error: s
     return _complete(request, db, ident, pending)
 
 
-# -- Steam -------------------------------------------------------------------------------------------
-
-
 @router.get("/steam/login", dependencies=[Depends(ratelimit.AUTH)])
 def login_steam(
     request: Request,
@@ -714,9 +641,6 @@ def callback_steam(request: Request, state: str = "", db: Session = Depends(get_
             return _failure("steam_error", pending.native)
         name, avatar = steam_login.persona(http, settings, steam_id)
     return _complete(request, db, Identity("steam", steam_id, name, avatar), pending)
-
-
-# -- Xbox (Microsoft sign-in; the same tokens read the library) ------------------------------------------
 
 
 @router.get("/xbox/login", dependencies=[Depends(ratelimit.AUTH)])
@@ -763,9 +687,6 @@ def callback_xbox(request: Request, code: str = "", state: str = "", error: str 
     return _complete(request, db, ident, pending)
 
 
-# -- both: who is this, and may they in ----------------------------------------------------------------
-
-
 def find_account(db: Session, provider: str, external_id: str) -> ProviderAccount | None:
     model, column, _, _ = ACCOUNT_PROVIDERS[provider]
     return db.scalar(select(model).where(getattr(model, column) == external_id))
@@ -786,7 +707,6 @@ def _fill_account(row: ProviderAccount, ident: Identity) -> None:
 
 
 def _look(row: ProviderAccount) -> tuple[str, str | None]:
-    """The name and picture a provider account would give its user."""
     if isinstance(row, DiscordAccount):
         return row.username, discord_avatar_url(row.discord_id, row.avatar)
     if isinstance(row, XboxAccount):
@@ -795,7 +715,6 @@ def _look(row: ProviderAccount) -> tuple[str, str | None]:
 
 
 def _save_connection(db: Session, user_id: int, ident: Identity) -> None:
-    """Keep the tokens of a sign-in that also reads a library (Xbox) with the user's profile (no commit)."""
     profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user_id))
     if ident.credentials is not None and profile_id is not None:
         save_credentials(db, profile_id, ident.provider, ident.credentials, commit=False)
@@ -808,12 +727,10 @@ def add_account(db: Session, user_id: int, ident: Identity) -> None:
     db.add(row)
 
 
-def after_sign_in(user_id: int, just_linked: str | None = None) -> None:
-    """What to do right after a user has signed in (quick, never raises); main.py sets it to the store sync check."""
+def after_sign_in(user_id: int, just_linked: str | None = None) -> None: ...
 
 
 def _link(db: Session, user_id: int, ident: Identity) -> str | None:
-    """Attach the identity to the user and commit; the reason code when it cannot be linked."""
     account = find_account(db, ident.provider, ident.id)
     if account is not None and account.user_id != user_id:
         return "already_linked"
@@ -829,8 +746,6 @@ def _link(db: Session, user_id: int, ident: Identity) -> str | None:
 
 
 def _complete(request: Request, db: Session, ident: Identity, pending: Pending) -> RedirectResponse:
-    """The provider vouched for this identity. Link it to the signed-in user, or sign in (creating the account if
-    sign-up is open or an invite says so)."""
     settings = get_settings()
     account = find_account(db, ident.provider, ident.id)
     if pending.link_user_id is not None:
@@ -850,8 +765,7 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
     now = utcnow()
     if account is not None:
         user = db.get(User, account.user_id)
-        # The account's name and picture follow this provider only while they still come from it, so signing in
-        # with Steam does not rename someone who is known by their Discord name.
+
         old_name, old_picture = _look(account)
         _fill_account(account, ident)
         if user.display_name == old_name:
@@ -893,16 +807,12 @@ def _complete(request: Request, db: Session, ident: Identity, pending: Pending) 
     return response
 
 
-# -- who am I, which methods exist, unlink, sign out ----------------------------------------------------
-
-
 class NativeCode(BaseModel):
     code: str
 
 
 @router.post("/native/exchange", dependencies=[Depends(ratelimit.AUTH)])
 def native_exchange(payload: NativeCode, db: Session = Depends(get_db)):
-    """The app trades the one-time code from `gamestack://auth?code=` for a session token (used as a bearer token)."""
     _need_accounts()
     entry = _redeem(payload.code, "login")
     user = db.get(User, entry.user_id) if entry is not None else None
@@ -913,7 +823,6 @@ def native_exchange(payload: NativeCode, db: Session = Depends(get_db)):
 
 @router.post("/link/start", dependencies=[Depends(ratelimit.AUTH)])
 def link_start(user: User | None = Depends(optional_user)):
-    """A one-time ticket that lets the app start `/{provider}/login?link=1&native=1&ticket=...` without a cookie."""
     _need_accounts()
     if user is None:
         raise _sign_in_required()
@@ -926,8 +835,6 @@ def link_finish(
     user: User | None = Depends(optional_user),
     db: Session = Depends(get_db),
 ):
-    """The app finishes a native link with the `link_code` from `gamestack://auth?link_code=`. It links only for
-    the user the link was started for, so a link started by someone else's ticket cannot attach this identity."""
     _need_accounts()
     if user is None:
         raise _sign_in_required()
@@ -945,7 +852,6 @@ def link_finish(
 
 @router.get("/providers")
 def providers():
-    """What the sign-in screen may offer (no sign-in needed to ask)."""
     settings = get_settings()
     if settings.gamestack_auth == "none":
         return {"auth": "none", "providers": []}
@@ -953,7 +859,6 @@ def providers():
 
 
 def linked_providers(db: Session, user: User) -> dict:
-    """provider -> {id, name, avatar_url, linked_at} for each linked provider, None for the others."""
     result = {}
     for name, (model, column, _, _) in ACCOUNT_PROVIDERS.items():
         row = db.scalar(select(model).where(model.user_id == user.id))
@@ -971,12 +876,6 @@ def linked_providers(db: Session, user: User) -> dict:
 
 
 def connections(db: Session, user: User) -> dict:
-    """The user's non-sign-in connections, each None or its details:
-    "psn": {online_id, avatar_url, linked_at, expires_at, needs_reconnect}
-    "gog": {username, linked_at, needs_reconnect}
-    "nintendo": {nickname, linked_at, needs_reconnect}.
-    The stored sign-in decides whether a store is connected (a connection made before accounts were linked has no
-    link row yet); the link adds the avatar and when it was linked."""
     profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user.id))
     psn_link = db.scalar(select(PsnAccount).where(PsnAccount.user_id == user.id))
     gog_link = db.scalar(select(GogAccount).where(GogAccount.user_id == user.id))
@@ -1058,7 +957,6 @@ def rename_me(payload: DisplayName, user: User | None = Depends(optional_user), 
 
 @router.delete("/me", status_code=204)
 def delete_me(payload: ConfirmDelete, user: User | None = Depends(optional_user), db: Session = Depends(get_db)):
-    """Delete the signed-in account with its library and everything in it. The body must repeat the display name."""
     _need_accounts()
     if user is None:
         raise _sign_in_required()

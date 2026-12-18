@@ -1,7 +1,5 @@
 version: 2
-# One grouped pull request per ecosystem per week; majors are kept apart from minor/patch updates.
 updates:
-  # backend/requirements.txt holds the ranges; after merging, run `just lock --upgrade` to refresh the hashed lock.
   - package-ecosystem: pip
     directory: /backend
     schedule: {interval: weekly}
