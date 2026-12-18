@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
-import { Sparkles } from 'lucide-react';
+import { Award, Medal, Sparkles } from 'lucide-react';
 import { Activity, api, Stats } from './api';
 import { ActivitySections, CHART_WEEKS, formatHours } from './activity';
 import { RarestList } from './achievements';
 import './stats.css';
 import { useLoad } from './hooks';
+import { SettingsRow } from './settings';
 import { Loading, Notice, StatTile, TopList } from './ui';
 
 export function backlogNote(backlog: { games: number; unknown: number }): string {
@@ -105,6 +106,10 @@ export default function StatsPage() {
     <div className="page-title-row"><div><div className="eyebrow">YOUR LIBRARY</div><h1>Stats</h1><p className="subheading">
       {stats.game_count === 0 ? 'Add or sync some games and your numbers will show up here.' : 'A look at your library from what is already stored locally.'}</p></div>
       <Link className="button button-secondary review-link" to="/stats/review"><Sparkles size={16} aria-hidden="true" />Year in review</Link></div>
+    <div className="stats-links" aria-label="More">
+      <section className="settings-group"><SettingsRow to="/achievements" icon={<Award size={16} />} label="Achievements" /></section>
+      <section className="settings-group"><SettingsRow to="/progress" icon={<Medal size={16} />} label="Progress" /></section>
+    </div>
     <StatsView stats={stats} activity={activity} />
   </main>;
 }

@@ -1,0 +1,11 @@
+.settings-page { max-width: 640px; }
+.settings-group { display: flex; flex-direction: column; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 15px; background: #171c26; overflow: hidden; }
+.settings-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; color: inherit; text-decoration: none; }
+.settings-row + .settings-row { border-top: 1px solid var(--line); }
+.settings-row:hover { background: #ffffff08; }
+.settings-row > svg:last-child { color: var(--muted); }
+.settings-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: #8f82ff1c; color: #d6d0ff; }
+.settings-label { flex: 1; font-size: 15px; font-weight: 550; }
+.settings-account .account-avatar { width: 40px; height: 40px; }
+.stats-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.stats-links .settings-group { margin: 0; }

@@ -1,7 +1,7 @@
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, TouchSensor, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { CheckSquare, ChevronDown, Dices, Eye, EyeOff, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
 import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { useAuth } from './auth';
@@ -43,7 +43,8 @@ export default function LibraryPage() {
   const [shown, setShown] = useState(PAGE_SIZE);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
-  const [managing, setManaging] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [managing, setManaging] = useState(searchParams.get('manage') === 'statuses');
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -398,6 +399,6 @@ export default function LibraryPage() {
     </div>}
     {detail && <GameDetail card={detail} status={everyEntry.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={saveEdits => void removeCards([detail], saveEdits)} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
-    {managing && <StatusManager columns={columns} onClose={() => setManaging(false)} onChanged={refresh} onError={setError} />}
+    {managing && <StatusManager columns={columns} onClose={() => { setManaging(false); if (searchParams.has('manage')) setSearchParams({}, { replace: true }); }} onChanged={refresh} onError={setError} />}
   </main>;
 }

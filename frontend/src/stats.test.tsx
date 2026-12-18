@@ -72,7 +72,7 @@ describe('Stats page', () => {
     mockStats(stats);
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Stats' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Stats' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
     const tiles = within(screen.getByLabelText('Library totals'));
     expect(tiles.getByText('12')).toBeTruthy();
     expect(tiles.getByText('75 h')).toBeTruthy();

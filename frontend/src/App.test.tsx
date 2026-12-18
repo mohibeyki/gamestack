@@ -64,7 +64,7 @@ describe('Gamestack workspace', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Now playing' })).toBeTruthy();
     const links = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link');
-    expect(links.map(link => link.textContent)).toEqual(['Home', 'Library', 'Upcoming', 'Play together', 'Achievements', 'Progress', 'Stats', 'Sync']);
+    expect(links.map(link => link.textContent)).toEqual(['Home', 'Library', 'Upcoming', 'Play together', 'Settings']);
     expect(links[0].getAttribute('aria-current')).toBe('page');
     fireEvent.click(links[1]);
     expect(await screen.findByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();
@@ -97,10 +97,11 @@ describe('Gamestack workspace', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Cyberpunk 2077' });
     expect(screen.getByRole('link', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(screen.getByRole('link', { name: 'Sync' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Stores & Sync' }));
     expect(await screen.findByRole('heading', { name: 'Connections' })).toBeTruthy();
     await waitFor(() => expect(screen.getByLabelText('Sync overview').textContent).toContain('Library entries1'));
-    expect(screen.getByRole('link', { name: 'Sync' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getAllByText('Connected')).toHaveLength(1);
     fireEvent.click(screen.getByRole('link', { name: 'Library' }));
     expect(await screen.findByRole('button', { name: 'Cyberpunk 2077' })).toBeTruthy();

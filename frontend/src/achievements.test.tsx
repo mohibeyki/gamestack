@@ -203,7 +203,7 @@ describe('Achievements page', () => {
     window.history.replaceState({}, '', '/achievements');
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Achievements', level: 1 })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Achievements' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page');
     const recent = within(screen.getByLabelText('Recent unlocks'));
     expect(recent.getAllByRole('listitem')).toHaveLength(2);
     expect(recent.getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0);
