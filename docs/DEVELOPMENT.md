@@ -21,7 +21,7 @@ just check
 
 Starts the database if needed (`just db`), then runs the launcher tests, backend tests (ruff and pytest), frontend tests (vitest) and a production build with TypeScript checking. It does not start servers or contact any provider: backend tests use PostgreSQL and mocked Discord, Steam (Web API and OpenID), Xbox, IGDB, PlayStation, GOG and Nintendo services (`httpx.MockTransport`); the suite runs in `GAMESTACK_AUTH=none` and `tests/test_auth.py` and `tests/test_accounts.py` switch accounts mode on. The iOS tests are separate (`just ios-test`, `just ios-uitest`).
 
-The backend tests run on PostgreSQL only: the compose `db` by default, or the server in `TEST_DATABASE_URL` (CI uses a service container). Each run creates its own schema in that server and drops it at the end, so it never touches your development tables. Each test starts with empty tables (`TRUNCATE ... RESTART IDENTITY`).
+The backend tests run on PostgreSQL only: the compose server by default, in its own `gamestack_test` database (created when missing, never your development database), or the server in `TEST_DATABASE_URL` (CI uses a service container). Each run creates its own schema in that server and drops it at the end, so it never touches your development tables. Each test starts with empty tables (`TRUNCATE ... RESTART IDENTITY`).
 
 ```sh
 TEST_DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/gamestack_test just test

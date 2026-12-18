@@ -5,12 +5,13 @@ import uuid
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.config import DEV_DATABASE_URL
 
 _tmp = tempfile.mkdtemp(prefix="gamestack-tests-")
-POSTGRES_URL = os.environ.get("TEST_DATABASE_URL") or DEV_DATABASE_URL
+DEFAULT_TEST_DATABASE = "gamestack_test"
+POSTGRES_URL = os.environ.get("TEST_DATABASE_URL") or make_url(DEV_DATABASE_URL).set(database=DEFAULT_TEST_DATABASE)
 POSTGRES_SCHEMA = f"gamestack_test_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}_{uuid.uuid4().hex[:10]}"
 
 
@@ -18,8 +19,22 @@ def schema_url(base: URL, schema: str) -> str:
     return base.update_query_dict({"options": f"-c search_path={schema}"}).render_as_string(hide_password=False)
 
 
+def _ensure_database(base: URL) -> None:
+    maintenance = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        with maintenance.connect() as conn:
+            exists = conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": base.database})
+            if not exists.scalar():
+                conn.execute(text(f'CREATE DATABASE "{base.database}"'))
+    except (OperationalError, ProgrammingError):
+        pass
+    finally:
+        maintenance.dispose()
+
+
 def _test_database_url() -> str:
     base = make_url(POSTGRES_URL)
+    _ensure_database(base)
     admin = create_engine(base, isolation_level="AUTOCOMMIT")
     try:
         with admin.connect() as conn:
