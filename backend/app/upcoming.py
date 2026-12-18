@@ -217,7 +217,7 @@ def out_now_card_ids(db: Session, profile_id: int, on: date | None = None) -> li
     first_day = now - timedelta(days=OUT_NOW_DAYS)
     all_platform_ids = {id_ for platform in PLATFORMS for id_ in platform.igdb_ids}
     rows = db.execute(
-        select(BoardCard.id, IGDBGame.raw_data)
+        select(BoardCard.id, IGDBGame.raw_data["release_dates"])
         .join(BoardColumn, BoardColumn.id == BoardCard.column_id)
         .join(IGDBGame, IGDBGame.igdb_id == BoardCard.igdb_id)
         .where(
@@ -227,8 +227,8 @@ def out_now_card_ids(db: Session, profile_id: int, on: date | None = None) -> li
         )
     ).all()
     released = []
-    for card_id, record in rows:
-        release = release_on(record or {}, all_platform_ids, now)
+    for card_id, release_dates in rows:
+        release = release_on({"release_dates": release_dates}, all_platform_ids, now)
         if release is not None and release[1] == "day" and first_day <= release[0] <= now:
             released.append((release[0], card_id))
     return [card_id for _, card_id in sorted(released, reverse=True)]

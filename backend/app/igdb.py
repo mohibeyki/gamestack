@@ -127,7 +127,7 @@ def _request(
     cached = db.get(IGDBQueryCache, key)
     if cached:
         age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
-        if stale_ok or age < max_age_seconds:
+        if age < max_age_seconds or (stale_ok and age < STALE_CEILING_SECONDS):
             return cached.raw_data
     client_id, token = _token()
     last_status = None
@@ -253,6 +253,7 @@ def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
 
 
 UPCOMING_TTL_HOURS = 6
+STALE_CEILING_SECONDS = 48 * 3600
 MAIN_GAME_TYPES = (0, 8, 9)
 DATED_HYPES_MIN = 10
 UNDATED_HYPES_MIN = 25

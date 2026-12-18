@@ -34,7 +34,6 @@ def record(igdb_id, name, releases=None, platforms=(PC,), hypes=50, cover=True, 
 
 @pytest.fixture
 def igdb_answer(monkeypatch):
-
     class Answer:
         records: list = []
         queries: list = []
@@ -397,12 +396,23 @@ def test_the_refresh_warms_tomorrows_window_when_it_differs(client, counted_igdb
 
 def test_a_failed_refresh_keeps_the_old_answer(client, counted_igdb, monkeypatch):
     first = client.get("/api/v1/upcoming").json()
-    age_cache(hours=100)
+    age_cache(hours=40)
     monkeypatch.setattr(
         igdb.httpx, "post", lambda url, **kwargs: httpx.Response(400, request=httpx.Request("POST", url))
     )
     assert client.post(REFRESH, headers=BEARER).status_code == 502
     assert client.get("/api/v1/upcoming").json() == first
+
+
+def test_an_answer_older_than_48_hours_is_fetched_again(client, counted_igdb):
+    client.get("/api/v1/upcoming")
+    fetched = len(counted_igdb)
+    age_cache(hours=40)
+    client.get("/api/v1/upcoming")
+    assert len(counted_igdb) == fetched
+    age_cache(hours=100)
+    client.get("/api/v1/upcoming")
+    assert len(counted_igdb) > fetched
 
 
 def test_igdb_not_set_up_and_igdb_down(client, monkeypatch, igdb_answer):

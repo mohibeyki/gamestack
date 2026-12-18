@@ -103,3 +103,13 @@ def test_one_person_is_a_solo_list_and_unknown_ids_fall_back_to_the_caller(clien
     assert solo["games"][0]["reason"] == "Owned · Single player"
     assert solo["games"][-1]["reason"].endswith("Finished")
     assert together(client, [99999])["people"] == [mine_id]
+
+
+def test_people_skip_profiles_nobody_owns(client, session_factory):
+    mine_id, sam_id = sam_and_me(client, session_factory)
+    with session_factory() as db:
+        orphan, _ = make_profile(db, STATUSES)
+        db.commit()
+        orphan_id = orphan.id
+    ids = [p["id"] for p in client.get("/api/v1/people").json()["people"]]
+    assert ids == [mine_id, sam_id] and orphan_id not in ids

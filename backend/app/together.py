@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .models import BoardCard, BoardColumn, IGDBGame, Profile, User
@@ -21,7 +21,7 @@ MULTIPLAYER_MODES = {2, 3, 4, 5, 6}
 
 def people_of(db: Session, caller: Profile) -> list[dict[str, Any]]:
     query = select(Profile.id, User.display_name, User.avatar_url).outerjoin(User, Profile.user_id == User.id)
-    rows = db.execute(query)
+    rows = db.execute(query.where(or_(Profile.user_id.is_not(None), Profile.id == caller.id)))
     people = [
         {"id": pid, "name": name or "Me", "avatar_url": https_url(avatar), "me": pid == caller.id}
         for pid, name, avatar in rows
