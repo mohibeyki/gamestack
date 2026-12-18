@@ -219,23 +219,34 @@ final class LibraryStore {
         refreshHomeLists()
     }
 
-    static let upNextLimit = 5
+    nonisolated static let upNextLimit = 5
 
     func setUpNext(_ ids: [Int]) async { await saveUpNext { _ in ids } }
 
+    struct UpNextFull: LocalizedError {
+        var errorDescription: String? { "Up Next is full (\(LibraryStore.upNextLimit) games)" }
+    }
+
     func toggleUpNext(_ card: Card) async {
-        await saveUpNext { [weak self] api in
-            let current = (try? await api.upNext().cards.map(\.id)) ?? self?.upNext.map(\.id) ?? []
+        await saveUpNext { api in
+            let current = try await api.upNext().cards.map(\.id)
             let others = current.filter { $0 != card.id }
-            return card.upNextPosition == nil ? others + [card.id] : others
+            guard card.upNextPosition == nil else { return others }
+            guard others.count < LibraryStore.upNextLimit else { throw UpNextFull() }
+            return others + [card.id]
         }
     }
 
-    private func saveUpNext(_ chooseIds: (APIClient) async -> [Int]) async {
+    private func saveUpNext(_ chooseIds: (APIClient) async throws -> [Int]) async {
         guard let api = app.api, !savingUpNext else { return }
         savingUpNext = true
         defer { savingUpNext = false }
-        let ids = await chooseIds(api)
+        let ids: [Int]
+        do { ids = try await chooseIds(api) } catch is CancellationError { return } catch {
+            app.handle(error)
+            actionError = error.userMessage
+            return
+        }
         if var board {
             for c in board.columns.indices {
                 for i in board.columns[c].cards.indices {
@@ -354,7 +365,7 @@ final class LibraryStore {
         }
         var datesKept = 0
         if stop == nil {
-            for ids in stampedIds.chunked(into: APIClient.bulkLimit) {
+            for ids in stampedIds.filter(restored.contains).chunked(into: APIClient.bulkLimit) {
                 do { try await api.clearFinishDates(ids: ids) } catch { datesKept += ids.count }
             }
         }

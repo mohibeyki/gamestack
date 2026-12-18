@@ -476,7 +476,7 @@ struct LibraryStoreTests {
         #expect(StubProtocol.requests.last == "DELETE /api/v1/cards/1")
     }
 
-    @Test func undoClearsTheFinishDatesTheMoveSetInOneCallAndNeverStampsAgain() async throws {
+    @Test func undoClearsOnlyTheDatesOfCardsItPutBackInOneCallAndNeverStampsAgain() async throws {
         let (store, _) = try makeStore()
         store.install(bigBoard)
         StubProtocol.requests = []
@@ -494,7 +494,7 @@ struct LibraryStoreTests {
         #expect(StubProtocol.requests.filter { $0 == "POST /api/v1/cards/clear-finish-date" }.count == 1)
         let clear = try #require(StubProtocol.requests.firstIndex { $0 == "POST /api/v1/cards/clear-finish-date" })
         let clearBody = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[clear].utf8)) as? [String: Any])
-        #expect(clearBody["card_ids"] as? [Int] == [1, 2])
+        #expect(clearBody["card_ids"] as? [Int] == [1])
     }
 
     @Test func singleMoveIntoAnotherStatusOffersUndoThatClearsTheStampedDate() async throws {

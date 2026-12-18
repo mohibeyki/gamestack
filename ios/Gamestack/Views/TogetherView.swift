@@ -114,6 +114,7 @@ struct TogetherView: View {
     private func load() async {
         guard let api = app.api else { return }
         let requested = query
+        loadError = nil
         do {
             let answer = try await api.together(people: requested.people, multiplayerOnly: requested.multiplayerOnly)
             result = answer
