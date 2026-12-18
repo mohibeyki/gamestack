@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
-import { api, Board, Card, Column } from './api';
+import { api, Board, BulkPrevious, Card, Column } from './api';
 import { Entry, nowPlaying, reconnectNotice, splitEndless } from './cards';
 import { errorText } from './format';
 import { GameDetail } from './game';
@@ -10,6 +10,8 @@ import { Tile } from './library/Tile';
 import { OutNowSection } from './outnow';
 import { UpNextSection } from './upnext';
 import { useLoad } from './hooks';
+import { undoMoves } from './moves';
+import { Toast, useToast } from './toast';
 import { Notice } from './ui';
 import './library.css';
 import './home.css';
@@ -32,6 +34,7 @@ export default function HomePage() {
   const [error, setError] = useState('');
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [toast, setToast] = useToast();
 
   const [upNext, setUpNext] = useState<Card[]>([]);
   const [outNow, setOutNow] = useState<Card[]>([]);
@@ -68,8 +71,19 @@ export default function HomePage() {
 
   async function moveCard(card: Card, target: Column) {
     setMenuFor(null);
-    try { await api.moveCard(card.id, target.id, null); setError(''); }
+    const origin = board?.columns.find(column => column.cards.some(item => item.id === card.id));
+    const index = origin ? origin.cards.findIndex(item => item.id === card.id) : -1;
+    const previous: BulkPrevious | null = origin ? { card_id: card.id, column_id: origin.id, position: index, before_card_id: origin.cards[index + 1]?.id ?? null } : null;
+    try {
+      const { finish_date_set } = await api.moveCard(card.id, target.id, null); setError('');
+      if (previous && previous.column_id !== target.id) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void undoMove(previous, finish_date_set); } });
+    }
     catch (e) { setError(errorText(e, 'Could not move game')); }
+    await refresh();
+  }
+  async function undoMove(previous: BulkPrevious, stampedIds: number[]) {
+    try { await undoMoves([[previous]], stampedIds); }
+    catch (e) { setError(errorText(e, 'Could not undo the move')); }
     await refresh();
   }
   async function hideCard(card: Card) {
@@ -106,6 +120,7 @@ export default function HomePage() {
       <p>Games you play show up here for two weeks, and so do the ones you move to Playing. Nothing has been played lately.</p>
       <Link className="button button-primary" to="/library">Browse your library</Link></div>}
 
+    {toast && <div className="float-stack"><Toast toast={toast} onClose={() => setToast(null)} /></div>}
     {detail && <GameDetail card={detail.card} status={detail.column.name} onClose={() => setDetailId(null)} onSaved={refresh} />}
   </main>;
 }

@@ -133,3 +133,5 @@ export function remembered(key: string): string | null {
 export function remember(key: string, value: string): void {
   try { window.localStorage.setItem(`gamestack.${key}`, value); } catch { }
 }
+
+export const UP_NEXT_LIMIT = 5;

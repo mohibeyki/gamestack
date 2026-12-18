@@ -6,7 +6,7 @@ import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
 import { coverUrl } from './format';
 import { useAction } from './hooks';
-import { hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, showsPlay } from './cards';
+import { hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, showsPlay, UP_NEXT_LIMIT } from './cards';
 import { TARGET_LABEL } from './completion';
 import { Modal } from './modal';
 import { Notice } from './ui';
@@ -79,6 +79,7 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
   const toggleUpNext = () => runUpNext(async () => {
     const { cards } = await api.upNext();
     const ids = cards.map(item => item.id).filter(id => id !== card.id);
+    if (card.up_next_position == null && ids.length >= UP_NEXT_LIMIT) throw new Error(`Up Next is full (${UP_NEXT_LIMIT} games)`);
     await api.setUpNext(card.up_next_position == null ? [...ids, card.id] : ids);
     await onSaved();
   }, 'Could not update Up Next');

@@ -43,6 +43,7 @@ beforeEach(() => {
     }
     if (url.startsWith('/api/v1/out-now')) return new Response(JSON.stringify({ cards: columns.flatMap(column => column.cards).filter(item => outNow.includes(item.id)) }), { status: 200 });
     if (url === '/api/v1/integrations') return new Response(JSON.stringify({ igdb: { configured: true }, steam: { configured: false }, psn }), { status: 200 });
+    if (url.endsWith('/move')) return new Response(JSON.stringify({ finish_date_set: [] }), { status: 200 });
     return new Response('{}', { status: 200 });
   }));
 });
@@ -141,6 +142,17 @@ describe('Home', () => {
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Playing' }));
     await waitFor(() => expect(calls.some(call => call.url === '/api/v1/cards/1/move')).toBe(true));
     expect(JSON.parse(String(calls.find(call => call.url === '/api/v1/cards/1/move')!.init?.body))).toEqual({ target_column_id: 2, before_card_id: null, today: expect.any(String), stamp_finish: true });
+  });
+
+  it('offers Undo after a move that puts the game back without a finish date', async () => {
+    const grid = await home();
+    fireEvent.click(within(grid).getByRole('button', { name: 'Move Recent Owned' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Playing' }));
+    await screen.findByText('Moved Recent Owned to Playing');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.filter(call => call.url === '/api/v1/cards/1/move')).toHaveLength(2));
+    const undo = calls.filter(call => call.url === '/api/v1/cards/1/move')[1];
+    expect(JSON.parse(String(undo.init?.body))).toMatchObject({ target_column_id: 1, stamp_finish: false });
   });
 
   it('shows a friendly empty state with a link to the Library when nothing was played lately and Playing is empty', async () => {

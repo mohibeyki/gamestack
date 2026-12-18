@@ -8,7 +8,8 @@ import { useAuth } from './auth';
 import { errorText, STORE_NAME, userKey } from './format';
 import { useLoad } from './hooks';
 import { useSyncActivity } from './syncactivity';
-import { BULK_BATCH, chunks, putBack, restorePlaces } from './moves';
+import { BULK_BATCH, chunks, putBack, undoMoves } from './moves';
+import { Toast, useToast } from './toast';
 import { AddGameModal, GameDetail } from './game';
 import { PickModal } from './library/PickModal';
 import { GridSkeleton } from './library/GridSkeleton';
@@ -50,7 +51,7 @@ export default function LibraryPage() {
   const [bulkMenu, setBulkMenu] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const anchorRef = useRef<number | null>(null);
-  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
+  const [toast, setToast] = useToast();
   const searchRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState<Entry | null>(null);
   const sensors = useSensors(
@@ -107,11 +108,6 @@ export default function LibraryPage() {
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [modalOpen, menuFor, bulkMenu, selecting]);
-  useEffect(() => {
-    if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
 
   useEffect(() => {
     if (menuFor == null) return;
@@ -176,8 +172,7 @@ export default function LibraryPage() {
   }
   async function undoMove(batches: BulkPrevious[][], stampedIds: number[]) {
     try {
-      for (const batch of [...batches].reverse()) await restorePlaces(batch);
-      for (const ids of chunks(stampedIds, BULK_BATCH)) await api.clearFinishDates(ids);
+      await undoMoves(batches, stampedIds);
     }
     catch (e) { setError(errorText(e, 'Could not undo the move')); }
     await refresh();
@@ -378,8 +373,7 @@ export default function LibraryPage() {
 
     {picking && pick.cards.length > 0 && <PickModal candidates={pick.cards} source={pick.source} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
     {(toast || selecting) && <div className="float-stack">
-      {toast && <div className="toast" role="status"><span>{toast.message}</span>{toast.undo && <button onClick={toast.undo}>Undo</button>}
-        <button className="toast-close" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
+      {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {selecting && <div className="select-bar" role="region" aria-label="Selection">
         <strong>{selectedCount} selected</strong>
         <div className="select-actions">

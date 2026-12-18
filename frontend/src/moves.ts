@@ -16,6 +16,17 @@ export async function putBack(cardId: number, columnId: number, before: number |
   }
 }
 
-export async function restorePlaces(items: BulkPrevious[]): Promise<void> {
-  for (const item of [...items].sort((a, b) => b.position - a.position)) await putBack(item.card_id, item.column_id, item.before_card_id);
+export async function restorePlaces(items: BulkPrevious[]): Promise<number[]> {
+  const restored: number[] = [];
+  for (const item of [...items].sort((a, b) => b.position - a.position)) {
+    try { await putBack(item.card_id, item.column_id, item.before_card_id); restored.push(item.card_id); }
+    catch (e) { if (!(e instanceof ApiError) || e.status !== 404) throw e; }
+  }
+  return restored;
+}
+
+export async function undoMoves(batches: BulkPrevious[][], stampedIds: number[]): Promise<void> {
+  const restored = new Set<number>();
+  for (const batch of [...batches].reverse()) for (const id of await restorePlaces(batch)) restored.add(id);
+  for (const ids of chunks(stampedIds.filter(id => restored.has(id)), BULK_BATCH)) await api.clearFinishDates(ids);
 }
