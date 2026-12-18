@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import select
 
 from app.models import BoardCard, BoardColumn, IGDBGame, Profile
@@ -120,9 +122,12 @@ def test_moving_into_completed_sets_a_missing_finish_date_and_keeps_an_existing_
     alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
     client.patch(f"/api/v1/cards/{beta}", json={"finish_date": "2024-02-03"})
 
-    single = client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": completed, "today": "2026-12-15"})
+    utc_today = datetime.now(timezone.utc).date()
+    day_before, day_after = utc_today - timedelta(days=1), utc_today + timedelta(days=1)
+    single = client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": completed, "today": str(day_before)})
     bulk = client.post(
-        "/api/v1/cards/move", json={"card_ids": [beta, gamma], "target_column_id": completed, "today": "2026-12-16"}
+        "/api/v1/cards/move",
+        json={"card_ids": [beta, gamma], "target_column_id": completed, "today": str(day_after)},
     )
     assert single.json()["finish_date_set"] == [alpha]
     assert bulk.json()["finish_date_set"] == [gamma]
@@ -131,8 +136,27 @@ def test_moving_into_completed_sets_a_missing_finish_date_and_keeps_an_existing_
         with session_factory() as db:
             return str(db.get(BoardCard, card_id).finish_date)
 
-    assert [finish_date(c) for c in (alpha, beta, gamma)] == ["2026-12-15", "2024-02-03", "2026-12-16"]
+    assert [finish_date(c) for c in (alpha, beta, gamma)] == [str(day_before), "2024-02-03", str(day_after)]
     client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": owned})
-    assert finish_date(alpha) == "2026-12-15"
+    assert finish_date(alpha) == str(day_before)
     client.patch(f"/api/v1/cards/{alpha}/move", json={"target_column_id": wishlist, "today": "2030-01-01"})
-    assert finish_date(alpha) == "2026-12-15"
+    assert finish_date(alpha) == str(day_before)
+
+
+def test_a_move_without_stamping_leaves_the_finish_date_empty_and_dates_clear_in_bulk(client, session_factory):
+    _, owned, completed = seed_board(session_factory, client)
+    alpha, beta, gamma = card_ids(session_factory, 101, 102, 103)
+
+    body = client.post("/api/v1/cards/move", json={"card_ids": [alpha, beta], "target_column_id": completed}).json()
+    assert body["finish_date_set"] == [alpha, beta]
+
+    unstamped = client.patch(
+        f"/api/v1/cards/{gamma}/move", json={"target_column_id": completed, "stamp_finish": False}
+    ).json()
+    assert unstamped["finish_date_set"] == [] and unstamped["card"]["finish_date"] is None
+
+    cleared = client.post("/api/v1/cards/clear-finish-date", json={"card_ids": [alpha, beta]})
+    assert cleared.status_code == 200
+    with session_factory() as db:
+        assert db.scalars(select(BoardCard.finish_date).where(BoardCard.id.in_([alpha, beta]))).all() == [None, None]
+    assert client.post("/api/v1/cards/clear-finish-date", json={"card_ids": [alpha, 999999]}).status_code == 404

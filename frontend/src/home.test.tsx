@@ -140,7 +140,7 @@ describe('Home', () => {
     fireEvent.click(within(grid).getByRole('button', { name: 'Move Recent Owned' }));
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Playing' }));
     await waitFor(() => expect(calls.some(call => call.url === '/api/v1/cards/1/move')).toBe(true));
-    expect(JSON.parse(String(calls.find(call => call.url === '/api/v1/cards/1/move')!.init?.body))).toEqual({ target_column_id: 2, before_card_id: null, today: expect.any(String) });
+    expect(JSON.parse(String(calls.find(call => call.url === '/api/v1/cards/1/move')!.init?.body))).toEqual({ target_column_id: 2, before_card_id: null, today: expect.any(String), stamp_finish: true });
   });
 
   it('shows a friendly empty state with a link to the Library when nothing was played lately and Playing is empty', async () => {

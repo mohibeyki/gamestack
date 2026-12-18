@@ -289,8 +289,8 @@ describe('Keyboard, picking and undo', () => {
     await moveCelesteToPlaying();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(moves()).toHaveLength(2));
-    expect(moves()[0]).toEqual({ target_column_id: 1, before_card_id: null, today: expect.any(String) });
-    expect(moves()[1]).toEqual({ target_column_id: 2, before_card_id: 3, today: expect.any(String) });
+    expect(moves()[0]).toEqual({ target_column_id: 1, before_card_id: null, today: expect.any(String), stamp_finish: true });
+    expect(moves()[1]).toEqual({ target_column_id: 2, before_card_id: 3, today: expect.any(String), stamp_finish: false });
     expect(screen.queryByText('Moved Celeste to Playing')).toBeNull();
   });
 

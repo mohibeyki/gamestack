@@ -9,10 +9,10 @@ export function chunks<T>(items: T[], size: number): T[][] {
 }
 
 export async function putBack(cardId: number, columnId: number, before: number | null): Promise<void> {
-  try { await api.moveCard(cardId, columnId, before); }
+  try { await api.moveCard(cardId, columnId, before, false); }
   catch (e) {
     if (before == null || !(e instanceof ApiError) || e.status !== 400) throw e;
-    await api.moveCard(cardId, columnId, null);
+    await api.moveCard(cardId, columnId, null, false);
   }
 }
 

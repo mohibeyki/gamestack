@@ -177,7 +177,7 @@ export default function LibraryPage() {
   async function undoMove(batches: BulkPrevious[][], stampedIds: number[]) {
     try {
       for (const batch of [...batches].reverse()) await restorePlaces(batch);
-      for (const id of stampedIds) await api.updateCard(id, { finish_date: null });
+      for (const ids of chunks(stampedIds, BULK_BATCH)) await api.clearFinishDates(ids);
     }
     catch (e) { setError(errorText(e, 'Could not undo the move')); }
     await refresh();

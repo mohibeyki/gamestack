@@ -72,6 +72,7 @@ from .rematch import rematch_game
 from .schemas import (
     AddIGDBGame,
     CardMove,
+    CardsClearFinishDate,
     CardsDelete,
     CardsHide,
     CardsMove,
@@ -497,12 +498,12 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_pr
     return {"ok": True}
 
 
-def _stamp_finish_date(cards: list[BoardCard], target: BoardColumn, today: date | None) -> list[int]:
-    if target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
+def _stamp_finish_date(cards: list[BoardCard], target: BoardColumn, payload: CardMove | CardsMove) -> list[int]:
+    if not payload.stamp_finish or target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
         return []
     stamped = [card for card in cards if card.finish_date is None and card.column_id != target.id]
     for card in stamped:
-        card.finish_date = today or datetime.now(timezone.utc).date()
+        card.finish_date = upcoming_data.clamp_today(payload.today)
     return [card.id for card in stamped]
 
 
@@ -529,7 +530,7 @@ def move_card(
         target_cards.insert(before_index, card)
     else:
         target_cards.append(card)
-    finish_date_set = _stamp_finish_date([card], target, payload.today)
+    finish_date_set = _stamp_finish_date([card], target, payload)
     card.column_id = target.id
     for index, item in enumerate(target_cards, 1):
         item.position = index * 1024
@@ -590,7 +591,7 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
         .where(BoardCard.profile_id == profile.id, BoardCard.column_id == target.id, BoardCard.id.not_in(moving))
         .order_by(BoardCard.position, BoardCard.id)
     ).all()
-    finish_date_set = _stamp_finish_date(cards, target, payload.today)
+    finish_date_set = _stamp_finish_date(cards, target, payload)
     for card in cards:
         card.column_id = target.id
     for index, card in enumerate([*rest, *cards], 1):
@@ -643,6 +644,22 @@ def delete_card(card_id: int, profile: Profile = Depends(active_profile), db: Se
     card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
     _remove_cards(db, profile.id, [card])
     return Response(status_code=204)
+
+
+@app.post("/api/v1/cards/clear-finish-date")
+def clear_finish_dates(
+    payload: CardsClearFinishDate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
+):
+    ids = payload.card_ids
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "card_ids must not repeat a card")
+    cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
+    if len(cards) != len(ids):
+        raise HTTPException(404, "Card not found")
+    for card in cards:
+        card.finish_date = None
+    db.commit()
+    return {"ok": True, "card_ids": ids}
 
 
 @app.post("/api/v1/cards/hidden")
@@ -967,7 +984,6 @@ def recent_achievements(
 
 @app.get("/api/v1/integrations")
 def get_integrations(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-
     return {**integration_status(db, profile.id), "service": service_status(db, profile)}
 
 

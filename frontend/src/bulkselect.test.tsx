@@ -137,9 +137,9 @@ describe('Bulk select and move', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(calls.filter(c => /\/cards\/\d+\/move/.test(c.url))).toHaveLength(3));
     expect(calls.filter(c => /\/cards\/\d+\/move/.test(c.url)).map(c => [c.url, c.body])).toEqual([
-      ['/api/v1/cards/4/move', { target_column_id: 2, before_card_id: null, today: expect.any(String) }],
-      ['/api/v1/cards/6/move', { target_column_id: 3, before_card_id: null, today: expect.any(String) }],
-      ['/api/v1/cards/2/move', { target_column_id: 2, before_card_id: 3, today: expect.any(String) }],
+      ['/api/v1/cards/4/move', { target_column_id: 2, before_card_id: null, today: expect.any(String), stamp_finish: false }],
+      ['/api/v1/cards/6/move', { target_column_id: 3, before_card_id: null, today: expect.any(String), stamp_finish: false }],
+      ['/api/v1/cards/2/move', { target_column_id: 2, before_card_id: 3, today: expect.any(String), stamp_finish: false }],
     ]);
     await waitFor(() => expect(names(2)).toEqual(['Celeste', 'Zelda', 'Dishonored']));
     expect(names(1)).toEqual(['Hades']);
