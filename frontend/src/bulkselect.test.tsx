@@ -210,6 +210,25 @@ describe('Bulk select and move', () => {
     expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull();
   });
 
+  it('Undo keeps going when one game cannot be put back and reports the count', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
+    fireEvent.click(tile('Celeste'));
+    fireEvent.click(tile('Dishonored'));
+    fireEvent.click(tile('Hollow Knight'));
+    chooseTarget('Playing');
+    await screen.findByText('Moved 3 games to Playing');
+    calls = [];
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/v1/cards/6/move') return new Response(JSON.stringify({ detail: 'Server error' }), { status: 500 });
+      return real(url, init);
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText("1 of 3 games couldn't be put back.");
+    expect(calls.filter(c => /\/cards\/\d+\/move/.test(c.url))).toHaveLength(2);
+  });
+
   it('Undo keeps going when one game cannot be added back and re-adds into the default status when the old one is gone', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await open();

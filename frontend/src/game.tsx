@@ -1,4 +1,4 @@
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { Check, Eye, EyeOff, Gamepad2, Plus, Search, Star, Target, Trash2, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
 import { api, Card, CardTarget, Column, GameSummary, MatchRef, SteamSource } from './api';
@@ -75,6 +75,9 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
   const { busy: hiding, error: hideError, run: runHide } = useAction();
   const { busy: queuing, error: upNextError, run: runUpNext } = useAction();
   const [changing, setChanging] = useState(false);
+  const [upNextCount, setUpNextCount] = useState(0);
+  useEffect(() => { api.upNext().then(({ cards }) => setUpNextCount(cards.length)).catch(() => undefined); }, [card.id, card.up_next_position]);
+  const queueFull = card.up_next_position == null && upNextCount >= UP_NEXT_LIMIT;
   const toggleHidden = () => runHide(async () => { await api.hideCard(card.id, !card.hidden); await onSaved(); }, card.hidden ? 'Could not unhide the game' : 'Could not hide the game');
   const toggleUpNext = () => runUpNext(async () => {
     const { cards } = await api.upNext();
@@ -137,8 +140,8 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
     <AchievementsSection igdbId={card.igdb_id} />
     {card.dlc.length > 0 && <div className="detail-section"><h3>DLC / expansions</h3><ul className="detail-dlc">{card.dlc.map(item => <li key={item.igdb_id}>{item.name}</li>)}</ul></div>}
     <div className="detail-actions">
-      {!card.hidden && <button className="button button-secondary" disabled={queuing} onClick={() => void toggleUpNext()}>
-        {card.up_next_position == null ? 'Add to Up Next' : 'Remove from Up Next'}</button>}
+      {!card.hidden && <button className="button button-secondary" disabled={queuing || queueFull} onClick={() => void toggleUpNext()}>
+        {queueFull ? `Up Next is full (${UP_NEXT_LIMIT} games)` : card.up_next_position == null ? 'Add to Up Next' : 'Remove from Up Next'}</button>}
       {!card.hidden && <button className="button button-secondary" disabled={hiding} onClick={() => void toggleHidden()} title="Leave this game out of your lists and stats">
         <EyeOff size={14} aria-hidden="true" /> Hide</button>}
       <button className="button button-secondary" aria-expanded={changing} onClick={() => setChanging(open => !open)}>Wrong game? Change match</button>

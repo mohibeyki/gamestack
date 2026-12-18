@@ -82,9 +82,11 @@ export default function HomePage() {
     await refresh();
   }
   async function undoMove(previous: BulkPrevious, stampedIds: number[]) {
+    let failure = '';
     try { await undoMoves([[previous]], stampedIds); }
-    catch (e) { setError(errorText(e, 'Could not undo the move')); }
+    catch (e) { failure = errorText(e, 'Could not undo the move'); }
     await refresh();
+    if (failure) setError(failure);
   }
   async function hideCard(card: Card) {
     setMenuFor(null);

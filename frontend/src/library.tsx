@@ -171,11 +171,11 @@ export default function LibraryPage() {
     catch (e) { await refresh(); setError(errorText(e, 'Could not move game')); }
   }
   async function undoMove(batches: BulkPrevious[][], stampedIds: number[]) {
-    try {
-      await undoMoves(batches, stampedIds);
-    }
-    catch (e) { setError(errorText(e, 'Could not undo the move')); }
+    let failure = '';
+    try { await undoMoves(batches, stampedIds); }
+    catch (e) { failure = errorText(e, 'Could not undo the move'); }
     await refresh();
+    if (failure) setError(failure);
   }
   async function setHidden(cards: Card[], hidden: boolean) {
     if (bulkBusy || cards.length === 0) return;
