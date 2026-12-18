@@ -364,7 +364,7 @@ def reset_database() -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--dir", help="where the database and covers go (default: a new temp directory)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL"), help="a throwaway PostgreSQL database (default: $DATABASE_URL)")
@@ -398,10 +398,11 @@ def main() -> None:
     })
     sys.path.insert(0, str(REPO / "backend"))
     os.chdir(REPO / "backend")
+    import app.main as main_module
     from app import igdb
     from app.migrate import migrate
 
-    igdb.is_configured = lambda: sys._getframe(2).f_code.co_name == "get_upcoming"
+    main_module.igdb_unavailable_message = lambda db, profile: None
     igdb.upcoming_candidates = lambda db, since, until, platform_ids, refresh=False: upcoming_stub(f"http://127.0.0.1:{args.port}")
 
     reset_database()
@@ -416,11 +417,9 @@ def main() -> None:
         return
     import uvicorn
 
-    from app.main import app
-
-    add_isolated_library_routes(app, f"http://127.0.0.1:{args.port}")
+    add_isolated_library_routes(main_module.app, f"http://127.0.0.1:{args.port}")
     print(f"serving http://127.0.0.1:{args.port} (Ctrl-C to stop)", flush=True)
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(main_module.app, host="127.0.0.1", port=args.port, log_level="warning")
 
 
 if __name__ == "__main__":

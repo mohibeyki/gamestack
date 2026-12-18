@@ -5,9 +5,9 @@ enum BoardCache {
         URL.cachesDirectory.appending(path: "Boards", directoryHint: .isDirectory)
     }
 
-    static func key(server: URL, user: Int?) -> String {
+    static func key(server: URL, user: Int?, session: String? = nil) -> String {
         var hash: UInt64 = 0xcbf29ce484222325
-        for byte in "\(server.absoluteString)|\(user.map(String.init) ?? "")".utf8 {
+        for byte in ("\(server.absoluteString)|\(user.map(String.init) ?? "")" + (session.map { "|\($0)" } ?? "")).utf8 {
             hash = (hash ^ UInt64(byte)) &* 0x100000001b3
         }
         return String(hash, radix: 16)
