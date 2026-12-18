@@ -129,36 +129,38 @@ def _request(
         age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
         if age < max_age_seconds or (stale_ok and age < STALE_CEILING_SECONDS):
             return cached.raw_data
-    try:
-        return _fetch(db, key, query, endpoint)
-    except IGDBError:
-        if stale_ok and cached:
+    if stale_ok and cached:
+        try:
+            return _fetch(db, key, query, endpoint, attempts=1, timeout=STALE_FALLBACK_TIMEOUT_SECONDS)
+        except IGDBError:
             return cached.raw_data
-        raise
+    return _fetch(db, key, query, endpoint)
 
 
-def _fetch(db: Session, key: str, query: str, endpoint: str) -> list[dict[str, Any]]:
+def _fetch(
+    db: Session, key: str, query: str, endpoint: str, attempts: int = 4, timeout: float = 30
+) -> list[dict[str, Any]]:
     settings = get_settings()
     client_id, token = _token()
     last_status = None
     token_renewed = False
-    for attempt in range(4):
+    for attempt in range(attempts):
         _throttle()
         try:
             response = httpx.post(
                 f"{settings.igdb_base_url}/{endpoint}",
                 content=query,
                 headers={"Client-ID": client_id, "Authorization": f"Bearer {token}", "Content-Type": "text/plain"},
-                timeout=30,
+                timeout=timeout,
             )
         except httpx.HTTPError as exc:
-            if attempt == 3:
+            if attempt == attempts - 1:
                 raise IGDBError("IGDB request failed after retries") from exc
             time.sleep(min(2**attempt, 8))
             continue
         last_status = response.status_code
         if response.status_code == 429 or response.status_code >= 500:
-            if attempt == 3:
+            if attempt == attempts - 1:
                 break
             time.sleep(min(2**attempt, 8))
             continue
@@ -264,6 +266,7 @@ def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
 
 UPCOMING_TTL_HOURS = 6
 STALE_CEILING_SECONDS = 48 * 3600
+STALE_FALLBACK_TIMEOUT_SECONDS = 5
 MAIN_GAME_TYPES = (0, 8, 9)
 DATED_HYPES_MIN = 10
 UNDATED_HYPES_MIN = 25

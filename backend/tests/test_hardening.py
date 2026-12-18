@@ -135,3 +135,29 @@ def test_upsert_retries_once_after_losing_an_insert_race(factory, monkeypatch):
     with factory() as db:
         saved = igdb.upsert_igdb_games(db, [{"id": 3, "name": "Three"}])
         assert [g.igdb_id for g in saved] == [3] and len(calls) == 2
+
+
+def test_a_stale_answer_costs_one_short_attempt_when_igdb_fails(factory, settings_env, monkeypatch):
+    settings_env(igdb_client_id="id", igdb_client_secret="secret")
+    monkeypatch.setattr(igdb, "_token", lambda *_: ("id", "tok"))
+    monkeypatch.setattr(igdb, "_MIN_INTERVAL", 0)
+    sleeps, calls = [], []
+    monkeypatch.setattr(igdb.time, "sleep", sleeps.append)
+
+    def post(*_, **kwargs):
+        calls.append(kwargs["timeout"])
+        return httpx.Response(503)
+
+    monkeypatch.setattr(igdb.httpx, "post", post)
+    query = "fields id; limit 3;"
+    key = hashlib.sha256(f"games\0{query}".encode()).hexdigest()
+    old = utcnow() - timedelta(hours=get_settings().igdb_cache_ttl_hours + 1)
+    with factory() as db:
+        db.add(IGDBQueryCache(cache_key=key, query_text=query, raw_data=[{"id": 9}], fetched_at=old))
+        db.commit()
+        assert igdb._request(db, query, stale_ok=True) == [{"id": 9}]
+        assert calls == [igdb.STALE_FALLBACK_TIMEOUT_SECONDS] and sleeps == []
+        calls.clear()
+        with pytest.raises(igdb.IGDBError):
+            igdb._request(db, query)
+        assert len(calls) == 4
