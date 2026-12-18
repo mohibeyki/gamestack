@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import colorsys
+import contextvars
 import json
 import os
 import struct
@@ -402,7 +403,17 @@ def main() -> None:
     from app import igdb
     from app.migrate import migrate
 
-    main_module.igdb_unavailable_message = lambda db, profile: None
+    asking_for_upcoming = contextvars.ContextVar("asking_for_upcoming", default=False)
+    igdb_unavailable_message = main_module.igdb_unavailable_message
+
+    @main_module.app.middleware("http")
+    async def mark_upcoming(request, call_next):
+        asking_for_upcoming.set(request.url.path == "/api/v1/upcoming")
+        return await call_next(request)
+
+    main_module.igdb_unavailable_message = lambda db, profile: (
+        None if asking_for_upcoming.get() else igdb_unavailable_message(db, profile)
+    )
     igdb.upcoming_candidates = lambda db, since, until, platform_ids, refresh=False: upcoming_stub(f"http://127.0.0.1:{args.port}")
 
     reset_database()
