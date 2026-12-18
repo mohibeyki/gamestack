@@ -81,7 +81,6 @@ export default function ReviewPage() {
   const navigate = useNavigate();
   const thisYear = new Date().getFullYear();
   const year = Number(params.year ?? thisYear);
-  // The previous year's data stays in `data` while the next one loads: show it only for the year on screen.
   const { data, error } = useLoad(() => Number.isInteger(year) && year >= 1970 && year <= 2100 ? api.review(year) : Promise.reject(new Error('That is not a year we can show.')), [year], 'Could not load your year');
   const review = data?.year === year ? data : null;
   const years = Array.from(new Set([thisYear, year, ...(review?.years ?? [])])).sort((a, b) => b - a);

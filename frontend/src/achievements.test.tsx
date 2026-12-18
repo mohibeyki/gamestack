@@ -97,7 +97,7 @@ describe('Achievements in a game', () => {
     expect(steam.getByText('81%')).toBeTruthy();
     const psn = within(screen.getByRole('group', { name: 'PlayStation Hades achievements' }));
     expect(psn.getByText('Gold 1 / 1', { selector: 'span' })).toBeTruthy();
-    expect(psn.getAllByRole('img', { name: 'Gold trophy' })).toHaveLength(1); // the row; the summary uses pips
+    expect(psn.getAllByRole('img', { name: 'Gold trophy' })).toHaveLength(1);
     expect(psn.getByText('3.4%')).toBeTruthy();
   });
 
@@ -206,7 +206,7 @@ describe('Achievements page', () => {
     expect(screen.getByRole('link', { name: 'Achievements' }).getAttribute('aria-current')).toBe('page');
     const recent = within(screen.getByLabelText('Recent unlocks'));
     expect(recent.getAllByRole('listitem')).toHaveLength(2);
-    expect(recent.getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0); // grouped by day
+    expect(recent.getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0);
     expect(recent.getByRole('link', { name: /Celeste · PlayStation/ }).getAttribute('href')).toBe('/games/8');
     expect(recent.getByRole('link', { name: /Hades · Steam/ }).getAttribute('href')).toBe('/games/7');
     expect(recent.getByText('81%')).toBeTruthy();

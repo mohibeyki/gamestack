@@ -12,7 +12,6 @@ type TokenModalProps = {
   onClose: () => void; onSaved: (msg: string) => Promise<void>;
 };
 
-// The sign-in dialog for stores that hand over a one-time code (PlayStation, GOG, Nintendo).
 export function TokenModal({ title, intro, steps, field, placeholder, empty, note, configured, save, test, disconnect, onClose, onSaved }: TokenModalProps) {
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
@@ -46,8 +45,6 @@ export function TokenModal({ title, intro, steps, field, placeholder, empty, not
 
 type PsnModalProps = { configured: boolean; onClose: () => void; onSaved: (msg: string) => Promise<void> };
 
-/** The guided NPSSO dialog for connecting or reconnecting PlayStation; used by the Sync and Account pages. A refusal from
- *  the server (such as the PSN account belonging to another Gamestack account) is shown in the dialog. */
 export function PsnModal({ configured, onClose, onSaved }: PsnModalProps) {
   return <TokenModal title="PlayStation" field="NPSSO code" placeholder="Paste NPSSO" empty="Paste your NPSSO code first." configured={configured}
     intro="PlayStation has no public sign-in for apps, so you hand Gamestack a one-time code from your own browser session."
@@ -62,7 +59,6 @@ export function PsnModal({ configured, onClose, onSaved }: PsnModalProps) {
 
 type GogModalProps = { configured: boolean; loginUrl?: string; onClose: () => void; onSaved: (msg: string) => Promise<void> };
 
-/** The guided code dialog for connecting or reconnecting GOG; used by the Sync and Account pages. */
 export function GogModal({ configured, loginUrl, onClose, onSaved }: GogModalProps) {
   return <TokenModal title="GOG" field="Code or redirect URL" placeholder="Paste code or URL" empty="Paste the code or the redirect URL first." configured={configured}
     intro="GOG has no public API for apps, so you sign in on GOG's own page and hand Gamestack the one-time code it ends with."
@@ -77,8 +73,6 @@ export function GogModal({ configured, loginUrl, onClose, onSaved }: GogModalPro
 
 type NintendoModalProps = { configured: boolean; onClose: () => void; onSaved: (msg: string) => Promise<void> };
 
-/** The guided dialog for connecting or reconnecting Nintendo; used by the Sync and Account pages. The login link is
- *  fetched when the dialog opens: the server keeps the matching verifier for the paste. */
 export function NintendoModal({ configured, onClose, onSaved }: NintendoModalProps) {
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [loginError, setLoginError] = useState('');

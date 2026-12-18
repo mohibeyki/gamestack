@@ -13,7 +13,7 @@ describe('activity helpers', () => {
   });
 
   it('groups days into 7-day weeks ending today and drops a partial first week', () => {
-    const buckets = weeklyBuckets(days([5, 9, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 2]), 26); // 14 days: two weeks
+    const buckets = weeklyBuckets(days([5, 9, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 2]), 26);
     expect(buckets).toEqual([{ start: '2026-01-01', minutes: 19 }, { start: '2026-01-08', minutes: 3 }]);
     expect(weeklyBuckets(days([5, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 2]).slice(1), 26)).toEqual([{ start: '2026-01-08', minutes: 3 }]);
     expect(weeklyBuckets(days(Array(10).fill(1)), 26)).toHaveLength(1);

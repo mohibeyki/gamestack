@@ -9,7 +9,7 @@ const store = (extra: Partial<SteamSource> = {}): SteamSource => ({ platform: 'P
 describe('playtimeUnknown', () => {
   it('is true for no playtime when the game shows it was played', () => {
     expect(playtimeUnknown({ stores: [store({ playtime_forever: 0, trophy_progress: 15 })] })).toBe(true);
-    expect(playtimeUnknown({ stores: [store({ trophy_progress: 15 })] })).toBe(true); // missing, not 0
+    expect(playtimeUnknown({ stores: [store({ trophy_progress: 15 })] })).toBe(true);
     expect(playtimeUnknown({ stores: [store({ playtime_forever: 0, last_played_at: '2020-01-01T00:00:00Z' })] })).toBe(true);
     expect(playtimeUnknown({ stores: [store({ playtime_forever: 0, platinum: true })] })).toBe(true);
     expect(playtimeUnknown({ stores: [store({ platform: 'Steam', playtime_forever: 0, achievements_earned: 2 })] })).toBe(true);

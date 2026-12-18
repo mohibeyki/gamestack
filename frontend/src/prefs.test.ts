@@ -25,8 +25,8 @@ describe('per-account browser prefs', () => {
   });
 
   it('remembers seen milestones per user', () => {
-    expect(takeNewMilestones([milestone(1)], 1)).toEqual([]); // first load for user 1 records only
-    expect(takeNewMilestones([milestone(1)], 2)).toEqual([]); // user 2 has their own first load
+    expect(takeNewMilestones([milestone(1)], 1)).toEqual([]);
+    expect(takeNewMilestones([milestone(1)], 2)).toEqual([]);
     expect(takeNewMilestones([milestone(1), milestone(2)], 1).map(milestoneKey)).toEqual(['finisher:2']);
     expect(window.localStorage.getItem('gamestack.milestones.u1')).toBe('["finisher:1","finisher:2"]');
     expect(window.localStorage.getItem('gamestack.milestones.u2')).toBe('["finisher:1"]');

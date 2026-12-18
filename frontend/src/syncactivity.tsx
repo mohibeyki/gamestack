@@ -4,19 +4,17 @@ import { STORE_NAME } from './format';
 import './syncstatus.css';
 
 const POLL_MS = 2000;
-const MAX_BACKOFF_MS = 30_000; // longest wait between steps while the server keeps failing
-const MAX_FAILED_STEPS = 6; // steps in a row that may fail before the driver waits for the next check()
-const NEXT_STEP_MS = 300; // right after a step that did work, the next one is probably due
+const MAX_BACKOFF_MS = 30_000;
+const MAX_FAILED_STEPS = 6;
+const NEXT_STEP_MS = 300;
 
 type Activity = { running: SyncRun[]; check: () => void };
 const SyncActivity = createContext<Activity>({ running: [], check: () => undefined });
 
-/** The syncs queued or running right now, and `check()` to look again (after starting one, or when the server may have). */
 export const useSyncActivity = () => useContext(SyncActivity);
 
 const isRunning = (run: SyncRun) => run.status === 'queued' || run.status === 'running';
 
-/** What the bar shows: summed counts over the running syncs that know their total, or null when none does. */
 export function overall(running: SyncRun[]): { done: number; total: number } | null {
   const counted = running.filter(run => (run.progress?.total ?? 0) > 0);
   if (counted.length === 0) return null;
@@ -32,10 +30,6 @@ export function progressText(run: SyncRun): string {
   return `${STORE_NAME[run.platform] ?? run.platform}: ${[stage ?? (run.status === 'queued' ? 'Waiting to start' : 'Working'), counts].filter(Boolean).join(' ')}`;
 }
 
-/**
- * Drives the syncs. On open and whenever `check()` is called it asks the server for one sync step (a few seconds of work on
- * the next queued run), and keeps asking while a sync is queued or running: after 300 ms when the step did work, else every 2 s (doubling up to 30 s while steps fail, and giving up after 6 failures in a row until `check()` is called again).
- */
 export function SyncActivityProvider({ children }: { children: ReactNode }) {
   const [running, setRunning] = useState<SyncRun[]>([]);
   const timer = useRef<number | undefined>(undefined);
@@ -51,7 +45,6 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
     if (!retry) failedSteps.current = 0;
     if (inFlight.current) { askedAgain.current = true; return; }
     inFlight.current = true;
-    // A step can take minutes; meanwhile the progress bar reads the run list.
     progressPoll.current = window.setInterval(() => {
       api.syncRuns().then(({ runs }) => { if (alive.current && inFlight.current) setRunning(runs.filter(isRunning)); }, () => undefined);
     }, POLL_MS);
@@ -61,7 +54,6 @@ export function SyncActivityProvider({ children }: { children: ReactNode }) {
       if (!alive.current) return;
       if (reply) { setRunning((reply.runs ?? []).filter(isRunning)); busy.current = reply.pending; failureDelay.current = 0; failedSteps.current = 0; }
       else { failedSteps.current += 1; failureDelay.current = Math.min(Math.max(failureDelay.current * 2, POLL_MS), MAX_BACKOFF_MS); }
-      // A failed step may have left a run unattended, so keep going after a failure whatever `busy` was, a few times.
       if (askedAgain.current || (reply ? busy.current : failedSteps.current < MAX_FAILED_STEPS)) {
         const soon = askedAgain.current || reply?.advanced != null;
         askedAgain.current = false;

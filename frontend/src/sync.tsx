@@ -12,11 +12,9 @@ import { GogModal, NintendoModal, PsnModal } from './psnmodal';
 import { overall, progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
-// The stores that open a connection dialog. Steam and Xbox are linked through sign-in on the Account page.
 type IntegrationName = Exclude<Store, 'xbox'>;
 type UnmatchedItem = { store: Store; id: string; title: string; app_type: string; platforms: string[]; playtime?: number | null; image?: string | null; sources?: string[]; psPlus?: boolean; trophy?: number | null };
 
-// What to do first when nothing can sync yet, or null when at least one store is connected.
 function setupHint(statuses: IntegrationStatuses): string | null {
   const { steam, psn, gog, nintendo, xbox } = statuses;
   if (steam.configured || psn?.configured || gog?.configured || nintendo?.configured || xbox?.configured) return null;
@@ -48,7 +46,6 @@ export default function SyncPage() {
   const [unmatched, setUnmatched] = useState<UnmatchedItem[]>([]);
   const [counts, setCounts] = useState<Record<Store, number>>({ steam: 0, psn: 0, gog: 0, nintendo: 0, xbox: 0 });
   const [modal, setModal] = useState<IntegrationName | null>(null);
-  // The sync run being watched for each store, and the store whose sync request is on its way.
   const [watching, setWatching] = useState<Record<Store, number | null>>({ steam: null, psn: null, gog: null, nintendo: null, xbox: null });
   const [starting, setStarting] = useState<Store | null>(null);
   const [error, setError] = useState('');
@@ -66,7 +63,6 @@ export default function SyncPage() {
     if (status.status === 'fulfilled') setStatuses(status.value);
     if (history.status === 'fulfilled') {
       setRuns(history.value.runs);
-      // Pick a sync that is still running (e.g. after a page reload) back up so its result is reported.
       for (const store of STORES) {
         const inFlight = history.value.runs.find(run => run.platform === store && (run.status === 'queued' || run.status === 'running'));
         if (inFlight) setWatching(current => ({ ...current, [store]: current[store] ?? inFlight.id }));
@@ -84,9 +80,7 @@ export default function SyncPage() {
     if (failed) setError(errorText(failed.reason, 'Could not load sync status'));
   }, []);
   useEffect(() => { void reload(); }, [reload]);
-  // Opening a connection dialog re-reads the statuses, so it shows what the server has now.
   useEffect(() => { if (modal) api.integrations().then(setStatuses).catch(() => undefined); }, [modal]);
-  // Watch each running sync until it finishes: look straight away, then every 1.8 s.
   useEffect(() => {
     const running = STORES.flatMap(store => watching[store] == null ? [] : [{ store, id: watching[store] }]);
     if (running.length === 0) return;
@@ -98,7 +92,7 @@ export default function SyncPage() {
         setNotice(run.status === 'completed' ? `${STORE_NAME[store]} sync completed.` : `${STORE_NAME[store]} sync failed. See details below.`);
         setWatching(current => ({ ...current, [store]: null }));
         void reload();
-      } catch { /* transient poll error; retry */ }
+      } catch { }
     });
     poll();
     const timer = window.setInterval(poll, 1800);
@@ -218,7 +212,6 @@ type StoreCardProps = CardState & {
 
 const STATE_LABEL: Record<CardState['state'], string> = { connected: 'Connected', disconnected: 'Not connected', reconnect: 'Sign-in expired — reconnect', unlinked: 'Not connected', unavailable: 'Not set up' };
 
-// One card per store: status, last sync, store options and the one action that fits the state.
 function StoreCard({ store, state, identity, warning, noConfigure, count, unmatched, lastRun, stage, busy, ready, onSync, onConfigure, wishlist }: StoreCardProps) {
   const name = STORE_NAME[store];
   const connected = state === 'connected';
@@ -280,7 +273,6 @@ function SteamIdModal({ configured, onClose, onSaved }: { configured: boolean; o
 
 function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () => Promise<void> }) {
   const link = async (ref: MatchRef) => { await api.matchItem(item.store, item.id, ref); await onMatched(); };
-  // Suggestions for PlayStation titles load once the row scrolls into view (straight away without IntersectionObserver).
   const rowRef = useRef<HTMLElement>(null);
   const [candidates, setCandidates] = useState<GameSummary[] | null>(null);
   useEffect(() => {
@@ -313,7 +305,6 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
 
 const SOURCE_LABEL: Record<string, string> = { purchased: 'Purchased list', played: 'Played list', trophies: 'Trophy list', achievements: 'Achievements', wishlist: 'Wishlist', 'title details': 'Xbox playtime and achievements' };
 
-// What each store's sync summary shows: [summary key, label, show even when zero], joined with " · ".
 type SummaryRow = [key: string, label: string, always: boolean];
 const SUMMARY_ROWS: Record<Store, SummaryRow[]> = {
   steam: [['steam_items', 'entries', true], ['already_matched', 'already linked', true], ['matched_by_app_id', 'ID matches', true], ['matched_by_title', 'title matches', true],

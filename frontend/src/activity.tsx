@@ -11,12 +11,10 @@ export function formatHours(minutes: number): string {
   return hours < 10 ? `${hours.toFixed(1)} h` : `${Math.round(hours).toLocaleString()} h`;
 }
 
-// Minutes in the last `n` days of the window (today included).
 export function lastDays(byDay: { minutes: number }[], n: number): number {
   return byDay.slice(-n).reduce((sum, day) => sum + day.minutes, 0);
 }
 
-// Consecutive 7-day buckets ending today, oldest first; a partial week at the start of the data is left out.
 export function weeklyBuckets(byDay: { date: string; minutes: number }[], weeks = CHART_WEEKS): { start: string; minutes: number }[] {
   const count = Math.min(weeks, Math.floor(byDay.length / 7));
   const buckets: { start: string; minutes: number }[] = [];
@@ -27,7 +25,6 @@ export function weeklyBuckets(byDay: { date: string; minutes: number }[], weeks 
   return buckets;
 }
 
-// `long` covers the chart and the totals (26 weeks), `recent` the "most played lately" list (30 days).
 export function ActivitySections({ long, recent }: { long: Activity; recent: Activity }) {
   const weeks = weeklyBuckets(long.by_day);
   const max = Math.max(1, ...weeks.map(week => week.minutes));
@@ -74,7 +71,6 @@ export function Sparkline({ points }: { points: PlaytimePoint[] }) {
 }
 
 export function PlaytimeHistory({ igdbId }: { igdbId: number }) {
-  // A chart is optional: if it cannot be loaded there is simply none.
   const { data } = useLoad(() => api.gameActivity(igdbId), [igdbId], '');
   const points = data?.playtime_history ?? [];
   if (points.length < 2) return null;

@@ -40,7 +40,6 @@ function StoreLine({ item, gameName }: { item: SteamSource; gameName: string }) 
   </div>;
 }
 
-// Find the right IGDB game: search by title, or type an IGDB ID or an igdb.com game link. `onChoose` links the game.
 type PickerTools = { busy: boolean; run: (task: () => Promise<void>, fallback: string) => Promise<void>; choose: (ref: MatchRef) => Promise<void> };
 
 export function MatchPicker({ initialQuery, label, onChoose, actions, beforeResults }: {
@@ -85,8 +84,6 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
   }, 'Could not update Up Next');
   const fields = () => ({ notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target });
   const save = () => run(async () => { await api.updateCard(card.id, fields()); await onSaved(); onClose(); }, 'Save failed');
-  // Unsaved edits are saved just before a removal (once it is confirmed), so the server keeps them with the
-  // removed game's rating, notes and finish date.
   async function saveEdits() {
     const dirty = notes !== (card.notes ?? '') || rating !== (card.user_rating == null ? '' : String(card.user_rating)) || finishDate !== (card.finish_date ?? '') || target !== (card.target ?? null);
     if (dirty) await api.updateCard(card.id, fields());

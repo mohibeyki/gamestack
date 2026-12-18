@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from './format';
 
-// Loads something when the page opens and again whenever `deps` change. The previous data stays until the new
-// data arrives, and an answer that comes back after `deps` changed again (or after leaving) is dropped.
 export function useLoad<T>(load: () => Promise<T>, deps: unknown[], fallback: string): { data: T | null; error: string } {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
@@ -15,7 +13,6 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[], fallback: st
   return { data, error };
 }
 
-// Runs a button's action with `busy` set and the last error cleared; a failure becomes `error` (`fallback` when it has no message).
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

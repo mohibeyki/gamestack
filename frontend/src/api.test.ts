@@ -53,7 +53,7 @@ describe('downloadExport', () => {
       const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
       expect(await downloadExport('json')).toBe('gamestack-sam.json');
       expect(click).toHaveBeenCalledOnce();
-      expect(revoke).not.toHaveBeenCalled(); // not revoked synchronously
+      expect(revoke).not.toHaveBeenCalled();
       vi.advanceTimersByTime(60_000);
       expect(revoke).toHaveBeenCalledWith('blob:export');
       click.mockRestore();

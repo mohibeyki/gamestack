@@ -11,7 +11,6 @@ let columns: Column[];
 let hidden: (Card & { column_id: number })[];
 let calls: { method: string; url: string; body: any }[];
 
-// The server's side of hiding: a card moves between a column's cards and the board's hidden list, keeping its status.
 function setHidden(ids: number[], value: boolean) {
   for (const id of ids) {
     if (value) {
@@ -88,8 +87,8 @@ describe('Hidden games in the Library', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Unhide Secret Game' }));
     await waitFor(() => expect(calls.some(c => c.url === '/api/v1/cards/9' && c.method === 'PATCH' && c.body.hidden === false)).toBe(true));
     await waitFor(() => expect(screen.queryByRole('tab', { name: /^Hidden/ })).toBeNull());
-    expect(await screen.findByRole('tab', { name: /^Playing\s*2$/ })).toBeTruthy(); // the status it kept
-    expect(tile('Secret Game')).toBeTruthy(); // All
+    expect(await screen.findByRole('tab', { name: /^Playing\s*2$/ })).toBeTruthy();
+    expect(tile('Secret Game')).toBeTruthy();
     expect(screen.getByText('Unhid Secret Game')).toBeTruthy();
   });
 
@@ -128,7 +127,7 @@ describe('Hidden games in the Library', () => {
     fireEvent.click(tile('Celeste'));
     fireEvent.click(tile('Secret Game'));
     fireEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Unhide' }));
-    await waitFor(() => expect(calls.find(c => c.url === '/api/v1/cards/hidden')?.body).toEqual({ card_ids: [9, 2], hidden: false })); // the tab's order: most recently played first
+    await waitFor(() => expect(calls.find(c => c.url === '/api/v1/cards/hidden')?.body).toEqual({ card_ids: [9, 2], hidden: false }));
   });
 
   it('keeps search and filters working in the Hidden tab, with counts', async () => {
@@ -139,7 +138,7 @@ describe('Hidden games in the Library', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Find a game' }), { target: { value: 'another' } });
     expect(screen.getByText('Showing 1 of 1')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /^Hidden\s*1$/ })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /^All\s*0$/ })).toBeTruthy(); // nothing visible matches
+    expect(screen.getByRole('tab', { name: /^All\s*0$/ })).toBeTruthy();
   });
 
   it('opens a hidden game with a Hidden note and an Unhide button', async () => {
@@ -187,7 +186,7 @@ describe('Hidden games elsewhere', () => {
   it('are never fetched by Stats, which shows only what the server counted', async () => {
     window.history.replaceState({}, '', '/stats');
     render(<App />);
-    expect(await screen.findByText('Hades')).toBeTruthy(); // top played, as the server counted it
+    expect(await screen.findByText('Hades')).toBeTruthy();
     expect(screen.queryByText('Secret Game')).toBeNull();
     expect(calls.some(c => c.url === '/api/v1/board')).toBe(false);
   });

@@ -7,7 +7,6 @@ export function Loading() {
   return <div className="page-loading"><LoaderCircle className="spin" /> Loading…</div>;
 }
 
-// A message box; with onDismiss it gets a close button.
 export function Notice({ kind, onDismiss, dismissLabel = 'Dismiss', role, children }: {
   kind: 'error' | 'success' | 'warning' | 'info'; onDismiss?: () => void; dismissLabel?: string; role?: 'status'; children: ReactNode;
 }) {
@@ -18,7 +17,6 @@ export function StatTile({ label, value, note }: { label: string; value: string;
   return <div className="stats-tile"><span>{label}</span><strong>{value}</strong><small>{note}</small></div>;
 }
 
-// A ranked list of games with their cover and playing time, or `empty` when there are none.
 export function TopList({ games, empty }: { games: { igdb_id: number; title: string; cover_url: string | null; time: string }[]; empty: string }) {
   if (games.length === 0) return <p className="stats-empty">{empty}</p>;
   return <ol className="top-list">

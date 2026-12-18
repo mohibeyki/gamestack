@@ -32,7 +32,6 @@ const AuthContext = createContext<{ session: Session | null; signOut: () => Prom
   { session: null, signOut: async () => {}, ended: () => {}, refresh: async () => {}, flash: null, clearFlash: () => {} });
 export const useAuth = () => useContext(AuthContext);
 
-// What the server put in the address after a sign-in or link (`/?auth_error=code`, `/?linked=steam`); read once and removed.
 function takeAuthParams(): Flash | null {
   const params = new URLSearchParams(window.location.search);
   const code = params.get('auth_error');
@@ -45,7 +44,6 @@ function takeAuthParams(): Flash | null {
   return { kind: 'success', text: `${PROVIDER_NAME[linked as SignInProvider] ?? 'Account'} linked.` };
 }
 
-// `/invite/<token>` is a link an admin handed out; the token rides along to the sign-in endpoints.
 const inviteToken = () => /^\/invite\/([^/]+)/.exec(window.location.pathname)?.[1] ?? '';
 
 export function SignInScreen({ message = '' }: { message?: string }) {
@@ -53,7 +51,6 @@ export function SignInScreen({ message = '' }: { message?: string }) {
   const invite = inviteToken();
   useEffect(() => {
     let live = true;
-    // If the server can't be asked, offer both: a button for a service that is off just ends in an error message.
     api.authProviders().then(found => { if (live) setProviders(found.providers); }, () => { if (live) setProviders(['discord', 'steam']); });
     return () => { live = false; };
   }, []);
@@ -70,8 +67,6 @@ export function SignInScreen({ message = '' }: { message?: string }) {
   </main>;
 }
 
-/** Shows the sign-in screen until the server knows who is asking, then the app. Server answers decide: a 401 anywhere
- *  sends the user back here. When the sign-in check itself fails (offline), an error screen offers a retry. */
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [flash, setFlash] = useState<Flash | null>(takeAuthParams);
@@ -83,7 +78,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let live = true;
     getSession().then(found => {
-      // Someone who is signed in and comes back from linking an account (or failing to) lands on the Account page.
       if (found && flash && window.location.pathname === '/') window.history.replaceState(window.history.state, '', '/account');
       if (live) { setFailure(''); setSession(found); }
     }, e => { if (live) setFailure(errorText(e, 'Could not reach the server')); });
@@ -91,7 +85,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
   const refresh = useCallback(async () => {
-    try { setSession(await getSession()); } catch { /* keep what is shown; the next request reports the problem */ }
+    try { setSession(await getSession()); } catch { }
   }, []);
   useEffect(() => {
     const out = () => setSession(null);
@@ -99,7 +93,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(AUTH_REQUIRED_EVENT, out);
   }, []);
 
-  // The session is over (signed out, or the account deleted): back to the sign-in screen.
   const ended = useCallback(() => { setFlash(null); setSession(null); }, []);
   const signOut = useCallback(async () => {
     try { await api.logout(); } catch (e) { if (!(e instanceof Error && e.message.startsWith('Sign in'))) { setFlash({ kind: 'error', text: errorText(e, 'Could not sign out') }); return; } }
@@ -113,7 +106,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={{ session, signOut, ended, refresh, flash, clearFlash }}>{children}</AuthContext.Provider>;
 }
 
-/** Sidebar: the account (a link to the Account page) with Sign out, or "Local" when the server has no sign-in. */
 export function AccountBadge() {
   const { session, signOut } = useAuth();
   const user = session?.user;

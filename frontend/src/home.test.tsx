@@ -87,14 +87,14 @@ describe('Home', () => {
     const grid = await home();
     expect(await screen.findByRole('heading', { name: 'Now playing', level: 1 })).toBeTruthy();
     expect(names(grid)).toEqual(['Newest Game', 'Done Lately', 'Recent Owned', 'Halfway', 'Older Game', 'Just Inside', 'Stale Pinned', 'Never Played']);
-    expect(new Set(names(grid)).size).toBe(8); // Halfway, Older Game and Newest Game are in Playing and recent: shown once
+    expect(new Set(names(grid)).size).toBe(8);
     expect(screen.getByText('8 games')).toBeTruthy();
   });
 
   it('includes a game played 13.9 days ago and leaves out one played 14.1 days ago, in any status but Wishlist', async () => {
     const list = names(await home());
     expect(list).toContain('Just Inside');
-    expect(list).toContain('Done Lately'); // Finished still counts
+    expect(list).toContain('Done Lately');
     expect(list).not.toContain('Just Outside');
     expect(list).not.toContain('Ancient Owned');
     expect(list).not.toContain('Unplayed Owned');

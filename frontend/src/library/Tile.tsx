@@ -7,14 +7,13 @@ import { timeAgo } from '../format';
 import { TARGET_LABEL } from '../completion';
 import { ProviderIcon } from '../providerIcons';
 
-// Rounded 3:4 outline (radius 8 assumes the cover's --cover-radius of 8% / 6%), from bottom-centre, clockwise.
 const RING = 'M50 132.083H8A6.75 6.75 0 0 1 1.25 125.333V8A6.75 6.75 0 0 1 8 1.25H92A6.75 6.75 0 0 1 98.75 8V125.333A6.75 6.75 0 0 1 92 132.083H50';
 
 export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns, selecting, selected, onOpen, onToggleMenu, onMove, onHide, onUnhide }: {
   entry: Entry; compact: boolean; showLastPlayed?: boolean; pinned?: boolean; menuOpen: boolean; columns: Column[]; selecting: boolean; selected: boolean;
   onOpen: (event: MouseEvent) => void; onToggleMenu: () => void; onMove: (column: Column) => void;
-  onHide?: () => void; // adds Hide to the Move menu
-  onUnhide?: () => void; // for a hidden game (the Library's Hidden tab): an Unhide button on the cover
+  onHide?: () => void;
+  onUnhide?: () => void;
 }) {
   const { card, column } = entry;
   const { listeners, setNodeRef, isDragging } = useDraggable({ id: `card-${card.id}`, disabled: selecting });

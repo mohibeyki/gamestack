@@ -21,12 +21,10 @@ export function rarityText(rarity: number | null): string {
   return `${rarity < 10 ? rarity.toFixed(1) : Math.round(rarity)}%`;
 }
 
-// Date-only events (a finish date, a streak month) arrive as midnight UTC: pass timeZone 'UTC' so they do not show a day early.
 export function dateText(value: string | null, timeZone?: string): string {
   return value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone }) : '';
 }
 
-// The API serves Steam icons on the CDN's current path; the legacy URL (what the Steam Web API returns) is tried once when it fails.
 const STEAM_ICON_PATH = /^https:\/\/[^/]+\/community_assets\/images\/apps\//;
 export function legacyIconUrl(src: string): string | null {
   return STEAM_ICON_PATH.test(src) ? src.replace(STEAM_ICON_PATH, 'https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/') : null;
@@ -71,7 +69,6 @@ export function dayLabel(value: string | null, now = new Date()): string {
   return date.toLocaleDateString(undefined, { weekday: days < 7 ? 'long' : undefined, year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' });
 }
 
-// Newest-first unlocks become days, and each day becomes one block per game (consecutive unlocks of the same game).
 export function groupUnlocks(unlocks: Unlock[], now = new Date()): UnlockDay[] {
   const days: UnlockDay[] = [];
   for (const unlock of unlocks) {
@@ -126,7 +123,6 @@ type Filter = 'all' | 'earned' | 'locked';
 type Sort = 'default' | 'rarest' | 'name';
 const PAGE = 50;
 
-// One trophy group (the base game or a DLC pack) of a PlayStation list: its name, its own progress and its trophies.
 export function TrophyGroupBlock({ group, label, children }: { group: AchievementGroup; label: string; children: React.ReactNode }) {
   const percent = group.total ? Math.floor(group.earned * 100 / group.total) : 0;
   return <section className="ach-group-block" aria-label={`${group.name} trophies`}>
@@ -185,7 +181,6 @@ function AchievementStore({ list, reveal }: { list: AchievementList; reveal: boo
   </div>;
 }
 
-// The achievements and trophies of one game, per store. Renders nothing for a game without any.
 export function AchievementsSection({ igdbId }: { igdbId: number }) {
   const [reveal, setReveal] = useState(false);
   const { data, error } = useLoad(() => api.gameAchievements(igdbId, reveal), [igdbId, reveal], 'Could not load achievements');

@@ -3,8 +3,6 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from './App';
 import type { Card, Column } from './api';
 
-// The server takes at most 500 cards per move request. The batch size is shrunk here so a handful of cards
-// exercises the batching and the undo of every batch, instead of rendering and moving 501 of them.
 vi.mock('./moves', async importOriginal => ({ ...(await importOriginal<typeof import('./moves')>()), BULK_BATCH: 2 }));
 
 const card = (id: number, name: string): Card => ({ id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores: [], dlc: [] });

@@ -1,7 +1,6 @@
 import { userKey } from './format';
 import { Badge, CardTarget, GoalProgress, Milestone } from './api';
 
-// Tier names climb bronze to diamond; the number of tiers a badge has decides how far up it goes (a single tier is gold).
 export type TierName = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond';
 const LADDER: TierName[] = ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
 
@@ -15,12 +14,10 @@ export function tierLabel(tier: number, tierCount: number): string {
   return name[0].toUpperCase() + name.slice(1);
 }
 
-// How the badge looks: the tier it has reached, or null while it is locked.
 export function badgeTier(badge: Badge): TierName | null {
   return badge.tier > 0 ? tierName(badge.tier, badge.tiers.length) : null;
 }
 
-// Share of the way from the last threshold reached to the next one, 0 to 100 (100 once every tier is reached).
 export function badgeProgress(badge: Badge): number {
   if (badge.next == null) return 100;
   const from = badge.tier > 0 ? badge.tiers[badge.tier - 1] : 0;
@@ -44,7 +41,6 @@ export function paceText(pace: { finished_last_12_months: number; per_month: num
   return `You finish about ${pace.per_month === 1 ? '1 game' : `${pace.per_month} games`} a month. At this pace your ${pace.backlog}-game backlog clears in about ${plural(pace.months_to_clear, 'month')}.`;
 }
 
-// Compares the first and last month of the burndown.
 export function burndownVerdict(rows: { backlog: number }[]): string {
   if (rows.length < 2) return 'Backlog flat this year';
   const change = rows[rows.length - 1].backlog - rows[0].backlog;
@@ -55,7 +51,6 @@ export function hoursText(hours: number): string {
   return `${Number(hours.toFixed(1))} h`;
 }
 
-// Milestones are remembered in this browser, as the keys of the ones already seen.
 export const milestoneKey = (m: Milestone) => `${m.badge_id}:${m.tier}`;
 const milestonesKey = (userId?: number | null) => `gamestack.${userKey('milestones', userId)}`;
 
@@ -67,15 +62,13 @@ function seenMilestones(userId?: number | null): string[] | null {
   } catch { return null; }
 }
 
-// Milestones not seen before. The first ever load (nothing stored) reports none and just records what exists.
 export function takeNewMilestones(milestones: Milestone[], userId?: number | null): Milestone[] {
   const seen = seenMilestones(userId);
-  try { window.localStorage.setItem(milestonesKey(userId), JSON.stringify(milestones.map(milestoneKey))); } catch { /* storage blocked */ }
+  try { window.localStorage.setItem(milestonesKey(userId), JSON.stringify(milestones.map(milestoneKey))); } catch { }
   if (seen == null) return [];
   return milestones.filter(m => !seen.includes(milestoneKey(m)));
 }
 
-// How many tiers a milestone's badge has (a badge missing from the list is assumed to have the full ladder).
 export function milestoneTierLabel(m: Milestone, badges: Badge[]): string {
   return tierLabel(m.tier, badges.find(b => b.id === m.badge_id)?.tiers.length ?? 5);
 }

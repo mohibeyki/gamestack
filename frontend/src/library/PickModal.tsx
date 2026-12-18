@@ -5,7 +5,6 @@ import { coverOf, formatHours, hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, s
 import { Modal } from '../modal';
 import { isShort, SHORT_HOURS, timeToBeatText } from '../timetobeat';
 
-// The id of a random game from `pool`, other than `avoid` when there is a choice.
 function draw(pool: Card[], avoid?: number): number | null {
   const others = pool.length > 1 ? pool.filter(card => card.id !== avoid) : pool;
   return others[Math.floor(Math.random() * others.length)]?.id ?? null;
@@ -16,7 +15,6 @@ export function PickModal({ candidates, source, onClose, onOpen }: { candidates:
   const [pickedId, setPickedId] = useState(() => draw(candidates));
   const poolFor = (only: boolean) => only ? candidates.filter(card => isShort(card.game)) : candidates;
   const pool = poolFor(shortOnly);
-  // The drawn game stays while the board refreshes; if it is gone, fall back to the first one.
   const card = pool.find(item => item.id === pickedId) ?? pool[0];
   const hours = card ? hoursPlayed(card) : null;
   const cover = card ? coverOf(card) : undefined;

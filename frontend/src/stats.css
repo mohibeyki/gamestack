@@ -1,4 +1,3 @@
-/* Stats: headline tiles, simple CSS bars, a most-played list. */
 .stats-page { max-width: 1280px; }
 .stats-tiles { display: grid; grid-template-columns: repeat(5, 1fr); margin-bottom: 20px; border: 1px solid var(--line); border-radius: 15px; background: #171c26; }
 
@@ -46,5 +45,4 @@
 .stats-subhead { margin: 22px 0 10px !important; }
 .stats-page > .stats-panel + .stats-panel { margin-top: 16px; }
 
-/* Six tiles (with the backlog tile) fit one row on wide screens instead of leaving one alone. */
 @media (min-width: 1151px) { .stats-tiles:has(> .stats-tile:nth-child(6)) { grid-template-columns: repeat(6, 1fr); } .stats-tiles > .stats-tile { padding: 22px 20px; } }

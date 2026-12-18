@@ -90,7 +90,7 @@ describe('Bulk select and move', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(tile('Celeste'));
     expect(within(bar()).getByText('1 selected')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Move Hades' })).toBeNull(); // the per-cover Move button is hidden
+    expect(screen.queryByRole('button', { name: 'Move Hades' })).toBeNull();
   });
 
   it('Cmd-click starts selecting and Shift-click selects a range', async () => {
@@ -99,7 +99,6 @@ describe('Bulk select and move', () => {
     expect(within(bar()).getByText('1 selected')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(tile('Cyberpunk'), { shiftKey: true });
-    // Celeste, Zelda, Dishonored, Cyberpunk
     expect(within(bar()).getByText('4 selected')).toBeTruthy();
     expect(tile('Hades').getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(tile('Zelda'), { ctrlKey: true });
@@ -116,13 +115,13 @@ describe('Bulk select and move', () => {
   it('moves the selection in library order with one request and offers Undo', async () => {
     await open();
     fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
-    fireEvent.click(tile('Cyberpunk')); // picked first, but the library order wins
+    fireEvent.click(tile('Cyberpunk'));
     fireEvent.click(tile('Zelda'));
     chooseTarget('Playing');
     expect(await screen.findByText('Moved 2 games to Playing')).toBeTruthy();
     expect(calls.filter(c => c.url === '/api/v1/cards/move')).toEqual([{ method: 'POST', url: '/api/v1/cards/move', body: { card_ids: [3, 5], target_column_id: 1, today: expect.any(String) } }]);
     expect(names(1)).toEqual(['Hades', 'Zelda', 'Cyberpunk']);
-    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull(); // selection ends after the move
+    expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull();
   });
 
   it('Undo puts every game back in its old status and place', async () => {
@@ -195,7 +194,7 @@ describe('Bulk select and move', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('region', { name: 'Selection' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^Select/ }));
-    expect(within(bar()).getByText('0 selected')).toBeTruthy(); // the earlier selection was dropped
+    expect(within(bar()).getByText('0 selected')).toBeTruthy();
   });
 
   it('Escape closes the Move to menu first and only then leaves select mode', async () => {

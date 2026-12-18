@@ -18,7 +18,7 @@ import { Notice } from './ui';
 import './library.css';
 
 const ALL = 'all';
-const HIDDEN = 'hidden'; // the tab of hidden games; no status has this id (they are numbers)
+const HIDDEN = 'hidden';
 const PAGE_SIZE = 60;
 const SYNC_POLL_MS = 4000;
 
@@ -58,7 +58,7 @@ export default function LibraryPage() {
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
   );
 
-  const latestRefresh = useRef(0); // an answer that is no longer the newest request would put a moved card back
+  const latestRefresh = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++latestRefresh.current;
     try {
@@ -70,13 +70,10 @@ export default function LibraryPage() {
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
-  // Opening the app can start a background store sync (the server does it once a day) and the board says which
-  // stores are syncing, including ones that very request queued. While any is, show it and keep reloading:
-  // the reload that reports none left already carries the new playtime and games.
   const syncingStores = board?.syncing ?? [];
   const isSyncing = syncingStores.length > 0;
   const { check: checkSyncs } = useSyncActivity();
-  useEffect(() => { if (isSyncing) checkSyncs(); }, [isSyncing, checkSyncs]); // so the top bar shows a sync the server just started
+  useEffect(() => { if (isSyncing) checkSyncs(); }, [isSyncing, checkSyncs]);
   useEffect(() => {
     if (!isSyncing) return;
     const timer = window.setInterval(() => void refresh(), SYNC_POLL_MS);
@@ -84,7 +81,6 @@ export default function LibraryPage() {
   }, [isSyncing, refresh]);
   const syncing = syncingStores.map(store => STORE_NAME[store] ?? store);
 
-  // A PlayStation or GOG sign-in that is about to expire (or already has) is worth a nudge; the notices are optional.
   const { data: integrations } = useLoad(() => api.integrations(), [], '');
   const [dismissed, setDismissed] = useState<string[]>([]);
   const reconnects = [
@@ -92,8 +88,6 @@ export default function LibraryPage() {
     { key: 'gog', text: gogReconnectNotice(integrations?.gog), label: 'Dismiss GOG reconnect notice' },
   ].filter(item => item.text && !dismissed.includes(item.key));
 
-  // Keyboard: "/" jumps to the search box, as on most sites, unless you are already typing somewhere. Escape closes the
-  // innermost thing first: a cover's Move menu, then the bulk "Move to…" menu, then select mode. Dialogs handle their own.
   const modalOpen = detailId != null || adding || managing || picking;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -131,7 +125,6 @@ export default function LibraryPage() {
 
   const columns = useMemo(() => [...(board?.columns ?? [])].sort((a, b) => a.position - b.position), [board]);
   const entries = useMemo(() => columns.flatMap(column => column.cards.map(card => ({ card, column }))), [columns]);
-  // Hidden games come apart from the columns (so nothing above counts them); each keeps its status.
   const hiddenEntries = useMemo(() => (board?.hidden ?? []).flatMap(card => {
     const column = columns.find(item => item.id === card.column_id);
     return column ? [{ card: { ...card, hidden: true }, column }] : [];
@@ -145,7 +138,6 @@ export default function LibraryPage() {
   const filtered = useMemo(() => entries.filter(matches), [entries, matches]);
   const filteredHidden = useMemo(() => hiddenEntries.filter(matches), [hiddenEntries, matches]);
   const hasWishlist = columns.some(column => isWishlist(column.name));
-  // The All tab (and its count) leaves the Wishlist status out while the switch is off.
   const allList = useMemo(() => showWishlist ? filtered : filtered.filter(entry => !isWishlist(entry.column.name)), [filtered, showWishlist]);
   const counts = useMemo(() => {
     const result = new Map<string, number>([[ALL, allList.length]]);
@@ -154,7 +146,6 @@ export default function LibraryPage() {
     return result;
   }, [filtered, allList, columns]);
 
-  // The Hidden tab exists while any game is hidden.
   const activeTab = tab === ALL || (tab === HIDDEN && hiddenEntries.length > 0) || columns.some(column => String(column.id) === tab) ? tab : ALL;
   const inHidden = activeTab === HIDDEN;
   const activeColumn = columns.find(column => String(column.id) === activeTab);
@@ -167,14 +158,12 @@ export default function LibraryPage() {
   const selectTab = (id: string) => { setTab(id); remember(userKey('tab', userId), id); setShown(PAGE_SIZE); setMenuFor(null); };
   const toggleFilter = (key: FilterKey) => { setFilters(current => { const next = new Set(current); if (!next.delete(key)) next.add(key); return next; }); setShown(PAGE_SIZE); };
 
-  // Moves a card to the end of `target`. Undo puts it back where it was, before the card that followed it.
   async function moveCard(card: Card, target: Column) {
     setMenuFor(null);
     const origin = board?.columns.find(column => column.cards.some(item => item.id === card.id));
     if (!board) return;
     const index = origin ? origin.cards.findIndex(item => item.id === card.id) : -1;
     const previous: BulkPrevious | null = origin ? { card_id: card.id, column_id: origin.id, position: index, before_card_id: origin.cards[index + 1]?.id ?? null } : null;
-    // Show the move straight away; the server answer replaces it (a hidden card is in no column yet).
     if (!card.hidden) setBoard(latest => latest && { ...latest, columns: latest.columns.map(column => {
       const rest = column.cards.filter(item => item.id !== card.id);
       return column.id === target.id ? { ...column, cards: [...rest, card] } : { ...column, cards: rest };
@@ -185,7 +174,6 @@ export default function LibraryPage() {
     }
     catch (e) { await refresh(); setError(errorText(e, 'Could not move game')); }
   }
-  // Undo of a move, newest batch first. It also clears the finish dates the move set.
   async function undoMove(batches: BulkPrevious[][], stampedIds: number[]) {
     try {
       for (const batch of [...batches].reverse()) await restorePlaces(batch);
@@ -194,7 +182,6 @@ export default function LibraryPage() {
     catch (e) { setError(errorText(e, 'Could not undo the move')); }
     await refresh();
   }
-  // Hides or unhides games (a hidden game keeps its status), at most BULK_BATCH per request; Undo does the reverse.
   async function setHidden(cards: Card[], hidden: boolean) {
     if (bulkBusy || cards.length === 0) return;
     setMenuFor(null); setBulkBusy(true); setError('');
@@ -213,8 +200,6 @@ export default function LibraryPage() {
     const what = changed.length === 1 ? changed[0].game.name : `${changed.length} games`;
     setToast({ message: `${hidden ? 'Hid' : 'Unhid'} ${what}`, undo: () => { setToast(null); void setHidden(changed, !hidden); } });
   }
-  // Removes games from the library after a confirmation. Undo adds each one back to its old status (the
-  // server restores rating, notes and finish date) and places it before the game that followed it.
   async function removeCards(cards: Card[], beforeRemove?: () => Promise<void>) {
     if (!board || bulkBusy || cards.length === 0) return;
     const label = cards.length === 1 ? `“${cards[0].game.name}”` : `${cards.length} games`;
@@ -223,12 +208,12 @@ export default function LibraryPage() {
     const gone = new Set(cards.map(item => item.id));
     const info = [
       ...board.columns.flatMap(column => column.cards.map((item, index) => ({ card: item, columnId: column.id, index, followingId: column.cards[index + 1]?.id ?? null }))),
-      ...hiddenEntries.map(entry => ({ card: entry.card, columnId: entry.column.id, index: 0, followingId: null })), // a hidden game comes back as a normal card
+      ...hiddenEntries.map(entry => ({ card: entry.card, columnId: entry.column.id, index: 0, followingId: null })),
     ].filter(item => gone.has(item.card.id));
     setMenuFor(null); setBulkBusy(true); setError('');
     let removed = 0;
     try {
-      if (beforeRemove) await beforeRemove(); // unsaved edits in the dialog go to the server first, so they are kept
+      if (beforeRemove) await beforeRemove();
       for (const batch of chunks(info.map(item => item.card.id), BULK_BATCH)) {
         if (batch.length === 1) await api.deleteCard(batch[0]); else await api.deleteCards(batch);
         removed += batch.length;
@@ -244,7 +229,7 @@ export default function LibraryPage() {
     setToast({ message: done.length === 1 ? `Removed ${done[0].card.game.name} from your library` : `Removed ${done.length} games from your library`, undo: () => { setToast(null); void undoRemove(done); } });
   }
   async function undoRemove(items: { card: Card; columnId: number; index: number; followingId: number | null }[]) {
-    const restored = new Map<number, number>(); // old card id -> id of the card added back in this undo
+    const restored = new Map<number, number>();
     let failed = 0, reason = '';
     for (const item of [...items].sort((a, b) => b.index - a.index)) {
       let columnId: number | null = item.columnId;
@@ -252,7 +237,6 @@ export default function LibraryPage() {
         let result;
         try { result = await api.addGame(item.card.igdb_id, item.columnId); }
         catch (e) {
-          // The old status was deleted meanwhile (400): add the game to the default place instead.
           if (!(e instanceof ApiError) || e.status !== 400) throw e;
           columnId = null;
           result = await api.addGame(item.card.igdb_id);
@@ -260,14 +244,13 @@ export default function LibraryPage() {
         if (result.card_id == null) continue;
         restored.set(item.card.id, result.card_id);
         if (columnId == null || item.followingId == null) continue;
-        await putBack(result.card_id, columnId, restored.get(item.followingId) ?? item.followingId).catch(() => undefined); // restored, just not in its old place
+        await putBack(result.card_id, columnId, restored.get(item.followingId) ?? item.followingId).catch(() => undefined);
       } catch (e) { failed++; reason ||= errorText(e, 'Could not undo the removal'); }
     }
     await refresh();
     if (failed > 0) setError(`${failed} of ${items.length} ${items.length === 1 ? 'game' : 'games'} could not be added back: ${reason}`);
   }
   function endSelecting() { setSelecting(false); setSelected(new Set()); setBulkMenu(false); anchorRef.current = null; }
-  // A click on a cover: opens the game, or (in select mode, or with Cmd/Ctrl held) toggles it; Shift extends from the last one.
   function clickTile(entry: Entry, event: MouseEvent) {
     const id = entry.card.id;
     const extend = event.shiftKey && anchorRef.current != null;
@@ -285,7 +268,6 @@ export default function LibraryPage() {
     setSelected(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
     anchorRef.current = id;
   }
-  // Moves the selected cards (in library order), at most BULK_BATCH per request; Undo puts each back where it was.
   async function moveSelected(target: Column) {
     if (!board || bulkBusy) return;
     const chosen = everyEntry.filter(entry => selected.has(entry.card.id) && entry.column.id !== target.id);

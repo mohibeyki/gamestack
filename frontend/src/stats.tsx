@@ -7,13 +7,11 @@ import './stats.css';
 import { useLoad } from './hooks';
 import { Loading, Notice, StatTile, TopList } from './ui';
 
-// Backlog = games outside Wishlist, Finished, Completed, Gave up and Not gonna bother (and without a finish date).
 export function backlogNote(backlog: { games: number; unknown: number }): string {
   const known = `To beat ${backlog.games} game${backlog.games === 1 ? '' : 's'} not finished`;
   return backlog.unknown > 0 ? `${known}; ${backlog.unknown} without an estimate` : known;
 }
 
-// One horizontal bar per row, scaled to the largest value.
 function BarRows({ rows, label }: { rows: { key: string; label: string; value: number; text: string }[]; label: string }) {
   const max = Math.max(1, ...rows.map(row => row.value));
   return <ul className="bar-rows" aria-label={label}>
@@ -99,7 +97,6 @@ export function StatsView({ stats, activity }: { stats: Stats; activity?: { long
 
 export default function StatsPage() {
   const { data: stats, error } = useLoad(() => api.stats(), [], 'Could not load stats');
-  // Activity is optional: if it cannot be loaded the rest of the page still works.
   const { data: windows } = useLoad(() => Promise.all([api.activity(CHART_WEEKS * 7), api.activity(30)]), [], '');
   const activity = windows && { long: windows[0], recent: windows[1] };
   if (error) return <main className="page"><Notice kind="error">{error}</Notice></main>;

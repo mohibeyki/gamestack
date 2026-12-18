@@ -1,6 +1,5 @@
 import React from 'react';
 
-// Last resort: a render error shows a message and a Reload button instead of a blank page.
 export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { failed: boolean }> {
   state = { failed: false };
 

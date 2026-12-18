@@ -1,4 +1,3 @@
-/* Achievements: the section in a game's detail, the page, and the stats panel. */
 .ach-section { display: flex; flex-direction: column; gap: 18px; }
 .ach-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .ach-head h4 { margin: 0; font-size: 14px; font-weight: 650; color: #e4e8f3; }
@@ -45,7 +44,6 @@
 .month-count { color: #aab3c6; font-size: 11px; font-variant-numeric: tabular-nums; }
 .month-label { color: var(--muted); font-size: 10px; }
 
-/* Achievements page: rarest strip, then recent unlocks by day and game */
 .ach-rarest { margin-bottom: 16px; }
 .ach-strip { display: flex; gap: 10px; margin: 0; padding: 0 0 6px; overflow-x: auto; list-style: none; scroll-snap-type: x proximity; }
 .ach-strip li { flex: none; display: flex; align-items: center; gap: 10px; width: 270px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: #ffffff04; scroll-snap-align: start; }

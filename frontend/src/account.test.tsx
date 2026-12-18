@@ -175,7 +175,7 @@ describe('display name', () => {
     renderPage();
     const input = (await screen.findByLabelText('Name')) as HTMLInputElement;
     const save = screen.getByRole('button', { name: /Save/ }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true); // unchanged
+    expect(save.disabled).toBe(true);
     fireEvent.change(input, { target: { value: '  Alicia ' } });
     routes['GET /api/auth/me'] = { status: 200, body: me({ display_name: 'Alicia' }) };
     fireEvent.click(save);

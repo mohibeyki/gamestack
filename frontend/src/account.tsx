@@ -13,8 +13,6 @@ import { Loading, Notice } from './ui';
 const PROVIDERS: SignInProvider[] = ['discord', 'steam', 'xbox'];
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '');
 
-/** The sign-in methods linked to this account, each with Link and Unlink; the last one cannot be unlinked. Xbox is also a store:
- *  its row says when the Xbox sign-in has expired (link again to renew it) and why the server cannot offer it. */
 export function AccountSection({ available, integrations }: { available: SignInProvider[]; integrations?: IntegrationStatuses | null }) {
   const { session, refresh } = useAuth();
   const { busy, error, run } = useAction();
@@ -77,7 +75,6 @@ function ConnectionRow({ provider, name, avatarUrl, loaded, connected, needsReco
   </li>;
 }
 
-/** Services connected to sync games (not sign-in methods). Also shown without accounts: connecting works there too. */
 export function ConnectedAccounts() {
   const { session, refresh } = useAuth();
   const [version, setVersion] = useState(0);
@@ -129,7 +126,6 @@ export function ConnectedAccounts() {
 
 const STATUS_TEXT: Record<Invite['status'], string> = { pending: 'Waiting', used: 'Used', expired: 'Expired' };
 
-/** Admins: create single-use invite links (copy the link, shown once), see who used them, revoke them. */
 export function InvitesPanel() {
   const [version, setVersion] = useState(0);
   const { data, error: loadError } = useLoad(() => api.invites(), [version], 'Could not load the invites');
@@ -166,7 +162,6 @@ export function InvitesPanel() {
   </section>;
 }
 
-/** The name shown in the sidebar. */
 function DisplayName({ current }: { current: string }) {
   const { refresh } = useAuth();
   const [name, setName] = useState(current);
@@ -185,7 +180,6 @@ function DisplayName({ current }: { current: string }) {
   </section>;
 }
 
-/** Deleting the account removes the whole library and every connection; typing the name guards against a stray click. */
 function DeleteAccount({ name }: { name: string }) {
   const { ended } = useAuth();
   const [typed, setTyped] = useState('');

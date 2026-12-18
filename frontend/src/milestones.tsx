@@ -6,14 +6,13 @@ import { useAuth } from './auth';
 import { milestoneText, takeNewMilestones } from './completion';
 import { Notice } from './ui';
 
-// On app load: one dismissible notice for badges earned since the last visit. Failures are ignored; it is only a nicety.
 export function MilestoneToast() {
   const [text, setText] = useState('');
   const userId = useAuth().session?.user?.id;
   useEffect(() => {
     let stale = false;
     api.badges().then(({ badges, milestones }) => {
-      if (stale) return; // checked first: taking the milestones records them as seen
+      if (stale) return;
       const fresh = takeNewMilestones(milestones, userId);
       if (fresh.length > 0) setText(milestoneText(fresh, badges));
     }, () => undefined);

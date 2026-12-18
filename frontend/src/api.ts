@@ -1,4 +1,3 @@
-// IGDB time to beat in hours; the whole object is null when IGDB has no figure, single fields can be null too.
 export type TimeToBeat = { hastily: number | null; normally: number | null; completely: number | null; count: number | null };
 export type GameSummary = {
   igdb_id: number;
@@ -10,7 +9,6 @@ export type GameSummary = {
   time_to_beat?: TimeToBeat | null;
 };
 
-// A game chosen from a search (`igdb_id`), or typed as an IGDB ID or an igdb.com game link (`igdb_ref`).
 export type MatchRef = { igdb_id: number } | { igdb_ref: string };
 
 export type UpcomingGame = {
@@ -36,9 +34,7 @@ export type BulkPrevious = { card_id: number; column_id: number; position: numbe
 export type DLC = GameSummary;
 export type SteamSource = {
   platform: string; app_id: string; title: string; playtime_forever?: number | null; last_played_at?: string | null;
-  // PlayStation entries only
   platforms?: string[]; image_url?: string | null; trophy_progress?: number | null; platinum?: boolean; ps_plus?: boolean; owned?: boolean; last_trophy_at?: string | null;
-  // Steam entries: achievements feed the same trophy_progress; perfect means all earned
   achievements_earned?: number | null; achievements_total?: number | null; perfect?: boolean;
 };
 export type CardTarget = 'beat' | 'complete' | 'endless';
@@ -50,27 +46,21 @@ export type Card = {
   user_rating?: number | null;
   finish_date?: string | null;
   target?: CardTarget | null;
-  hidden?: boolean; // hidden games are only in Board.hidden
-  up_next_position?: number | null; // 1-based place in the Up Next queue
+  hidden?: boolean;
+  up_next_position?: number | null;
   game: GameSummary;
   stores: SteamSource[];
   dlc: DLC[];
-  // Any achievement list of the game is platinum, complete or mastered; the best list's percent (null without any).
   platinum?: boolean;
   achievement_percent?: number | null;
-  // A store said the game has no achievements and no store has a list: it counts as platinumed (platinum true, percent 100).
   no_achievements?: boolean;
 };
 export type Column = { id: number; name: string; position: number; cards: Card[] };
-// syncing: the stores (steam, psn, gog, nintendo, xbox) with a sync queued or running right now.
-// hidden: the cards the owner hid, each with the status it keeps. They are never in a column's cards.
 export type Board = { columns: Column[]; hidden?: (Card & { column_id: number })[]; syncing?: string[] };
 export type SkippedSource = { source: string; error: string };
 export type SyncProgress = { stage: string | null; done: number | null; total: number | null };
-// What one sync step answers: the recent runs, the run it drove (if any) and whether any run is still queued or running.
 export type SyncStep = { runs: SyncRun[]; advanced: number | null; pending: boolean };
 export type SyncRun = { id: number; platform: string; status: string; progress?: SyncProgress; started_at: string; finished_at?: string | null; summary: { skipped_sources?: SkippedSource[]; note?: string; [key: string]: number | string | SkippedSource[] | undefined }; error_message?: string | null };
-// Server-wide setup (IGDB, the Steam key) is reported under `service`; `message` tells an admin which setting to make, or others that it is not set up.
 export type ServiceStatus = { configured: boolean; message: string | null };
 export type IntegrationStatuses = { service?: { igdb: ServiceStatus; steam: ServiceStatus; xbox?: ServiceStatus }; steam: { configured: boolean; steam_id_hint?: string | null; linked?: boolean; import_wishlist?: boolean }; psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean }; gog?: { configured: boolean; username: string | null; needs_reconnect?: boolean; login_url?: string }; nintendo?: { configured: boolean; nickname: string | null; needs_reconnect?: boolean }; xbox?: { configured: boolean; gamertag: string | null; needs_reconnect?: boolean } };
 export type TrophyType = 'platinum' | 'gold' | 'silver' | 'bronze';
@@ -93,7 +83,6 @@ export type Stats = {
   store_counts: { steam: number; playstation: number; gog: number; nintendo?: number; xbox?: number };
   finished_count: number;
   perfect_count: number;
-  // Estimated hours to beat everything not finished or closed; `unknown` games have no estimate yet.
   backlog?: { hours: number; games: number; unknown: number };
   ratings: { average: number | null; rated: number; unrated: number; distribution: { stars: number; count: number }[] };
   finished_by_year: { year: number; count: number }[];
@@ -101,7 +90,6 @@ export type Stats = {
   top_played: { igdb_id: number; name: string; cover_url: string | null; minutes: number }[];
 };
 export type ActivityGame = { igdb_id: number; title: string; cover_url: string | null; minutes: number; last_active: string };
-// Playtime gained per UTC day (oldest first, every day of the window) and per game, derived from sync snapshots.
 export type Activity = { days: number; from: string; to: string; total_minutes: number; by_day: { date: string; minutes: number }[]; games: ActivityGame[] };
 export type PlaytimePoint = { date: string; minutes: number };
 export type GameActivity = { igdb_id: number; playtime_history: PlaytimePoint[] };
@@ -111,7 +99,6 @@ export type YearReview = {
   finished: { count: number; games: (ReviewGame & { finish_date: string; user_rating: number | null })[] };
   perfect: { count: number; platinums: number; games: (ReviewGame & { store: AchievementSource; kind: 'platinum' | 'complete'; earned_at: string })[] };
   achievements: { unlocked: number; rarest: Unlock | null };
-  // available is false (figures null) when no snapshot history existed by the end of the year; partial when it began during the year.
   playtime: { available: boolean; partial: boolean; total_minutes: number | null; top_games: (ReviewGame & { minutes: number })[] };
   added: { count: number; games: ReviewGame[] };
   genres: { name: string; count: number }[];
@@ -147,7 +134,6 @@ export type BadgeTier = { tier: number; threshold: number; earned_at: string | n
 export type Badge = { id: string; name: string; description: string; tiers: number[]; value: number; tier: number; next: number | null; earned: BadgeTier[] };
 export type Milestone = { badge_id: string; name: string; tier: number; threshold: number; earned_at: string | null };
 export type Badges = { badges: Badge[]; milestones: Milestone[] };
-// Who is signed in. `none` means the server runs without sign-in (local development): nothing to sign out of.
 export type SignInProvider = 'discord' | 'steam' | 'xbox';
 export const linkUrl = (provider: SignInProvider) => `/api/auth/${provider}/login?link=1`;
 export type LinkedProvider = { id: string; name: string; avatar_url: string | null; linked_at: string };
@@ -167,7 +153,6 @@ export type XboxItem = { title_id: string; title: string; app_type: string; igdb
 export type Store = 'steam' | 'psn' | 'gog' | 'nintendo' | 'xbox';
 export const STORES: Store[] = ['steam', 'psn', 'gog', 'nintendo', 'xbox'];
 export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem; nintendo: NintendoItem; xbox: XboxItem };
-// What the game page gets: the game, and the library card (with its status) when it is in the library.
 export type GameDetailResponse = {
   game: GameSummary;
   card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null; hidden?: boolean } | null;
@@ -178,13 +163,11 @@ export type GameDetailResponse = {
 export const AUTH_REQUIRED_EVENT = 'gamestack:auth-required';
 export const AUTH_REQUIRED = 'Sign in to continue.';
 export const TIMED_OUT = 'Gamestack took too long to respond. Try again.';
-// Generous: IGDB and store checks run server-side and can be slow. An export of a big library gets longer.
 const TIMEOUT_MS = 60_000;
 const EXPORT_TIMEOUT_MS = 300_000;
-const SYNC_STEP_TIMEOUT_MS = 310_000; // above the server's 300 s function limit, as one step can run that long
+const SYNC_STEP_TIMEOUT_MS = 310_000;
 export const UNREACHABLE = 'Could not reach Gamestack. Check your connection and try again.';
 
-// FastAPI sends a string for its own errors and a list of {loc, msg} items for validation (422).
 export function detailMessage(detail: unknown): string {
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) {
@@ -202,18 +185,15 @@ export function detailMessage(detail: unknown): string {
   return JSON.stringify(detail);
 }
 
-// The user's local calendar date (YYYY-MM-DD), for the server's "today" in Upcoming.
 export function localDate(now = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
-/** An error answered by the API; `status` is the HTTP status, so callers can tell a rejected request from the rest. */
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-// A 401 with the X-Gamestack-Auth header means the session is gone or never existed: show the sign-in screen.
 async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
   let response: Response;
   try {
@@ -231,19 +211,17 @@ async function send(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS)
 export async function request<T>(url: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
   const response = await send(url, { ...init, headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) } }, timeoutMs);
   if (!response.ok) {
-    // An empty body (or no status text, as over HTTP/2) must not leave a bare number on screen.
     let message = `${response.status >= 500 ? 'Server error' : 'Request failed'} (${response.status})`;
     try {
       const body = await response.json();
       if (body.detail) message = detailMessage(body.detail);
-    } catch { /* response had no JSON body */ }
+    } catch { }
     throw new ApiError(message, response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
-// Fetched as a blob (not a plain link) so an expired session shows the sign-in screen and a failure can be reported.
 export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
   const response = await send(`/api/v1/export.${format}`, {}, EXPORT_TIMEOUT_MS);
   if (!response.ok) throw new Error(`Export failed (${response.status} ${response.statusText})`);
@@ -255,12 +233,10 @@ export async function downloadExport(format: 'json' | 'csv'): Promise<string> {
   document.body.appendChild(link);
   link.click();
   link.remove();
-  // Some browsers start the download after click() returns, so the URL must outlive it.
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return filename;
 }
 
-/** The current sign-in: null when there is none (401). Other failures throw. */
 export async function getSession(): Promise<Session | null> {
   let response: Response;
   try { response = await fetch('/api/auth/me', { signal: AbortSignal.timeout(TIMEOUT_MS) }); }

@@ -1,6 +1,5 @@
 import { ComponentType } from 'react';
 
-// Brand marks from Simple Icons (CC0), 24x24 viewBox. Add an entry here to give a new provider an icon.
 type IconProps = { size?: number };
 const mark = (path: string, fillRule?: 'evenodd'): ComponentType<IconProps> => function ProviderMark({ size = 20 }) {
   return <svg className="provider-icon" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule={fillRule} aria-hidden="true" focusable="false"><path d={path} /></svg>;
@@ -21,7 +20,6 @@ const NintendoBadge = ({ size = 20 }: { size?: number }) => <svg className="prov
   <rect width="24" height="24" rx="6" fill="#e60012" /><rect x="7" y="5" width="10" height="14" rx="2.5" fill="none" stroke="#fff" strokeWidth="1.6" /><circle cx="10.2" cy="9.2" r="1.3" fill="#fff" /><circle cx="13.8" cy="14.8" r="1.3" fill="#fff" /></svg>;
 PROVIDER_ICONS.nintendo = NintendoBadge;
 
-// One-colour marks for the store pill on a cover: the logo is cut out of a rounded square (even-odd), so it takes the text colour.
 const GOG_MONO = 'M0 5A5 5 0 0 1 5 0H19A5 5 0 0 1 24 5V19A5 5 0 0 1 19 24H5A5 5 0 0 1 0 19ZM4.77 13.00L4.77 11.85L7.73 11.85L7.73 14.56Q7.30 14.98 6.48 15.30Q5.66 15.62 4.82 15.62Q3.75 15.62 2.96 15.17Q2.17 14.72 1.77 13.89Q1.37 13.06 1.37 12.08Q1.37 11.01 1.82 10.19Q2.26 9.36 3.12 8.92Q3.77 8.58 4.75 8.58Q6.01 8.58 6.73 9.11Q7.44 9.65 7.64 10.58L6.28 10.84Q6.13 10.34 5.74 10.05Q5.34 9.76 4.75 9.76Q3.85 9.76 3.32 10.33Q2.79 10.90 2.79 12.02Q2.79 13.23 3.32 13.84Q3.86 14.44 4.73 14.44Q5.16 14.44 5.60 14.27Q6.03 14.10 6.34 13.86L6.34 13.00ZM8.72 12.14Q8.72 11.10 9.03 10.40Q9.26 9.88 9.66 9.47Q10.06 9.05 10.54 8.85Q11.18 8.58 12.01 8.58Q13.51 8.58 14.41 9.52Q15.31 10.45 15.31 12.11Q15.31 13.76 14.42 14.69Q13.52 15.62 12.03 15.62Q10.51 15.62 9.61 14.69Q8.72 13.77 8.72 12.14ZM10.13 12.10Q10.13 13.25 10.67 13.85Q11.20 14.44 12.02 14.44Q12.84 14.44 13.37 13.85Q13.89 13.26 13.89 12.08Q13.89 10.91 13.38 10.33Q12.87 9.76 12.02 9.76Q11.17 9.76 10.65 10.34Q10.13 10.92 10.13 12.10ZM19.55 13.00L19.55 11.85L22.51 11.85L22.51 14.56Q22.08 14.98 21.26 15.30Q20.44 15.62 19.60 15.62Q18.53 15.62 17.74 15.17Q16.95 14.72 16.55 13.89Q16.15 13.06 16.15 12.08Q16.15 11.01 16.59 10.19Q17.04 9.36 17.90 8.92Q18.55 8.58 19.53 8.58Q20.79 8.58 21.50 9.11Q22.22 9.65 22.42 10.58L21.06 10.84Q20.91 10.34 20.52 10.05Q20.12 9.76 19.53 9.76Q18.63 9.76 18.10 10.33Q17.56 10.90 17.56 12.02Q17.56 13.23 18.10 13.84Q18.64 14.44 19.51 14.44Q19.94 14.44 20.38 14.27Q20.81 14.10 21.12 13.86L21.12 13.00Z';
 const NINTENDO_MONO = 'M6 0H18A6 6 0 0 1 24 6V18A6 6 0 0 1 18 24H6A6 6 0 0 1 0 18V6A6 6 0 0 1 6 0ZM9.5 4.2H14.5A3.3 3.3 0 0 1 17.8 7.5V16.5A3.3 3.3 0 0 1 14.5 19.8H9.5A3.3 3.3 0 0 1 6.2 16.5V7.5A3.3 3.3 0 0 1 9.5 4.2ZM9.5 5.8H14.5A1.7 1.7 0 0 1 16.2 7.5V16.5A1.7 1.7 0 0 1 14.5 18.2H9.5A1.7 1.7 0 0 1 7.8 16.5V7.5A1.7 1.7 0 0 1 9.5 5.8ZM10.2 7.9a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6ZM13.8 13.5a1.3 1.3 0 1 0 0 2.6a1.3 1.3 0 1 0 0-2.6Z';
 const MONO_ICONS: Record<string, ComponentType<IconProps>> = {
@@ -30,7 +28,6 @@ const MONO_ICONS: Record<string, ComponentType<IconProps>> = {
   nintendo: mark(NINTENDO_MONO, 'evenodd'),
 };
 
-/** The provider's icon, or nothing when it has none. `mono` gives the one-colour version (it takes the text colour). */
 export function ProviderIcon({ provider, size, mono }: { provider: string; size?: number; mono?: boolean }) {
   const Icon = (mono ? MONO_ICONS : PROVIDER_ICONS)[provider];
   return Icon ? <Icon size={size} /> : null;

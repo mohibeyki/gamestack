@@ -117,11 +117,10 @@ describe('Library', () => {
   it('shows a background store sync from the board response and reloads until it is done', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      // The first board response already says Steam and GOG are syncing: no separate request to race.
       syncingReplies = [['steam', 'gog'], ['steam'], []];
       render(<App />);
       expect(await screen.findByText('Updating from Steam and GOG…')).toBeTruthy();
-      await act(async () => {}); // let the polling timer register
+      await act(async () => {});
       columns[0].cards.push(card(9, 'Fresh From Steam'));
       await act(async () => { vi.advanceTimersByTime(4000); });
       expect(await screen.findByText('Updating from Steam…')).toBeTruthy();
@@ -130,7 +129,7 @@ describe('Library', () => {
       expect(screen.queryByText(/Updating from/)).toBeNull();
       const loads = calls.filter(call => call.url === '/api/v1/board').length;
       await act(async () => { vi.advanceTimersByTime(12000); });
-      expect(calls.filter(call => call.url === '/api/v1/board').length).toBe(loads); // stops polling when done
+      expect(calls.filter(call => call.url === '/api/v1/board').length).toBe(loads);
     } finally {
       vi.useRealTimers();
     }
@@ -291,8 +290,8 @@ describe('Keyboard, picking and undo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(moves()).toHaveLength(2));
     expect(moves()[0]).toEqual({ target_column_id: 1, before_card_id: null, today: expect.any(String) });
-    expect(moves()[1]).toEqual({ target_column_id: 2, before_card_id: 3, today: expect.any(String) }); // Celeste was followed by Zelda
-    expect(screen.queryByText('Moved Celeste to Playing')).toBeNull(); // the toast goes away
+    expect(moves()[1]).toEqual({ target_column_id: 2, before_card_id: 3, today: expect.any(String) });
+    expect(screen.queryByText('Moved Celeste to Playing')).toBeNull();
   });
 
   it('undoes a later move to the card that followed it, too', async () => {
@@ -301,9 +300,9 @@ describe('Keyboard, picking and undo', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move Zelda' }));
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Playing' }));
     await screen.findByText('Moved Zelda to Playing');
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' })); // this undoes Zelda's move
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(moves()).toHaveLength(3));
-    expect(moves()[2].before_card_id).toBe(100); // the card after Zelda in Owned
+    expect(moves()[2].before_card_id).toBe(100);
   });
 
   it('reloads the board when a move fails instead of restoring an old copy', async () => {
@@ -316,7 +315,7 @@ describe('Keyboard, picking and undo', () => {
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: 'Playing' }));
     await waitFor(() => expect(calls.filter(call => call.url === '/api/v1/board').length).toBe(before + 1));
     expect(await screen.findByText('Nope')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: /^Playing\s*1$/ })).toBeTruthy(); // the game is back where it was
+    expect(screen.getByRole('tab', { name: /^Playing\s*1$/ })).toBeTruthy();
   });
 
   it('picks a game from the Playlist, else Owned, skipping finished ones', () => {
@@ -349,7 +348,7 @@ describe('Keyboard, picking and undo', () => {
     columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'Fresh', { stores: played('2026-01-01T00:00:00Z') })] }];
     render(<App />);
     await screen.findByRole('button', { name: 'Fresh' });
-    expect(screen.queryByRole('region', { name: 'Continue playing' })).toBeNull(); // Home shows what is being played now
+    expect(screen.queryByRole('region', { name: 'Continue playing' })).toBeNull();
   });
 });
 
@@ -403,7 +402,7 @@ describe('Time to beat', () => {
     fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
     for (let i = 0; i < 5; i++) {
       expect(within(dialog).getByText('Short')).toBeTruthy();
-      expect((within(dialog).getByRole('button', { name: /Another/ }) as HTMLButtonElement).disabled).toBe(true); // a single candidate
+      expect((within(dialog).getByRole('button', { name: /Another/ }) as HTMLButtonElement).disabled).toBe(true);
     }
     fireEvent.click(within(dialog).getByRole('button', { name: 'Open game' }));
     expect(screen.getByRole('dialog', { name: 'Short' })).toBeTruthy();

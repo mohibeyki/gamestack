@@ -1,4 +1,3 @@
-/* Play together: people chips and the ranked list. */
 .together-page { max-width: 860px; }
 .together-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 18px 0 0; }
 .together-controls .chips { margin: 0; }

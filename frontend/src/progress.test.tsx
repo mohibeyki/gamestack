@@ -88,7 +88,7 @@ describe('Progress page', () => {
     const link = (await screen.findByRole('region', { name: 'Trophy case' })).querySelector('a[title="Dota 2"]') as HTMLElement;
     expect(within(link).getByText('No achievements')).toBeTruthy();
     expect(within(link).getByText('Platinum').getAttribute('title')).toBe('No achievements: counts as platinum');
-    expect(link.closest('li')?.nextElementSibling).toBeNull(); // after the dated entries
+    expect(link.closest('li')?.nextElementSibling).toBeNull();
   });
 
   it('shows every section from the data', async () => {
@@ -208,7 +208,6 @@ describe('Progress page', () => {
     fireEvent.click(within(wins).getByRole('button', { name: 'Show all (7)' }));
     expect(within(wins).getAllByRole('link')).toHaveLength(7);
     expect(within(wins).queryByRole('button', { name: /Show all/ })).toBeNull();
-    // Lists of five or fewer have no button.
     expect(within(screen.getByRole('region', { name: 'Gone cold' })).queryByRole('button', { name: /Show all/ })).toBeNull();
   });
 
@@ -264,7 +263,6 @@ describe('Progress page', () => {
   });
 });
 
-// The badges request was made and its answer handled.
 async function settled() {
   await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => url === '/api/v1/badges')).toBe(true));
   await new Promise(resolve => setTimeout(resolve, 30));

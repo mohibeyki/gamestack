@@ -17,13 +17,12 @@ import './home.css';
 const PSN_NOTICE_KEY = 'gamestack.homePsnNoticeDismissed';
 const psnNoticeDismissed = () => { try { return window.sessionStorage.getItem(PSN_NOTICE_KEY) === '1'; } catch { return false; } };
 
-/** A quiet nudge when the PlayStation sign-in has expired or runs out within a week. Dismissed for the browser session. */
 function PsnNotice() {
   const { data } = useLoad(() => api.integrations(), [], '');
   const [dismissed, setDismissed] = useState(psnNoticeDismissed);
   const text = reconnectNotice(data?.psn);
   if (!text || dismissed) return null;
-  const dismiss = () => { setDismissed(true); try { window.sessionStorage.setItem(PSN_NOTICE_KEY, '1'); } catch { /* the notice just comes back next time */ } };
+  const dismiss = () => { setDismissed(true); try { window.sessionStorage.setItem(PSN_NOTICE_KEY, '1'); } catch { } };
   return <Notice kind="warning" role="status" dismissLabel="Dismiss PlayStation notice" onDismiss={dismiss}><span>{text} <Link to="/account">Reconnect</Link></span></Notice>;
 }
 

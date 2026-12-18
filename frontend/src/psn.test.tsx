@@ -89,7 +89,7 @@ describe('library store labels', () => {
     render(<App />);
     await screen.findByRole('button', { name: 'Hades' });
     expect(screen.getByText('Steam + PS · 2020')).toBeTruthy();
-    expect(screen.getByText('63%', { exact: false }).textContent).toBe('63%'); // trophy progress replaces the store label and year
+    expect(screen.getByText('63%', { exact: false }).textContent).toBe('63%');
     expect(screen.queryByText('PlayStation · 2020')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'PlayStation' }));
     expect(screen.queryByRole('button', { name: 'Hades' })).toBeNull();
@@ -112,7 +112,7 @@ describe('library store labels', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Returnal' }));
     const row = document.querySelector('.store-row') as HTMLElement;
-    expect(row.textContent).toContain('as “x”'); // the store title differs from the IGDB name
+    expect(row.textContent).toContain('as “x”');
     expect(row.textContent).toContain('PS4, PS5 · 1.0 h played');
     expect([...row.querySelectorAll('.pill')].map(pill => pill.textContent)).toEqual(['Owned', 'PS Plus', '100%', 'Platinum']);
     expect(document.querySelector('.pill-platinum')?.textContent).toBe('Platinum');

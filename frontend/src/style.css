@@ -1,8 +1,6 @@
 :root {
   --platinum: #cfd8ea;
-  --endless: #3fb8c4; /* a calm teal for games that never finish; apart from the silver platinum and the purple accent */
-  --cover-radius: 8% / 6%; /* the cover corners; the RING path in library/Tile.tsx assumes it */
-  color-scheme: dark;
+  --endless: #3fb8c4;  --cover-radius: 8% / 6%;  color-scheme: dark;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: #edeff7;
   background: #0b0d13;
@@ -36,7 +34,6 @@ a { color: var(--purple); }
 * { scrollbar-width: thin; scrollbar-color: #3b4355 transparent; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* App shell: a slim rail on wide screens, a top bar on narrow ones. */
 .app-header { position: fixed; inset: 0 auto 0 0; z-index: 30; display: flex; flex-direction: column; gap: 28px; width: var(--sidebar); padding: 22px 14px 18px; background: #0e1118; border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; color: #f5f4ff; text-decoration: none; font-size: 19px; font-weight: 700; letter-spacing: -.5px; }
 .brand-mark { display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: #fff; box-shadow: 0 6px 20px #6e5cf033; }
@@ -54,7 +51,6 @@ a { color: var(--purple); }
 .subheading { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .page-actions { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 
-/* Shared controls. */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 9px 16px; border: 1px solid transparent; border-radius: 10px; font-size: 13px; font-weight: 600; white-space: nowrap; text-decoration: none; transition: background 140ms, border-color 140ms, filter 140ms; }
 .button-primary { background: var(--accent); color: #fff; box-shadow: 0 4px 16px #6e5cf033; }
 .button-primary:hover:not(:disabled) { filter: brightness(1.1); }
@@ -77,7 +73,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .cover-small { width: 38px; height: 50px; }
 .cover-placeholder { display: grid; place-items: center; color: #8c95aa; }
 
-/* Empty, error and loading states. */
 .notice { display: flex; align-items: center; gap: 10px; padding: 14px 16px; margin: 0 0 20px; border: 1px solid; border-radius: 10px; font-size: 12px; line-height: 1.6; }
 .notice button { display: flex; margin-left: auto; padding: 3px; border: 0; background: transparent; color: inherit; }
 .notice-error { background: #f0808009; border-color: #f0808025; color: #e9aaaa; }
@@ -95,7 +90,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* Panels and number tiles, shared by Stats, Activity and Sync. */
 .stats-tile { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 22px 24px; }
 .stats-tile + .stats-tile { border-left: 1px solid var(--line); }
 .stats-tile span { color: #b0b8cb; font-size: 11px; }
@@ -104,7 +98,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .stats-panel { min-width: 0; padding: 20px 24px 22px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); }
 .stats-panel h2 { margin: 0 0 18px; color: #f0f1fa; font-size: 15px; font-weight: 650; }
 
-/* Dialogs and editable fields. */
 .modal-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: #060911bd; backdrop-filter: blur(8px); }
 .modal { position: relative; width: min(640px, 100%); max-height: 90vh; overflow: auto; padding: 32px; border: 1px solid #ffffff16; border-radius: 20px; background: #1a1f2b; box-shadow: 0 32px 100px #0009; }
 .modal h2 { margin: 0 30px 10px 0; color: #f0eff8; font-size: 24px; letter-spacing: -.7px; font-weight: 600; }
@@ -172,13 +165,11 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .store-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .wishlist-toggle { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: #b9c2d4; font-size: 12px; cursor: pointer; }
 .remove-button { margin-right: auto; color: #ff9aa2; }
-/* Pill switches for the Pick for me and Steam wishlist toggles. */
 .switch-row { display: inline-flex; align-items: center; gap: 10px; color: #c8d0e1; font-size: 13px; cursor: pointer; }
 .switch-row input { appearance: none; position: relative; flex: none; width: 34px; height: 20px; margin: 0; border-radius: 99px; background: #ffffff1c; cursor: pointer; transition: background 140ms; }
 .switch-row input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 140ms; }
 .switch-row input:checked { background: var(--purple2); }
 .switch-row input:checked::after { transform: translateX(14px); }
-/* Forced colors (Windows high contrast) drops backgrounds, so show the state with system colors and the knob position. */
 @media (forced-colors: active) {
   .switch-row input { border: 2px solid ButtonText; background: Canvas; forced-color-adjust: none; }
   .switch-row input::after { top: 1px; left: 1px; background: ButtonText; }
@@ -187,7 +178,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
   .switch-row input:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
 }
 
-/* Integrations, matching queue and history. */
 .privacy-note { display: flex; align-items: center; gap: 8px; color: #8d9baf; font-size: 11px; white-space: nowrap; }
 .privacy-note svg { color: #91b4a9; }
 .sync-overview { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 36px; border: 1px solid var(--line); border-radius: 15px; background: #171c26; }
@@ -255,7 +245,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
 @media (max-width: 820px) {
   :root { --sidebar: 0px; }
   .app-header { position: sticky; top: 0; inset: auto; flex-direction: row; align-items: center; gap: 12px; width: auto; padding: 10px 16px; border-right: 0; border-bottom: 1px solid var(--line); background: #0e1118; }
-  /* The main navigation becomes a bottom tab bar, so it never runs out of room as pages are added. */
   .app-header nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; flex-direction: row; gap: 0; padding: 6px calc(4px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(4px + env(safe-area-inset-left)); border-top: 1px solid var(--line); background: #0e1118f2; backdrop-filter: blur(12px); }
   .app-header nav a { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 2px; font-size: 11px; text-align: center; }
   .app-header nav a svg { display: block; flex: none; width: 20px; height: 20px; }
@@ -287,7 +276,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
   .detail-footer .modal-actions .button { flex: 1; }
 }
 
-/* Five tabs on a 320 px phone get about 60 px each: a smaller label keeps "Achievements" whole (it ellipsizes if still too wide). */
 @media (max-width: 359px) { .app-header nav a { font-size: 9.5px; letter-spacing: -0.2px; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -300,7 +288,6 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .target-option:hover { border-color: #8f82ff44; }
 .target-option.selected { border-color: #8f82ff88; background: #8f82ff18; color: #fff; }
 
-/* Seven tabs do not fit with readable labels on a phone: below 430px only the current tab keeps its label (the others stay in the accessibility tree). */
 @media (max-width: 430px) {
   .app-header nav a:not(.active) .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .app-header nav a:not(.active) { padding: 10px 2px; }

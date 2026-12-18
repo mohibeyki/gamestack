@@ -91,7 +91,6 @@ describe('GOG sync page', () => {
     render(<App />);
     await screen.findByText('Mystery Game');
     fireEvent.click(screen.getByRole('button', { name: /Connect\s+GOG/ }));
-    // The link comes from the server (so GOG_AUTH_URL overrides apply), not from a copy in the bundle.
     expect((await screen.findByRole('link', { name: 'the GOG sign-in page' })).getAttribute('href')).toBe(LOGIN_URL);
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
     const url = 'https://embed.gog.com/on_login_success?origin=client&code=abc123';

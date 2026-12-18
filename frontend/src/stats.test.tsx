@@ -33,7 +33,6 @@ const empty: Stats = {
 };
 
 const day = (i: number) => new Date(Date.UTC(2026, 10, 24) - (181 - i) * 86400000).toISOString().slice(0, 10);
-// 182 days; 60 minutes on each of the last 7 days (420), 120 on day 20 from the end (outside 7 days, inside 30).
 const longDays = Array.from({ length: 182 }, (_, i) => ({ date: day(i), minutes: i >= 175 ? 60 : i === 161 ? 120 : 0 }));
 const activityLong = { days: 182, from: day(0), to: day(181), total_minutes: 540, by_day: longDays, games: [] };
 const activityRecent = {
@@ -90,7 +89,7 @@ describe('Stats page', () => {
     expect(within(perStore.getByText('GOG').closest('li') as HTMLElement).getByText('2')).toBeTruthy();
     expect(within(screen.getByLabelText('Rating distribution')).getAllByRole('listitem')).toHaveLength(5);
     const years = within(screen.getByLabelText('Finished per year'));
-    expect(years.getAllByRole('listitem').map(item => item.querySelector('.year-label')?.textContent)).toEqual(['2001', '2024']); // only years with data
+    expect(years.getAllByRole('listitem').map(item => item.querySelector('.year-label')?.textContent)).toEqual(['2001', '2024']);
     expect(years.getByText('2024')).toBeTruthy();
     expect(screen.getByText('8 unrated')).toBeTruthy();
     expect(within(screen.getByRole('heading', { name: 'Most played' }).parentElement as HTMLElement).getByRole('link', { name: /Hades/ }).getAttribute('href')).toBe('/games/7');

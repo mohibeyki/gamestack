@@ -16,7 +16,6 @@ function Cover({ url }: { url: string | null }) {
 
 const ROWS_SHOWN = 5;
 
-// A list of rows that shows the first few and expands in place with "Show all (N)".
 function Rows<T>({ items, rowKey, children }: { items: T[]; rowKey: (item: T) => string; children: (item: T) => ReactNode }) {
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, ROWS_SHOWN);
@@ -71,7 +70,6 @@ function GoalsSection() {
   const goals = saved ?? data;
   if (error && !goals) return <section className="stats-panel"><h2>Goals</h2><Notice kind="error">{error}</Notice></section>;
   if (!goals) return <section className="stats-panel goals-loading"><h2>Goals</h2><Loading /></section>;
-  // PUT replaces both goals, so the other one is sent as it is.
   const save = (kind: GoalKind) => async (value: number | null) => {
     const update: GoalsUpdate = { goal_finished_per_year: goals.finished.goal, goal_platinums_per_year: goals.platinums.goal };
     update[GOAL_FIELDS[kind].field] = value;
@@ -162,7 +160,6 @@ function GoneCold({ games }: { games: CompletionReport['gone_cold'] }) {
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// Backlog as a line over the months, with added and finished as small bars along the same x axis. Drawn in SVG, no library.
 function Burndown({ rows }: { rows: CompletionReport['burndown'] }) {
   if (rows.length === 0) return null;
   const W = 400, H = 180, LEFT = 30, RIGHT = 8, TOP = 12, BASE = 152, BAR_MAX = 30;
@@ -252,7 +249,6 @@ function BadgesSection({ badges }: { badges: Badges }) {
 export default function ProgressPage() {
   const [version, setVersion] = useState(0);
   const { data, error } = useLoad(() => Promise.all([api.completion(), api.badges()]), [version], 'Could not load your progress');
-  // A failed reload keeps the page that is already showing; the error is for the first load only.
   if (!data) return error ? <main className="page"><Notice kind="error">{error}</Notice></main> : <Loading />;
   const [completion, badges] = data;
   return <main className="page stats-page progress-page">
