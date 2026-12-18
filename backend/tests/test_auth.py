@@ -350,6 +350,12 @@ def test_the_vercel_production_host_is_allowed_only_on_vercel():
     assert auth.allowed_hosts(own_origin).count("app.vercel.app") == 1
 
 
+def test_the_vercel_deployment_host_is_allowed_only_on_vercel():
+    values = {"gamestack_public_origin": "https://games.example.com", "vercel_url": "app-abc123.vercel.app"}
+    assert auth.allowed_hosts(Settings(serverless=True, **values))[-1] == "app-abc123.vercel.app"
+    assert "app-abc123.vercel.app" not in auth.allowed_hosts(Settings(serverless=False, **values))
+
+
 def settings(**values):
     base = {"gamestack_auth": "none"}
     return Settings(**{**base, **values})

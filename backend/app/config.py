@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     serverless: bool = Field(default_factory=lambda: os.getenv("VERCEL") == "1")
 
     vercel_project_production_url: str = ""
+    vercel_url: str = ""
     frontend_dist: str = str(ROOT / "frontend" / "dist")
     app_encryption_key: str = ""
 
