@@ -415,6 +415,15 @@ def test_an_answer_older_than_48_hours_is_fetched_again(client, counted_igdb):
     assert len(counted_igdb) > fetched
 
 
+def test_an_igdb_failure_serves_an_answer_older_than_48_hours(client, counted_igdb, monkeypatch):
+    first = client.get("/api/v1/upcoming").json()
+    age_cache(hours=100)
+    monkeypatch.setattr(
+        igdb.httpx, "post", lambda url, **kwargs: httpx.Response(400, request=httpx.Request("POST", url))
+    )
+    assert client.get("/api/v1/upcoming").json() == first
+
+
 def test_igdb_not_set_up_and_igdb_down(client, monkeypatch, igdb_answer):
     monkeypatch.setattr(igdb, "is_configured", lambda: False)
     assert client.get("/api/v1/upcoming").status_code == 503

@@ -129,6 +129,16 @@ def _request(
         age = (utcnow() - cached.fetched_at.replace(tzinfo=timezone.utc)).total_seconds()
         if age < max_age_seconds or (stale_ok and age < STALE_CEILING_SECONDS):
             return cached.raw_data
+    try:
+        return _fetch(db, key, query, endpoint)
+    except IGDBError:
+        if stale_ok and cached:
+            return cached.raw_data
+        raise
+
+
+def _fetch(db: Session, key: str, query: str, endpoint: str) -> list[dict[str, Any]]:
+    settings = get_settings()
     client_id, token = _token()
     last_status = None
     token_renewed = False

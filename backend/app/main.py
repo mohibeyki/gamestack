@@ -654,12 +654,10 @@ def clear_finish_dates(
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
     cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
-    if len(cards) != len(ids):
-        raise HTTPException(404, "Card not found")
     for card in cards:
         card.finish_date = None
     db.commit()
-    return {"ok": True, "card_ids": ids}
+    return {"ok": True, "card_ids": [card.id for card in cards]}
 
 
 @app.post("/api/v1/cards/hidden")

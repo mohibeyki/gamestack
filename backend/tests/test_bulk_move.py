@@ -156,7 +156,8 @@ def test_a_move_without_stamping_leaves_the_finish_date_empty_and_dates_clear_in
     assert unstamped["finish_date_set"] == [] and unstamped["card"]["finish_date"] is None
 
     cleared = client.post("/api/v1/cards/clear-finish-date", json={"card_ids": [alpha, beta]})
-    assert cleared.status_code == 200
+    assert cleared.status_code == 200 and cleared.json()["card_ids"] == [alpha, beta]
     with session_factory() as db:
         assert db.scalars(select(BoardCard.finish_date).where(BoardCard.id.in_([alpha, beta]))).all() == [None, None]
-    assert client.post("/api/v1/cards/clear-finish-date", json={"card_ids": [alpha, 999999]}).status_code == 404
+    skipped = client.post("/api/v1/cards/clear-finish-date", json={"card_ids": [alpha, 999999]})
+    assert skipped.status_code == 200 and skipped.json()["card_ids"] == [alpha]
