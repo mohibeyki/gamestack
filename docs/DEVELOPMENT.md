@@ -38,7 +38,7 @@ just lock                     # re-resolve within the ranges, keeping current pi
 just lock --upgrade           # move every pin to the newest allowed release
 ```
 
-Commit the changed lock, then run `just check`. The lock is resolved for Python 3.12 (the image's version) and all platforms.
+Commit the changed lock, then run `just check`. The lock is resolved for Python 3.14 (the image's version) and all platforms.
 
 ## Checking the live APIs
 

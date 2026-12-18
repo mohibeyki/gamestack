@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Python 3.14 everywhere.** The Docker image, CI, the lock (`just lock`) and Vercel production run Python 3.14 (Vercel reads the new root `.python-version`). The CI image check runs on an ARM runner (`ubuntu-24.04-arm`). `requires-python` is now `>=3.14`. No package changes.
+
 - **Web navigation matches iOS.** The web navigation is Home, Library, Upcoming, Play together, Settings (sidebar and phone bottom bar). The new Settings page lists Account, Stats, Stores & Sync and Statuses (opens the Library status manager); the Stats page links to Achievements and Progress. `/stats`, `/sync`, `/account`, `/achievements` and `/progress` still work and keep Settings highlighted. iOS Server, Storage and About rows have no web page. No backend change.
 
 - **Undo reports failures on the web; stale Upcoming answers are quick.** Web Undo keeps going when a game cannot be put back, clears the dates of the cards it did put back and then shows "N of M games couldn't be put back." like iOS. The web game page disables its button with "Up Next is full (5 games)" when the queue is full, like iOS. When a cached Upcoming answer exists and IGDB fails, the backend tries once with a 5 second timeout (no retries) before it serves the cached answer; cold misses and the refresh job keep the full retry loop.

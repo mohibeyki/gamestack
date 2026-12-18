@@ -9,7 +9,7 @@ setup:
     cd frontend && corepack pnpm install --frozen-lockfile
 
 lock *args:
-    cd backend && uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes -o ../requirements.txt {{args}}
+    cd backend && uv pip compile requirements.txt --universal --python-version 3.14 --generate-hashes -o ../requirements.txt {{args}}
 
 dev:
     python3 scripts/dev.py

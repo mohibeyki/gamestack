@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
-        with: {python-version: "3.12", cache: pip, cache-dependency-path: backend/requirements-dev.txt}
+        with: {python-version: "3.14", cache: pip, cache-dependency-path: backend/requirements-dev.txt}
       - run: pip install -r backend/requirements-dev.txt
       - run: python -m unittest discover -s scripts/tests
       - run: cd backend && ruff check . && ruff format --check . && python -m pytest -q -n auto
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
-        with: {python-version: "3.12"}
+        with: {python-version: "3.14"}
       - run: corepack enable
       - uses: actions/setup-node@v7
         with: {node-version: 24}
@@ -43,7 +43,7 @@ jobs:
         with: {node-version: 24, cache: pnpm, cache-dependency-path: frontend/pnpm-lock.yaml}
       - run: cd frontend && pnpm install --frozen-lockfile && pnpm test && pnpm build
   image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - run: docker build -t gamestack:ci .
@@ -63,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
-        with: {python-version: "3.12", cache: pip, cache-dependency-path: requirements.txt}
+        with: {python-version: "3.14", cache: pip, cache-dependency-path: requirements.txt}
       - run: pip install -r requirements.txt
       - uses: extractions/setup-just@v3
       - run: MIGRATE_PYTHON=python just migrate-prod
