@@ -140,7 +140,7 @@ def report_achievements(report: Checklist, title: dict[str, Any], items: list[di
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--redirect-uri", default=DEFAULT_REDIRECT, help="a redirect URI registered in your Azure app")
     parser.add_argument("--title", help="title id whose achievements to read (default: the first with achievements)")
     parser.add_argument("--save", type=Path, help="write anonymised response samples to this folder")

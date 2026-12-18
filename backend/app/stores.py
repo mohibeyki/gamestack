@@ -155,7 +155,6 @@ def _gog_item_out(row: GOGLibraryItem) -> dict[str, Any]:
 
 
 def _gog_board_out(item: GOGLibraryItem, *, detailed: bool = False) -> dict[str, Any]:
-
     return {
         "platform": "GOG",
         "app_id": item.product_id,

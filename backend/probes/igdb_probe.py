@@ -200,7 +200,7 @@ def run(client: Client, gog_id: str, save: Path | None, redactor: Redactor) -> i
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument(
         "--gog-id", default=WITCHER_GOG_ID, help=f"GOG product id to look up (default {WITCHER_GOG_ID})"
     )

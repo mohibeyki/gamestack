@@ -57,7 +57,6 @@ def _remember_nonce(nonce: str) -> bool:
 
 
 def verify(http: httpx.Client, settings: Settings, params: dict[str, str], state: str) -> str | None:
-
     def refuse(reason: str) -> None:
         logger.warning("Steam sign-in refused: %s", reason)
         return None

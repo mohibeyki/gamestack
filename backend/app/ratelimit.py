@@ -35,7 +35,6 @@ def check(ip: str, group: str, limit: int, now: float | None = None) -> int:
 
 
 def limit(group: str, per_minute: int) -> Callable[[Request], None]:
-
     def dependency(request: Request) -> None:
         wait = check(client_ip(request), group, per_minute)
         if wait:

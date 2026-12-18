@@ -188,7 +188,7 @@ def profile_fields(token: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--save", type=Path, help="write anonymised response samples to this folder")
     parser.add_argument("--verbose", action="store_true", help="print every request's path and HTTP status")
     args = parser.parse_args(argv)

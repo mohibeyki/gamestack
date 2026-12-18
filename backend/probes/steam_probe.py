@@ -269,7 +269,7 @@ def run(steam_id: str, key: str, apps: list[str], save: Path | None, verbose: bo
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--profile", type=int, help="read the SteamID and key saved for this profile")
     parser.add_argument("--steamid", help="SteamID64")
     parser.add_argument(

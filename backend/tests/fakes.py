@@ -202,7 +202,6 @@ def psn_connect(client, headers):
 
 
 def psn_fake_igdb(monkeypatch, games: dict[str, int], *, store: dict[str, int] | None = None, alt=None, searches=None):
-
     def search(db, t, limit=10, **kw):
         if searches is not None:
             searches.append((t, kw.get("platforms")))
@@ -336,7 +335,6 @@ def gog_connect(client, headers, code=CODE):
 
 
 def gog_fake_igdb(monkeypatch, games: dict[str, int], *, ids: dict[str, int] | None = None, searches=None):
-
     def search(db, t, limit=10, **kw):
         if searches is not None:
             searches.append(t)

@@ -93,7 +93,6 @@ def test_cache_write_race_between_users_is_harmless(factory, settings_env, monke
     key = hashlib.sha256(f"games\0{query}".encode()).hexdigest()
 
     def post(*_, **__):
-
         with factory() as other:
             other.add(IGDBQueryCache(cache_key=key, query_text=query, raw_data=[{"id": 1}], fetched_at=utcnow()))
             other.commit()

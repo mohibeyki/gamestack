@@ -93,7 +93,6 @@ def _error_code(response: httpx.Response) -> str:
 
 
 def _token_request(params: dict[str, str]) -> dict[str, Any]:
-
     response = _request(
         "GET",
         f"{get_settings().gog_auth_url}/token",

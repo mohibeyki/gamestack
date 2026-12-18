@@ -15,15 +15,10 @@ def dotenv_keys():
         lines = (ROOT / ".env").read_text(encoding="utf-8").splitlines()
     except OSError:
         return set()
-    return {
-        line.split("=", 1)[0].strip()
-        for line in lines
-        if "=" in line and not line.lstrip().startswith("#")
-    }
+    return {line.split("=", 1)[0].strip() for line in lines if "=" in line and not line.lstrip().startswith("#")}
 
 
 def stop_children(children):
-
     for child in children:
         try:
             os.killpg(child.pid, signal.SIGTERM)
@@ -51,9 +46,7 @@ def supervise(commands):
         nonlocal stopping
         stopping = True
 
-    previous = {
-        sig: signal.signal(sig, request_stop) for sig in (signal.SIGINT, signal.SIGTERM)
-    }
+    previous = {sig: signal.signal(sig, request_stop) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
         for name, command, cwd in commands:
             if stopping:
@@ -94,9 +87,7 @@ def start_database():
             file=sys.stderr,
         )
         return 1
-    return subprocess.run(
-        ["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT
-    ).returncode
+    return subprocess.run(["docker", "compose", "up", "-d", "--wait", "db"], cwd=ROOT).returncode
 
 
 def main():
@@ -124,9 +115,7 @@ def main():
     if code := start_database():
         return code
     try:
-        subprocess.run(
-            [str(PYTHON), "-m", "app.migrate"], cwd=ROOT / "backend", check=True
-        )
+        subprocess.run([str(PYTHON), "-m", "app.migrate"], cwd=ROOT / "backend", check=True)
         return supervise(
             [
                 (

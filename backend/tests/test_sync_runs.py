@@ -18,7 +18,6 @@ class Clock:
 
 
 def three_phase_store(monkeypatch, clock=None):
-
     def phase(name):
         def work(ctx):
             for item in ctx.each(ITEMS, key=lambda i: i):

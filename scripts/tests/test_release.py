@@ -28,11 +28,7 @@ class MarketingVersionTests(unittest.TestCase):
     def test_ios_version_matches_the_backend_version(self):
         from backend.app.version import __version__
 
-        versions = set(
-            release.re.findall(
-                r"MARKETING_VERSION = ([^;]+);", release.IOS_PROJECT.read_text()
-            )
-        )
+        versions = set(release.re.findall(r"MARKETING_VERSION = ([^;]+);", release.IOS_PROJECT.read_text()))
         self.assertEqual(versions, {__version__})
 
 

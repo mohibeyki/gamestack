@@ -14,7 +14,6 @@ from app.models import Profile, SyncRun, utcnow
 
 @pytest.fixture
 def started(factory):
-
     def queued_ids() -> list[int]:
         with factory() as db:
             return list(db.scalars(select(SyncRun.id).where(SyncRun.status == "queued").order_by(SyncRun.id)))

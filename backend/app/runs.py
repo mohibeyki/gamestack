@@ -195,7 +195,6 @@ def keyset_phase(
 
 
 def remove_absent_phase(model: Any, key: str, store: str, kept: Callable[[Any, set[str]], bool] | None = None) -> Phase:
-
     def work(ctx: StepContext, row: Any) -> None:
         if kept and kept(row, set(ctx.data.get("failed_sources", []))):
             return
@@ -215,7 +214,6 @@ def remove_absent_phase(model: Any, key: str, store: str, kept: Callable[[Any, s
 
 
 def count_rows_phase(model: Any, filters: dict[str, Any]) -> Phase:
-
     def run(ctx: StepContext) -> bool:
         for count_key, where in filters.items():
             ctx.counts[count_key] = count_rows(ctx.db, model, ctx.profile_id, where)

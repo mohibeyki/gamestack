@@ -31,7 +31,6 @@ def test_hsts_only_over_https_or_when_enabled(factory, settings_env):
 
 
 def test_login_link_still_redirects_to_discord(client, settings_env):
-
     settings_env(
         gamestack_auth="accounts",
         discord_client_id="id",

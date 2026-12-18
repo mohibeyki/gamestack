@@ -258,7 +258,7 @@ def run(creds: dict[str, Any], code: str | None, save: Path | None, allow_refres
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--profile", type=int, help="use the sign-in saved for this profile (read only)")
     parser.add_argument("--code", help="a fresh GOG login code or redirect URL, to test the code exchange")
     parser.add_argument(

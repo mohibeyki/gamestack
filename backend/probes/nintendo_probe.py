@@ -85,7 +85,7 @@ def report_titles(report: Checklist, games: dict[str, dict[str, Any]]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser()
     parser.add_argument("--print-session-token", action="store_true", help="print the session token to reuse it")
     parser.add_argument("--save", type=Path, help="write anonymised response samples to this folder")
     args = parser.parse_args(argv)

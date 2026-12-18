@@ -13,7 +13,6 @@ class Base(DeclarativeBase):
 
 
 def use_utc(target_engine):
-
     @event.listens_for(target_engine, "connect")
     def _set_utc(connection, _record):
         with connection.cursor() as cursor:
