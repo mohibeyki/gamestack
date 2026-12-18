@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26.13-alpine AS frontend-build
+FROM node:26.14-alpine AS frontend-build
 WORKDIR /src/frontend
 RUN npm install -g pnpm@12.6.0
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
@@ -8,13 +8,13 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 RUN pnpm build
 
-FROM python:3.12-slim-trixie AS python-deps
+FROM python:3.15-slim-trixie AS python-deps
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 COPY requirements.txt /tmp/requirements.txt
 RUN /opt/venv/bin/pip install --require-hashes --no-deps -r /tmp/requirements.txt
 
-FROM python:3.12-slim-trixie AS app
+FROM python:3.15-slim-trixie AS app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
