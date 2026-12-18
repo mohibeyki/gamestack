@@ -1,7 +1,6 @@
 import XCTest
 
 @MainActor
-/// Linking unmatched titles and changing a game's match, by IGDB ID or link (the seeded server has no IGDB keys, so only known IDs work).
 final class MatchTests: GamestackUITestCase {
     private let helpText = "Enter an IGDB ID or an IGDB game link like https://www.igdb.com/games/hades"
 

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Create, rename, reorder and delete (empty) statuses.
 struct StatusesView: View {
     @Environment(LibraryStore.self) private var library
 

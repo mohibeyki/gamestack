@@ -14,7 +14,6 @@ enum ProviderStyle {
     }
 }
 
-/// Sign in with a provider the server offers, in the system web sign-in sheet. The server ends the flow at `gamestack://auth?code=...`.
 struct SignInView: View {
     static let callbackScheme = "gamestack"
 
@@ -87,7 +86,6 @@ struct SignInView: View {
         }
     }
 
-    /// The same wording as the web sign-in page.
     private static let failureMessages = [
         "invite_required": "Sign-up is by invitation only. Ask the owner for an invite link.",
         "invite_invalid": "That invite link is no longer valid: it was used, has expired or was revoked. Ask for a new one.",

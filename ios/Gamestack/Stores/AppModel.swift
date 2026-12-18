@@ -2,10 +2,9 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// Where a window is: a tab, and in the Library the status (or the Hidden list) it shows.
 enum Destination: Hashable {
     case home
-    case library(columnId: Int?) // nil = All
+    case library(columnId: Int?)
     case hidden
     case upcoming
     case together
@@ -21,7 +20,6 @@ enum Destination: Hashable {
         ("achievements", .achievements), ("progress", .progress), ("sync", .sync), ("account", .account), ("settings", .settings),
     ]
 
-    /// A string form for `@SceneStorage`, so each window reopens where it was.
     var stored: String {
         if case .library(let id?) = self { return "library:\(id)" }
         return Self.names.first { $0.destination == self }?.name ?? "home"
@@ -41,12 +39,10 @@ enum Destination: Hashable {
     }
 }
 
-/// The tabs, in the order the web's navigation lists them. Stats (with Achievements and Progress), Sync and Account open from Settings.
 enum AppTab: String, CaseIterable, Identifiable {
     case home, library, upcoming, together, settings
     var id: String { rawValue }
 
-    /// No destination is what the status list's selection becomes when its row is left: still the Library.
     init(_ destination: Destination?) {
         switch destination ?? .library(columnId: nil) {
         case .home: self = .home
@@ -78,14 +74,11 @@ enum AppTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// State that belongs to one window: where it is and what it searches and filters. Two windows of the app
-/// can show different statuses at once.
 @Observable @MainActor
 final class WindowState {
     var destination: Destination? = .home {
         didSet { if let destination, destination.isLibrary { libraryDestination = destination } }
     }
-    /// What the Library tab shows when it is opened again.
     private(set) var libraryDestination = Destination.library(columnId: nil)
     var tab: AppTab {
         get { AppTab(destination) }
@@ -93,14 +86,10 @@ final class WindowState {
     }
     var search = ""
     var filters: Set<FilterKey> = []
-    /// Games pushed on the detail stack; a bound path lets "Pick for me" open its choice.
     var path = NavigationPath()
-    /// Multi-select on the library grid.
     var selecting = false
     var selected: Set<Int> = []
-    /// The last cover toggled, the start of a Shift-click range.
     var anchor: Int?
-    /// The card ids in the order the library shows them (for Shift-click ranges).
     var visibleIds: [Int] = []
 
     func endSelecting() {
@@ -112,13 +101,11 @@ final class WindowState {
 
 enum AuthState: Equatable {
     case checking
-    /// The server answers requests: sign-in is off (no user) or the session is valid.
     case ready(AuthUser?)
     case signedOut(providers: [String])
     case failed(String)
 }
 
-/// App-wide state: which server, who is signed in, and where the user is. The server is kept in UserDefaults, the session token in the Keychain.
 @Observable @MainActor
 final class AppModel {
     private enum Key {
@@ -133,11 +120,8 @@ final class AppModel {
 
     private(set) var serverURL: URL
     private(set) var authState: AuthState = .checking
-    /// Set when a request says the session ended (401); the sign-in screen shows it.
     var notice: String?
-    /// Set when asking the server about the session failed while the library was open.
     var refreshError: String?
-    /// A game a `gamestack://game/<id>` link (the widget) asked for; the library opens it and clears this.
     var pendingGameId: Int?
 
     init(defaults: UserDefaults = .standard, session: URLSession = AppSession.api, tokens: any SessionTokenStore = KeychainTokenStore()) {
@@ -157,13 +141,11 @@ final class AppModel {
         return nil
     }
 
-    /// The signed-in user's id, remembered across launches so the offline board copy is found while the server is out of reach.
     var userId: Int? {
         guard case .ready = authState else { return nil }
         return user?.id ?? (defaults.object(forKey: Key.user) as? Int)
     }
 
-    /// Checks the address (HTTPS, and a Gamestack server that answers), signs out of the current server and switches to the new one. The root view then asks the new server who is signed in.
     func changeServer(to input: String) async throws {
         let url = try ServerURL.validate(input)
         guard url != serverURL else { return }
@@ -178,7 +160,6 @@ final class AppModel {
         authState = .checking
     }
 
-    /// Asks the server whether sign-in is needed and, with a token, who is signed in.
     func refreshSession() async {
         guard let api else { return }
         refreshError = nil
@@ -194,7 +175,6 @@ final class AppModel {
         }
     }
 
-    /// A server that answers with an error, or not at all, must not drop a board that is already open.
     private func keepOrFail(_ error: Error) {
         if case .ready = authState {
             refreshError = error.userMessage
@@ -205,7 +185,6 @@ final class AppModel {
         }
     }
 
-    /// True when the app opened offline and does not know who is signed in; the next time the server answers, it should ask again.
     var needsSessionRefresh: Bool {
         guard case .ready(nil) = authState else { return false }
         return defaults.object(forKey: Key.user) != nil
@@ -225,7 +204,6 @@ final class AppModel {
 
     func accountDeleted() async { await endSession(message: "Your account was deleted.") }
 
-    /// Call from any failed request: a 401 means the session ended, so the sign-in screen comes back.
     func handle(_ error: Error) {
         guard case .signInRequired(let server)? = error as? APIError, server == serverURL, case .ready = authState else { return }
         Task { await endSession(message: "Your session ended. Sign in again.") }
@@ -248,7 +226,6 @@ final class AppModel {
 }
 
 extension Error {
-    /// A message fit for the user.
     var userMessage: String {
         (self as? LocalizedError)?.errorDescription ?? localizedDescription
     }

@@ -2,8 +2,6 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// Loads cover images through the app's cached URLSession (so the 512 MB disk cache is used), downsamples
-/// them to the size they are shown at, and keeps the decoded result in memory for smooth scrolling.
 final class ImageLoader: @unchecked Sendable {
     static let shared = ImageLoader()
 
@@ -15,10 +13,8 @@ final class ImageLoader: @unchecked Sendable {
         memory.totalCostLimit = 96 << 20
     }
 
-    /// Cache key: the URL plus the pixel size it was decoded at.
     static func key(_ url: URL, maxPixel: Int) -> String { "\(maxPixel)|\(url.absoluteString)" }
 
-    /// A decoded image already in memory, for a synchronous first render without flicker.
     func cached(_ url: URL, maxPixel: Int) -> UIImage? {
         memory.object(forKey: Self.key(url, maxPixel: maxPixel) as NSString)
     }
@@ -35,7 +31,6 @@ final class ImageLoader: @unchecked Sendable {
 
     func clearMemory() { memory.removeAllObjects() }
 
-    /// Decodes at most `maxPixel` on the long side without first inflating the full-size bitmap.
     static func downsample(_ data: Data, maxPixel: Int) -> UIImage? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithData(data as CFData, options) else { return nil }
@@ -50,17 +45,13 @@ final class ImageLoader: @unchecked Sendable {
     }
 }
 
-/// An image drawn from `ImageLoader`, sized for the space it has. Draws nothing until loaded, so a
-/// placeholder behind it shows through.
 struct CachedImage: View {
     let url: URL?
-    /// Display width in points; the image is decoded at about this size times the screen scale.
     let width: CGFloat
 
     @Environment(\.displayScale) private var scale
     @State private var loaded: UIImage?
 
-    /// Covers are 3:4, so the long side is a third more than the width.
     private var maxPixel: Int { ServerURL.pixelBucket(width * scale * 4 / 3) }
     private var source: URL? { url.map { ServerURL.sharper($0, pixelWidth: Int(width * scale)) } }
 

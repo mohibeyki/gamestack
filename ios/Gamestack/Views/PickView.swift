@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// "What should I play next?": a random game from the Playlist (else Owned), skipping finished ones. Mirrors the web sheet.
 struct PickView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
@@ -57,7 +56,6 @@ struct PickView: View {
                 draw(avoiding: nil)
             }
             .onChange(of: shortOnly) {
-                // Keep the current game when it still qualifies, else draw again.
                 if let card, pool.contains(where: { $0.id == card.id }) { return }
                 draw(avoiding: nil)
             }

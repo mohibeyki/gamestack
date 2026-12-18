@@ -1,6 +1,5 @@
 import XCTest
 
-/// Hiding and unhiding games; the seeded library has Untitled Goose Game (1031) hidden.
 @MainActor
 final class HiddenTests: GamestackUITestCase {
     func testHiddenListUnhideAndHideFromTileAndDetail() throws {

@@ -2,8 +2,6 @@ import Foundation
 import UIKit
 import WidgetKit
 
-/// Keeps the Up Next widget's snapshot (and downscaled covers) in the App Group container in step with the queue,
-/// and asks WidgetKit to redraw when it changes.
 @MainActor
 final class UpNextWidgetFeed {
     private static let coverMaxPixel = 320

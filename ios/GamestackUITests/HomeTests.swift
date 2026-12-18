@@ -1,6 +1,5 @@
 import XCTest
 
-/// Home ("Now playing"), the tab navigation and hidden games.
 @MainActor
 final class HomeTests: GamestackUITestCase {
     func testHomeSectionsHideAndTabs() throws {

@@ -1,6 +1,5 @@
 import XCTest
 
-/// The Account screen against a backend started with `--accounts` (the real OAuth web sheet is not covered).
 @MainActor
 final class AccountTests: GamestackUITestCase {
     private static let name = "Ada Tester"

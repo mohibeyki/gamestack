@@ -1,10 +1,7 @@
 import Foundation
 
-// Pure library logic, mirroring frontend/src/library.tsx so the app and web UI agree.
-
 enum SortKey: String, CaseIterable, Identifiable, Sendable {
     case recent, manual, title, played, release, rating, beat
-    /// What a window sorts by until the owner picks something else.
     static let standard = SortKey.recent
     var id: String { rawValue }
     var label: String {
@@ -40,8 +37,8 @@ enum FilterKey: String, CaseIterable, Identifiable, Sendable {
 
     func matches(_ card: Card) -> Bool {
         switch self {
-        case .short: card.game.isShort // unknown time to beat is not short
-        case .unplayed: card.hoursPlayed == 0 // unknown playtime is not unplayed
+        case .short: card.game.isShort
+        case .unplayed: card.hoursPlayed == 0
         case .steam: card.hasStore("Steam")
         case .psn: card.hasStore("PlayStation")
         case .gog: card.hasStore("GOG")
@@ -54,8 +51,6 @@ enum FilterKey: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A card with the status it lives in (the "All" view mixes statuses). Holds the id and name only, not the
-/// whole column with all its cards.
 struct Entry: Hashable, Identifiable, Sendable {
     let card: Card
     let columnId: Int
@@ -73,10 +68,8 @@ struct Entry: Hashable, Identifiable, Sendable {
 }
 
 extension TimeToBeat {
-    /// "Short" games take less than this many hours to beat.
     static let shortHours = 10.0
 
-    /// The one estimate used for sorting, filtering and picking: the main story, else the rushed run, else everything.
     var estimate: Double? { normally ?? hastily ?? completely }
 }
 
@@ -90,17 +83,13 @@ extension Card {
 
     var psnStores: [StoreSource] { stores.filter { $0.platform == "PlayStation" } }
 
-    /// Every trophy or achievement earned, as the server computes it per store, or a game without achievements, which counts as platinum.
     var isCompleted: Bool { stores.contains { $0.perfect == true } || noAchievements == true }
     var hasPlatinum: Bool { psnStores.contains { $0.platinum == true } }
-    /// The cover's trophy mark: the server's `platinum`, or what the store rows say on an older server.
     var showsCompletionMark: Bool { platinum ?? (hasPlatinum || isCompleted) }
     var hasPSPlus: Bool { psnStores.contains { $0.psPlus == true } }
 
     var trophyProgress: Int? { stores.compactMap(\.trophyProgress).max() }
 
-    /// Hours across stores, or nil when no store reports playtime (GOG never does; a trophy-only
-    /// PlayStation title may not). That is unknown, not "unplayed".
     var hoursPlayed: Double? {
         let known = stores.compactMap(\.playtimeForever)
         return known.isEmpty ? nil : Double(known.reduce(0, +)) / 60
@@ -110,12 +99,10 @@ extension Card {
         stores.compactMap { DateParsing.date($0.lastPlayedAt) }.max() ?? .distantPast
     }
 
-    /// The IGDB cover when there is one, else a store's artwork.
     var coverURL: URL? {
         ServerURL.image(game.coverUrl) ?? stores.lazy.compactMap { ServerURL.image($0.imageUrl, large: false) }.first
     }
 
-    /// The stores the game is owned on, always in the same order.
     var distinctStores: [String] { ["Steam", "PlayStation", "Xbox", "GOG", "Nintendo"].filter(hasStore) }
 
     var storeLabel: String {
@@ -131,26 +118,19 @@ struct LibraryCounts: Equatable, Sendable {
     var hidden = 0
 }
 
-/// A card on Home. `pinned`: it is in the Playing status (it stays there even when it was not played lately).
 struct HomeEntry: Hashable, Identifiable, Sendable {
     let entry: Entry
     let pinned: Bool
     var id: Int { entry.id }
 }
 
-/// Home's "Now playing" rules, mirroring `nowPlaying` and `splitEndless` in frontend/src/cards.ts.
 enum HomeLogic {
-    /// A game played within this many days shows on Home without being moved.
     static let nowPlayingDays = 14
 
-    /// "Playing", "Now playing" or "Currently playing", ignoring case.
     static func isPlayingStatus(_ name: String) -> Bool {
         name.trimmingCharacters(in: .whitespaces).wholeMatch(of: /(?i)(now |currently )?playing/) != nil
     }
 
-    /// Every card in the Playing status plus every card outside the Wishlist played within the window, each once.
-    /// Games played in the window come first, newest play first; the rest follow by their latest play, then the
-    /// most recently added (highest id).
     static func nowPlaying(_ entries: [Entry], now: Date = .now) -> [HomeEntry] {
         let since = now.addingTimeInterval(-Double(nowPlayingDays) * 86400)
         let rows = entries.compactMap { entry -> (home: HomeEntry, recent: Bool)? in
@@ -166,15 +146,12 @@ enum HomeLogic {
         }.map(\.home)
     }
 
-    /// Games with an endless target go to their own section, in the same order.
     static func splitEndless(_ rows: [HomeEntry]) -> (main: [HomeEntry], endless: [HomeEntry]) {
         (rows.filter { $0.entry.card.target != "endless" }, rows.filter { $0.entry.card.target == "endless" })
     }
 }
 
 enum LibraryLogic {
-    /// Games worth suggesting for "what should I play next": the Playlist, else Owned, without the ones already
-    /// done (every trophy or achievement earned) and the endless ones. Also says which list they came from.
     static func pickCandidates(in columns: [Column]) -> (cards: [Card], source: String) {
         func named(_ name: String) -> Column? { columns.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == name } }
         let playlist = named("playlist")
@@ -183,7 +160,6 @@ enum LibraryLogic {
         return (pool.filter { !$0.isCompleted && $0.target != "endless" }, usePlaylist ? "Playlist" : "Owned games")
     }
 
-    /// A random card from `pool` other than `avoid` (unless it is the only one).
     static func pick(from pool: [Card], avoiding avoid: Int? = nil, using generator: inout some RandomNumberGenerator) -> Card? {
         let others = pool.count > 1 ? pool.filter { $0.id != avoid } : pool
         return others.randomElement(using: &generator)
@@ -195,7 +171,6 @@ enum LibraryLogic {
             .flatMap { column in column.cards.map { Entry(card: $0, column: column) } }
     }
 
-    /// Hidden games, each with the status it keeps; one whose status is gone is left out.
     static func hiddenEntries(in board: Board) -> [Entry] {
         (board.hidden ?? []).compactMap { hidden in
             board.columns.first { $0.id == hidden.columnId }.map { column in
@@ -206,7 +181,6 @@ enum LibraryLogic {
         }
     }
 
-    /// Search by title, then the active filters (all must match).
     static func filter(_ entries: [Entry], search: String, filters: Set<FilterKey>) -> [Entry] {
         let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return entries.filter { entry in
@@ -215,16 +189,13 @@ enum LibraryLogic {
         }
     }
 
-    /// Sorts without re-deriving a key per comparison: keys (parsed dates, summed hours) are computed once per
-    /// entry, then a stable sort keeps ties in the user's order.
     static func sort(_ entries: [Entry], by key: SortKey) -> [Entry] {
         switch key {
         case .manual: return entries
         case .title:
             return entries.sorted { $0.card.game.name.localizedStandardCompare($1.card.game.name) == .orderedAscending }
-        case .played: return decorated(entries, key: { $0.card.hoursPlayed ?? -1 }) // unknown last
+        case .played: return decorated(entries, key: { $0.card.hoursPlayed ?? -1 })
         case .recent:
-            // Played games newest first (ties by title), then the unplayed ones in the order they came in.
             let never = Date.distantPast
             return entries.enumerated()
                 .map { (offset: $0.offset, date: $0.element.card.lastPlayed, entry: $0.element) }
@@ -238,7 +209,6 @@ enum LibraryLogic {
         case .release: return decorated(entries, key: { $0.card.game.releaseDate ?? "" })
         case .rating: return decorated(entries, key: { $0.card.userRating ?? -1 })
         case .beat:
-            // Ascending, unknown last, ties by title.
             return entries.sorted { a, b in
                 let (x, y) = (a.card.game.beatHours ?? .infinity, b.card.game.beatHours ?? .infinity)
                 if x != y { return x < y }
@@ -247,7 +217,6 @@ enum LibraryLogic {
         }
     }
 
-    /// Descending, stable sort on a key computed once per entry.
     private static func decorated<K: Comparable>(_ entries: [Entry], key: (Entry) -> K) -> [Entry] {
         entries.enumerated()
             .map { (offset: $0.offset, key: key($0.element), entry: $0.element) }
@@ -255,9 +224,6 @@ enum LibraryLogic {
             .map(\.entry)
     }
 
-    /// Where a moved card lands: the server's answer applied to a local board, so no reload is needed.
-    /// `before` is the card it was dropped in front of (nil: end of the status). The other cards keep their
-    /// relative order, which is all the board relies on.
     static func relocate(_ board: Board, card: Card, toColumn columnId: Int, before: Int?) -> Board {
         var board = board
         for c in board.columns.indices { board.columns[c].cards.removeAll { $0.id == card.id } }
@@ -267,7 +233,6 @@ enum LibraryLogic {
         return board
     }
 
-    /// Counts per column after search and filters, plus the total for "All", so the tabs show where a match lives.
     static func counts(in board: Board, search: String, filters: Set<FilterKey>) -> LibraryCounts {
         var byColumn: [Int: Int] = [:]
         for column in board.columns {

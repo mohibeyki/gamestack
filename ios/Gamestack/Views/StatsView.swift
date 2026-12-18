@@ -1,7 +1,6 @@
 import Charts
 import SwiftUI
 
-/// The screens Stats pushes: they open from the rows at its top, or as a destination.
 enum StatsPage: Hashable {
     case achievements, progress
 
@@ -18,7 +17,6 @@ struct StatsView: View {
     @Environment(AppModel.self) private var app
     @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 150
     @State private var stats: Stats?
-    /// 26 weeks for the chart and totals, 30 days for "Most played lately"; nil on a server without playtime history.
     @State private var longActivity: Activity?
     @State private var recentActivity: Activity?
     @State private var loadError: Error?
@@ -106,7 +104,6 @@ struct StatsView: View {
                             empty("Add finish dates to your games to see them here.")
                         } else {
                             Chart(stats.finishedByYear) { year in
-                                // A fixed width: with a single year a default bar would fill the whole panel.
                                 BarMark(x: .value("Year", String(year.year)), y: .value("Games", year.count),
                                         width: stats.finishedByYear.count < 4 ? .fixed(44) : .ratio(0.6))
                                     .annotation(position: .top) { Text("\(year.count)").font(.caption).foregroundStyle(.secondary) }
@@ -263,7 +260,6 @@ struct StatsView: View {
         do {
             stats = try await api.stats()
             loadError = nil
-            // Optional: a server without activity just has no such panels.
             async let long = api.activity(days: ActivityLogic.chartWeeks * 7)
             async let recent = api.activity(days: 30)
             (longActivity, recentActivity) = ((try? await long) ?? longActivity, (try? await recent) ?? recentActivity)

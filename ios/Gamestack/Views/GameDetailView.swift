@@ -26,11 +26,8 @@ struct GameDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// The live card from the board (so moves and edits show immediately), else what the detail call returned.
     private var entry: Entry? { library.card(igdbId: igdbId) }
     private var cardId: Int? { entry?.card.id ?? detail?.card?.id }
-    /// The board's card wins even when its value is nil (an edit just cleared it); the detail call's copy is only for
-    /// a game that is not on the loaded board.
     private var isHidden: Bool { entry?.card.hidden ?? detail?.card?.hidden ?? false }
     private var currentRating: Int? { entry.map { $0.card.userRating } ?? detail?.card?.userRating }
     private var currentTarget: String? { entry.map { $0.card.target } ?? detail?.card?.target }
@@ -49,7 +46,6 @@ struct GameDetailView: View {
         .navigationTitle(detail?.game.name ?? entry?.card.game.name ?? "Game")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: igdbId) { await load() }
-        // Notes save about a second after typing stops, when leaving the screen and when the app goes to the background.
         .task(id: notes) {
             guard notes != savedNotes else { return }
             try? await Task.sleep(for: .seconds(1))
@@ -70,8 +66,6 @@ struct GameDetailView: View {
                            initialQuery: detail?.game.name ?? "", choose: changeMatch) { _, _ in }
         }
     }
-
-    // MARK: content
 
     private func content(_ detail: GameDetail) -> some View {
         ScrollView {
@@ -96,7 +90,6 @@ struct GameDetailView: View {
 
     private func header(_ detail: GameDetail) -> some View {
         let url = ServerURL.image(detail.game.coverUrl) ?? entry?.card.coverURL
-        // Cover beside the text, or above it when large text would squeeze the text into a sliver.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
         return layout {
             CoverImage(url: url, title: detail.game.name, cornerRadius: 14)
@@ -279,8 +272,6 @@ struct GameDetailView: View {
         }
     }
 
-    // MARK: data
-
     private func load() async {
         guard let api = app.api else { return }
         do {
@@ -333,11 +324,10 @@ struct GameDetailView: View {
     }
 
     private func removeFromLibrary(_ cardId: Int) async {
-        notes = savedNotes // nothing left to save for a card that is going away
+        notes = savedNotes
         if await library.remove(cardIds: [cardId]) { await load() }
     }
 
-    /// Saves what is typed, one request at a time; text typed during a save goes out right after it.
     private func saveNotes() async {
         guard let cardId, !savingNotes else { return }
         savingNotes = true
@@ -400,8 +390,6 @@ private struct StoreRow: View {
     }
 }
 
-
-/// Cumulative playtime over the syncs, as a line; only drawn from two points on (docs/API.md).
 struct PlaytimeHistorySection: View {
     let igdbId: Int
     @Environment(AppModel.self) private var app

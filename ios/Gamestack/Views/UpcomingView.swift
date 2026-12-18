@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Notable IGDB releases (out in the last 14 days or coming), in fixed groups, for the chosen platforms.
 struct UpcomingView: View {
     @Environment(AppModel.self) private var app
     @State private var upcoming: Upcoming?

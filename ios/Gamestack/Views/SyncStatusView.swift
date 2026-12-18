@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// "Xbox sync +1" with a progress ring and "12/40": the running syncs at a glance. Opens the Sync tab.
 struct SyncStatusContent: View {
     @Environment(SyncActivity.self) private var activity
     @Environment(WindowState.self) private var window
@@ -34,7 +33,6 @@ enum SyncStatusPlacement {
     }
 }
 
-/// iOS 26 and later: the tab bar's bottom accessory, shown only while a sync runs.
 struct SyncStatusAccessory: ViewModifier {
     @Environment(SyncActivity.self) private var activity
 
@@ -47,7 +45,6 @@ struct SyncStatusAccessory: ViewModifier {
     }
 }
 
-/// Before iOS 26: a capsule above the tab bar, inside each tab's content.
 struct SyncStatusInset: ViewModifier {
     @Environment(SyncActivity.self) private var activity
 

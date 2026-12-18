@@ -8,7 +8,6 @@ enum LinkOutcome: Equatable {
 }
 
 extension AppModel {
-    /// Links Steam or Xbox (or Discord) to the signed-in account in the system web sheet, then reloads the account.
     func link(provider: String, using web: WebAuthenticationSession) async -> LinkOutcome {
         guard let api else { return .cancelled }
         do {
@@ -39,7 +38,6 @@ enum ConnectionResult {
     case failed(String)
 }
 
-/// Asks first, then disconnects a store (PlayStation, GOG, Nintendo), with the web's wording.
 struct DisconnectConfirmation: ViewModifier {
     @Environment(AppModel.self) private var app
     @Binding var store: UnmatchedItem.Store?

@@ -1,7 +1,5 @@
 import Foundation
 
-// Codable models matching the backend's JSON (backend/app/main.py). Decoded with `.convertFromSnakeCase`.
-
 struct AuthProviders: Codable, Sendable {
     let auth: String
     var providers: [String]
@@ -17,7 +15,6 @@ struct LinkedProvider: Codable, Hashable, Sendable {
     var linkedAt: String?
 }
 
-/// A store connection that is not a sign-in method (`user.connections` of `/api/auth/me`).
 struct StoreConnection: Codable, Hashable, Sendable {
     var onlineId: String?
     var username: String?
@@ -57,7 +54,6 @@ struct AuthMe: Codable, Sendable {
 
 struct NativeSession: Codable, Sendable { let token: String }
 
-/// IGDB time to beat in hours (docs/API.md); each figure can be missing.
 struct TimeToBeat: Codable, Hashable, Sendable {
     var hastily: Double?
     var normally: Double?
@@ -72,12 +68,10 @@ struct GameSummary: Codable, Hashable, Identifiable, Sendable {
     var coverUrl: String?
     var aggregatedRating: Double?
     var releaseDate: String?
-    /// Absent on older servers, null when IGDB has no figure.
     var timeToBeat: TimeToBeat?
     var id: Int { igdbId }
 }
 
-/// One store's entry for a game. Every store shares the same keys; extras are optional.
 struct StoreSource: Codable, Hashable, Identifiable, Sendable {
     let platform: String
     let appId: String
@@ -105,23 +99,17 @@ struct Card: Codable, Hashable, Identifiable, Sendable {
     var notes: String
     var userRating: Int?
     var finishDate: String?
-    /// "beat", "complete", "endless" or nil (no target).
     var target: String?
     var game: GameSummary
     var stores: [StoreSource]
-    /// Any of the game's achievement lists is platinum, complete or mastered (server-computed); nil on an older server.
     var platinum: Bool?
-    /// A store said the game has no achievements and none has a list: it counts as platinumed.
     var noAchievements: Bool?
     var hidden: Bool?
-    /// 1-based place in the Up Next queue, nil when not pinned.
     var upNextPosition: Int?
-    /// The best achievement list's percent, nil without any.
     var achievementPercent: Int?
     var dlc: [GameSummary]
 }
 
-/// A hidden card keeps its status (`columnId`) but is in no column's list.
 struct HiddenCard: Codable, Hashable, Identifiable, Sendable {
     let card: Card
     let columnId: Int
@@ -156,11 +144,8 @@ struct Column: Codable, Hashable, Identifiable, Sendable {
 struct Board: Codable, Sendable {
     var columns: [Column]
     var hidden: [HiddenCard]?
-    /// Stores (steam, psn, gog, nintendo, xbox) with a sync queued or running right now.
     var syncing: [String]?
 }
-
-// MARK: Game detail
 
 struct CardDetail: Codable, Hashable, Sendable {
     let id: Int
@@ -172,7 +157,6 @@ struct CardDetail: Codable, Hashable, Sendable {
     var hidden: Bool?
 }
 
-/// The few IGDB fields the detail screen shows; everything else in `igdb_data` is ignored.
 struct IGDBData: Codable, Hashable, Sendable {
     struct Named: Codable, Hashable, Sendable { var name: String? }
     struct Company: Codable, Hashable, Sendable {
@@ -199,7 +183,6 @@ struct GameDetail: Codable, Sendable {
     var dlc: [GameSummary]
 }
 
-/// `PATCH /cards/{id}/move`. `card` (the moved card in board shape) is absent on older servers.
 struct MoveResult: Codable, Sendable {
     var cardId: Int?
     var columnId: Int?
@@ -213,8 +196,6 @@ struct CardUpdateResult: Codable, Sendable {
     var userRating: Int?
     var finishDate: String?
 }
-
-// MARK: IGDB search / add
 
 struct IGDBSearchResult: Codable, Hashable, Identifiable, Sendable {
     let igdbId: Int
@@ -238,8 +219,6 @@ struct AddGameResponse: Codable, Sendable {
     var column: Column?
     var isDlc: Bool
 }
-
-// MARK: Stats
 
 struct Stats: Codable, Sendable {
     struct ColumnCount: Codable, Hashable, Identifiable, Sendable { let id: Int; let name: String; let count: Int }
@@ -277,10 +256,8 @@ struct Stats: Codable, Sendable {
     let finishedByYear: [Year]
     let topPlayed: [Top]
     var achievements: AchievementStats?
-    /// Absent on servers without time to beat.
     var backlog: Backlog?
 
-    /// Games and minutes per store as the web lists them: Steam, PlayStation and GOG always, Nintendo and Xbox once they have any.
     var storeGames: [(name: String, count: Int)] {
         [("Steam", storeCounts.steam), ("PlayStation", storeCounts.playstation), ("GOG", storeCounts.gog),
          ("Nintendo", storeCounts.nintendo ?? 0), ("Xbox", storeCounts.xbox ?? 0)].filter { $0.1 > 0 || ["Steam", "PlayStation", "GOG"].contains($0.0) }.map { (name: $0.0, count: $0.1) }
@@ -291,15 +268,12 @@ struct Stats: Codable, Sendable {
          ("Nintendo", playtime.nintendoMinutes ?? 0), ("Xbox", playtime.xboxMinutes ?? 0)].filter { $0.1 > 0 || ["Steam", "PlayStation"].contains($0.0) }.map { (name: $0.0, minutes: $0.1) }
     }
 
-    /// Estimated hours to beat everything not yet finished (docs/API.md).
     struct Backlog: Codable, Hashable, Sendable {
         let hours: Double
         let games: Int
         let unknown: Int
     }
 }
-
-// MARK: Integrations and sync
 
 struct IntegrationStatuses: Codable, Sendable {
     struct ServiceStatus: Codable, Sendable { let configured: Bool; var message: String? }
@@ -308,7 +282,6 @@ struct IntegrationStatuses: Codable, Sendable {
         let configured: Bool
         var steamIdHint: String?
         var linked: Bool?
-        /// Absent on older servers, where the wishlist is not imported at all.
         var importWishlist: Bool?
     }
     struct PSN: Codable, Sendable {
@@ -341,7 +314,6 @@ struct IntegrationStatuses: Codable, Sendable {
     var xbox: Xbox?
 }
 
-/// A JSON value, for the free-form `summary` of a sync run.
 enum JSONValue: Codable, Hashable, Sendable {
     case number(Double)
     case string(String)
@@ -392,10 +364,8 @@ struct SyncRun: Codable, Hashable, Identifiable, Sendable {
 
     var isActive: Bool { status == "queued" || status == "running" }
 
-    /// Numeric counters from the summary, in key order (for display, e.g. "matched 12").
     var counters: [(key: String, value: Int)] {
         summary.compactMap { key, value in
-            // The wishlist figures have a line of their own (`wishlistLine`).
             if case .number(let n) = value, !key.hasPrefix("wishlist_") { return (key, Int(n)) }
             return nil
         }.sorted { $0.key < $1.key }
@@ -405,7 +375,6 @@ struct SyncRun: Codable, Hashable, Identifiable, Sendable {
         if case .number(let n)? = summary[key] { return Int(n) } else { return nil }
     }
 
-    /// "12 wishlisted on Steam, 7 added · 2 not matched to IGDB", present only when the wishlist step finished.
     var wishlistLine: String? {
         guard platform == "steam", status == "completed", let items = number("wishlist_items") else { return nil }
         var line = "\(items) wishlisted on Steam, \(number("wishlist_added") ?? 0) added"
@@ -423,7 +392,6 @@ struct SyncRun: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// What a person picked as the IGDB game: a search result, or typed text (an IGDB ID or an igdb.com link).
 enum MatchRef: Sendable, Equatable {
     case id(Int)
     case text(String)
@@ -450,7 +418,6 @@ enum SyncStart: Sendable {
     case alreadyRunning
 }
 
-/// An unmatched store title, in one shape for the Sync screen.
 struct UnmatchedItem: Hashable, Identifiable, Sendable {
     enum Store: String, CaseIterable, Identifiable, Sendable {
         var id: String { rawValue }
@@ -518,8 +485,6 @@ struct XboxUnmatchedResponse: Codable, Sendable {
 struct CandidatesResponse: Codable, Sendable { let candidates: [GameSummary] }
 struct HealthResponse: Codable, Sendable { let ok: Bool; var version: String? }
 
-// MARK: Achievements (docs/API.md)
-
 enum TrophyType: String, Codable, CaseIterable, Sendable {
     case platinum, gold, silver, bronze
     var label: String { rawValue.capitalized }
@@ -530,12 +495,10 @@ struct Achievement: Codable, Hashable, Identifiable, Sendable {
     let name: String
     var description: String?
     var iconUrl: String?
-    /// Steam only: a grey icon for locked achievements. PlayStation uses `iconUrl` for both states.
     var iconLockedUrl: String?
     let hidden: Bool
     let earned: Bool
     var earnedAt: String?
-    /// Percent of players who earned it, or nil when unknown.
     var rarity: Double?
     var trophyType: TrophyType?
     var group: String?
@@ -547,11 +510,9 @@ struct AchievementSummary: Codable, Hashable, Sendable {
     let earned: Int
     let locked: Int
     let percent: Int
-    /// PlayStation lists only: keyed by trophy type.
     var byType: [String: Count]?
 }
 
-/// One list of achievements: a Steam app or a PlayStation trophy list.
 struct AchievementList: Codable, Hashable, Identifiable, Sendable {
     let store: String
     let itemKey: String
@@ -559,7 +520,6 @@ struct AchievementList: Codable, Hashable, Identifiable, Sendable {
     let title: String
     let summary: AchievementSummary
     let achievements: [Achievement]
-    /// "complete", "platinum", "mastered" or nil.
     var completion: String?
     var groups: [Group]?
     var id: String { "\(store):\(gameKey)" }
@@ -577,12 +537,10 @@ struct AchievementList: Codable, Hashable, Identifiable, Sendable {
 
 struct GameAchievements: Codable, Sendable {
     let igdbId: Int
-    /// A store said the game has no achievements (and none has a list): it counts as platinumed.
     var noAchievements: Bool?
     let stores: [AchievementList]
 }
 
-/// An earned achievement across the library (`/achievements/recent`, `rarest` in stats).
 struct Unlock: Codable, Hashable, Identifiable, Sendable {
     let igdbId: Int
     let gameName: String
@@ -594,7 +552,6 @@ struct Unlock: Codable, Hashable, Identifiable, Sendable {
     var trophyType: TrophyType?
     var earnedAt: String?
     var rarity: Double?
-    /// Trophy list id (PSN trophy ids repeat across lists); absent on older servers.
     var gameKey: String?
     let achievementId: String
 
@@ -616,9 +573,6 @@ struct AchievementStats: Codable, Sendable {
     let rarest: [Unlock]
 }
 
-// MARK: Playtime history, year in review, upcoming (docs/API.md)
-
-/// `GET /activity?days=N`: playtime gained per UTC day and per game.
 struct Activity: Codable, Sendable {
     struct Day: Codable, Hashable, Sendable { let date: String; let minutes: Int }
     struct Game: Codable, Hashable, Identifiable, Sendable {
@@ -635,7 +589,6 @@ struct Activity: Codable, Sendable {
     let games: [Game]
 }
 
-/// `GET /games/{igdb_id}/activity`.
 struct GameActivity: Codable, Sendable {
     struct Point: Codable, Hashable, Identifiable, Sendable {
         let date: String
@@ -646,7 +599,6 @@ struct GameActivity: Codable, Sendable {
     let playtimeHistory: [Point]
 }
 
-/// `GET /review/{year}`. Most blocks are decoded leniently (optional) so a server that adds or lacks a field still works.
 struct YearReview: Codable, Sendable {
     struct Cover: Codable, Hashable, Identifiable, Sendable {
         let igdbId: Int
@@ -677,7 +629,6 @@ struct YearReview: Codable, Sendable {
         let unlocked: Int
         var rarest: ReviewUnlock?
     }
-    /// An unlock as in `/achievements/recent`.
     struct ReviewUnlock: Codable, Hashable, Sendable {
         let igdbId: Int
         let gameName: String
@@ -695,9 +646,7 @@ struct YearReview: Codable, Sendable {
         var id: Int { igdbId }
     }
     struct Playtime: Codable, Sendable {
-        /// False: no playtime history existed by the end of the year (totals are null).
         let available: Bool
-        /// True: history began during the year, so the total misses what came before.
         var partial: Bool?
         var totalMinutes: Int?
         var topGames: [TopGame]
@@ -724,12 +673,10 @@ struct YearReview: Codable, Sendable {
     let byMonth: [Month]
 }
 
-/// `GET /out-now`: the Wishlist cards released in the last two weeks, newest first.
 struct OutNowResponse: Codable, Sendable {
     let cards: [Card]
 }
 
-/// `GET /upcoming`.
 struct Upcoming: Codable, Sendable {
     struct Game: Codable, Hashable, Identifiable, Sendable {
         struct Library: Codable, Hashable, Sendable {
@@ -770,7 +717,6 @@ struct Upcoming: Codable, Sendable {
     let platforms: Platforms
 }
 
-/// `GET /people`: everyone on the server; the caller (`me`) comes first.
 struct Person: Codable, Hashable, Identifiable, Sendable {
     let id: Int
     let name: String
@@ -778,7 +724,6 @@ struct Person: Codable, Hashable, Identifiable, Sendable {
     let me: Bool
 }
 
-/// `GET /together`: what the chosen people could play, best first.
 struct Together: Codable, Sendable {
     struct Member: Codable, Hashable, Sendable {
         let id: Int
@@ -802,7 +747,6 @@ struct Together: Codable, Sendable {
     let total: Int
 }
 
-/// `POST /cards/move`: where each card was before (`beforeCardId` is the card that followed it, or nil when it was last).
 struct BulkMoveResult: Codable, Sendable {
     struct Previous: Codable, Hashable, Sendable {
         let cardId: Int
@@ -812,7 +756,6 @@ struct BulkMoveResult: Codable, Sendable {
     }
     let columnId: Int
     let previous: [Previous]
-    /// The cards whose empty finish date this move set; an Undo clears them.
     var finishDateSet: [Int]?
 }
 

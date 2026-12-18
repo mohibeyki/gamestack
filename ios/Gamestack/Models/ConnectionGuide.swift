@@ -1,6 +1,5 @@
 import Foundation
 
-/// The words of a store's connection sheet, from the web's `psnmodal.tsx`. Steps are Markdown.
 struct ConnectionGuide {
     let title: String
     let intro: String
@@ -57,7 +56,6 @@ struct ConnectionGuide {
         }
     }
 
-    /// The message when the input cannot be right, or nil. A saved Steam ID may stay blank.
     func problem(with input: String, store: UnmatchedItem.Store, configured: Bool) -> String? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if store == .steam {

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Who is signed in: name, sign-in methods (link and unlink), connected stores, sign out and delete account.
 struct AccountView: View {
     typealias Store = UnmatchedItem.Store
 
@@ -247,7 +246,6 @@ struct AccountView: View {
     }
 }
 
-/// Deleting the account removes the whole library; typing the name guards against a stray tap.
 private struct DeleteAccountSheet: View {
     let name: String
     @Environment(AppModel.self) private var app

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The year in numbers and covers (`GET /review/{year}`), reached from Stats.
 struct ReviewView: View {
     @Environment(AppModel.self) private var app
     @ScaledMetric(relativeTo: .body) private var bigMinimum: CGFloat = 150
@@ -162,7 +161,6 @@ struct ReviewView: View {
         }
     }
 
-    /// Twelve columns, one per month: games finished, as bars.
     private func months(_ months: [YearReview.Month]) -> some View {
         let peak = max(1, months.map(\.finished).max() ?? 1)
         return HStack(alignment: .bottom, spacing: 4) {

@@ -1,4 +1,2 @@
-// Copy to Local.xcconfig (ignored by git) and fill in. Find the team id in Xcode > Settings > Accounts.
 DEVELOPMENT_TEAM = ABCDE12345
-// A free Apple account needs a bundle id prefix that nobody else uses.
 GAMESTACK_BUNDLE_PREFIX = com.example

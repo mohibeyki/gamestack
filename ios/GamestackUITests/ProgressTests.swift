@@ -1,7 +1,5 @@
 import XCTest
 
-/// The Progress screen against the seeded backend: Ada has goals (8 finished, 3 platinums), two 100% Steam games, a PSN
-/// platinum, games past the halfway mark and unfinished games with a time to beat.
 @MainActor
 final class ProgressTests: GamestackUITestCase {
     private func goals() -> [String: Any]? { Backend.call("GET", "/goals").json as? [String: Any] }
@@ -47,7 +45,6 @@ final class ProgressTests: GamestackUITestCase {
         let maybe = element("progress-maybe")
         reveal(maybe)
         expect(maybe)
-        // The seed has several played-out games, so Control (the least over) is behind "Show all".
         let showAll = element("progress-maybe-show-all")
         reveal(showAll)
         showAll.tap()
@@ -58,7 +55,6 @@ final class ProgressTests: GamestackUITestCase {
         waitUntil { Backend.card(1022)?.finishDate != nil }
         waitUntil { !self.element("progress-maybe-1022").exists }
 
-        // Set the finished goal and see the row change.
         app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast); app.swipeDown(velocity: .fast)
         let edit = element("goals-edit")
         expect(edit).tap()
@@ -69,7 +65,6 @@ final class ProgressTests: GamestackUITestCase {
         waitUntil { ((self.goals()?["finished"] as? [String: Any])?["goal"] as? Int) == 5 }
         expect(app.staticTexts["goal-finished"].exists ? app.staticTexts["goal-finished"] : element("goal-finished"))
 
-        // A game row opens the game detail.
         reveal(element("progress-almost-1004"))
         element("progress-almost-1004").tap()
         expect(app.navigationBars["Hollow Knight"].firstMatch)

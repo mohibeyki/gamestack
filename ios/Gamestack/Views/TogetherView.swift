@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// What the chosen people could play together: everyone on the server counts as a friend.
 struct TogetherView: View {
     @Environment(AppModel.self) private var app
     @State private var people: [Person] = []

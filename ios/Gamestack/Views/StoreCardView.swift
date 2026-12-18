@@ -12,7 +12,6 @@ extension UnmatchedItem.Store {
     }
 }
 
-/// One store on the Sync screen: status, last sync, live progress and the actions that fit the state.
 struct StoreCardView: View {
     typealias Logic = StoreCardLogic
 

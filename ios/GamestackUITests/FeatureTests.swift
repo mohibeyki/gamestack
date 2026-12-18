@@ -1,11 +1,9 @@
 import XCTest
 
-/// Pick for me, time to beat, multi-select with undo, hide and removal. The seeded data comes from ios/Tools/uitest_backend.py.
 @MainActor
 final class FeatureTests: GamestackUITestCase {
     private let playlistNames = ["Hades", "Hollow Knight", "Elden Ring", "Baldur's Gate 3", "Nier: Automata", "Persona 5 Royal"]
 
-    /// Where a tile sits in reading order (rows first), for "A comes before B".
     private func position(_ igdbId: Int) -> (row: Int, column: Int) {
         let frame = tile(igdbId).frame
         return (Int((frame.minY / 20).rounded()), Int(frame.minX.rounded()))
@@ -16,14 +14,11 @@ final class FeatureTests: GamestackUITestCase {
         return p.row != q.row ? p.row < q.row : p.column < q.column
     }
 
-    // MARK: Library tools
-
     func testPickForMeShortFilterAndSort() {
         launch()
         expect(tile(1013))
         app.buttons["Filter"].tap()
         expect(visibleButton("Short (< 10 h)")).tap()
-        // Neon White (5 h), Celeste and Portal 2 (8 h) are under 10 hours; Hades is 22 h and Return of the Obra Dinn exactly 10.
         expect(tile(1028))
         expect(tile(1002))
         waitUntil { !self.tile(1001).exists }
@@ -50,7 +45,6 @@ final class FeatureTests: GamestackUITestCase {
         element("pick-another").tap()
         waitUntil(5, "Another should show a different game") { self.element("pick-title").label != first }
 
-        // The seeded Playlist has no game under 10 hours.
         app.switches["pick-short"].tap()
         expect(element("pick-empty"))
         XCTAssertFalse(element("pick-open").isEnabled)
@@ -61,8 +55,6 @@ final class FeatureTests: GamestackUITestCase {
         expect(app.navigationBars[again].firstMatch, "Open game should show \(again)")
         XCTAssertFalse(element("pick-title").exists, "The sheet should be gone")
     }
-
-    // MARK: Select, bulk move, undo, hide, remove
 
     func testSelectionBulkMoveUndoHideAndRemove() throws {
         try XCTSkipUnless(Backend.supportsRemoval, "The server at \(Backend.baseURL) cannot remove games from the library (no DELETE /cards/{id})")

@@ -1,9 +1,7 @@
 import XCTest
 
-/// The Sync store cards, the PlayStation connection sheet and the Steam wishlist switch. The Account actions are in AccountTests.
 @MainActor
 final class SyncTests: GamestackUITestCase {
-    /// A switch in a Form row spans the whole row; its knob sits a fixed distance from the trailing edge, whatever the row width.
     private func flip(_ toggle: XCUIElement) {
         toggle.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: toggle.frame.width - 40, dy: toggle.frame.height / 2)).tap()
     }
@@ -43,7 +41,7 @@ final class SyncTests: GamestackUITestCase {
         }
         XCTAssertEqual(element("store-state-xbox").label, "Not set up")
         let line = app.staticTexts["12 wishlisted on Steam, 7 added · 2 not matched to IGDB"]
-        reveal(line) // the History section is below the stores and unmatched titles
+        reveal(line)
         expect(line, timeout: 15)
     }
 }

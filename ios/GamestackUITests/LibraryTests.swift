@@ -17,10 +17,8 @@ final class LibraryTests: GamestackUITestCase {
         openStatus("Playlist")
         expect(tile(1001))
         XCTAssertFalse(tile(1002).exists, "Celeste is Completed, not Playlist")
-        // Drag a cover onto another cover of the same status: the dragged one goes in front (before_card_id).
         let before = Backend.column("Playlist")!.cards.map(\.igdbId)
         XCTAssertGreaterThanOrEqual(before.count, 3)
-        // Grab the last card and drop it on its neighbour, so both are on screen without scrolling.
         let last = before[before.count - 1], neighbour = before[before.count - 2]
         expect(tile(neighbour)); expect(tile(last))
         reveal(tile(last), onScreen: true)

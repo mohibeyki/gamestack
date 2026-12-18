@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// Search IGDB and add a game to the status being viewed.
 struct AddGameView: View {
-    /// The status the library is showing; nil (All) lets the server choose its default.
     let columnId: Int?
 
     @Environment(AppModel.self) private var app
@@ -16,7 +14,6 @@ struct AddGameView: View {
     @State private var error: String?
     @State private var adding: Int?
     @State private var added: Set<Int> = []
-    /// Added games that IGDB lists as DLC: the server links them to their base game instead of making a card.
     @State private var addedAsDLC: Set<Int> = []
 
     private var targetName: String { library.column(columnId)?.name ?? "your library" }
@@ -102,7 +99,6 @@ struct AddGameView: View {
         }
     }
 
-    /// The server tells you to use its Sync tab for IGDB credentials; this app has no such screen, the web app does.
     private static func friendly(_ message: String) -> String {
         message.localizedCaseInsensitiveContains("credentials")
             ? "IGDB isn't set up on this server. Add its credentials in the web app, then search again."

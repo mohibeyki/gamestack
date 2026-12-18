@@ -1,9 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// The modifier keys (Cmd, Shift) held when the last touch or click began. SwiftUI has no way to read them on iOS, so a
-/// zero-size view adds a pass-through recognizer to its window that records them at touch-down; a cover reads them
-/// when its button fires (iPad with a keyboard, Mac "Designed for iPad" with a mouse).
 @MainActor
 enum ModifierKeys {
     static var flags: UIKeyModifierFlags = []

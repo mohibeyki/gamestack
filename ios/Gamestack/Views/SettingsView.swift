@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// A row label with a small colored rounded square behind the symbol, as in the system Settings app.
 struct SettingsLabel: View {
     let title: String
     let symbol: String
@@ -25,7 +24,6 @@ struct SettingsLabel: View {
     }
 }
 
-/// The account's picture, or its initials on a tinted circle while there is none.
 struct AvatarView: View {
     let user: AuthUser?
     let size: CGFloat
@@ -54,7 +52,6 @@ struct AvatarView: View {
     }
 }
 
-/// The screens Settings pushes. Sync and Account have their own destinations so the sync status bar and notices can open them.
 enum SettingsPage: Hashable {
     case account, sync, stats, statuses, server, storage, about
 
@@ -206,7 +203,6 @@ struct StorageSettingsView: View {
 struct AboutView: View {
     @Environment(AppModel.self) private var app
     @State private var serverVersion: String?
-
 
     var body: some View {
         List {

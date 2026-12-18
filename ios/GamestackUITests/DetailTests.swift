@@ -11,7 +11,6 @@ final class DetailTests: GamestackUITestCase {
         XCTAssertNil(target(1005), "The seed has no target on Stardew Valley")
         launch(game: 1005)
         expect(app.buttons["4 stars"]).tap()
-        // The Clear button appears at once, without waiting for the server round trip.
         expect(app.buttons["Clear"], timeout: 3)
         waitUntil { Backend.card(1005)?.rating == 4 }
         app.buttons["Clear"].tap()
@@ -55,10 +54,10 @@ final class DetailTests: GamestackUITestCase {
         launch(game: 1001)
         let header = expect(app.staticTexts["Achievements"].firstMatch)
         reveal(header)
-        reveal(app.staticTexts["Escaped!"]) // the Target section pushes the list further down
+        reveal(app.staticTexts["Escaped!"])
         expect(app.staticTexts["Escaped!"])
-        expect(element("playtime-history")) // game 1001 has snapshots, so the chart is above the list
-        reveal(app.staticTexts["Hidden achievement"]) // the playtime chart pushes the list further down
+        expect(element("playtime-history"))
+        reveal(app.staticTexts["Hidden achievement"])
         expect(app.staticTexts["Hidden achievement"], "Hidden achievements must be masked")
         XCTAssertFalse(app.staticTexts["The Real Ending"].exists)
         let reveal = app.switches["Reveal hidden achievements"]
@@ -81,7 +80,6 @@ final class DetailTests: GamestackUITestCase {
         let remove = element("remove-from-library")
         reveal(remove)
         remove.tap()
-        // The confirmation's button sits above the one that opened it (the Hide button now shares the row).
         let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Remove from library"))
         expect(buttons.element(boundBy: 1))
         buttons.allElementsBoundByIndex.min { $0.frame.minY < $1.frame.minY }?.tap()

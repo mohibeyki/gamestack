@@ -1,6 +1,5 @@
 import XCTest
 
-/// Split view with the sidebar: dragging onto a status and the keyboard shortcuts.
 @MainActor
 final class iPadTests: GamestackUITestCase {
     override func setUpWithError() throws {
@@ -34,12 +33,11 @@ final class iPadTests: GamestackUITestCase {
         expect(app.navigationBars["All games"].firstMatch)
     }
 
-    /// Cmd-R, Cmd-P and Cmd-Shift-S sit on invisible buttons, so they work before the toolbar's More menu was ever opened.
     func testCommandShortcutsWorkWithoutOpeningTheMoreMenu() {
         let id = 9001
         launch()
         expect(tile(1013))
-        XCTAssertTrue(Backend.addGame(id)) // behind the app's back: only a refresh brings it in
+        XCTAssertTrue(Backend.addGame(id))
         XCTAssertFalse(tile(id).exists)
         app.typeKey("r", modifierFlags: .command)
         waitUntil(15, "Cmd-R should have loaded the new game") { self.tile(id).exists }

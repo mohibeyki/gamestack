@@ -2,15 +2,10 @@ import Foundation
 import Observation
 import UIKit
 
-/// The signed-in user's board, shared by every window: loading (with an on-disk copy for instant and offline
-/// launches), the single poller, and the edits that change a card. Per-window state (search, filters, sort,
-/// destination) lives in `WindowState` and the views.
 @Observable @MainActor
 final class LibraryStore {
     enum Phase: Equatable { case idle, loading, loaded, failed }
 
-    /// How a load was asked for. Only the board is re-read in the background; the integrations are
-    /// fetched on the first and manual loads.
     enum LoadMode { case manual, background }
 
     private let app: AppModel
@@ -25,16 +20,11 @@ final class LibraryStore {
     }
     private(set) var boardVersion = 0
     private(set) var phase: Phase = .idle
-    /// Why the first load failed (set with `phase == .failed`).
     private(set) var loadError: Error?
     private(set) var integrations: IntegrationStatuses?
-    /// Set while the board on screen could not be refreshed because the server is unreachable.
     private(set) var offlineSince: Date?
-    /// When the board on screen was last read from the server (or saved copy).
     private(set) var updatedAt: Date?
-    /// Shown in an alert when an action (move, save) fails.
     var actionError: String?
-    /// A short message with an optional Undo, shown over the library for a few seconds.
     private(set) var toast: Toast?
     private var toastTask: Task<Void, Never>?
 
@@ -44,12 +34,9 @@ final class LibraryStore {
         var undo: (@MainActor () async -> Void)?
     }
 
-    // Loading
-    /// Counts the loads started; only the newest may apply its result.
     private var generation = 0
     private var pollTask: Task<Void, Never>?
 
-    // Memoized queries, keyed on what a window shows; dropped whenever the board changes.
     @ObservationIgnored private let queries = QueryCache()
 
     init(app: AppModel, cacheDirectory: URL = BoardCache.defaultDirectory) {
@@ -63,9 +50,6 @@ final class LibraryStore {
 
     func column(_ id: Int?) -> Column? { id.flatMap { id in columns.first { $0.id == id } } }
 
-    // MARK: queries
-
-    /// The cards a window shows for a status, after search, filters and sort. Memoized.
     func entries(columnId: Int?, search: String, filters: Set<FilterKey>, sort: SortKey) -> [Entry] {
         guard let board else { return [] }
         queries.sync(version: boardVersion)
@@ -77,7 +61,6 @@ final class LibraryStore {
         return result
     }
 
-    /// Counts per status after search and filters (the sidebar). Memoized.
     func counts(search: String, filters: Set<FilterKey>) -> LibraryCounts {
         guard let board else { return LibraryCounts() }
         queries.sync(version: boardVersion)
@@ -88,7 +71,6 @@ final class LibraryStore {
         return result
     }
 
-    /// Hidden games after search, filters and sort. Memoized.
     func hiddenEntries(search: String, filters: Set<FilterKey>, sort: SortKey) -> [Entry] {
         guard let board else { return [] }
         queries.sync(version: boardVersion)
@@ -99,7 +81,6 @@ final class LibraryStore {
         return result
     }
 
-    /// The Library lists a Hidden entry while any game is hidden (whatever the search says).
     var hasHidden: Bool { board?.hidden?.isEmpty == false }
 
     func card(igdbId: Int) -> Entry? {
@@ -115,17 +96,11 @@ final class LibraryStore {
         }
     }
 
-    /// Puts a board in place without a server (previews, tests).
     func install(_ board: Board) {
         self.board = board
         phase = .loaded
     }
 
-    // MARK: loading
-
-    /// Loads the board. A result is applied only if its load is the newest one started and the board has not
-    /// changed since the fetch began (a move, an edit, a reset), so an older answer never brings back old state.
-    /// The work runs in its own task, so cancelling a pull-to-refresh does not abort the request.
     func load(_ mode: LoadMode = .manual) async {
         generation += 1
         let g = generation
@@ -160,7 +135,6 @@ final class LibraryStore {
             Task.detached(priority: .utility) { BoardCache.save(data, key: key, in: directory) }
             if mode != .background {
                 await loadOutNow(api)
-                // Integrations only drive a banner; failing to read them must not hide the library.
                 integrations = try? await api.integrations()
             }
         } catch is CancellationError {
@@ -179,8 +153,6 @@ final class LibraryStore {
         }
     }
 
-    /// Starts the one poller (idempotent): while a store is syncing, or the server was unreachable, re-read the
-    /// board every few seconds so the pill clears, new games appear and the offline banner goes away.
     func startPolling() {
         guard pollTask == nil else { return }
         pollTask = Task { [weak self] in
@@ -192,16 +164,11 @@ final class LibraryStore {
         }
     }
 
-    // MARK: moving
-
-    /// Moves a card to the end of a status, or in front of `before`. Calls the server even when the card is
-    /// not on the loaded board (a game opened from search or achievements).
     func move(cardId: Int, toColumn columnId: Int, before: Int? = nil) async {
         guard let api = app.api, before != cardId else { return }
         if before == nil, let current = columns.first(where: { $0.cards.contains { $0.id == cardId } }), current.id == columnId { return }
         do {
             let result = try await api.moveCard(id: cardId, toColumn: columnId, before: before)
-            // A hidden card is in no column's list, so it must not be put into one.
             if let card = result.card, let board, board.hidden?.contains(where: { $0.id == cardId }) != true {
                 self.board = LibraryLogic.relocate(board, card: card, toColumn: columnId, before: before)
             } else {
@@ -213,11 +180,8 @@ final class LibraryStore {
         }
     }
 
-    // MARK: Out now
-
     private var outNowIds: [Int] = []
 
-    /// The Wishlist games released in the last two weeks, newest first, as read when the board last loaded.
     var outNow: [Entry] {
         let entries = Dictionary(LibraryLogic.entries(in: board ?? Board(columns: [], syncing: nil), columnId: nil).map { ($0.card.id, $0) },
                                  uniquingKeysWith: { first, _ in first })
@@ -228,11 +192,8 @@ final class LibraryStore {
         outNowIds = (try? await api.outNow().cards.map(\.id)) ?? outNowIds
     }
 
-    // MARK: Up Next
-
     static let upNextLimit = 5
 
-    /// The pinned games, in queue order.
     var upNext: [Entry] {
         LibraryLogic.entries(in: board ?? Board(columns: [], syncing: nil), columnId: nil)
             .filter { $0.card.upNextPosition != nil }
@@ -245,7 +206,6 @@ final class LibraryStore {
             .sorted { ($0.upNextPosition ?? 0) < ($1.upNextPosition ?? 0) }
     }
 
-    /// Shows `ids` as the queue at once, then sends it; the board is read again afterwards (which also undoes the change when the server refused it).
     func setUpNext(_ ids: [Int]) async {
         guard let api = app.api else { return }
         if var board {
@@ -270,10 +230,6 @@ final class LibraryStore {
         await setUpNext(card.upNextPosition == nil ? ids + [card.id] : ids)
     }
 
-    // MARK: hiding
-
-    /// Hides or unhides cards (a hidden game keeps its status), 500 per request, and offers an Undo that does the
-    /// reverse. Returns how many changed.
     @discardableResult
     func setHidden(_ cards: [Card], _ hidden: Bool) async -> Int {
         guard let api = app.api, !cards.isEmpty else { return 0 }
@@ -299,13 +255,10 @@ final class LibraryStore {
         return done
     }
 
-    // MARK: bulk moves and removal
-
     func showToast(_ message: String, undo: (@MainActor () async -> Void)? = nil) {
         let toast = Toast(message: message, undo: undo)
         self.toast = toast
         toastTask?.cancel()
-        // Spoken, because a toast appears and goes without moving VoiceOver's focus; with VoiceOver on it stays until dismissed.
         UIAccessibility.post(notification: .announcement, argument: undo == nil ? message : "\(message). Undo is available.")
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(12))
@@ -319,8 +272,6 @@ final class LibraryStore {
         toast = nil
     }
 
-    /// Moves cards to the end of a status, in the order given, 500 per request, and offers an Undo that puts each
-    /// card back where it was. Returns how many moved.
     @discardableResult
     func moveMany(cardIds: [Int], toColumn columnId: Int) async -> Int {
         guard let api = app.api, !cardIds.isEmpty else { return 0 }
@@ -352,12 +303,6 @@ final class LibraryStore {
         return moved
     }
 
-    /// Puts moved cards back, newest request first. Within one, highest old position first (docs/API.md), so the card
-    /// that followed another is already back when the other is put before it; a follower that is not (back) in that
-    /// status means "at the end". The board is reloaded first, so followers are checked against the server's current
-    /// state. A card that cannot be put back (its follower vanished meanwhile: 400; the card itself is gone: 404) does
-    /// not stop the others; the count that failed is reported.
-    /// It also clears the finish dates the moves set, so the cards count as unfinished again.
     func undoMoves(_ batches: [[BulkMoveResult.Previous]], clearingFinishDatesOf stampedIds: [Int] = []) async {
         guard let api = app.api else { return }
         dismissToast()
@@ -395,19 +340,14 @@ final class LibraryStore {
         await load(.background)
     }
 
-    /// What `remove` remembers about a card, to add it back.
     struct RemovedCard: Hashable, Sendable {
         let cardId: Int
         let igdbId: Int
         let columnId: Int
-        /// Its place in its status (0 is first).
         let index: Int
-        /// The card that followed it in its status, or nil when it was last.
         let beforeCardId: Int?
     }
 
-    /// "Remove from library": deletes cards (and, on the server, keeps syncs from adding them back). Returns whether
-    /// every card was removed. A toast offers Undo, which adds the games again (`POST /games`) and puts them back in place.
     @discardableResult
     func remove(cardIds: [Int]) async -> Bool {
         guard let api = app.api, !cardIds.isEmpty else { return false }
@@ -449,17 +389,13 @@ final class LibraryStore {
         return failure == nil
     }
 
-    /// Adds removed games back, highest old position first (a card's follower is then back before it, so it can go in
-    /// front of it). Each is added into its old status, or without one (the server's default) when that status is gone
-    /// (400), then moved in front of its old follower. A game that fails does not stop the others.
     func undoRemove(_ items: [RemovedCard]) async {
         guard let api = app.api else { return }
         dismissToast()
         await load(.background)
-        var newIds: [Int: Int] = [:] // old card id -> the card created now
+        var newIds: [Int: Int] = [:]
         var failed = 0
         var stop: Error?
-        // Followers come later in their status, so process from the last card back to the first.
         let order = items.sorted { lhs, rhs in
             lhs.columnId == rhs.columnId ? lhs.index > rhs.index : lhs.columnId < rhs.columnId
         }
@@ -475,7 +411,7 @@ final class LibraryStore {
                 }
                 guard let newId = added.cardId else { failed += 1; continue }
                 newIds[item.cardId] = newId
-                guard restoredColumn else { continue } // the status is gone: the game is in the default one
+                guard restoredColumn else { continue }
                 let follower = item.beforeCardId.map { newIds[$0] ?? $0 }
                 if let follower {
                     do { _ = try await api.moveCard(id: newId, toColumn: item.columnId, before: follower) }
@@ -494,19 +430,13 @@ final class LibraryStore {
         await load(.background)
     }
 
-    // MARK: editing cards
-
-    /// The last rating or finish-date request; the next one waits for it, so they reach the server in order.
     private var editChain: Task<Void, Never>?
 
     func setRating(cardId: Int, _ rating: Int?) { edit(cardId, rating: .some(rating)) }
-    /// The returned task ends when the request has been sent (or failed), for callers that reload afterwards.
     @discardableResult
     func setFinishDate(cardId: Int, _ day: String?) -> Task<Void, Never>? { edit(cardId, finishDate: .some(day)) }
     func setTarget(cardId: Int, _ target: String?) { edit(cardId, target: .some(target)) }
 
-    /// Changes the card on the board right away and sends the change after any earlier one. A failure puts this
-    /// call's own previous values back, unless a newer edit has changed them since, and reports the error.
     @discardableResult
     private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) -> Task<Void, Never>? {
         guard let api = app.api, let current = card(id: id) else { return nil }
@@ -550,12 +480,10 @@ final class LibraryStore {
         self.board = board
     }
 
-    /// Reflects a saved note on the board.
     func apply(_ update: CardUpdateResult) {
         modify(update.id) { $0.notes = update.notes }
     }
 
-    /// Saves notes; false (and `actionError` set) when the server refused.
     func saveNotes(cardId: Int, _ text: String) async -> Bool {
         guard let api = app.api else { return false }
         do {
@@ -569,8 +497,6 @@ final class LibraryStore {
             return false
         }
     }
-
-    // MARK: adding games and managing statuses
 
     func addGame(igdbId: Int, columnId: Int?) async throws -> AddGameResponse {
         guard let api = app.api else { throw APIError.invalidURL }
@@ -595,7 +521,6 @@ final class LibraryStore {
         await manage { try await $0.deleteColumn(id: column.id) }
     }
 
-    /// Applies the new order to the board right away; the server's order replaces it on the reload that follows.
     func reorderStatuses(_ ids: [Int]) async {
         if var board {
             let byId = Dictionary(uniqueKeysWithValues: board.columns.map { ($0.id, $0) })
@@ -614,14 +539,9 @@ final class LibraryStore {
         await load(.background)
     }
 
-    // MARK: reconnect notices
-
-    /// The reconnect notices (by store key) the user closed; they come back on the next launch, as on the web.
     private(set) var dismissedNotices: Set<String> = []
 
     func dismissNotice(_ key: String) { dismissedNotices.insert(key) }
-
-    // MARK: reset
 
     func reset() {
         editChain?.cancel()
@@ -638,14 +558,12 @@ final class LibraryStore {
 }
 
 extension Error {
-    /// The server could not be talked to (offline, blocked by iOS, down), as opposed to answering with an error.
     var isConnectionFailure: Bool {
         guard let api = self as? APIError else { return false }
         return api.isUnreachable || api == .insecureConnection
     }
 }
 
-/// Memo tables for `LibraryStore`'s queries; a class so reads inside a view body can fill it.
 private final class QueryCache {
     struct Key: Hashable { let columnId: Int?; let search: String; let filters: Set<FilterKey>; let sort: SortKey; var hidden = false }
     struct CountKey: Hashable { let search: String; let filters: Set<FilterKey> }
@@ -654,7 +572,6 @@ private final class QueryCache {
     var entries: [Key: [Entry]] = [:]
     var counts: [CountKey: LibraryCounts] = [:]
 
-    /// Drops everything when the board changed, and keeps the tables small when windows type many searches.
     func sync(version: Int) {
         if self.version != version || entries.count > 24 || counts.count > 24 {
             entries = [:]

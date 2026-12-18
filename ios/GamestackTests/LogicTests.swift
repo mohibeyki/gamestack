@@ -80,7 +80,6 @@ struct LibraryLogicTests {
 
     @Test func unknownPlaytimeIsNotUnplayed() {
         let all = LibraryLogic.entries(in: board(cards), columnId: nil)
-        // Only the Steam game with 0 minutes is unplayed; GOG (nil) and no-store games are unknown.
         #expect(names(LibraryLogic.filter(all, search: "", filters: [.unplayed])) == ["Brawl"])
         #expect(cards[1].hoursPlayed == nil)
         #expect(cards[4].hoursPlayed == nil)
@@ -106,7 +105,6 @@ struct LibraryLogicTests {
         let all = LibraryLogic.entries(in: board(cards), columnId: nil)
         #expect(names(LibraryLogic.sort(all, by: .manual)) == ["Zelda", "alpha", "Brawl", "Celeste", "Dusk"])
         #expect(names(LibraryLogic.sort(all, by: .title)) == ["alpha", "Brawl", "Celeste", "Dusk", "Zelda"])
-        // Most played: 10h, 1h, 0h, then unknown last in their own order.
         #expect(names(LibraryLogic.sort(all, by: .played)) == ["Zelda", "Celeste", "Brawl", "alpha", "Dusk"])
         #expect(names(LibraryLogic.sort(all, by: .recent)).first == "Zelda")
         #expect(names(LibraryLogic.sort(all, by: .release)).prefix(2) == ["alpha", "Zelda"])
@@ -236,7 +234,6 @@ struct ActivityLogicTests {
     }
 
     @Test func weeklyBucketsEndTodayAndDropPartialWeeks() {
-        // 17 days: two full weeks ending today, the 3 oldest days are a partial week and are left out.
         let byDay = days((1...17).map { $0 })
         let weeks = ActivityLogic.weeklyBuckets(byDay)
         #expect(weeks.count == 2)
@@ -245,7 +242,6 @@ struct ActivityLogicTests {
         #expect(weeks[1].start == "2026-01-11")
         #expect(weeks[1].minutes == (11...17).reduce(0, +))
         #expect(ActivityLogic.weeklyBuckets(days([1, 2, 3])).isEmpty)
-        // Capped at the chart's width.
         let capped = ActivityLogic.weeklyBuckets(days(Array(repeating: 60, count: 182)))
         #expect(capped.count == ActivityLogic.chartWeeks)
         #expect(capped.allSatisfy { $0.minutes == 420 })
@@ -294,7 +290,6 @@ struct TimeToBeatLogicTests {
         let picked = LibraryLogic.pickCandidates(in: columns)
         #expect(picked.cards.map(\.id) == [2])
         #expect(picked.source == "Playlist")
-        // An empty Playlist falls back to Owned.
         let fallback = LibraryLogic.pickCandidates(in: [column(1, "Owned", [a, done]), column(2, "Playlist", [])])
         #expect(fallback.cards.map(\.id) == [1])
         #expect(fallback.source == "Owned games")
@@ -312,7 +307,6 @@ struct TimeToBeatLogicTests {
 
 struct BulkEditLogicTests {
     @Test func olderServersAreRecognised() {
-        // 405: the path exists for other methods; bare 404: no such route. A card that is really missing says so.
         #expect(APIClient.unsupportedIfMissing(APIError.server(status: 405, message: "Method Not Allowed")) as? APIError == .unsupported)
         #expect(APIClient.unsupportedIfMissing(APIError.notFound("Not Found")) as? APIError == .unsupported)
         #expect(APIClient.unsupportedIfMissing(APIError.notFound("Card not found")) as? APIError == .notFound("Card not found"))

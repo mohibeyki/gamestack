@@ -1,9 +1,5 @@
 import XCTest
 
-/// Captures every main screen (light and dark, accessibility text size, landscape) as attachments of the test result;
-/// with `TEST_RUNNER_GAMESTACK_SHOT_DIR=<dir>` they are also written there as PNGs, named `<device>-<mode>-<screen>`.
-/// They assert only that each screen renders; they are for looking at, and they take minutes, so `just ios-uitest` skips them;
-/// run `just ios-shots /tmp/shots`.
 @MainActor
 final class ScreenshotTests: GamestackUITestCase {
     override func setUpWithError() throws {
@@ -19,7 +15,6 @@ final class ScreenshotTests: GamestackUITestCase {
                          textSize: String? = nil, ready: String? = nil, then: (() -> Void)? = nil) {
         launch(destination: destination, game: game, dark: dark, textSize: textSize)
         if let ready {
-            // "tile-..." means any cover; the first one on All games depends on what other tests added.
             let target = ready.hasPrefix("tile-")
                 ? app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'tile-'")).firstMatch
                 : app.staticTexts[ready].firstMatch

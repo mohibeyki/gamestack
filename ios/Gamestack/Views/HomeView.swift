@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// "Now playing": the Playing status plus what was played in the last two weeks, with the endless games apart.
 struct HomeView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
@@ -79,7 +78,6 @@ struct HomeView: View {
     }
 }
 
-/// "Offline · updated 5 minutes ago", while the saved board is on screen.
 struct OfflineBanner: View {
     @Environment(LibraryStore.self) private var library
 
@@ -99,7 +97,6 @@ struct OfflineBanner: View {
     }
 }
 
-/// The pinned games, in order. Each row opens the game; its menu moves it up or down or takes it off the queue.
 private struct UpNextSection: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
@@ -156,7 +153,6 @@ private struct UpNextSection: View {
     }
 }
 
-/// Wishlist games released in the last two weeks. Each row opens the game.
 private struct OutNowSection: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window

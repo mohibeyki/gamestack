@@ -33,7 +33,6 @@ struct TrophyGlyph: View {
     }
 }
 
-/// Achievement icon; locked ones are greyed (Steam supplies a grey icon, PlayStation does not).
 struct AchievementIcon: View {
     let url: String?
     var locked = false
@@ -58,10 +57,6 @@ struct AchievementIcon: View {
     }
 }
 
-// MARK: Game detail
-
-/// The achievements and trophies of one game, per store. Renders nothing for a game without any, or when
-/// the server doesn't have the endpoint.
 struct AchievementsSection: View {
     let igdbId: Int
     @Environment(AppModel.self) private var app
@@ -73,7 +68,6 @@ struct AchievementsSection: View {
     private var anyHidden: Bool { stores.contains { $0.achievements.contains { $0.hidden && !$0.earned } } }
 
     var body: some View {
-        // A VStack, not a Group: a task on an empty Group never runs.
         VStack(alignment: .leading, spacing: 0) {
             if !stores.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
@@ -137,7 +131,6 @@ struct AchievementListView: View {
         }
     }
 
-    /// A PlayStation list with DLC packs has its trophies under their pack's heading.
     private var groups: [AchievementList.Group] { list.store == "psn" ? list.groups ?? [] : [] }
 
     private func rows(_ items: [Achievement]) -> some View {
@@ -207,7 +200,6 @@ struct AchievementListView: View {
     }
 }
 
-/// One trophy group (the base game or a DLC pack) of a PlayStation list: its name, its own progress and its trophies.
 private struct TrophyGroupBlock<Content: View>: View {
     let group: AchievementList.Group
     let label: String
@@ -264,8 +256,6 @@ private struct AchievementRow: View {
     }
 }
 
-// MARK: Recent unlocks and rarest
-
 struct UnlockRow: View {
     let unlock: Unlock
     var body: some View {
@@ -295,7 +285,6 @@ struct UnlockRow: View {
 }
 
 enum UnlockGrouping {
-    /// Groups unlocks (already newest first) by calendar day, keeping order.
     static func byDay(_ unlocks: [Unlock], calendar: Calendar = .current) -> [(day: Date, unlocks: [Unlock])] {
         var groups: [(day: Date, unlocks: [Unlock])] = []
         for unlock in unlocks {
@@ -308,7 +297,6 @@ enum UnlockGrouping {
     }
 }
 
-/// Sidebar screen: latest unlocks grouped by day, plus the rarest.
 struct AchievementsScreen: View {
     @Environment(AppModel.self) private var app
     @State private var unlocks: [Unlock]?
@@ -356,7 +344,6 @@ struct AchievementsScreen: View {
             async let stats = api.stats()
             let r = try await recent
             unlocks = r ?? []
-            // The rarest list is a bonus; the screen works without it.
             rarest = (try? await stats)?.achievements?.rarest ?? rarest
             loadError = nil
         } catch is CancellationError {

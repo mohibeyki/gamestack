@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Settings > Server: enter the address of a Gamestack server (your own, or the default) and check it answers. Switching signs you out.
 struct ServerSetupView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -66,7 +65,6 @@ struct ServerSetupView: View {
     }
 }
 
-/// A button that opens the server sheet.
 struct ChangeServerButton: View {
     let title: String
     var inSettings = false

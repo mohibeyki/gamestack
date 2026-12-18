@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Makes a cover draggable (onto a status or another cover).
 private struct CoverDrag: ViewModifier {
     let cardId: Int
     let url: URL?
@@ -11,18 +10,14 @@ private struct CoverDrag: ViewModifier {
     }
 }
 
-/// What Home adds to a tile: when it was last played, and a pin for a game in the Playing status.
 struct HomeTile: Hashable {
     let pinned: Bool
 }
 
-/// One cover in the grid.
 struct GameTile: View {
     let entry: Entry
     let showStatus: Bool
-    /// Only "My order" shows where a dropped cover lands; in other sorts a reorder drop would look like nothing happened.
     var reorders = true
-    /// Set on Home: no selecting or removing there, and the tile says when the game was last played.
     var home: HomeTile?
 
     @Environment(LibraryStore.self) private var library
@@ -75,8 +70,6 @@ struct GameTile: View {
         Button(isHidden ? "Unhide" : "Hide", systemImage: isHidden ? "eye" : "eye.slash") { Task { await library.setHidden([card], !isHidden) } }
     }
 
-    /// Opens the game, or selects it in select mode. With Cmd held (iPad and Mac keyboards) a tap selects without
-    /// opening; with Shift it extends the selection from the last cover toggled.
     private func tapped() {
         if ModifierKeys.flags.contains(.shift), window.anchor != nil { extend() }
         else if window.selecting || ModifierKeys.flags.contains(.command) || ModifierKeys.flags.contains(.shift) { toggle(forceSelecting: true) }
@@ -89,7 +82,6 @@ struct GameTile: View {
         window.anchor = card.id
     }
 
-    /// Shift-click: selects every cover between the last one toggled and this one, in the order shown.
     private func extend() {
         guard let anchor = window.anchor else { toggle(forceSelecting: true); return }
         window.selecting = true
@@ -134,7 +126,6 @@ struct GameTile: View {
                 .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .hoverEffect(.lift)
                 .overlay {
-                    // Another cover dragged over this one: dropping puts it in front of this one.
                     if dropTargeted {
                         RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 3)
                     }
@@ -165,7 +156,6 @@ struct GameTile: View {
     }
 
     private var meta: some View {
-        // At accessibility text sizes the two facts no longer fit side by side.
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 6))
         return layout {
             if let percent = card.achievementPercent {

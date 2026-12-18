@@ -33,7 +33,6 @@ struct DateParsingTests {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = la
         #expect(calendar.dateComponents([.year, .month, .day, .hour], from: date) == DateComponents(year: 2024, month: 3, day: 5, hour: 0))
-        // Round trip through the finish-date picker's string.
         #expect(DateParsing.dayString(date, timeZone: la) == "2024-03-05")
         let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
         #expect(DateParsing.dayString(try #require(DateParsing.date("2024-03-05", timeZone: tokyo)), timeZone: tokyo) == "2024-03-05")
@@ -103,11 +102,9 @@ struct RelocateTests {
     }
 }
 
-/// Answers every request from a closure, so the store can run against a pretend server.
 final class StubProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, String))?
     nonisolated(unsafe) static var requests: [String] = []
-    /// The JSON bodies sent, parallel to `requests` ("" when there was none).
     nonisolated(unsafe) static var bodies: [String] = []
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -116,7 +113,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         let (status, body) = Self.handler?(request) ?? (500, "{}")
         Self.requests.append("\(request.httpMethod ?? "") \(request.url?.path ?? "")")
         Self.bodies.append(Self.body(of: request))
-        if status == 0 { // a transport failure
+        if status == 0 {
             client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             return
         }
@@ -200,7 +197,6 @@ struct LibraryStoreTests {
         StubProtocol.handler = { request in
             request.url?.path.hasSuffix("/move") == true ? (200, #"{"ok":true}"#) : (200, #"{"columns":[{"id":2,"name":"B","position":1,"cards":[]}]}"#)
         }
-        // Card 99 is not on the board: the server is still asked, then the board is reloaded.
         await store.move(cardId: 99, toColumn: 2)
         #expect(StubProtocol.requests.first == "PATCH /api/v1/cards/99/move")
         #expect(StubProtocol.requests.contains("GET /api/v1/board"))
@@ -240,7 +236,7 @@ struct LibraryStoreTests {
         store.install(Board(columns: [Column(id: 1, name: "A", position: 1, cards: [card(1, rating: 2)])], syncing: nil))
         StubProtocol.handler = { _ in (500, #"{"detail":"boom"}"#) }
         store.setRating(cardId: 1, 5)
-        #expect(store.card(igdbId: 1)?.card.userRating == 5) // optimistic
+        #expect(store.card(igdbId: 1)?.card.userRating == 5)
         for _ in 0..<50 where store.actionError == nil { try await Task.sleep(for: .milliseconds(50)) }
         #expect(store.card(igdbId: 1)?.card.userRating == 2)
         #expect(store.actionError == "boom")
@@ -318,8 +314,6 @@ struct LibraryStoreTests {
         #expect(store.isOffline)
         #expect(store.phase == .loaded)
     }
-
-    // MARK: sign-in
 
     private func makeApp(token: String?, rememberedUser: Int? = nil) throws -> AppModel {
         let config = URLSessionConfiguration.ephemeral
@@ -403,8 +397,6 @@ struct LibraryStoreTests {
         #expect(app.user?.id == 3)
     }
 
-    // MARK: bulk moves, undo and removal
-
     private nonisolated static func cardJSON(_ id: Int) -> String {
         #"{"id":\#(id),"igdb_id":\#(id),"position":1,"notes":"","user_rating":null,"finish_date":null,"game":{"igdb_id":\#(id),"name":"G\#(id)"},"stores":[],"dlc":[]}"#
     }
@@ -443,7 +435,6 @@ struct LibraryStoreTests {
         StubProtocol.requests = []
         StubProtocol.bodies = []
         await undo()
-        // Highest old position (card 3) first, each in front of the card that followed it.
         let moves = StubProtocol.requests.enumerated().filter { $0.element.hasPrefix("PATCH") }
         #expect(moves.map(\.element) == ["PATCH /api/v1/cards/3/move", "PATCH /api/v1/cards/1/move"])
         let bodies = try moves.map { try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[$0.offset].utf8)) as? [String: Any]) }
@@ -457,7 +448,7 @@ struct LibraryStoreTests {
     @Test func bulkMoveSendsAtMostFiveHundredPerRequest() async throws {
         let (store, _) = try makeStore()
         store.install(bigBoard)
-        let ids = Array(100..<1101) // 1001 cards: 500 + 500 + 1
+        let ids = Array(100..<1101)
         StubProtocol.requests = []
         StubProtocol.handler = { request in
             if request.url?.path == "/api/v1/cards/move" {
@@ -512,7 +503,6 @@ struct LibraryStoreTests {
             if path == "/api/v1/board" { return (200, reloaded) }
             if path == "/api/v1/cards/3/move" { return (404, #"{"detail":"Card not found"}"#) }
             if path == "/api/v1/cards/2/move" {
-                // The follower (4) vanished between the reload and the move.
                 return (400, #"{"detail":"before card not in column"}"#)
             }
             return (200, #"{"ok":true,"card":\#(Self.cardJSON(1))}"#)
@@ -522,10 +512,8 @@ struct LibraryStoreTests {
                                 .init(cardId: 3, columnId: 1, position: 3, beforeCardId: 4)]])
         #expect(StubProtocol.requests.first == "GET /api/v1/board")
         let moves = StubProtocol.requests.filter { $0.hasPrefix("PATCH") }
-        // 3 is gone (404) and 2 is refused (400); both are counted, and 1 is still put back.
         #expect(moves == ["PATCH /api/v1/cards/3/move", "PATCH /api/v1/cards/2/move", "PATCH /api/v1/cards/1/move"])
         #expect(store.actionError == "2 of 3 games couldn't be put back.")
-        // Card 1's follower (2) is no longer in status 1 after the reload, so 1 goes to the end.
         let patch = try #require(StubProtocol.requests.firstIndex { $0 == "PATCH /api/v1/cards/1/move" })
         let body = try #require(try JSONSerialization.jsonObject(with: Data(StubProtocol.bodies[patch].utf8)) as? [String: Any])
         #expect(Self.positionKeys(body) == ["target_column_id": 1])
@@ -546,14 +534,12 @@ struct LibraryStoreTests {
             if path == "/api/v1/games" {
                 let created = 101 + StubProtocol.requests.filter { $0 == "POST /api/v1/games" }.count
                 let sent = (try? JSONSerialization.jsonObject(with: Data(StubProtocol.body(of: request).utf8)) as? [String: Any]) ?? [:]
-                // Game 3's old status is gone: the server refuses it with a 400.
                 if sent["igdb_id"] as? Int == 3, sent["column_id"] as? Int != nil { return (400, #"{"detail":"Unknown column"}"#) }
                 return (201, #"{"game":{"igdb_id":1,"name":"G"},"card_id":\#(created),"is_dlc":false}"#)
             }
             return (200, #"{"ok":true}"#)
         }
         await undo()
-        // The last card first: game 3 (twice: its status is gone), then game 2 in front of 3's new card.
         let posts = StubProtocol.requests.indices.filter { StubProtocol.requests[$0] == "POST /api/v1/games" }
         #expect(posts.count == 3)
         #expect(StubProtocol.bodies[posts[0]].contains("\"igdb_id\":3"))

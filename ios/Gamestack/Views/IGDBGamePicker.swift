@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Pick the IGDB game for a store title or a library entry: search IGDB, or type an IGDB ID or an igdb.com link.
 struct IGDBGamePicker<Extra: View>: View {
     let navigationTitle: String
     let subject: String
@@ -103,7 +102,6 @@ struct IGDBGamePicker<Extra: View>: View {
         } catch { self.error = error.userMessage }
     }
 
-    /// Runs one action; the sheet closes when it works and shows the server's message when it fails.
     private func run(_ action: @escaping () async throws -> Void) async {
         guard !working else { return }
         working = true

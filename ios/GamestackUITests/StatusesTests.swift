@@ -9,7 +9,6 @@ final class StatusesTests: GamestackUITestCase {
         expect(app.navigationBars["Statuses"])
     }
 
-    /// The list row of a status (its label reads "Name, count").
     private func row(_ name: String) -> XCUIElement {
         let row = element("status-row-\(name)")
         expect(row, "No row for \(name)")
@@ -25,7 +24,6 @@ final class StatusesTests: GamestackUITestCase {
         expect(app.staticTexts["Backlog"])
         waitUntil { Backend.column("Backlog") != nil }
 
-        // Rename by swipe.
         row("Backlog").swipeLeft()
         expect(app.buttons["Rename"]).tap()
         let rename = expect(app.alerts.textFields.firstMatch)
@@ -35,7 +33,6 @@ final class StatusesTests: GamestackUITestCase {
         expect(app.staticTexts["Someday"])
         waitUntil { Backend.column("Someday") != nil && Backend.column("Backlog") == nil }
 
-        // Delete (it is empty).
         row("Someday").swipeLeft()
         expect(app.buttons["Delete"]).tap()
         expect(app.staticTexts["Delete Someday?"], "The delete confirmation did not appear")

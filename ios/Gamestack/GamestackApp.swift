@@ -38,7 +38,6 @@ struct GamestackApp: App {
     }
 }
 
-/// Sign-in (when the server needs it), then the library.
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
@@ -68,7 +67,6 @@ struct RootView: View {
     }
 }
 
-/// A Mac window of the iPad app can be dragged smaller than the layouts allow; this is the smallest it may be.
 enum MacWindow {
     private static let minimumSize = CGSize(width: 480, height: 640)
 

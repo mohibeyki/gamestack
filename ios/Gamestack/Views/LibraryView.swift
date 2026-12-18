@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The games of one status, all of them, or the hidden ones.
 struct LibraryView: View {
     let columnId: Int?
     var hidden = false
@@ -12,14 +11,12 @@ struct LibraryView: View {
     @State private var showingAdd = false
     @State private var showingPick = false
     @State private var confirmingRemoveSelected = false
-    /// A bulk move or removal is on its way: the selection bar waits for it.
     @State private var working = false
 
     private var sort: SortKey { SortKey(rawValue: sortRaw) ?? .standard }
     private var column: Column? { library.column(columnId) }
     private var title: String { hidden ? "Hidden games" : columnId == nil ? "All games" : (column?.name ?? "Library") }
 
-    /// Selected games that are in this view (a search or filter can hide some).
     private var selectedEntries: [Entry] { entries.filter { window.selected.contains($0.id) } }
     private var selectedCount: Int { selectedEntries.count }
 
@@ -52,7 +49,6 @@ struct LibraryView: View {
             Task { await removeSelected() }
         }
         .background {
-            // Invisible: gives iPad and Mac the usual Cmd-F to jump to the search field.
             Button("Search") { searchPresented = true }
                 .keyboardShortcut("f", modifiers: .command)
                 .opacity(0)
@@ -152,7 +148,6 @@ struct LibraryView: View {
                     Button { showingAdd = true } label: { Label("Add game", systemImage: "plus") }
                         .keyboardShortcut("n", modifiers: .command)
                 }
-                // Select, Pick for me and Refresh live in a menu: six buttons do not fit a phone's navigation bar.
                 Menu {
                     Button { window.selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
                     Button { showingPick = true } label: { Label("Pick for me", systemImage: "dice") }
@@ -163,8 +158,6 @@ struct LibraryView: View {
         }
     }
 
-    /// Cmd-Shift-S, Cmd-P and Cmd-R. Shortcuts of buttons inside a toolbar Menu may not register until the menu has
-    /// been opened, so the keys live on invisible buttons (like the status shortcuts in MainView). Their titles differ from the menu items', so a menu item is never ambiguous.
     private var menuShortcuts: some View {
         Group {
             Button("Select games") { if !window.selecting { window.selecting = true } }
@@ -180,8 +173,6 @@ struct LibraryView: View {
     }
 
     private var pickIsEmpty: Bool { LibraryLogic.pickCandidates(in: library.columns).cards.isEmpty }
-
-    // MARK: selection
 
     private var selectionBar: some View {
         ReflowStack(spacing: 12) {

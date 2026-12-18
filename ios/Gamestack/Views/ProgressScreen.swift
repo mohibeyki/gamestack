@@ -1,7 +1,6 @@
 import SwiftUI
 import Charts
 
-/// Goals, almost-finished games, quick wins, pace, the trophy case and badges. (Not called `ProgressView`: SwiftUI has one.)
 struct ProgressScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
@@ -48,8 +47,6 @@ struct ProgressScreen: View {
             .frame(maxWidth: .infinity)
         }
     }
-
-    // MARK: sections
 
     private func goalsPanel(_ goals: Goals) -> some View {
         panel("Goals for \(String(goals.year))", id: "progress-goals", trailing: {
@@ -172,7 +169,6 @@ struct ProgressScreen: View {
         }
     }
 
-    /// Sets today as the finish date through the library (so the board follows), then reloads.
     private func markFinished(_ game: Completion.MaybeFinished) async {
         await library.setFinishDate(cardId: game.cardId, DateParsing.dayString(.now))?.value
         await load()
@@ -246,8 +242,6 @@ struct ProgressScreen: View {
         }
     }
 
-    // MARK: pieces
-
     private func panel<Content: View>(_ title: String, id: String, @ViewBuilder _ content: () -> Content) -> some View {
         panel(title, id: id, trailing: { EmptyView() }, content)
     }
@@ -266,7 +260,6 @@ struct ProgressScreen: View {
         .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    /// The first 5 rows of a long list until "Show all" is tapped.
     private func shown<Row>(_ rows: [Row], _ key: String) -> [Row] {
         expanded.contains(key) ? rows : Array(rows.prefix(5))
     }
@@ -299,7 +292,6 @@ struct ProgressScreen: View {
     }
 }
 
-/// Backlog as a line over the months, with added and finished as small bars.
 private struct BurndownChart: View {
     let rows: [Completion.BurndownMonth]
 
@@ -339,7 +331,6 @@ private struct BurndownChart: View {
     }
 }
 
-/// A row that opens the game through the one `navigationDestination(for: Int.self)`.
 private struct GameLink<Label: View>: View {
     let igdbId: Int
     let id: String
@@ -352,7 +343,6 @@ private struct GameLink<Label: View>: View {
     }
 }
 
-/// done / goal with a bar and a tick where the year says you should be by now.
 private struct GoalRow: View {
     let title: String
     let goal: Goals.Goal
@@ -456,7 +446,6 @@ private struct BadgeCard: View {
     }
 }
 
-/// Sets or clears the two yearly goals with one `PUT /goals`.
 private struct GoalsSheet: View {
     let goals: Goals
     let saved: (Goals) -> Void
@@ -474,7 +463,6 @@ private struct GoalsSheet: View {
         _platinums = State(initialValue: goals.platinums.goal.map(String.init) ?? "")
     }
 
-    /// Empty clears the goal; anything else must be 1 to 1000.
     private func value(_ text: String) -> Int?? {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return .some(nil) }

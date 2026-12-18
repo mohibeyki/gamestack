@@ -13,12 +13,10 @@ enum StoreConnectionState: Equatable {
     }
 }
 
-/// What a store card shows and offers, from the server's statuses (the same rules as `cardState` in the web's `sync.tsx`).
 struct StoreCardInfo: Equatable {
     var state: StoreConnectionState
     var identity: String?
     var warning: String?
-    /// Steam and Xbox are linked through sign-in, so they have no connection sheet.
     var noConfigure = false
 
     var isConnected: Bool { state == .connected }
@@ -73,7 +71,6 @@ enum StoreCardLogic {
         case configure(String)
     }
 
-    /// The buttons a card shows: Sync now when connected, and the one that connects, reconnects or configures.
     static func actions(_ store: Store, _ info: StoreCardInfo) -> [Action] {
         var actions: [Action] = []
         if info.isConnected { actions.append(.sync) }
@@ -90,7 +87,6 @@ enum StoreCardLogic {
         return StoreCardInfo(state: state, identity: identity.map { "Signed in as \($0)" }, warning: warning)
     }
 
-    /// "Sign-in expires in 3 days" within two weeks of the end, "Sign-in has expired" after it.
     static func expiryHint(_ expiresAt: String?, now: Date = .now) -> String? {
         guard let expires = DateParsing.date(expiresAt) else { return nil }
         let days = Int((expires.timeIntervalSince(now) / 86400).rounded(.up))
@@ -98,10 +94,8 @@ enum StoreCardLogic {
         return days <= 0 ? "Sign-in has expired" : "Sign-in expires in \(days) day\(days == 1 ? "" : "s")"
     }
 
-    /// The server's own IGDB message blocks Sync now, as on the web.
     static func canSync(_ statuses: IntegrationStatuses?) -> Bool { statuses?.service?.igdb.configured != false }
 
-    /// "just now", "5 minutes ago", "2 hours ago", then days, weeks, months and years.
     static func syncedAgo(_ date: Date, now: Date = .now) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)
         if minutes < 1 { return "just now" }
@@ -116,12 +110,10 @@ enum StoreCardLogic {
         return "\(days / 365) years ago"
     }
 
-    /// The newest run that ended, which the card reports.
     static func lastRun(of store: Store, in runs: [SyncRun]) -> SyncRun? {
         runs.first { $0.platform == store.rawValue && ($0.status == "completed" || $0.status == "failed") }
     }
 
-    /// "Synced 2 hours ago · 31 in your library", "Last sync failed" or "Not synced yet".
     static func syncLine(lastRun: SyncRun?, count: Int, now: Date = .now) -> String {
         var line = "Not synced yet"
         if lastRun?.status == "failed" { line = "Last sync failed" }
@@ -136,7 +128,6 @@ enum StoreCardLogic {
         "wishlist": "Wishlist", "title details": "Xbox playtime and achievements",
     ]
 
-    /// The run's note, the Steam wishlist line and the sources a sync had to skip.
     static func runNotes(_ run: SyncRun) -> [(text: String, isWarning: Bool)] {
         var notes: [(String, Bool)] = []
         if case .string(let note)? = run.summary["note"] { notes.append((note, false)) }
@@ -146,11 +137,9 @@ enum StoreCardLogic {
     }
 }
 
-/// The sync indicator's wording, from the runs that are queued or running (the web's `syncactivity.tsx`).
 enum SyncProgress {
     static func storeName(_ run: SyncRun) -> String { Format.storeNames[run.platform] ?? run.platform }
 
-    /// "Waiting to start", "Working" or the stage, followed by "12/40" when the total is known.
     static func stageText(_ run: SyncRun) -> String {
         let progress = run.progress
         let counts = (progress?.total ?? 0) > 0 ? "\(progress?.done ?? 0)/\(progress?.total ?? 0)" : ""
@@ -161,7 +150,6 @@ enum SyncProgress {
 
     static func current(_ running: [SyncRun]) -> SyncRun? { running.first { $0.status == "running" } ?? running.first }
 
-    /// "Xbox sync +1": the run in front, and how many more wait.
     static func label(_ running: [SyncRun]) -> String? {
         guard let current = current(running) else { return nil }
         let waiting = running.count - 1
@@ -179,14 +167,12 @@ enum SyncProgress {
 enum AccountLogic {
     static let signInProviders = ["discord", "steam", "xbox"]
 
-    /// The last sign-in method cannot be unlinked.
     static func canUnlink(_ user: AuthUser) -> Bool { user.linkedProviders.filter { signInProviders.contains($0.name) }.count > 1 }
 
     static func linkedOn(_ iso: String?) -> String? {
         DateParsing.date(iso).map { $0.formatted(date: .numeric, time: .omitted) }
     }
 
-    /// "Cartoon · linked 12/2/2026", or "Not linked".
     static func providerLine(_ linked: LinkedProvider?) -> String {
         guard let linked else { return "Not linked" }
         return [linked.name, linkedOn(linked.linkedAt).map { "linked \($0)" }].compactMap { $0 }.joined(separator: " · ")
@@ -199,7 +185,6 @@ enum AccountLogic {
         var hint: String?
     }
 
-    /// One "Connected accounts" row: PlayStation, GOG or Nintendo.
     static func connection(_ store: UnmatchedItem.Store, statuses: IntegrationStatuses?, user: AuthUser?, now: Date = .now) -> ConnectionRow {
         let saved: StoreConnection?
         let live: (configured: Bool, needsReconnect: Bool, name: String?)

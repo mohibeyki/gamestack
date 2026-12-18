@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Full-screen error with a retry button; says so plainly when the server is unreachable.
 struct ErrorStateView: View {
     let error: Error
     let retry: () -> Void
@@ -19,7 +18,6 @@ struct ErrorStateView: View {
     }
 }
 
-/// The toolbar's Refresh button; Cmd-R runs it.
 struct RefreshButton: View {
     let action: () async -> Void
 
@@ -29,7 +27,6 @@ struct RefreshButton: View {
     }
 }
 
-/// A cover image loaded and downsampled by `ImageLoader` (memory plus the app's disk cache), with a tinted placeholder showing the title.
 struct CoverImage: View {
     let url: URL?
     let title: String
@@ -52,8 +49,6 @@ struct CoverImage: View {
         .accessibilityHidden(true)
     }
 
-    /// The tint is the only thing that sizes the cover; the icon and title sit in an overlay (so they can never push a
-    /// small thumbnail bigger) and are left out when the cover is too narrow to read them.
     private var placeholder: some View {
         let hue = Double(title.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 360 }) / 360
         return Color(hue: hue, saturation: 0.35, brightness: 0.45)
@@ -73,7 +68,6 @@ struct CoverImage: View {
     }
 }
 
-/// Small pill used for badges on covers and in the detail screen.
 struct Badge: View {
     let text: String
     var systemImage: String?
@@ -93,7 +87,6 @@ struct Badge: View {
     }
 }
 
-/// The stores a game is owned on, as small white logos in a pill on its cover.
 struct StorePill: View {
     let stores: [String]
 
@@ -135,7 +128,6 @@ struct StarRating: View {
     }
 }
 
-/// The statuses as menu buttons; `current` gets a checkmark and is disabled.
 struct ColumnChoices: View {
     @Environment(LibraryStore.self) private var library
     var current: Int?
@@ -152,7 +144,6 @@ struct ColumnChoices: View {
 }
 
 extension View {
-    /// The "Remove from your library?" confirmation shared by the grid, the context menu and the game detail.
     func removeConfirmation(of subject: String, several: Bool = false, isPresented: Binding<Bool>, remove: @escaping () -> Void) -> some View {
         confirmationDialog("Remove \(subject) from your library?", isPresented: isPresented, titleVisibility: .visible) {
             Button("Remove from library", role: .destructive, action: remove)
@@ -163,7 +154,6 @@ extension View {
     }
 }
 
-/// The cover grid shared by the Library and Home.
 struct TileGrid<Content: View>: View {
     @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 120
     @ViewBuilder let content: Content
@@ -175,8 +165,6 @@ struct TileGrid<Content: View>: View {
     }
 }
 
-/// A quiet nudge when a store sign-in has expired (or, for PlayStation, runs out within a week). Each can be closed until the next launch;
-/// Reconnect opens the Account screen, as the web's link does.
 struct ReconnectNotices: View {
     enum Store: String { case psn, gog }
 
@@ -221,7 +209,6 @@ extension Color {
     static let errorText = adaptive(light: UIColor(red: 0.74, green: 0.09, blue: 0.09, alpha: 1), dark: .systemRed)
 }
 
-/// A result line (saved, failed) that VoiceOver speaks when it appears or changes.
 struct StatusMessage: View {
     enum Kind {
         case success, error, info
@@ -255,7 +242,6 @@ struct StatusMessage: View {
     private func announce() { UIAccessibility.post(notification: .announcement, argument: text) }
 }
 
-/// Lays children in a row, or in a column at accessibility text sizes where a row would truncate.
 struct ReflowStack<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     var alignment: VerticalAlignment = .center

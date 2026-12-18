@@ -1,8 +1,5 @@
 import Foundation
 
-// MARK: Completion, goals and badges (docs/API.md)
-
-/// `GET /completion`.
 struct Completion: Codable, Sendable {
     struct Trophy: Codable, Hashable, Identifiable, Sendable {
         let igdbId: Int
@@ -10,7 +7,6 @@ struct Completion: Codable, Sendable {
         var coverUrl: String?
         let store: String
         let gameKey: String
-        /// "platinum" (platinum or complete) or "mastered".
         let kind: String
         var earnedAt: String?
         let total: Int
@@ -67,7 +63,6 @@ struct Completion: Codable, Sendable {
     }
 
     struct BurndownMonth: Codable, Hashable, Identifiable, Sendable {
-        /// "2026-01".
         let month: String
         let added: Int
         let finished: Int
@@ -79,10 +74,8 @@ struct Completion: Codable, Sendable {
         let igdbId: Int
         let gameName: String
         var coverUrl: String?
-        /// "beat" or "complete".
         let target: String
         let met: Bool
-        /// 0 to 100, nil when unknown.
         var progress: Int?
         var id: Int { igdbId }
     }
@@ -101,7 +94,6 @@ struct Completion: Codable, Sendable {
         let finishedLast12Months: Int
         let perMonth: Double
         let backlog: Int
-        /// Nil when nothing was finished in the last year.
         var monthsToClear: Int?
     }
 
@@ -116,7 +108,6 @@ struct Completion: Codable, Sendable {
     let burndown: [BurndownMonth]
 }
 
-/// `GET /goals` and `PUT /goals`.
 struct Goals: Codable, Sendable {
     struct Goal: Codable, Hashable, Sendable {
         var goal: Int?
@@ -130,7 +121,6 @@ struct Goals: Codable, Sendable {
     let platinums: Goal
 }
 
-/// `GET /badges`. (Named `BadgeList` because `Badge` is the small pill view.)
 struct BadgeList: Codable, Sendable {
     struct Earned: Codable, Hashable, Sendable {
         let tier: Int
@@ -144,9 +134,7 @@ struct BadgeList: Codable, Sendable {
         let description: String
         let tiers: [Int]
         let value: Int
-        /// Tiers reached; 0 = locked.
         let tier: Int
-        /// The next threshold, nil at the top tier.
         var next: Int?
         let earned: [Earned]
     }

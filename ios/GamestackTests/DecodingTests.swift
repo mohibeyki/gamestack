@@ -4,7 +4,6 @@ import Testing
 
 private final class BundleToken {}
 
-/// Fixtures are real backend responses (see the files in Fixtures/).
 func fixture(_ name: String) throws -> Data {
     let bundle = Bundle(for: BundleToken.self)
     let url = try #require(bundle.url(forResource: name, withExtension: "json"), "missing fixture \(name)")
@@ -32,7 +31,6 @@ private let fixtureTypes: [String: any (Decodable & Sendable).Type] = [
 ]
 
 struct DecodingTests {
-    /// Every documented response decodes into our model.
     @Test(arguments: fixtureTypes.keys.sorted()) func fixtureDecodes(_ name: String) throws {
         func open<T: Decodable>(_ type: T.Type) throws { _ = try decode(type, name) }
         let type = try #require(fixtureTypes[name] as (any Decodable.Type)?)
@@ -146,7 +144,6 @@ struct DecodingTests {
         #expect(psn.achievements[0].iconLockedUrl == nil)
     }
 
-    /// The server repeats ids across games and stores; the composite ids keep SwiftUI's ForEach rows unique.
     @Test func identities() throws {
         func unlock(_ extra: String) throws -> Unlock {
             let json = #"{"igdb_id":1,"game_name":"G","store":"psn","id":"5","name":"N"\#(extra)}"#
@@ -163,7 +160,7 @@ struct DecodingTests {
          "added":{"count":0,"games":[]},"genres":[],"by_month":[]}
         """#
         let review = try APIClient.decode(YearReview.self, from: Data(json.utf8))
-        #expect(Set(review.perfect.games.map(\.id)).count == 2) // platinum on one store, 100% on another
+        #expect(Set(review.perfect.games.map(\.id)).count == 2)
     }
 
     @Test func progressEndpoints() throws {
@@ -189,14 +186,14 @@ struct DecodingTests {
     @Test func wishlistLine() throws {
         let run = try #require(try decode(SyncRunList.self, "sync_runs_wishlist").runs.first)
         #expect(run.wishlistLine == "12 wishlisted on Steam, 7 added · 2 not matched to IGDB")
-        #expect(run.counters.map(\.key) == ["matched", "unmatched"]) // wishlist keys have their own line
+        #expect(run.counters.map(\.key) == ["matched", "unmatched"])
         #expect(try #require(try decode(SyncRunList.self, "sync_runs").runs.last).wishlistLine == nil)
         func syncRun(_ summary: String, status: String = "completed", platform: String = "steam") throws -> SyncRun {
             try APIClient.decode(SyncRun.self, from: Data(#"{"id":1,"platform":"\#(platform)","status":"\#(status)","summary":\#(summary)}"#.utf8))
         }
         #expect(try syncRun(#"{"wishlist_items":0,"wishlist_added":0}"#).wishlistLine == "0 wishlisted on Steam, 0 added")
         #expect(try syncRun(#"{"wishlist_items":3}"#).wishlistLine == "3 wishlisted on Steam, 0 added")
-        #expect(try syncRun(#"{"matched":2}"#).wishlistLine == nil) // the step did not finish
+        #expect(try syncRun(#"{"matched":2}"#).wishlistLine == nil)
         #expect(try syncRun(#"{"wishlist_items":3}"#, status: "failed").wishlistLine == nil)
         #expect(try syncRun(#"{"wishlist_items":3}"#, platform: "gog").wishlistLine == nil)
     }

@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Connect or reconnect PlayStation, GOG or Nintendo (and the SteamID on a server without sign-in): the web's dialogs as a native form.
 struct ConnectionSheet: View {
     typealias Store = UnmatchedItem.Store
     let store: Store

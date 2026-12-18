@@ -1,10 +1,7 @@
 import XCTest
 
-/// Upcoming, Stats and Year in review.
 @MainActor
 final class InsightsTests: GamestackUITestCase {
-    // MARK: Upcoming
-
     func testUpcoming() {
         launch(destination: "upcoming")
         expect(app.navigationBars["Upcoming"])
@@ -38,8 +35,6 @@ final class InsightsTests: GamestackUITestCase {
         expect(app.navigationBars["Tunic"].firstMatch)
     }
 
-    // MARK: Stats and year in review
-
     func testStatsAndYearInReview() throws {
         launch(destination: "stats")
         expect(app.staticTexts["Games"].firstMatch, timeout: 15)
@@ -63,7 +58,6 @@ final class InsightsTests: GamestackUITestCase {
         expect(visibleButton("2025")).tap()
         waitUntil { self.element("review-year").label == "2025" }
         expect(app.staticTexts["Finished in 2025"])
-        // The big number matches the server.
         let review = try XCTUnwrap(Backend.call("GET", "/review/2025").json as? [String: Any])
         let finished = try XCTUnwrap((review["finished"] as? [String: Any])?["count"] as? Int)
         expect(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Finished, \(finished),")).firstMatch)

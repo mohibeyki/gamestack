@@ -7,7 +7,6 @@ extension Color {
     static let wishlistGold = Color(red: 0.79, green: 0.64, blue: 0.29)
 }
 
-/// A rounded outline of the cover, from bottom centre and clockwise, so a trimmed stroke grows like a progress ring.
 struct CoverRing: Shape {
     let radius: CGFloat
 
@@ -26,7 +25,6 @@ struct CoverRing: Shape {
     }
 }
 
-/// The share of achievements or trophies earned, drawn around the cover.
 struct AchievementRing: View {
     let percent: Int
     let platinum: Bool
@@ -46,7 +44,6 @@ struct AchievementRing: View {
     }
 }
 
-/// The Wishlist mark: a folded gold corner with a bookmark, clipped by the cover's rounded corners.
 struct WishlistFold: View {
     private struct Corner: Shape {
         func path(in rect: CGRect) -> Path {
@@ -67,7 +64,6 @@ struct WishlistFold: View {
     }
 }
 
-/// A platinum or endless cover is muted and washed with the tint, like the web tile.
 enum CardTint {
     case platinum, endless
 
@@ -83,7 +79,6 @@ extension View {
     }
 }
 
-/// The badge on a cover for a platinum or 100% game; the label tells VoiceOver which rule applies.
 struct PlatinumMark: View {
     let label: String
 

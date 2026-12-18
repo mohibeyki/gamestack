@@ -1,6 +1,5 @@
 import Foundation
 
-/// What the app hands to the Up Next widget: the queue in order, with the name of each cover file next to the snapshot.
 struct UpNextSnapshot: Codable, Equatable, Sendable {
     struct Game: Codable, Equatable, Sendable, Identifiable {
         let igdbId: Int

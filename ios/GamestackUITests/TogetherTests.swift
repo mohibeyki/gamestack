@@ -1,6 +1,5 @@
 import XCTest
 
-/// Play together: pick people, the ranked list follows, Multiplayer only.
 @MainActor
 final class TogetherTests: GamestackUITestCase {
     func testPickingAFriendRanksSharedGamesAndMultiplayerOnlyFilters() throws {

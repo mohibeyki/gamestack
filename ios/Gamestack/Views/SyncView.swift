@@ -137,7 +137,6 @@ struct SyncView: View {
         StoreCardLogic.card(store, statuses: integrations, user: app.user).state != .disconnected
     }
 
-    /// What to do first when nothing can sync yet, or nil when a store is connected.
     private var setupHint: String? {
         guard let integrations, !Store.allCases.contains(where: { StoreCardLogic.card($0, statuses: integrations, user: app.user).isConnected }) else { return nil }
         let expired = Store.allCases.first { StoreCardLogic.card($0, statuses: integrations, user: app.user).state == .reconnect }
@@ -149,8 +148,6 @@ struct SyncView: View {
         guard let service = integrations?.service else { return nil }
         return [service.igdb, service.steam].filter { !$0.configured }.compactMap(\.message)
     }
-
-    // MARK: data
 
     private func load() async {
         guard let api = app.api else { return }
@@ -170,7 +167,6 @@ struct SyncView: View {
         }
     }
 
-    /// A sync ended: show its run, the games it brought and a notice, as the web does.
     private func finished(_ runIds: Set<Int>) async {
         await load()
         await library.load(.background)
@@ -209,7 +205,6 @@ struct SyncView: View {
         }
     }
 
-    /// Shows the new value at once and sends it; the switch is disabled meanwhile. On failure it goes back.
     private func setWishlist(_ on: Bool) async {
         guard let api = app.api, let before = integrations?.steam.importWishlist else { return }
         integrations?.steam.importWishlist = on
@@ -286,7 +281,6 @@ private struct RunRow: View {
     }
 }
 
-/// Link an unmatched store title to an IGDB game, or hide it.
 struct MatchSheet: View {
     let item: UnmatchedItem
     let onChanged: () async -> Void

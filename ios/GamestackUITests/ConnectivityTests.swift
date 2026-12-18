@@ -6,7 +6,6 @@ final class ConnectivityTests: GamestackUITestCase {
         launch()
         expect(tile(1013), "The first launch must load the board (and save the copy)")
         app.terminate()
-        // Let the on-disk copy finish writing.
         sleep(1)
         launch(offline: true)
         expect(tile(1013), "The saved board should open at once while offline")

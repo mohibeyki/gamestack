@@ -1,19 +1,4 @@
 #!/usr/bin/env python3
-"""A throwaway, seeded Gamestack backend for the iOS UI tests.
-
-    DATABASE_URL=postgresql+psycopg://user@127.0.0.1:5432/uitest .venv/bin/python ios/Tools/uitest_backend.py [--dir DIR] [--port 8765]
-
-Needs an empty PostgreSQL database (DATABASE_URL, or --database-url): the backend runs on PostgreSQL only. Every table is
-emptied first, so use a throwaway database. Covers go to DIR (default: a fresh temp directory, never the repo's data/). It makes a fresh
-encryption key, applies the migrations, seeds the one library (sign-in is off, `GAMESTACK_AUTH=none`, unless `--accounts`) with ~30 games across the statuses (covers, store
-rows with playtime, achievements (a 100% Steam game and a PSN platinum), yearly goals, time to beat, playtime snapshots over ~5 months, card targets, a gone-cold game, a played-out unfinished game (Control: 25 h played of a 15 h main story), release dates that are upcoming or just
-passed, finish dates in two years, a Steam connection with a wishlist result) then serves the API and the
-cover images on 127.0.0.1:PORT until interrupted. Nothing is read from .env and nothing touches the network.
-
-The UI tests (ios/GamestackUITests) skip themselves when http://127.0.0.1:8765 does not answer. Restart this script to
-get a pristine database again. `--seed-only` seeds and exits.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -29,8 +14,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
-# (igdb_id, title, status, steam minutes | None, steam achievements (earned, total) | None, PlayStation (minutes, trophy %,
-# platinum) | None, rating, time to beat hours (hastily, normally, completely) | None)
 GAMES = [
     (1001, "Hades", "Playlist", 5400, (38, 49), None, 5, (14, 22, 45)),
     (1002, "Celeste", "Completed", 2100, (32, 32), None, 5, (6, 8, 17)),
@@ -64,24 +47,13 @@ GAMES = [
     (1030, "Ghost of Tsushima Director's Cut", "Owned", None, None, (0, 5, False), None, (22, 29, 51)),
     (1031, "Untitled Goose Game", "Owned", 300, None, None, None, (3, 4, 6)),
 ]
-# IGDB game modes (1 single player, 2 multiplayer, 3 co-op) of the games Play together shows as multiplayer.
 GAME_MODES = {1001: [1], 1002: [1], 1005: [1, 2, 3], 1012: [1, 2, 3], 1013: [1]}
-# The friend Sam (a second user on the server) for Play together: igdb_id -> status, with a Steam row for the owned ones.
 FRIEND_NAME = "Sam"
 FRIEND_GAMES = {1001: "Owned", 1005: "Owned", 1012: "Owned", 1013: "Wishlist", 1002: "Completed"}
-# Hidden cards: kept in their status but left out of the columns, so the Library has a Hidden entry.
 HIDDEN = {1031}
-# Xbox rows (title id, minutes, achievements earned, total) on games that also have another store.
 XBOX = {1024: ("1915333333", 600, 10, 30)}
-# igdb_id -> (days from today, IGDB date_format) for games that release soon or just did, plus "Q2 2027" and "2027"
-# entries; shown on the Upcoming screen. date_format: 0 day, 1 month, 2 year, 3-6 Q1-Q4.
 RELEASES = {1014: (9, 0), 1015: (-6, 0), 1028: (45, 1), 1013: (None, 4), 1019: (None, 2)}
-# IGDB platform ids the Upcoming stub uses.
 PC, PS5, SWITCH = 6, 167, 130
-# What the stubbed IGDB answers for Upcoming: (igdb_id, title, days from today (None: no date), date_format, platform ids).
-# 1014 and 1015 are library games; 7001-7004 are not. The library games with a date ahead that the stub does not list
-# (1013, 1019, 1028: a quarter, a year, a month) still show, as the real Upcoming merges them in from the library.
-# 7002 is dated next year, so it is "Next year and later" on any day; 7004 is a Switch game and only shows once Switch is chosen (the seeded stores are Steam, PlayStation, GOG, Xbox).
 UPCOMING_STUB = [
     (1015, "Tunic", -6, 0, (PC, PS5)),
     (1014, "Hades II", 9, 0, (PC, PS5)),
@@ -90,18 +62,13 @@ UPCOMING_STUB = [
     (7003, "Project Ember", None, 0, (PC,)),
     (7004, "Switch Only Quest", 60, 0, (SWITCH,)),
 ]
-# Steam titles IGDB could not match: they show under "Unmatched titles" on the Sync screen (app id -> title).
 UNMATCHED_STEAM = {"990001": "Mystery Steam Game", "990002": "Another Mystery Game", "990003": "Third Mystery Game"}
-# Known to the database but not in the library: the game detail offers "Add to library".
 NOT_IN_LIBRARY = [(9001, "Sifu"), (9002, "Journey")]
-# Card targets: Hollow Knight is a "beat" still in progress, Celeste (all 32 achievements) is a "complete" already met,
-# Baldur's Gate 3 is "endless" (it has its own section on Home).
 TARGETS = {1004: "beat", 1002: "complete", 1012: "endless"}
-# Gone cold: unfinished with playtime, last played this many days ago (store date and playtime snapshots both).
 COLD_DAYS = {1016: 90}
 GOG_ITEMS = {1002: "1207666353", 1021: "1207665603"}
 
-STEAM_ACHIEVEMENTS = {  # igdb_id -> [(api name, name, description, hidden, rarity)]
+STEAM_ACHIEVEMENTS = {
     1001: [
         ("ACH_ESCAPE", "Escaped!", "Escape from the Underworld.", False, 82.4),
         ("ACH_WEAPON", "Arsenal", "Unlock every weapon aspect.", False, 12.1),
@@ -118,16 +85,14 @@ STEAM_ACHIEVEMENTS = {  # igdb_id -> [(api name, name, description, hidden, rari
         ("C_SUMMIT", "Summit", "Reach the summit.", False, 76.0),
         ("C_BERRY", "Strawberries", "Collect every strawberry.", False, 5.4),
     ],
-    # A second 100% Steam game (Celeste is the first): every achievement earned.
     1020: [
         ("O_FIRST", "Memento Mortem", "Solve your first fate.", False, 61.0),
         ("O_ALL", "Every Soul", "Name every soul on board.", False, 8.5),
         ("O_END", "Final Word", "Reach the end.", False, 0.8),
     ],
 }
-# The trophy list's DLC pack (group id "001"): its trophies show under their own heading.
 PSN_DLC_TROPHIES = {"5", "6"}
-PSN_TROPHIES = [  # (id, name, description, type, rarity, earned)
+PSN_TROPHIES = [
     ("1", "Platinum Trophy", "Earn every trophy.", "platinum", 4.2, True),
     ("2", "Hunter of Dreams", "Defeat the Cleric Beast.", "gold", 40.2, True),
     ("3", "Moonlit Hunt", "Defeat Vicar Amelia.", "silver", 28.0, True),
@@ -138,7 +103,6 @@ PSN_TROPHIES = [  # (id, name, description, type, rarity, earned)
 
 
 def png(width: int, height: int, hue: float) -> bytes:
-    """A small gradient PNG, no imaging library needed."""
     rows = bytearray()
     for y in range(height):
         shade = 0.35 + 0.45 * (1 - y / height)
@@ -155,12 +119,10 @@ ACCOUNT_NAME = "Ada Tester"
 
 
 def seed_catalog(db, base: str, now: datetime) -> None:
-    """The IGDB games every library shares (added once)."""
     from app.achievements import replace_trophy_groups
     from app.models import GameRelationship, IGDBGame
 
     def release_for(igdb_id: int) -> tuple[date, list[dict]]:
-        """(release_date, IGDB release_dates entries) of a game: the upcoming ones follow RELEASES."""
         if igdb_id not in RELEASES:
             return date(2015 + igdb_id % 9, 1 + igdb_id % 12, 1 + igdb_id % 27), []
         days, fmt = RELEASES[igdb_id]
@@ -204,7 +166,6 @@ def seed_catalog(db, base: str, now: datetime) -> None:
 
 
 def seed_library(db, profile, base: str, now: datetime) -> None:
-    """One library on the shared catalog: the board, store rows, achievements, goals."""
     from sqlalchemy import select
 
     from app.achievements import replace_achievements
@@ -215,7 +176,6 @@ def seed_library(db, profile, base: str, now: datetime) -> None:
     from app.security import encrypt_secret
 
     ada = profile
-    # Yearly goals for the Progress screen: well ahead on finished games, a platinum goal to set the sheet against.
     ada.goal_finished_per_year, ada.goal_platinums_per_year = 8, 3
     columns = {c.name: c for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == ada.id))}
 
@@ -237,8 +197,6 @@ def seed_library(db, profile, base: str, now: datetime) -> None:
                 last_achievement_at=now - timedelta(days=3) if ach and ach[0] else None, achievements_playtime=steam,
             ))
             if steam:
-                # Snapshots over five months (the first is a baseline, not activity) so the activity chart,
-                # the per-game history and the year in review have something to show.
                 for offset, minutes in ((160, max(steam - 1800, 0)), (95, max(steam - 1200, 0)), (40, max(steam - 600, 0)),
                                         (12, max(steam - 240, 0)), (1, steam)):
                     db.add(PlaytimeSnapshot(profile_id=ada.id, store="steam", item_key=app_id, igdb_id=igdb_id,
@@ -286,7 +244,6 @@ def seed_library(db, profile, base: str, now: datetime) -> None:
     ])
     for app_id, title in UNMATCHED_STEAM.items():
         db.add(SteamLibraryItem(profile_id=ada.id, app_id=app_id, source_title=title, playtime_forever=120))
-    # A connected Steam account (the server key is fake and Steam's URL points nowhere: nothing here calls Steam), so the Sync screen has the wishlist switch.
     db.add(IntegrationCredential(profile_id=ada.id, platform="steam", encrypted_payload=encrypt_secret(
         json.dumps({"steam_id": "76561198000000000"}))))
     db.add(SyncRun(profile_id=ada.id, platform="steam", status="completed", started_at=now - timedelta(hours=5),
@@ -296,7 +253,6 @@ def seed_library(db, profile, base: str, now: datetime) -> None:
 
 
 def seed_friend(db) -> None:
-    """A second user with a small library that overlaps the main one, for Play together."""
     from sqlalchemy import select
 
     from app.board import create_profile
@@ -344,8 +300,6 @@ def seed(base: str, accounts: bool = False) -> str | None:
 
 
 def add_isolated_library_routes(app, base: str) -> None:
-    """Each UI test works in a library of its own: POST /uitest/libraries seeds one and answers with a token; a request
-    with `Authorization: Bearer <token>` (which `-debugSessionToken` makes the app send) gets that library instead of the first."""
     from fastapi import Depends, Header
 
     from app.auth import current_profile, delete_profile, require_user
@@ -384,7 +338,6 @@ def add_isolated_library_routes(app, base: str) -> None:
 
 
 def upcoming_stub(base: str) -> list[dict]:
-    """The IGDB records Upcoming asks for, dated from today."""
     today = datetime.now(timezone.utc).date()
     records = []
     for igdb_id, title, days, fmt, platform_ids in UPCOMING_STUB:
@@ -401,7 +354,6 @@ def upcoming_stub(base: str) -> list[dict]:
 
 
 def reset_database() -> None:
-    """Starts from an empty schema, so a restart gives a pristine library."""
     from sqlalchemy import text
 
     from app.database import engine
@@ -436,7 +388,6 @@ def main() -> None:
 
     from cryptography.fernet import Fernet
 
-    # Everything the app reads is set here, before it is imported; .env is ignored by overriding what matters.
     os.environ.update({
         "DATABASE_URL": args.database_url, "FRONTEND_DIST": str(work / "web"),
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(), "AUTO_SYNC_HOURS": "0",
@@ -450,7 +401,6 @@ def main() -> None:
     from app import igdb
     from app.migrate import migrate
 
-    # Only the Upcoming gate sees IGDB as set up (its answers are stubbed); everything else, like Sync, still sees no keys.
     igdb.is_configured = lambda: sys._getframe(2).f_code.co_name == "get_upcoming"
     igdb.upcoming_candidates = lambda db, since, until, platform_ids, refresh=False: upcoming_stub(f"http://127.0.0.1:{args.port}")
 

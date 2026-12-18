@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// The tabs: a tab bar on iPhone, a sidebar on iPad and Mac. Each window has its own destination, search and filters.
 struct MainView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
@@ -34,7 +33,6 @@ struct MainView: View {
             window.path = NavigationPath()
             if new?.isLibrary != true { window.endSelecting() }
         }
-        // A status that no longer exists (deleted, or another account's) falls back to All games; so does Hidden once nothing is hidden.
         .onChange(of: library.columns.map(\.id)) { _, ids in
             if case .library(let id?) = window.destination, !ids.isEmpty, !ids.contains(id) { window.destination = .library(columnId: nil) }
         }
@@ -63,7 +61,6 @@ struct MainView: View {
         window.destination = Debug.destination ?? Destination(stored: storedDestination) ?? .home
     }
 
-    /// Cmd-0 shows All games, Cmd-1 to Cmd-9 the first nine statuses, in sidebar order (iPad and Mac keyboards).
     private var statusShortcuts: some View {
         Group {
             Button("All games") { window.destination = .library(columnId: nil) }
@@ -79,19 +76,16 @@ struct MainView: View {
     }
 }
 
-/// One tab's screen in its own navigation stack. The Library has the status list beside (iPad) or behind (iPhone) the grid.
 private struct TabContent: View {
     let tab: AppTab
     @Environment(WindowState.self) private var window
     @State private var compactColumn = NavigationSplitViewColumn.detail
     @ScaledMetric(relativeTo: .body) private var statusColumnWidth = 240
-    /// Settings pushes its own pages (Stats, Achievements, Progress, Sync, Account); a destination opens one.
     @State private var path = NavigationPath()
 
     var body: some View {
         @Bindable var window = window
         if tab == .home || tab == .library {
-            // Home and Library share the window's path, so only the selected one is built (a pushed game does not linger).
             if window.tab == tab { selected } else { Color.clear }
         } else {
             NavigationStack(path: $path) { screen.gameDestinations() }
@@ -149,7 +143,6 @@ private extension View {
     }
 }
 
-/// The Library's second level: All games, each status and, while any game is hidden, Hidden.
 struct StatusListView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
@@ -219,7 +212,6 @@ struct StatusListView: View {
     }
 }
 
-/// Cards are dragged as plain text `gamestack-card:<id>`, which every drop target can parse.
 enum DragPayload {
     static func text(cardId: Int) -> String { "gamestack-card:\(cardId)" }
     static func cardId(_ text: String) -> Int? {
@@ -228,7 +220,6 @@ enum DragPayload {
     }
 }
 
-/// The message (with Undo) the store shows after a bulk move or a removal.
 struct ToastView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
@@ -249,7 +240,7 @@ struct ToastView: View {
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 .background(.regularMaterial, in: Capsule())
                 .shadow(radius: 8, y: 2)
-                .padding(.bottom, window.selecting ? 72 : 16) // above the selection bar
+                .padding(.bottom, window.selecting ? 72 : 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("toast")
