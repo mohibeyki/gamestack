@@ -269,7 +269,7 @@ def _id_token_claims(id_token: str) -> dict[str, Any]:
     try:
         payload = id_token.split(".")[1]
         claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-    except (IndexError, ValueError):
+    except IndexError, ValueError:
         return {}
     return claims if isinstance(claims, dict) else {}
 
@@ -280,7 +280,7 @@ def _fetch_account(access_token: str | None) -> dict[str, Any]:
     try:
         response = _request("GET", ACCOUNT_URL, headers={"Authorization": f"Bearer {access_token}"})
         body = response.json() if response.status_code == 200 else {}
-    except (NintendoError, ValueError):
+    except NintendoError, ValueError:
         return {}
     return body if isinstance(body, dict) else {}
 

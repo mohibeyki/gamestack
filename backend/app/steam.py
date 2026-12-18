@@ -80,7 +80,7 @@ def fetch_player_achievements(creds: dict[str, str], app_id: str) -> list[dict[s
         raise SteamError("Could not reach Steam Web API") from exc
     try:
         stats = response.json().get("playerstats") or {}
-    except (ValueError, AttributeError):
+    except ValueError, AttributeError:
         stats = {}
     message = str(stats.get("error") or "").casefold()
     if any(hint in message for hint in PRIVATE_HINTS) or response.status_code in (401, 403):
@@ -131,7 +131,7 @@ def fetch_schema(creds: dict[str, str], app_id: str) -> list[dict[str, Any]]:
         for item in (reply.get("achievementpercentages") or {}).get("achievements") or []:
             try:
                 percents[str(item["name"])] = round(float(item["percent"]), 1)
-            except (KeyError, TypeError, ValueError):
+            except KeyError, TypeError, ValueError:
                 continue
     except SteamError as exc:
         logger.warning("Steam global achievement percentages for app %s skipped: %s", app_id, exc)

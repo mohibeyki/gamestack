@@ -37,7 +37,7 @@ def file_revision(sqlite_file: Path) -> str | None:
     try:
         with closing(sqlite3.connect(f"file:{sqlite_file}?mode=ro", uri=True)) as source:
             return source.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-    except (sqlite3.Error, TypeError):
+    except sqlite3.Error, TypeError:
         return None
 
 

@@ -422,7 +422,7 @@ def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBG
             value = value.get("id")
         try:
             return int(value) if value else None
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             return None
 
     record_ids = {int(r["id"]) for r in records if r.get("id")}
@@ -518,7 +518,7 @@ TTB_RECHECK_KNOWN = timedelta(days=90)
 def _seconds(value: Any) -> int | None:
     try:
         number = int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
     return number if number > 0 else None
 
@@ -537,7 +537,7 @@ def fetch_time_to_beat(db: Session, ids: list[int]) -> int:
         for record in records:
             try:
                 game_id = int(record["game_id"])
-            except (KeyError, TypeError, ValueError):
+            except KeyError, TypeError, ValueError:
                 continue
 
             if game_id not in by_game or (record.get("count") or 0) > (by_game[game_id].get("count") or 0):

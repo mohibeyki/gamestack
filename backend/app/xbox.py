@@ -155,7 +155,7 @@ def _token_request(data: dict[str, str]) -> dict[str, Any]:
     if response.status_code in (400, 401):
         try:
             rejected = response.json().get("error") == "invalid_grant"
-        except (ValueError, AttributeError):
+        except ValueError, AttributeError:
             rejected = False
         if rejected:
             raise XboxAuthError(EXPIRED)
@@ -227,7 +227,7 @@ def xbox_session(access_token: str) -> XboxSession:
     if response.status_code == 401:
         try:
             code = response.json().get("XErr")
-        except (ValueError, AttributeError):
+        except ValueError, AttributeError:
             code = None
         raise XboxError(
             XSTS_ERRORS.get(code, "Xbox Live refused this Microsoft account"), XSTS_REASONS.get(code, "xbox_error")
@@ -341,7 +341,7 @@ def fetch_minutes_played(session: XboxSession, scid: str) -> int | None:
             if stat.get("name") == "MinutesPlayed":
                 try:
                     return int(stat["value"])
-                except (KeyError, TypeError, ValueError):
+                except KeyError, TypeError, ValueError:
                     return None
     return None
 

@@ -143,7 +143,7 @@ def _fetch_username(access_token: str) -> str | None:
         if response.status_code != 200:
             return None
         username = response.json().get("username")
-    except (GOGError, ValueError, AttributeError):
+    except GOGError, ValueError, AttributeError:
         return None
     return str(username) if username else None
 
@@ -196,7 +196,7 @@ def _link_known_account(db: Session, profile_id: int, creds: dict[str, Any]) -> 
     try:
         link_account(db, user_id, gog_user_id, creds.get("username"))
         db.commit()
-    except (GOGLinkConflict, IntegrityError):
+    except GOGLinkConflict, IntegrityError:
         db.rollback()
 
 

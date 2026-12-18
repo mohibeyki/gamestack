@@ -101,7 +101,7 @@ def persona(http: httpx.Client, settings: Settings, steam_id: str) -> tuple[str,
             params={"key": settings.steam_api_key, "steamids": steam_id},
         )
         players = answer.json()["response"]["players"] if answer.status_code == 200 else []
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+    except httpx.HTTPError, ValueError, KeyError, TypeError:
         players = []
     player = players[0] if players and isinstance(players[0], dict) else {}
     name = player.get("personaname")

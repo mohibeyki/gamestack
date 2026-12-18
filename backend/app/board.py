@@ -29,7 +29,7 @@ def create_profile(db: Session, user_id: int | None) -> Profile:
 def is_dlc(game: IGDBGame) -> bool:
     try:
         category = int(game.raw_data.get("game_type", game.raw_data.get("category", 0)))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         category = 0
     return category in DLC_CATEGORIES
 

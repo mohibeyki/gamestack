@@ -180,7 +180,7 @@ def _fetch_profile(access_token: str) -> dict[str, str | None] | None:
         profile = response.json().get("profile") or {}
         online_id, account_id = profile.get("onlineId"), profile.get("accountId")
         avatars = [a for a in profile.get("avatarUrls") or [] if isinstance(a, dict)]
-    except (PSNError, ValueError, AttributeError):
+    except PSNError, ValueError, AttributeError:
         return None
 
     avatars.sort(key=lambda a: {"xl": 0, "l": 1, "m": 2, "s": 3}.get(a.get("size"), 9))
@@ -315,7 +315,7 @@ def fetch_played(token: str) -> list[dict[str, Any]]:
         titles.extend(item for item in page if isinstance(item, dict))
         try:
             total = int(body.get("totalItemCount", len(titles)))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             total = len(titles)
         next_offset = body.get("nextOffset")
         offset = int(next_offset) if isinstance(next_offset, int) else None
@@ -367,7 +367,7 @@ def fetch_trophy_titles(token: str) -> list[dict[str, Any]]:
         titles.extend(item for item in page if isinstance(item, dict))
         try:
             total = int(body.get("totalItemCount", len(titles)))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             total = len(titles)
         next_offset = body.get("nextOffset")
         if not isinstance(next_offset, int) or next_offset <= offset or not page:
@@ -480,7 +480,7 @@ def merge_titles(
         entry["playtime"] += parse_duration_minutes(item.get("playDuration"))
         try:
             entry["play_count"] += int(item.get("playCount") or 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             pass
         if first and (entry["first"] is None or first < entry["first"]):
             entry["first"] = first
@@ -636,7 +636,7 @@ def trophy_marker(title: dict[str, Any]) -> str:
 def _rate(value: Any) -> float | None:
     try:
         return round(float(value), 1)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None
 
 
@@ -700,7 +700,7 @@ TROPHY_RETRY = timedelta(days=1)
 def _backed_off(failure: Any) -> bool:
     try:
         return datetime.fromisoformat(str(failure["retry_at"])) > utcnow()
-    except (KeyError, TypeError, ValueError):
+    except KeyError, TypeError, ValueError:
         return False
 
 
@@ -903,12 +903,12 @@ def _trophy_summary(trophies: list[dict[str, Any]]) -> dict[str, Any]:
     for trophy in trophies:
         try:
             progress = max(progress, int(trophy.get("progress") or 0))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             pass
         earned = trophy.get("earnedTrophies") if isinstance(trophy.get("earnedTrophies"), dict) else {}
         try:
             platinum = platinum or int(earned.get("platinum") or 0) > 0
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             pass
         when = parse_time(trophy.get("lastUpdatedDateTime"))
         if when and (last is None or when > last):

@@ -52,7 +52,7 @@ def from_timestamp(value: Any) -> datetime | None:
         return None
     try:
         return datetime.fromtimestamp(value, timezone.utc)
-    except (ValueError, OSError, OverflowError):
+    except ValueError, OSError, OverflowError:
         return None
 
 
