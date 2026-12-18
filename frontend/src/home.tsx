@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
 import { api, Board, Card, Column } from './api';
@@ -36,9 +36,13 @@ export default function HomePage() {
   const [upNext, setUpNext] = useState<Card[]>([]);
   const [outNow, setOutNow] = useState<Card[]>([]);
 
+  const [savingUpNext, setSavingUpNext] = useState(false);
+  const latestRefresh = useRef(0);
+
   const refresh = useCallback(async () => {
-    api.upNext().then(result => setUpNext(result.cards ?? []), () => undefined);
-    api.outNow().then(result => setOutNow(result.cards ?? []), () => undefined);
+    const mine = ++latestRefresh.current;
+    api.upNext().then(result => { if (mine === latestRefresh.current) setUpNext(result.cards ?? []); }, () => undefined);
+    api.outNow().then(result => { if (mine === latestRefresh.current) setOutNow(result.cards ?? []); }, () => undefined);
     try { setBoard(await api.board()); setError(''); }
     catch (e) { setError(errorText(e, 'Could not load your games')); }
     finally { setLoading(false); }
@@ -75,8 +79,10 @@ export default function HomePage() {
     await refresh();
   }
   async function reorderUpNext(cardIds: number[]) {
-    try { setUpNext((await api.setUpNext(cardIds)).cards); setError(''); void refresh(); }
+    setSavingUpNext(true);
+    try { const saved = await api.setUpNext(cardIds); latestRefresh.current++; setUpNext(saved.cards); setError(''); void refresh(); }
     catch (e) { setError(errorText(e, 'Could not update Up Next')); }
+    finally { setSavingUpNext(false); }
   }
   const open = (entry: Entry) => setDetailId(entry.card.id);
 
@@ -90,7 +96,7 @@ export default function HomePage() {
       <p className="subheading">{[playing.length > 0 && `${playing.length} ${playing.length === 1 ? 'game' : 'games'}`, endless.length > 0 && `${endless.length} endless`].filter(Boolean).join(' · ') || 'Nothing right now'}</p></div></div>
     <PsnNotice />
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
-    <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} />
+    <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} saving={savingUpNext} />
     <OutNowSection cards={outNowCards} onOpen={card => setDetailId(card.id)} />
 
     {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}

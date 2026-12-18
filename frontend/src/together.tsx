@@ -24,13 +24,13 @@ function PeopleChips({ people, selected, onToggle }: { people: Person[]; selecte
   </div>;
 }
 
-function GameRow({ game, people, meOwnsIt }: { game: TogetherGame; people: Map<number, Person>; meOwnsIt: boolean }) {
+function GameRow({ game, people }: { game: TogetherGame; people: Map<number, Person> }) {
   const cover = coverUrl(game.cover_url);
   const art = cover ? <img src={cover} alt="" loading="lazy" /> : <span className="together-cover-fallback"><Gamepad2 size={20} aria-hidden="true" /></span>;
   return <li className="together-item">
-    {meOwnsIt ? <Link to={`/games/${game.igdb_id}`} className="together-cover" aria-label={game.title}>{art}</Link> : <span className="together-cover">{art}</span>}
+    <Link to={`/games/${game.igdb_id}`} className="together-cover" aria-label={game.title}>{art}</Link>
     <div className="together-body">
-      {meOwnsIt ? <Link to={`/games/${game.igdb_id}`} className="together-title">{game.title}</Link> : <span className="together-title">{game.title}</span>}
+      <Link to={`/games/${game.igdb_id}`} className="together-title">{game.title}</Link>
       <span className="together-reason">{game.reason}</span>
       <span className="together-owners" aria-label="Who has it">
         {game.people.map(p => people.get(p.id) && <span key={p.id} className={`together-owner is-${p.status}`}><Avatar person={people.get(p.id)!} status={p.status} /></span>)}
@@ -55,16 +55,16 @@ export default function TogetherPage() {
     return () => clearTimeout(timer);
   }, [everyone, key]);
 
-  const { data: result, error } = useLoad(
-    () => requested ? api.together(requested, multiplayer) : Promise.resolve(null),
+  const { data: loaded, error } = useLoad(
+    () => requested ? api.together(requested, multiplayer).then(result => ({ result, key: `${requested.join(',')}|${multiplayer}` })) : Promise.resolve(null),
     [requested?.join(',') ?? '', multiplayer], 'Could not load games');
   const toggle = (id: number) => {
     const next = chosen.includes(id) ? chosen.filter(i => i !== id) : [...chosen, id];
     if (next.length > 0) setSelected(people.map(p => p.id).filter(i => next.includes(i)));
   };
   const byId = new Map(people.map(p => [p.id, p]));
-  const me = people.find(p => p.me);
-  const updating = !!result && !!requested && key !== result.people.join(',');
+  const result = loaded?.result;
+  const updating = !!loaded && !error && loaded.key !== `${key}|${multiplayer}`;
 
   return <main className="page together-page">
     <div className="page-title-row"><div><div className="eyebrow">WITH FRIENDS</div><h1>Play together</h1>
@@ -82,7 +82,7 @@ export default function TogetherPage() {
     {result && result.games.length > 0 && <>
       {result.total > result.games.length && <p className="together-count">Top {result.games.length} of {result.total}</p>}
       <ul className="together-list" aria-label="Games to play together">
-        {result.games.map(game => <GameRow key={game.igdb_id} game={game} people={byId} meOwnsIt={!!me && game.people.some(p => p.id === me.id)} />)}
+        {result.games.map(game => <GameRow key={game.igdb_id} game={game} people={byId} />)}
       </ul></>}
   </main>;
 }

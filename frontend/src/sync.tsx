@@ -216,6 +216,7 @@ function StoreCard({ store, state, identity, warning, noConfigure, count, unmatc
   const name = STORE_NAME[store];
   const connected = state === 'connected';
   const failed = lastRun?.status === 'failed';
+  const stageBar = stage ? overall([stage]) : null;
   return <article className={`integration-card is-${state}`}>
     <div className="integration-head"><span className={`integration-logo ${store}`}><ProviderIcon provider={store === 'psn' ? 'playstation' : store} size={24} /></span>
       <div className="integration-heading"><h2>{name}</h2><span className={`connection-state ${connected ? 'is-connected' : ''}`}><i />{STATE_LABEL[state]}</span></div></div>
@@ -224,7 +225,7 @@ function StoreCard({ store, state, identity, warning, noConfigure, count, unmatc
       {connected && <>
         <small className="sync-last">{failed ? 'Last sync failed' : lastRun ? `Synced ${syncedAgo(Date.parse(lastRun.finished_at ?? lastRun.started_at))}` : 'Not synced yet'}{count ? ` · ${count} in your library` : ''}</small>
         {stage && <small className="sync-stage" role="status">{progressText(stage).replace(`${name}: `, '')}</small>}
-        {stage && overall([stage]) && <progress className="sync-stage-bar" aria-label={`${name} sync progress`} value={overall([stage])!.done} max={overall([stage])!.total} />}
+        {stageBar && <progress className="sync-stage-bar" aria-label={`${name} sync progress`} value={stageBar.done} max={stageBar.total} />}
         {lastRun?.error_message && <small className="inline-error">{lastRun.error_message}</small>}
         {lastRun && !failed && <RunNotes run={lastRun} store={store} />}
         {unmatched > 0 && <button className="link-button" onClick={() => document.getElementById('unmatched-titles')?.scrollIntoView?.({ behavior: 'smooth' })}>

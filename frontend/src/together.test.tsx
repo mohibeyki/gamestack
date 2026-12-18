@@ -39,11 +39,11 @@ describe('Play together', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/together?people=1,2&multiplayer=1', expect.anything()));
   });
 
-  it('keeps at least one person selected, and shows a plain title for a game you do not have', async () => {
+  it('keeps at least one person selected, and links every game to its page', async () => {
     mock(() => answer([1, 2], [game(7, 'Theirs', { people: [{ id: 2, status: 'owned', playtime_minutes: null, finished: false }] })]));
     render(<App />);
     await screen.findByText('Theirs');
-    expect(screen.queryByRole('link', { name: 'Theirs' })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Theirs' }).every(link => link.getAttribute('href') === '/games/7')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /Me \(you\)/ }));
     expect(screen.getByRole('button', { name: /Me \(you\)/ }).getAttribute('aria-pressed')).toBe('true');
   });
