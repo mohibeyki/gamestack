@@ -65,7 +65,7 @@ final class FeatureTests: GamestackUITestCase {
         XCTAssertEqual(hideIds.count, 2)
         launch()
         expect(tile(1013))
-        let wishlistBefore = Backend.column("Wishlist")!.cards.map(\.igdbId)
+        let wishlistBefore = Backend.igdbIds(in: "Wishlist")
         XCTAssertTrue(wishlistBefore.contains(1014) && wishlistBefore.contains(1015))
 
         chooseFromMore("Select")
@@ -76,16 +76,16 @@ final class FeatureTests: GamestackUITestCase {
         expect(visibleButton("Owned")).tap()
         waitUntil { Backend.status(of: 1013) == "Owned" && Backend.status(of: 1015) == "Owned" }
         XCTAssertEqual(Backend.status(of: 1014), "Wishlist")
-        let owned = Backend.column("Owned")!.cards.map(\.igdbId)
+        let owned = Backend.igdbIds(in: "Owned")
         XCTAssertEqual(Array(owned.suffix(2)), [1013, 1015], "Cards are appended in the order shown")
         expect(app.staticTexts["Moved 2 games to Owned"])
         XCTAssertFalse(element("selection-count").exists, "Select mode ends after the move")
 
         app.buttons["toast-undo"].tap()
-        waitUntil(15, "Wishlist is \(Backend.column("Wishlist")!.cards.map(\.igdbId)), expected \(wishlistBefore)") {
-            Backend.column("Wishlist")!.cards.map(\.igdbId) == wishlistBefore
+        waitUntil(15, "Wishlist is \(Backend.igdbIds(in: "Wishlist")), expected \(wishlistBefore)") {
+            Backend.igdbIds(in: "Wishlist") == wishlistBefore
         }
-        XCTAssertEqual(Backend.column("Owned")!.cards.map(\.igdbId), Array(owned.dropLast(2)))
+        XCTAssertEqual(Backend.igdbIds(in: "Owned"), Array(owned.dropLast(2)))
 
         chooseFromMore("Select")
         expect(tile(1013)).tap()

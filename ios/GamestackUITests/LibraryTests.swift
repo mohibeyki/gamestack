@@ -17,7 +17,7 @@ final class LibraryTests: GamestackUITestCase {
         openStatus("Playlist")
         expect(tile(1001))
         XCTAssertFalse(tile(1002).exists, "Celeste is Completed, not Playlist")
-        let before = Backend.column("Playlist")!.cards.map(\.igdbId)
+        let before = Backend.igdbIds(in: "Playlist")
         XCTAssertGreaterThanOrEqual(before.count, 3)
         let last = before[before.count - 1], neighbour = before[before.count - 2]
         expect(tile(neighbour)); expect(tile(last))
@@ -25,8 +25,8 @@ final class LibraryTests: GamestackUITestCase {
         dragCover(tile(last), onto: tile(neighbour))
         var expected = Array(before.dropLast())
         expected.insert(last, at: expected.count - 1)
-        waitUntil(15, "Order on the server is \(Backend.column("Playlist")!.cards.map(\.igdbId)), expected \(expected)") {
-            Backend.column("Playlist")!.cards.map(\.igdbId) == expected
+        waitUntil(15, "Order on the server is \(Backend.igdbIds(in: "Playlist")), expected \(expected)") {
+            Backend.igdbIds(in: "Playlist") == expected
         }
 
         let search = app.searchFields.firstMatch

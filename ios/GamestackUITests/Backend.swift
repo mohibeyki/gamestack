@@ -31,7 +31,7 @@ struct Backend {
 
     @discardableResult
     static func call(_ method: String, _ path: String, api: String = "/api/v1", body: [String: Any]? = nil) -> (status: Int, json: Any?) {
-        var request = URLRequest(url: URL(string: baseURL.absoluteString + api + path)!, timeoutInterval: 5)
+        var request = URLRequest(url: URL(string: baseURL.absoluteString + api + path)!, timeoutInterval: 30)
         request.httpMethod = method
         if let requestToken { request.setValue("Bearer \(requestToken)", forHTTPHeaderField: "Authorization") }
         if let body {
@@ -45,7 +45,7 @@ struct Backend {
             box.status = (response as? HTTPURLResponse)?.statusCode ?? 0
             done.signal()
         }.resume()
-        _ = done.wait(timeout: .now() + 8)
+        _ = done.wait(timeout: .now() + 35)
         let json = box.data.flatMap { try? JSONSerialization.jsonObject(with: $0) }
         return (box.status, json)
     }
@@ -91,6 +91,7 @@ struct Backend {
     }
 
     static func column(_ name: String) -> Column? { board().first { $0.name == name } }
+    static func igdbIds(in name: String) -> [Int] { column(name)?.cards.map(\.igdbId) ?? [] }
     static func card(_ igdbId: Int) -> Card? { board().flatMap(\.cards).first { $0.igdbId == igdbId } }
     static func status(of igdbId: Int) -> String? { board().first { $0.cards.contains { $0.igdbId == igdbId } }?.name }
 }
