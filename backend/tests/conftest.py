@@ -5,7 +5,7 @@ import uuid
 from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import OperationalError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app.config import DEV_DATABASE_URL
 
@@ -26,13 +26,13 @@ def _ensure_database(base: URL) -> None:
             exists = conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": base.database})
             if not exists.scalar():
                 conn.execute(text(f'CREATE DATABASE "{base.database}"'))
-    except (OperationalError, ProgrammingError):
+    except DBAPIError:
         pass
     finally:
         maintenance.dispose()
 
 
-def _test_database_url() -> str:
+def _create_schema() -> None:
     base = make_url(POSTGRES_URL)
     _ensure_database(base)
     admin = create_engine(base, isolation_level="AUTOCOMMIT")
@@ -45,12 +45,11 @@ def _test_database_url() -> str:
         ) from error
     finally:
         admin.dispose()
-    return schema_url(base, POSTGRES_SCHEMA)
 
 
 os.environ.update(
     {
-        "DATABASE_URL": _test_database_url(),
+        "DATABASE_URL": schema_url(make_url(POSTGRES_URL), POSTGRES_SCHEMA),
         "FRONTEND_DIST": f"{_tmp}/no-frontend",
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "IGDB_CLIENT_ID": "",
@@ -86,6 +85,7 @@ def _app_schema():
     from app.database import Base
     from app.database import engine as app_engine
 
+    _create_schema()
     Base.metadata.create_all(app_engine)
     yield
     app_engine.dispose()
