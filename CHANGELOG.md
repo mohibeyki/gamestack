@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Dependency updates.** Vite 8, `@vitejs/plugin-react` 6, lucide-react 1, `@testing-library/jest-dom` 8, cryptography 51.0.1, uvicorn 0.58.0, SQLAlchemy 2.1.10, Node 26.14 in the image and `extractions/setup-just` 4 in CI.
+
 - **Python 3.14 everywhere.** The Docker image, CI, the lock (`just lock`) and Vercel production run Python 3.14 (Vercel reads the new root `.python-version`). The CI image check runs on an ARM runner (`ubuntu-24.04-arm`). `requires-python` is now `>=3.14`. No package changes.
 
 - **Web navigation matches iOS.** The web navigation is Home, Library, Upcoming, Play together, Settings (sidebar and phone bottom bar). The new Settings page lists Account, Stats, Stores & Sync and Statuses (opens the Library status manager); the Stats page links to Achievements and Progress. `/stats`, `/sync`, `/account`, `/achievements` and `/progress` still work and keep Settings highlighted. iOS Server, Storage and About rows have no web page. No backend change.
@@ -93,18 +95,13 @@ The API had no authentication: anyone who could reach the port could use every l
 
 The new third-party integrations were written from documentation and memory and tested against mocks only; the unofficial ones can change without notice. Each assumption below has a probe that calls the real service and prints PASS / WARN / FAIL. Nothing is stored and no secrets are printed. Run them from the repository root after `just setup`; they live in `backend/probes/` and are not in the Docker image. Details of the probes are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#checking-the-live-apis).
 
+Checked against the real services on 2026-12-19: `steam-probe` (10 passed) and `igdb-probe` (7 passed) confirmed the Steam and IGDB assumptions, so they are no longer listed. Not covered: the answer for a private Steam profile and for an empty wishlist. `gog-probe` checked nothing (the saved access token had expired and was not refreshed), `psn-probe` was not run (no NPSSO) and `xbox-probe` needs an interactive sign-in.
+
 | Assumption | Probe |
 | --- | --- |
-| **Steam achievements**: `ISteamUserStats/GetPlayerAchievements` returns `achievements` with `apiname`, `achieved` and `unlocktime`; a game without stats and a private profile answer in the way the sync treats as "no achievements" or "private". | `just steam-probe --profile ID` (add `--app APPID` for specific games) |
-| **Steam schema and rarity**: `GetSchemaForGame/v2` (names, descriptions, icons, hidden flag; hidden achievements may come without a description) and `GetGlobalAchievementPercentagesForApp/v2`. | `just steam-probe --profile ID` |
-| **Steam icon hosts** are allowed by the Content-Security-Policy `img-src`, so achievement icons are not blocked in the browser. | `just steam-probe --profile ID` |
-| **Steam wishlist**: `IWishlistService/GetWishlist/v1` answers for a public wishlist with `response.items[].appid`, and with an empty object for an empty one. | `just steam-probe --profile ID` |
 | **PSN trophy details**: the trophy definition and earned-state endpoints for a PS5 list (`npServiceName=trophy2`) and a PS3/PS4/Vita list (`trophy`), cross-gen lists, hidden trophy fields, where `trophyEarnedRate` appears (definition or earned state) and the paging size. | `just psn-probe --verbose` (asks for an NPSSO or reads `$PSN_NPSSO`) |
 | **GOG endpoints**: the token endpoint (called with GET and a query string, POST only tried when GOG rejects the method), `embed.gog.com/userData.json`, the `account/getFilteredProducts` pages adding up to `totalProducts`, the values of `isGame`, and the cover image URL suffix. | `just gog-probe --profile ID` (or `--code CODE` with a fresh login code to test the exchange; `--allow-refresh` only if you accept having to reconnect GOG) |
 | **GOG sign-in client**: the public client id and the redirect used by community tools still work. | `just gog-probe --code CODE` |
-| **IGDB external game source 5 is GOG** and its `uid` is the GOG product id, which GOG matching relies on. | `just igdb-probe --profile ID` |
-| **IGDB time to beat**: `game_time_to_beats` exists and its `hastily`, `normally`, `completely` values are in **seconds**. | `just igdb-probe --profile ID` |
-| **IGDB release dates**: `release_dates.date_format` has only the values the Upcoming page knows (day, month, quarter, year and "to be determined"). | `just igdb-probe --profile ID` |
 
 If a probe fails, the line names the module and function that depends on the assumption. Until the probes pass: Steam and PlayStation syncs still complete when achievement, trophy or wishlist details fail (the sync history lists what was skipped), and time to beat or release dates are simply missing when IGDB answers differently than assumed.
 
