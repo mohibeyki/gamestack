@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:26.13-alpine AS frontend-build
+FROM node:26.14-alpine AS frontend-build
 WORKDIR /src/frontend
 RUN npm install -g pnpm@12.6.0
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
