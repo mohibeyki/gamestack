@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-19
+
 - **Dependency updates.** Vite 8, `@vitejs/plugin-react` 6, lucide-react 1, `@testing-library/jest-dom` 8, cryptography 51.0.1, uvicorn 0.58.0, SQLAlchemy 2.1.10, Node 26.14 in the image and `extractions/setup-just` 4 in CI.
 
 - **Python 3.14 everywhere.** The Docker image, CI, the lock (`just lock`) and Vercel production run Python 3.14 (Vercel reads the new root `.python-version`). The CI image check runs on an ARM runner (`ubuntu-24.04-arm`). `requires-python` is now `>=3.14`. No package changes.
