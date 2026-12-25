@@ -24,7 +24,7 @@ from . import achievements as achievement_data
 from . import activity as activity_data
 from . import auth as auth_module
 from . import badges as badge_data
-from . import gog, housekeeping, igdb, library, nintendo, psn, ratelimit, runs
+from . import gog, housekeeping, igdb, library, nintendo, oauth_server, psn, ratelimit, runs
 from . import progress as progress_data
 from . import review as review_data
 from . import together as together_data
@@ -127,6 +127,8 @@ app = FastAPI(
 )
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(oauth_server.api_router)
+app.router.routes.extend(oauth_server.routes)
 origins = [origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -988,7 +990,7 @@ if (frontend_dist / "index.html").exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        if path.startswith("api/"):
+        if path.startswith(("api/", ".well-known/")):
             raise HTTPException(404, "Not found")
         candidate = (frontend_dist / path).resolve()
         if path and candidate.is_file() and candidate.is_relative_to(frontend_dist):

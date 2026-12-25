@@ -25,6 +25,7 @@ from .database import get_db
 from .integrations import credentials_for, delete_credentials, gog_status, nintendo_status, psn_status, save_credentials
 from .models import (
     Achievement,
+    AppChange,
     AuthSession,
     BoardCard,
     BoardColumn,
@@ -33,6 +34,7 @@ from .models import (
     GogAccount,
     IntegrationCredential,
     NintendoAccount,
+    OAuthGrant,
     PlaytimeSnapshot,
     Profile,
     PsnAccount,
@@ -81,8 +83,8 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-_SECRET_QUERY = re.compile(r"([?&](?:code|state|invite|ticket|link_code|openid\.[\w.]+)=)[^&\s]+")
-_SECRET_PATH = re.compile(r"(/invite/)[^/?\s]+")
+_SECRET_QUERY = re.compile(r"([?&](?:code|code_challenge|state|invite|ticket|link_code|openid\.[\w.]+)=)[^&\s]+")
+_SECRET_PATH = re.compile(r"(/(?:invite|connect)/)[^/?\s]+")
 
 
 class RedactOAuthQuery(logging.Filter):
@@ -344,7 +346,8 @@ def current_profile(db: Session = Depends(get_db), user: User | None = Depends(r
 def delete_account(db: Session, user: User) -> None:
     for profile in db.scalars(select(Profile).where(Profile.user_id == user.id)).all():
         delete_profile(db, profile)
-    for model in (AuthSession, *CONNECTION_MODELS, *(spec[0] for spec in ACCOUNT_PROVIDERS.values())):
+    providers = (spec[0] for spec in ACCOUNT_PROVIDERS.values())
+    for model in (AuthSession, OAuthGrant, AppChange, *CONNECTION_MODELS, *providers):
         db.execute(delete(model).where(model.user_id == user.id))
     db.delete(user)
 
@@ -365,9 +368,13 @@ def delete_profile(db: Session, profile: Profile) -> None:
     db.delete(profile)
 
 
+def _origin_checked(path: str) -> bool:
+    return path.startswith("/api/") or path.rstrip("/") == "/mcp"
+
+
 def origin_allowed(request: Request) -> bool:
     origin = request.headers.get("origin")
-    if origin is None or request.method not in STATE_CHANGING or not request.url.path.startswith("/api/"):
+    if origin is None or request.method not in STATE_CHANGING or not _origin_checked(request.url.path):
         return True
     parts = urlsplit(origin)
     host = request.headers.get("host", "").lower()

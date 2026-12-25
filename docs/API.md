@@ -44,6 +44,55 @@ Admin-only (`403` for other users, `401` without a session), under `/api/admin`.
 | `GET /api/admin/users` | `{"users": [{"id", "display_name", "is_admin", "created_at", "last_login_at", "providers"}]}`. |
 | `DELETE /api/admin/users/{id}` | Delete an account with its sessions, linked sign-ins and library (and everything in it): `204`. `409` for your own account (use `DELETE /api/auth/me` for that). |
 
+## App access (OAuth)
+
+Apps (a model client such as Claude, or the `gamestack` command line) reach the library at `<GAMESTACK_PUBLIC_ORIGIN>/mcp` with an OAuth 2.1 access token that the person approves in the browser. These tokens work only on `/mcp`, never on `/api`, and a session never works on `/mcp`. With `GAMESTACK_AUTH=none` none of the OAuth routes exist (`404`).
+
+Scopes are `gamestack:read` and `gamestack:write` (write includes read). Asking for no scope asks for both; unknown scopes are ignored. All apps are public clients with PKCE `S256`. `resource` is optional and must be the `/mcp` address (`invalid_target`). Redirect URIs are `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]`, without user info or fragment; they match exactly, except that the port of a loopback address is ignored.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /.well-known/oauth-authorization-server` | Server metadata (RFC 8414). The issuer is the public origin. |
+| `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource` | Resource metadata (RFC 9728). |
+| `POST /oauth/register` | Dynamic client registration (RFC 7591): at most 10 redirect URIs of 500 characters, name cut at 100. The answer is always a public client. 10 a minute per IP. An app that never signs in is removed after 7 days. |
+| `GET /oauth/authorize` | Checks the request and redirects to the approval page `/connect/<id>`. Errors return to the app with `error`, `state` and `iss`; when there is no safe address to return to, a browser goes to `/connect/invalid`. 30 a minute per IP. |
+| `POST /oauth/token` | `authorization_code` (the code works once, for 60 seconds) and `refresh_token`. Access tokens last 1 hour, refresh tokens 90 days. Each refresh gives a new refresh token; an old one still works for 60 seconds, and using it later ends the app's access. 60 a minute per IP. |
+| `POST /oauth/revoke` | `token` and `client_id` (RFC 7009): ends the app's access. 60 a minute per IP. |
+
+`gamestack-cli` is the built-in client. Its redirect URI is `http://127.0.0.1:<any port>/callback`.
+
+The approval page and the Connected apps page use the signed-in session:
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /api/v1/connect/{id}` | `{"client_name", "verified", "redirect_host", "loopback", "scopes"}`. `404` when unknown or older than 15 minutes. |
+| `POST /api/v1/connect/{id}` | `{"approve", "access": "read" \| "write"}` (`access` defaults to `read` and never adds to what the app asked for): `{"redirect_to"}`. Works once. A cookie session must send an `Origin` header of this site (`403`). |
+| `GET /api/v1/connected-apps` | `{"mcp_url", "apps": [{"id", "name", "verified", "access", "created_at", "last_used_at"}], "changes": [{"id", "app", "summary", "created_at"}]}` with the newest 50 changes made by apps. |
+| `DELETE /api/v1/connected-apps/{id}` | Ends the app's access at once: `204`. |
+
+## MCP (`/mcp`)
+
+`/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over Streamable HTTP, for protocol 2026-07-28 and the older `initialize` versions. It is stateless and answers in JSON. Only `POST` works (`GET` and `DELETE`: `405`), bodies are at most 256 KiB (`413`), and an `Origin` header is checked like under `/api`. Send `Authorization: Bearer <access token>`; a missing or bad token gets `401` with `WWW-Authenticate: Bearer resource_metadata="...", scope="..."`. With `GAMESTACK_AUTH=none` no token is needed. Each app may send 120 requests a minute (`429` with `Retry-After`), and the tools that call IGDB have a limit of 60 a minute.
+
+Games are named by `igdb_id`, statuses by name (any case). Playtime is in hours and ratings are 1 to 5. A read-only app does not see the write tools. Every change is listed under Connected apps (the newest 200 are kept). The prompt `what_to_play_next` (optional `mood`, `hours_per_week`) asks the model for a short ranked list.
+
+| Read tool | Returns |
+| --- | --- |
+| `library_overview` | Status names with counts, Up Next, goals, totals, rating average, connected stores. |
+| `list_games` | Filtered and sorted games (50 by default, at most 200) and the total. Notes are cut to 200 characters. |
+| `get_game` | One game with full notes, description, genres, themes, modes, hours to beat, store playtime, achievements and DLC. |
+| `get_up_next`, `out_now` | The Up Next list; wishlisted games that just came out. |
+| `upcoming_games`, `search_igdb` | Coming releases; an IGDB name search. |
+| `list_people`, `play_together`, `year_in_review` | As on the web pages of the same name. |
+
+| Write tool | Does |
+| --- | --- |
+| `move_games` | Moves games to a status; a finished status sets the finish date, as in the app. |
+| `update_game` | Sets or clears rating, notes, finish date and target. |
+| `set_up_next` | Replaces Up Next, in order (at most 5). |
+| `add_game`, `fix_match` | Adds a game by `igdb_id`; changes a wrong IGDB match. |
+| `set_hidden` | Hides or shows games. There is no delete tool. |
+
 ## Endpoints
 
 All paths below are under `/api/v1` and need a session (except `/health` and `/ready`). Sections below the table give the shapes that are not obvious.
