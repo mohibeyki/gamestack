@@ -56,7 +56,7 @@ function Approval({ id, request }: { id: string; request: ConnectRequest }) {
     const answer = await api.decideConnect(id, approve, access ?? 'read').catch(orNull);
     if (!answer) return setOutcome('invalid');
     if (!isSafeRedirect(answer.redirect_to)) throw new Error('The app gave an unsafe return address. Nothing was opened.');
-    window.location.assign(answer.redirect_to);
+    window.location.replace(answer.redirect_to);
     setOutcome('done');
   }, 'Could not send your answer');
 

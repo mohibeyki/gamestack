@@ -5,7 +5,7 @@ import App from './App';
 type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
 let routes: Record<string, Reply>;
 let posts: unknown[];
-let assign: ReturnType<typeof vi.fn>;
+let replace: ReturnType<typeof vi.fn>;
 
 const me: Reply = { status: 200, body: { auth: 'accounts', user: { id: 1, display_name: 'Alice', avatar_url: null, is_admin: false, providers: { discord: null, steam: null, xbox: null } } } };
 const signedOut: Reply = { status: 401, body: { detail: 'Sign in required' }, headers: { 'X-Gamestack-Auth': 'required' } };
@@ -28,9 +28,9 @@ beforeEach(() => {
     const found = routes[`${method} ${url}`] ?? { status: 500 };
     return new Response(JSON.stringify(found.body ?? {}), { status: found.status, headers: found.headers });
   }));
-  assign = vi.fn();
+  replace = vi.fn();
   const real = window.location;
-  vi.stubGlobal('location', new Proxy({}, { get: (_, key) => (key === 'assign' ? assign : Reflect.get(real, key)) }));
+  vi.stubGlobal('location', new Proxy({}, { get: (_, key) => (key === 'replace' ? replace : Reflect.get(real, key)) }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -50,7 +50,7 @@ describe('approval page', () => {
     await press('Allow');
     expect(await screen.findByText('Done. You can close this tab.')).toBeTruthy();
     expect(posts).toEqual([{ approve: true, access: 'read' }]);
-    expect(assign).toHaveBeenCalledWith('http://127.0.0.1:5000/cb?code=abc');
+    expect(replace).toHaveBeenCalledWith('http://127.0.0.1:5000/cb?code=abc');
   });
 
   it('preselects read and change only for a verified app', async () => {
@@ -84,7 +84,7 @@ describe('approval page', () => {
     expect(await screen.findByText('Done. You can close this tab.')).toBeTruthy();
     expect(screen.queryByRole('radio')).toBeNull();
     expect(posts).toEqual([{ approve: false, access: 'read' }]);
-    expect(assign).toHaveBeenCalledWith('https://app.example/cb?error=access_denied');
+    expect(replace).toHaveBeenCalledWith('https://app.example/cb?error=access_denied');
   });
 
   it.each(['javascript:alert(1)', 'data:text/html,x', 'http://evil.example/cb', 'http://localhost.evil.example/', '/library'])('refuses to go to %s', async url => {
@@ -93,7 +93,7 @@ describe('approval page', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Read only' }));
     await press('Allow');
     expect(await screen.findByText(/unsafe return address/)).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -109,7 +109,7 @@ describe('approval page', () => {
       await press('Allow');
     }
     expect(await screen.findByText(/not valid or has expired/)).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('comes back after signing in, once', async () => {
