@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Gamepad2, HardDrive, LogOut } from 'lucide-react';
 import { api, AUTH_REQUIRED_EVENT, getSession, Session, SignInProvider } from './api';
 import './auth.css';
+import { rememberConnect, takeConnect } from './connectpending';
 import { errorText } from './format';
 import { ProviderIcon } from './providerIcons';
 import { Loading, Notice } from './ui';
@@ -49,6 +50,7 @@ const inviteToken = () => /^\/invite\/([^/]+)/.exec(window.location.pathname)?.[
 export function SignInScreen({ message = '' }: { message?: string }) {
   const [providers, setProviders] = useState<SignInProvider[] | null>(null);
   const invite = inviteToken();
+  const [connecting] = useState(rememberConnect);
   useEffect(() => {
     let live = true;
     api.authProviders().then(found => { if (live) setProviders(found.providers); }, () => { if (live) setProviders(['discord', 'steam']); });
@@ -58,7 +60,7 @@ export function SignInScreen({ message = '' }: { message?: string }) {
   return <main className="sign-in">
     <div className="brand-mark"><Gamepad2 size={26} /></div>
     <h1>Gamestack</h1>
-    <p className="sign-in-hint">{invite ? 'You have been invited. Sign in to create your account.' : 'Sign in to open your library.'}</p>
+    <p className="sign-in-hint">{invite ? 'You have been invited. Sign in to create your account.' : connecting ? 'Sign in to connect an app to Gamestack.' : 'Sign in to open your library.'}</p>
     {message && <Notice kind="error">{message}</Notice>}
     <div className="sign-in-buttons">
       {providers?.map(provider => <a key={provider} className={`button sign-in-button sign-in-${provider}`} href={`/api/auth/${provider}/login${query}`}>
@@ -78,7 +80,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let live = true;
     getSession().then(found => {
-      if (found && flash && window.location.pathname === '/') window.history.replaceState(window.history.state, '', '/account');
+      if (found) {
+        const connect = takeConnect();
+        const target = connect ? `/connect/${connect}` : flash ? '/account' : null;
+        if (target && window.location.pathname === '/') window.history.replaceState(window.history.state, '', target);
+      }
       if (live) { setFailure(''); setSession(found); }
     }, e => { if (live) setFailure(errorText(e, 'Could not reach the server')); });
     return () => { live = false; };

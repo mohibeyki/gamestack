@@ -153,6 +153,11 @@ export type XboxItem = { title_id: string; title: string; app_type: string; igdb
 export type Store = 'steam' | 'psn' | 'gog' | 'nintendo' | 'xbox';
 export const STORES: Store[] = ['steam', 'psn', 'gog', 'nintendo', 'xbox'];
 export type StoreItem = { steam: UnmatchedSteamItem; psn: PSNItem; gog: GOGItem; nintendo: NintendoItem; xbox: XboxItem };
+export type AppAccess = 'read' | 'write';
+export type ConnectRequest = { client_name: string; verified: boolean; redirect_host: string; loopback: boolean; scopes: string[] };
+export type ConnectedApp = { id: number; name: string; verified: boolean; access: AppAccess; created_at: string; last_used_at: string | null };
+export type AppChange = { id: number; app: string; summary: string; created_at: string };
+export type ConnectedApps = { mcp_url: string; apps: ConnectedApp[]; changes: AppChange[] };
 export type GameDetailResponse = {
   game: GameSummary;
   card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null; hidden?: boolean } | null;
@@ -255,6 +260,10 @@ export const api = {
   invites: () => request<{ invites: Invite[] }>('/api/admin/invites'),
   createInvite: (days: number) => request<CreatedInvite>('/api/admin/invites', { method: 'POST', body: JSON.stringify({ days }) }),
   revokeInvite: (id: number) => request<void>(`/api/admin/invites/${id}`, { method: 'DELETE' }),
+  connectRequest: (id: string) => request<ConnectRequest>(`/api/v1/connect/${id}`),
+  decideConnect: (id: string, approve: boolean, access: AppAccess) => request<{ redirect_to: string }>(`/api/v1/connect/${id}`, { method: 'POST', body: JSON.stringify({ approve, access }) }),
+  connectedApps: () => request<ConnectedApps>('/api/v1/connected-apps'),
+  revokeApp: (id: number) => request<void>(`/api/v1/connected-apps/${id}`, { method: 'DELETE' }),
   stats: () => request<Stats>('/api/v1/stats'),
   activity: (days = 90) => request<Activity>(`/api/v1/activity?days=${days}`),
   upcoming: (platforms?: string[]) => request<Upcoming>(`/api/v1/upcoming?today=${localDate()}${platforms ? `&platforms=${platforms.join(',')}` : ''}`),

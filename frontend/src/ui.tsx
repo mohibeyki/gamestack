@@ -1,6 +1,6 @@
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Gamepad2, LoaderCircle, X } from 'lucide-react';
+import { Copy, Gamepad2, LoaderCircle, X } from 'lucide-react';
 import { coverUrl } from './format';
 
 export function Loading() {
@@ -11,6 +11,15 @@ export function Notice({ kind, onDismiss, dismissLabel = 'Dismiss', role, childr
   kind: 'error' | 'success' | 'warning' | 'info'; onDismiss?: () => void; dismissLabel?: string; role?: 'status'; children: ReactNode;
 }) {
   return <div className={`notice notice-${kind}`} role={role}>{children}{onDismiss && <button onClick={onDismiss} aria-label={dismissLabel}><X size={16} /></button>}</div>;
+}
+
+export function CopyField({ label, value, action = 'Copy' }: { label: string; value: string; action?: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try { await navigator.clipboard.writeText(value); setCopied(true); } catch { setCopied(false); }
+  }
+  return <div className="copy-field"><input readOnly aria-label={label} value={value} onFocus={e => e.target.select()} />
+    <button className="button button-secondary" onClick={() => void copy()}><Copy size={15} aria-hidden="true" /> {copied ? 'Copied' : action}</button></div>;
 }
 
 export function StatTile({ label, value, note }: { label: string; value: string; note: string }) {

@@ -9,8 +9,8 @@
 .provider-row .account-avatar { width: 32px; height: 32px; }
 .provider-row .account-initial { color: #e6e9f2; }
 .invite-new { margin-top: 14px; }
-.invite-url { display: flex; gap: 8px; flex-wrap: wrap; }
-.invite-url input { flex: 1 1 260px; min-width: 0; }
+.copy-field { display: flex; gap: 8px; flex-wrap: wrap; }
+.copy-field input { flex: 1 1 260px; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid #ffffff12; border-radius: 9px; background: #111620; color: #e5eaf5; font-size: 12px; }
 .invite-table { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 13px; }
 .invite-table th, .invite-table td { padding: 8px 6px; text-align: left; border-bottom: 1px solid #ffffff12; }
 .invite-table th { color: #98a1b5; font-weight: 600; }

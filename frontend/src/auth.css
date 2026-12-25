@@ -27,3 +27,16 @@
 }
 .account-link { display: flex; align-items: center; gap: 8px; min-width: 0; color: inherit; text-decoration: none; }
 .account-link:hover .account-name { color: #fff; }
+.sign-in .page-loading { min-height: 0; margin: 0; }
+.connect h1 { max-width: 420px; overflow-wrap: anywhere; }
+.unverified { padding: 3px 10px; border: 1px solid #f0c46030; border-radius: 99px; background: #f0c46010; color: #e8cf94; font-size: 11px; font-weight: 600; }
+.connect-facts { max-width: 420px; color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.connect-facts p { margin: 0 0 4px; }
+.connect-facts strong { color: #f0f1fa; }
+.connect-access { display: flex; flex-direction: column; gap: 10px; width: min(100%, 420px); margin: 0; padding: 0; border: 0; text-align: left; }
+.connect-access > * { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.connect-access label:has(input:checked) { border-color: #8f82ff80; background: #8f82ff14; }
+.connect-access span { display: grid; gap: 2px; font-size: 14px; }
+.connect-access small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.connect-actions { display: flex; gap: 12px; width: min(100%, 420px); }
+.connect-actions .button { flex: 1; }

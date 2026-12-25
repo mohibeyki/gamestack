@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Copy, RefreshCw, Trash2, Unlink } from 'lucide-react';
+import { Check, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { api, CreatedInvite, linkUrl, IntegrationStatuses, Invite, SignInProvider } from './api';
 import { expiryHint } from './format';
 import { GogModal, NintendoModal, PsnModal } from './psnmodal';
@@ -8,7 +8,7 @@ import { PROVIDER_NAME, useAuth } from './auth';
 import { PROVIDER_ICONS, ProviderIcon } from './providerIcons';
 import './account.css';
 import { useAction, useLoad } from './hooks';
-import { Loading, Notice } from './ui';
+import { CopyField, Loading, Notice } from './ui';
 
 const PROVIDERS: SignInProvider[] = ['discord', 'steam', 'xbox'];
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString() : '');
@@ -130,25 +130,20 @@ export function InvitesPanel() {
   const [version, setVersion] = useState(0);
   const { data, error: loadError } = useLoad(() => api.invites(), [version], 'Could not load the invites');
   const [created, setCreated] = useState<CreatedInvite | null>(null);
-  const [copied, setCopied] = useState(false);
   const [days, setDays] = useState(7);
   const { busy, error, run } = useAction();
   const reload = useCallback(() => setVersion(v => v + 1), []);
-  async function copy(url: string) {
-    try { await navigator.clipboard.writeText(url); setCopied(true); } catch { setCopied(false); }
-  }
   return <section className="account-section" aria-labelledby="invites-title">
     <h2 id="invites-title">Invites</h2>
     <p className="help-text">An invite link lets one new person create an account with Discord or Steam. It works once and expires on its own.</p>
     {(error || loadError) && <Notice kind="error">{error || loadError}</Notice>}
     <div className="field-row invite-create">
       <label className="field-label">Valid for (days)<input type="number" min={1} max={30} value={days} onChange={e => setDays(Number(e.target.value))} /></label>
-      <button className="button button-primary" disabled={busy || !(days >= 1 && days <= 30)} onClick={() => void run(async () => { setCopied(false); setCreated(await api.createInvite(days)); reload(); }, 'Could not create the invite')}>Create invite link</button>
+      <button className="button button-primary" disabled={busy || !(days >= 1 && days <= 30)} onClick={() => void run(async () => { setCreated(await api.createInvite(days)); reload(); }, 'Could not create the invite')}>Create invite link</button>
     </div>
     {created && <div className="invite-new">
       <p className="help-text">Copy this link now; it is not shown again.</p>
-      <div className="invite-url"><input readOnly aria-label="Invite link" value={created.url} onFocus={e => e.target.select()} />
-        <button className="button button-secondary" onClick={() => void copy(created.url)}><Copy size={15} aria-hidden="true" /> {copied ? 'Copied' : 'Copy link'}</button></div>
+      <CopyField key={created.url} label="Invite link" value={created.url} action="Copy link" />
     </div>}
     {!data ? (loadError ? null : <Loading />) : data.invites.length === 0 ? <p className="help-text">No invites yet.</p> :
       <table className="invite-table"><thead><tr><th>Status</th><th>Created</th><th>Expires</th><th>Used by</th><th /></tr></thead><tbody>

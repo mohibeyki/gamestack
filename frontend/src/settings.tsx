@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Cable, ChevronRight, BarChart3, ListChecks } from 'lucide-react';
+import { Cable, ChevronRight, BarChart3, ListChecks, Plug } from 'lucide-react';
 import { ReactNode } from 'react';
 import { useAuth } from './auth';
 import './settings.css';
@@ -22,6 +22,7 @@ export default function SettingsPage() {
     <section className="settings-group">
       <SettingsRow to="/sync" icon={<Cable size={16} />} label="Stores & Sync" />
       <SettingsRow to="/library?manage=statuses" icon={<ListChecks size={16} />} label="Statuses" />
+      <SettingsRow to="/connected-apps" icon={<Plug size={16} />} label="Connected apps" />
     </section>
   </main>;
 }

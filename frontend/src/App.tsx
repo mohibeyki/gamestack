@@ -18,10 +18,12 @@ import SettingsPage from './settings';
 import SyncPage from './sync';
 import AccountPage from './account';
 import ProgressPage from './progress';
+import ConnectPage from './connect';
+import ConnectedAppsPage from './connectedapps';
 import { MilestoneToast } from './milestones';
 import { SyncActivityProvider, SyncStatus, useSyncActivity } from './syncactivity';
 
-const SETTINGS_PATHS = ['/settings', '/stats', '/achievements', '/progress', '/sync', '/account'];
+const SETTINGS_PATHS = ['/settings', '/stats', '/achievements', '/progress', '/sync', '/account', '/connected-apps'];
 
 function Navigation() {
   const location = useLocation().pathname;
@@ -49,10 +51,14 @@ export default function App() {
 }
 
 function Workspace() {
-  return <BrowserRouter><SyncActivityProvider><Navigation /><MilestoneToast /><Routes><Route path="/" element={<HomePage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} /><Route path="/together" element={<TogetherPage />} />
+  return <BrowserRouter><Routes><Route path="/connect/:id" element={<ConnectPage />} /><Route path="*" element={<MainPages />} /></Routes></BrowserRouter>;
+}
+
+function MainPages() {
+  return <SyncActivityProvider><Navigation /><MilestoneToast /><Routes><Route path="/" element={<HomePage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} /><Route path="/together" element={<TogetherPage />} />
     <Route path="/settings" element={<SettingsPage />} /><Route path="/stats" element={<StatsPage />} /><Route path="/stats/review" element={<ReviewPage />} /><Route path="/stats/review/:year" element={<ReviewPage />} />
-    <Route path="/achievements" element={<AchievementsPage />} /><Route path="/progress" element={<ProgressPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/account" element={<AccountPage />} /><Route path="/invite/:token" element={<Navigate to="/" replace />} /><Route path="/games/:id" element={<DetailRoute />} />
-    <Route path="*" element={<NotFound />} /></Routes></SyncActivityProvider></BrowserRouter>;
+    <Route path="/achievements" element={<AchievementsPage />} /><Route path="/progress" element={<ProgressPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/account" element={<AccountPage />} /><Route path="/connected-apps" element={<ConnectedAppsPage />} /><Route path="/invite/:token" element={<Navigate to="/" replace />} /><Route path="/games/:id" element={<DetailRoute />} />
+    <Route path="*" element={<NotFound />} /></Routes></SyncActivityProvider>;
 }
 
 function DetailRoute() {
