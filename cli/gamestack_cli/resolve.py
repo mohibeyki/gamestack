@@ -49,10 +49,10 @@ def game_id(client: McpClient, query: str) -> int:
         number = int(text)
         if number < 1:
             raise CliError("A game id is a number above 0.")
-        if not found:
-            return number
         library = list_games(client, include_hidden=True)["games"]
         matches += [game for game in library if game["igdb_id"] == number and game not in matches]
+        if not matches:
+            return number
     matches = matches or [game for game in found if folded(game["name"]).startswith(wanted)] or found
     if not matches:
         raise CliError(f"No game in your library matches '{text}'.")

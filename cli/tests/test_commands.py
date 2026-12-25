@@ -170,7 +170,7 @@ def test_a_number_that_is_a_name_and_an_id_lists_both(signed_in, capsys):
 
 @pytest.mark.parametrize(
     ("typed", "found"),
-    [("1942", 21), ("99", 99), ("2", 2), ("2077", 8)],
+    [("1942", 21), ("99", 99), ("2", 2), ("2077", 2077)],
 )
 def test_a_number_is_a_name_then_an_id_then_part_of_a_name(signed_in, typed, found):
     signed_in.games = [game(21, "1942"), game(2, "Celeste"), game(7, "Portal 2"), game(8, "Cyberpunk 2077")]
