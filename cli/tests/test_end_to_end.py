@@ -81,7 +81,9 @@ def test_sign_in_and_use_the_library(backend, monkeypatch, capsys):
     assert "Moved Tunic to Playing." in run("move", "tunic", "playi")
     assert "Rated Tunic 4/5." in run("rate", "tunic", "4")
     assert "Saved the note for Tunic." in run("note", "tunic", "Find", "the", "manual")
-    assert "Added Outer Wilds to Owned." in run("add", "--id", "50", "--status", "own")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr("builtins.input", lambda _: "1")
+    assert "Added Outer Wilds to Owned." in run("add", "outer", "wilds", "--status", "own")
     assert "Hades II" in run("upcoming")
     assert "Sam: owned" in run("together", "sam")
     assert json.loads(run("show", "14", "--json"))["notes"] == "Find the manual"
