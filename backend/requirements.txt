@@ -6,3 +6,4 @@ pydantic-settings>=2.16.3,<3
 httpx>=0.28.1,<1
 cryptography>=51.0.1,<52
 psycopg[binary]>=3.2,<4
+mcp>=2.4.1,<3
