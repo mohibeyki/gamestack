@@ -13,11 +13,13 @@ enum Destination: Hashable {
     case progress
     case sync
     case account
+    case connectedApps
     case settings
 
     private static let names: [(name: String, destination: Destination)] = [
         ("home", .home), ("library", .library(columnId: nil)), ("hidden", .hidden), ("upcoming", .upcoming), ("together", .together), ("stats", .stats),
-        ("achievements", .achievements), ("progress", .progress), ("sync", .sync), ("account", .account), ("settings", .settings),
+        ("achievements", .achievements), ("progress", .progress), ("sync", .sync), ("account", .account), ("connected-apps", .connectedApps),
+        ("settings", .settings),
     ]
 
     var stored: String {
@@ -49,7 +51,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .library, .hidden: self = .library
         case .upcoming: self = .upcoming
         case .together: self = .together
-        case .stats, .achievements, .progress, .sync, .account, .settings: self = .settings
+        case .stats, .achievements, .progress, .sync, .account, .connectedApps, .settings: self = .settings
         }
     }
 

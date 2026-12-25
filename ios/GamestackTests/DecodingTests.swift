@@ -27,6 +27,7 @@ private let fixtureTypes: [String: any (Decodable & Sendable).Type] = [
     "activity": Activity.self, "game_activity": GameActivity.self, "review": YearReview.self, "review_empty": YearReview.self,
     "upcoming": Upcoming.self, "bulk_move": BulkMoveResult.self, "achievements_steam": GameAchievements.self,
     "achievements_psn": GameAchievements.self, "achievements_recent": RecentUnlocks.self,
+    "connected_apps": ConnectedApps.self,
     "completion": Completion.self, "completion_idle": Completion.self, "goals": Goals.self, "badges": BadgeList.self,
 ]
 
@@ -35,6 +36,15 @@ struct DecodingTests {
         func open<T: Decodable>(_ type: T.Type) throws { _ = try decode(type, name) }
         let type = try #require(fixtureTypes[name] as (any Decodable.Type)?)
         try open(type)
+    }
+
+    @Test func connectedApps() throws {
+        let connected = try decode(ConnectedApps.self, "connected_apps")
+        #expect(connected.apps.map(\.accessLabel) == ["Read and change", "Read only"])
+        #expect(connected.apps[0].lastUsedText.hasPrefix("Last used "))
+        #expect(connected.apps[1].lastUsedText == "Never used")
+        #expect(connected.apps.map(\.redirectHost) == [nil, "claude.ai"])
+        #expect(connected.changes.allSatisfy { !$0.relativeTime.isEmpty })
     }
 
     @Test func upcoming() throws {

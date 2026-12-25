@@ -467,3 +467,11 @@ extension APIClient {
         return counts
     }
 }
+
+extension APIClient {
+    func connectedApps() async throws -> ConnectedApps {
+        do { return try await get("/api/v1/connected-apps") } catch { throw Self.unsupportedIfMissing(error) }
+    }
+
+    func revokeConnectedApp(id: Int) async throws { try await send("DELETE", "/api/v1/connected-apps/\(id)") }
+}

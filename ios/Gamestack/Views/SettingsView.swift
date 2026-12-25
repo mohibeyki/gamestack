@@ -53,7 +53,7 @@ struct AvatarView: View {
 }
 
 enum SettingsPage: Hashable {
-    case account, sync, stats, statuses, server, storage, about
+    case account, sync, stats, statuses, connectedApps, server, storage, about
 
     static func path(for destination: Destination?) -> NavigationPath? {
         var path = NavigationPath()
@@ -61,6 +61,7 @@ enum SettingsPage: Hashable {
         case .account: path.append(SettingsPage.account)
         case .sync: path.append(SettingsPage.sync)
         case .stats: path.append(SettingsPage.stats)
+        case .connectedApps: path.append(SettingsPage.connectedApps)
         case .achievements: path.append(SettingsPage.stats); path.append(StatsPage.achievements)
         case .progress: path.append(SettingsPage.stats); path.append(StatsPage.progress)
         default: return nil
@@ -97,6 +98,8 @@ struct SettingsView: View {
             Section {
                 row("Stores & Sync", symbol: "arrow.triangle.2.circlepath", color: .green, page: .sync, value: connectedStores.map { "\($0) connected" })
                 row("Statuses", symbol: "list.bullet.rectangle", color: .indigo, page: .statuses)
+                row("Connected apps", symbol: "app.connected.to.app.below.fill", color: .teal, page: .connectedApps)
+                    .accessibilityIdentifier("settings-connected-apps")
             }
             Section {
                 row("Server", symbol: "server.rack", color: .blue, page: .server, value: host)
@@ -114,6 +117,7 @@ struct SettingsView: View {
             case .sync: SyncView()
             case .stats: StatsView()
             case .statuses: StatusesView()
+            case .connectedApps: ConnectedAppsView()
             case .server: ServerSettingsView()
             case .storage: StorageSettingsView()
             case .about: AboutView()

@@ -1,0 +1,10 @@
+{
+  "mcp_url": "https://games.example.com/mcp",
+  "apps": [
+    {"id": 1, "name": "Gamestack CLI", "verified": true, "access": "write", "created_at": "2026-12-01T10:00:00.123456Z", "last_used_at": "2026-12-20T08:30:00.654321+00:00"},
+    {"id": 2, "name": "Claude", "verified": false, "access": "read", "created_at": "2026-12-02T10:00:00Z", "last_used_at": null, "redirect_host": "claude.ai"}
+  ],
+  "changes": [
+    {"id": 7, "app": "Gamestack CLI", "summary": "Moved Hades II to Playing", "created_at": "2026-12-20T08:30:00.654321Z"}
+  ]
+}
