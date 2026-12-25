@@ -93,6 +93,26 @@ def test_wide_tables_fit_the_terminal(signed_in, capsys, monkeypatch):
     assert max(map(len, capsys.readouterr().out.splitlines())) <= 70
 
 
+@pytest.mark.parametrize(("arguments", "shown"), [([], 7), (["--limit", "5"], 5), (["--limit", "200"], 7)])
+def test_ls_pages_until_it_has_what_was_asked_for(signed_in, capsys, arguments, shown):
+    signed_in.games = [game(i, f"Game {i}") for i in range(1, 8)]
+
+    assert main(["ls", "--json", *arguments]) == 0
+
+    result = json.loads(capsys.readouterr().out)
+    assert (result["total"], [g["igdb_id"] for g in result["games"]]) == (7, list(range(1, shown + 1)))
+
+
+def test_whoami_names_the_person(signed_in, capsys):
+    assert main(["whoami"]) == 0
+    assert "Alex" in capsys.readouterr().out
+
+
+def test_together_refuses_a_limit_the_server_refuses(server):
+    with pytest.raises(SystemExit):
+        main(["together", "--limit", "101"])
+
+
 def test_usage_errors_exit_with_two(server):
     with pytest.raises(SystemExit) as stopped:
         main(["rate", "Hades", "9"])

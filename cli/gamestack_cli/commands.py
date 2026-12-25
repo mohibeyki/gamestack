@@ -9,6 +9,8 @@ from . import CliError, auth, output, resolve, views
 from .client import McpClient
 from .config import remember_server
 
+DEFAULT_LIST_LIMIT = 50
+
 
 @dataclass
 class Context:
@@ -36,6 +38,13 @@ def _say(message: str) -> None:
     print(output.clean(message))
 
 
+def _person_name(context: Context) -> str | None:
+    try:
+        return context.mcp.call("library_overview").get("person")
+    except (CliError, httpx.HTTPError):
+        return None
+
+
 def login(context: Context, args) -> None:
     endpoints = auth.discover(context.http, context.origin)
     if endpoints is None:
@@ -50,7 +59,9 @@ def login(context: Context, args) -> None:
     if previous:
         auth.revoke(context.http, previous)
     access = "write" if auth.WRITE_SCOPE in tokens["scope"].split() else "read"
-    print(f"Logged in to {context.origin} ({views.ACCESS_LABELS[access]}).")
+    name = _person_name(context)
+    who = f"as {name} " if name else ""
+    _say(f"Logged in {who}to {context.origin} ({views.ACCESS_LABELS[access]}).")
 
 
 def logout(context: Context, args) -> None:
@@ -72,6 +83,7 @@ def logout(context: Context, args) -> None:
 def whoami(context: Context, args) -> None:
     names = context.mcp.tool_names()
     data = {
+        "person": context.mcp.call("library_overview").get("person"),
         "server": context.origin,
         "access": "write" if "move_games" in names else "read",
         "signed_in": context.store.load() is not None,
@@ -85,16 +97,16 @@ def status(context: Context, args) -> None:
 
 def ls(context: Context, args) -> None:
     mcp = context.mcp
-    data = mcp.call(
-        "list_games",
+    data = resolve.list_games(
+        mcp,
+        args.limit or DEFAULT_LIST_LIMIT,
         search=" ".join(args.text) or None,
         status=resolve.status_name(mcp, args.status),
         store=args.store,
         genre=args.genre,
         max_hours_to_beat=args.max_hours,
-        unplayed_only=args.unplayed or None,
+        backlog_only=args.backlog or None,
         sort=args.sort,
-        limit=args.limit,
     )
     _show(args, data, views.games)
 
@@ -137,7 +149,7 @@ def _choose(found: list[dict]) -> int | None:
     interactive = sys.stdin.isatty()
     for number, game in enumerate(found, 1):
         year = f" ({game['release_year']})" if game["release_year"] else ""
-        status = f"  [{game['status']}]" if game["status"] else ""
+        status = f"  [{game['status']}{', hidden' if game['hidden'] else ''}]" if game["status"] else ""
         label = f"{number:>3}" if interactive else f"{game['igdb_id']:>8}"
         _say(f"{label}  {game['name']}{year}{status}")
     if not interactive:
@@ -168,7 +180,8 @@ def add(context: Context, args) -> None:
     result = mcp.call("add_game", igdb_id=chosen, status=target)
     game = result["game"]
     if result["already_in_library"]:
-        _say(f"{game['name']} is already in your library ({game['status']}).")
+        hidden = ", hidden" if game["hidden"] else ""
+        _say(f"{game['name']} is already in your library ({game['status']}{hidden}).")
     else:
         _say(f"Added {game['name']} to {game['status']}.")
 

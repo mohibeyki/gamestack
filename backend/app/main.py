@@ -97,7 +97,7 @@ from .version import __version__
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("gamestack")
 
-for _noisy in ("httpx", "httpcore"):
+for _noisy in ("httpx", "httpcore", "mcp.server.streamable_http_manager"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 
@@ -533,7 +533,8 @@ def igdb_search(
     unavailable = igdb_unavailable_message(db, profile)
     if unavailable:
         raise HTTPException(503, unavailable)
-    return {"results": library.search_igdb(db, q)}
+    found = library.search_igdb(db, q)
+    return {"results": [{k: v for k, v in game.items() if k != "release_date"} for game in found]}
 
 
 @app.post("/api/v1/games", status_code=201, dependencies=[Depends(ratelimit.IGDB)])

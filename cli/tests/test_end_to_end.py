@@ -71,10 +71,12 @@ def test_sign_in_and_use_the_library(backend, monkeypatch, capsys):
         assert code == 0, captured.err
         return captured.out
 
-    assert "read and change" in run("login")
-    assert "read and change" in run("whoami")
+    assert f"Logged in as Alex to {origin} (read and change)." in run("login")
+    assert "Alex" in run("whoami")
     assert "4 games" in run("status")
     assert "Celeste" in run("ls")
+    backlog = run("ls", "--backlog")
+    assert "Celeste" in backlog and "Hades II" not in backlog
     assert "Set" not in run("next", "set", "tunic", "Celeste")
     assert run("next").index("Tunic") < run("next").index("Celeste")
     assert "Chapter 7" in run("show", "celeste")

@@ -11,13 +11,17 @@ from .store import open_store
 
 SORTS = ["name", "rating", "critic_score", "time_to_beat", "playtime", "release_date", "added"]
 MAX_LIMIT = 200
+MAX_TOGETHER = 100
 
 
-def _limit(text: str) -> int:
-    value = int(text)
-    if not 1 <= value <= MAX_LIMIT:
-        raise argparse.ArgumentTypeError(f"use a number from 1 to {MAX_LIMIT}")
-    return value
+def _limit(maximum: int):
+    def parse(text: str) -> int:
+        value = int(text)
+        if not 1 <= value <= maximum:
+            raise argparse.ArgumentTypeError(f"use a number from 1 to {maximum}")
+        return value
+
+    return parse
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -49,9 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--store")
     ls.add_argument("--genre")
     ls.add_argument("--max-hours", type=float, help="longest time to beat")
-    ls.add_argument("--unplayed", action="store_true", help="only games with no playtime")
+    ls.add_argument("--backlog", action="store_true", help="only games still to play")
     ls.add_argument("--sort", choices=SORTS)
-    ls.add_argument("--limit", type=_limit)
+    ls.add_argument("--limit", type=_limit(MAX_LIMIT))
 
     command("show", commands.show, "Show one game", readable).add_argument("game", metavar="GAME")
 
@@ -78,12 +82,12 @@ def build_parser() -> argparse.ArgumentParser:
     set_up_next.add_argument("games", nargs="+", metavar="GAME")
 
     upcoming = command("upcoming", commands.upcoming, "Show coming releases", readable)
-    upcoming.add_argument("--limit", type=_limit)
+    upcoming.add_argument("--limit", type=_limit(MAX_LIMIT))
 
     together = command("together", commands.together, "Find games to play with other people", readable)
     together.add_argument("people", nargs="*", metavar="PERSON")
     together.add_argument("--multiplayer", action="store_true", help="only multiplayer games")
-    together.add_argument("--limit", type=_limit)
+    together.add_argument("--limit", type=_limit(MAX_TOGETHER))
     return parser
 
 

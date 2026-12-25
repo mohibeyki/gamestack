@@ -13,7 +13,7 @@ from . import completion as completion_data
 from . import progress as progress_data
 from . import upcoming as upcoming_data
 from .board import ensure_card, is_dlc
-from .igdb import IGDBError, add_game_by_id, add_game_by_slug, search_games
+from .igdb import IGDBError, add_game_by_id, add_game_by_slug, release_date_of, search_games
 from .models import (
     BoardCard,
     BoardColumn,
@@ -275,6 +275,7 @@ def search_igdb(db: Session, q: str) -> list[dict[str, Any]]:
                 "slug": record.get("slug"),
                 "cover_url": cover_url,
                 "aggregated_rating": record.get("aggregated_rating"),
+                "release_date": release_date_of(record),
             }
         )
     return output

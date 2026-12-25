@@ -3,7 +3,7 @@ from __future__ import annotations
 import calendar
 import math
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -28,7 +28,22 @@ ENDLESS = "endless"
 
 FINISHED_STATUSES = {"finished", "completed"}
 
-CLOSED_STATUSES = FINISHED_STATUSES | {"gave up", "not gonna bother", "wishlist"}
+WISHLIST_STATUS = "wishlist"
+CLOSED_STATUSES = FINISHED_STATUSES | {"gave up", "not gonna bother", WISHLIST_STATUS}
+PLAYING_STATUSES = {"playing"}
+NOT_STARTED_STATUSES = {"owned", "playlist"}
+StatusMeaning = Literal["wishlist", "not_started", "playing", "closed", "custom"]
+
+
+def status_meaning(name: str) -> StatusMeaning:
+    name = name.strip().lower()
+    if name == WISHLIST_STATUS:
+        return "wishlist"
+    if name in CLOSED_STATUSES:
+        return "closed"
+    if name in PLAYING_STATUSES:
+        return "playing"
+    return "not_started" if name in NOT_STARTED_STATUSES else "custom"
 
 
 def column_names(db: Session, profile_id: int) -> dict[int, str]:

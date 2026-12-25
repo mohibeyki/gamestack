@@ -20,6 +20,7 @@ def rating(value: int | None) -> str:
 def whoami(data: dict) -> None:
     output.fields(
         [
+            ("Signed in as", data["person"]),
             ("Server", data["server"]),
             ("Access", ACCESS_LABELS[data["access"]]),
             ("Sign-in", "signed in" if data["signed_in"] else "not needed"),

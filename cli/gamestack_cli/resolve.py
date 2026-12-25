@@ -1,7 +1,7 @@
 from . import CliError
 from .client import McpClient
 
-PAGE_SIZE = 200
+PAGE_SIZE = 100
 
 
 class AmbiguousGame(CliError):
@@ -10,13 +10,15 @@ class AmbiguousGame(CliError):
         self.games = games
 
 
-def _matching_games(client: McpClient, query: str) -> list[dict]:
+def list_games(client: McpClient, wanted: int | None = None, **filters) -> dict:
     games: list[dict] = []
     while True:
-        page = client.call("list_games", search=query, include_hidden=True, limit=PAGE_SIZE, offset=len(games))
+        size = PAGE_SIZE if wanted is None else min(PAGE_SIZE, wanted - len(games))
+        page = client.call("list_games", **filters, limit=size, offset=len(games))
         games += page["games"]
-        if not page["games"] or len(games) >= page["total"]:
-            return games
+        total = page["total"]
+        if not page["games"] or len(games) >= min(total, total if wanted is None else wanted):
+            return {"total": total, "games": games}
 
 
 def game_id(client: McpClient, query: str) -> int:
@@ -25,7 +27,7 @@ def game_id(client: McpClient, query: str) -> int:
         return int(text)
     if not text:
         raise CliError("Give a game name or id.")
-    matches = _matching_games(client, text)
+    matches = list_games(client, search=text, include_hidden=True)["games"]
     exact = [game for game in matches if game["name"].casefold() == text.casefold()]
     matches = exact or matches
     if not matches:

@@ -53,6 +53,7 @@ uv tool install "git+https://github.com/mohibeyki/gamestack#subdirectory=cli"
 gamestack login                  # --server URL for another server, --read-only for read access
 gamestack status
 gamestack ls hades
+gamestack ls --backlog
 gamestack show "Hades II"
 gamestack move celeste finished
 gamestack next

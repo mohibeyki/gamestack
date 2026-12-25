@@ -31,7 +31,7 @@ def test_login_stores_tokens_and_ignores_stray_requests(server, monkeypatch, cap
     assert main(["login"]) == 0
 
     out = capsys.readouterr().out
-    assert f"Logged in to {ORIGIN} (read and change)." in out and f"{ORIGIN}/oauth/authorize?" in out
+    assert f"Logged in as Alex to {ORIGIN} (read and change)." in out and f"{ORIGIN}/oauth/authorize?" in out
     assert "access-1" not in out and "refresh-1" not in out
     assert "You're signed in to Gamestack." in pages[0].text and "the-code" not in pages[0].text
     assert open_store(ORIGIN).load()["refresh_token"] == "refresh-1"
@@ -53,6 +53,14 @@ def test_login_refuses_bad_answers(server, monkeypatch, capsys, answer, message)
     assert capsys.readouterr().err.strip() == message
     assert "/oauth/token" not in server.requests
     assert open_store(ORIGIN).load() is None
+
+
+def test_login_without_a_name_still_says_where(server, monkeypatch, capsys):
+    server.person = None
+    use_browser(monkeypatch, server.browser)
+
+    assert main(["login"]) == 0
+    assert f"Logged in to {ORIGIN} (read and change)." in capsys.readouterr().out
 
 
 def test_login_times_out(server, monkeypatch, capsys):

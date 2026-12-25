@@ -13,6 +13,7 @@ class FakeServer:
         self.requests = []
         self.revoked = []
         self.games = []
+        self.person = "Alex"
         self.statuses = ["Wishlist", "Owned", "Playing", "Paused", "Finished"]
         self.valid_access = {"access-1"}
         self.refresh_error = None
@@ -78,12 +79,16 @@ class FakeServer:
         if request.headers.get("authorization", "").removeprefix("Bearer ") not in self.valid_access:
             return httpx.Response(401, json={"error": "Sign in to use this server"})
         params = json.loads(request.content)["params"]
-        arguments = params["arguments"]
+        arguments = params.get("arguments", {})
+        if request.headers.get("mcp-method") == "tools/list":
+            data = {"tools": [{"name": "move_games"}]}
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": data})
         if params["name"] == "library_overview":
-            data = {"statuses": [{"name": name, "count": 0} for name in self.statuses]}
+            statuses = [{"name": name, "count": 0} for name in self.statuses]
+            data = {"person": self.person, "statuses": statuses}
         elif params["name"] == "list_games":
             found = [game for game in self.games if arguments.get("search", "").casefold() in game["name"].casefold()]
-            data = {"total": len(found), "games": found[arguments.get("offset", 0) :][:2]}
+            data = {"total": len(found), "games": found[arguments.get("offset", 0) :][: min(2, arguments["limit"])]}
         else:
             data = {"moved": [], "already_there": [], "got": arguments}
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": data}})

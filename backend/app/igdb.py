@@ -380,6 +380,14 @@ def games_for_store_ids(db: Session, uids: list[str], source: int) -> dict[str, 
     return {uid: saved[igdb_id] for uid, igdb_id in mapping.items() if igdb_id in saved}
 
 
+def release_date_of(record: dict[str, Any]) -> date | None:
+    entries = record.get("release_dates")
+    if not isinstance(entries, list):
+        return None
+    stamps = [from_timestamp(x.get("date")) for x in entries if isinstance(x, dict)]
+    return min((x.date() for x in stamps if x), default=None)
+
+
 def upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBGame]:
     try:
         return _upsert_igdb_games(db, records)
@@ -397,11 +405,7 @@ def _upsert_igdb_games(db: Session, records: list[dict[str, Any]]) -> list[IGDBG
         igdb_id = int(record["id"])
         cover = record.get("cover") or {}
         cover_url = https_url(cover.get("url") if isinstance(cover, dict) else None)
-        release_dates = record.get("release_dates") or []
-        release_date = None
-        if isinstance(release_dates, list):
-            stamps = [from_timestamp(x.get("date")) for x in release_dates if isinstance(x, dict)]
-            release_date = min((x.date() for x in stamps if x), default=None)
+        release_date = release_date_of(record)
         game = db.get(IGDBGame, igdb_id)
         if game is None:
             game = IGDBGame(igdb_id=igdb_id, name=record["name"])
