@@ -81,9 +81,9 @@ def test_adding_again_clears_the_dismissal_and_restores_personal_fields(client, 
     def fake_add(db, igdb_id):
         return db.get(IGDBGame, igdb_id)
 
-    import app.main as main
+    from app import library
 
-    monkeypatch.setattr(main, "add_game_by_id", fake_add)
+    monkeypatch.setattr(library, "add_game_by_id", fake_add)
     response = client.post("/api/v1/games", json={"igdb_id": 101, "column_id": owned})
     assert response.status_code == 201 and response.json()["card_id"]
     with session_factory() as db:

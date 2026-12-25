@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from app import gog, main, matching
+from app import gog, library, matching
 from app import igdb as igdb_module
 from app.config import get_settings
 from app.integrations import credentials_for, save_credentials
@@ -206,7 +206,7 @@ def test_unmatched_can_be_matched_manually_or_hidden(client, factory, fake, monk
         db.flush()
         return game
 
-    monkeypatch.setattr(main, "add_game_by_id", igdb_game)
+    monkeypatch.setattr(library, "add_game_by_id", igdb_game)
     assert client.post("/api/v1/sync/gog/items/7/match", json={"igdb_id": 70}, headers=h).json()["matched"] is True
     hidden = client.patch("/api/v1/sync/gog/items/8/classification", json={"app_type": "other"}, headers=h)
     assert hidden.json() == {"product_id": "8", "app_type": "other"}

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import main, matching, psn, steam
+from app import library, main, matching, psn, steam
 from app.integrations import credentials_for, save_credentials
 from app.models import BoardCard, IGDBGame, IntegrationCredential, PSNLibraryItem, SyncRun, utcnow
 from app.security import decrypt_secret
@@ -307,7 +307,7 @@ def test_classify_and_match(client, factory, fake, monkeypatch):
         db.add(PSNLibraryItem(profile_id=pid, title_id="concept:42", source_title="Mystery", raw_data={}))
         db.commit()
     psn_fake_igdb(monkeypatch, {})
-    monkeypatch.setattr(main, "add_game_by_id", lambda db, i: _make_game(db, i))
+    monkeypatch.setattr(library, "add_game_by_id", lambda db, i: _make_game(db, i))
 
     def encoded(path):
         return f"/api/v1/sync/psn/items/{path}"

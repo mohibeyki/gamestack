@@ -5,7 +5,6 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Collection
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -16,7 +15,7 @@ from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer, joinedload
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -25,8 +24,7 @@ from . import achievements as achievement_data
 from . import activity as activity_data
 from . import auth as auth_module
 from . import badges as badge_data
-from . import completion as completion_data
-from . import gog, housekeeping, igdb, nintendo, psn, ratelimit, runs
+from . import gog, housekeeping, igdb, library, nintendo, psn, ratelimit, runs
 from . import progress as progress_data
 from . import review as review_data
 from . import together as together_data
@@ -47,7 +45,7 @@ from .board import ensure_card, is_dlc, link_item
 from .config import get_settings
 from .database import SessionLocal, get_db
 from .export import build_export, export_csv, filename_for
-from .igdb import IGDBError, add_game_by_id, add_game_by_slug, search_games
+from .igdb import IGDBError
 from .integrations import (
     credentials_for,
     integration_status,
@@ -58,7 +56,6 @@ from .models import (
     BoardCard,
     BoardColumn,
     DismissedGame,
-    GameRelationship,
     IGDBGame,
     Profile,
     SyncRun,
@@ -66,9 +63,7 @@ from .models import (
     aware,
     iso_utc,
     utcnow,
-    visible_cards,
 )
-from .rematch import rematch_game
 from .schemas import (
     AddIGDBGame,
     CardMove,
@@ -95,7 +90,7 @@ from .service import igdb_unavailable_message, service_status
 from .steam import SteamError
 from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
-from .util import IMAGE_HOSTS, format_exception_scrubbed, https_url
+from .util import IMAGE_HOSTS, format_exception_scrubbed
 from .version import __version__
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -182,132 +177,6 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=host_patterns(settings))
 @app.exception_handler(CredentialError)
 async def credential_error(_: Request, exc: CredentialError):
     return JSONResponse({"detail": str(exc)}, status_code=503)
-
-
-def _owned_or_404(db: Session, model: type, key: int, profile: Profile, label: str):
-    row = db.get(model, key)
-    if row is None or row.profile_id != profile.id:
-        raise HTTPException(404, f"{label} not found")
-    return row
-
-
-def _hours(seconds: int | None) -> float | None:
-    return round(seconds / 3600, 1) if seconds else None
-
-
-def _time_to_beat(game: IGDBGame) -> dict[str, Any] | None:
-    values = {"hastily": game.ttb_hastily, "normally": game.ttb_normally, "completely": game.ttb_completely}
-    if not any(values.values()):
-        return None
-    return {**{key: _hours(value) for key, value in values.items()}, "count": game.ttb_count}
-
-
-def beat_seconds(game: IGDBGame) -> int | None:
-    return game.ttb_normally or game.ttb_hastily or game.ttb_completely or None
-
-
-def _game_summary(game: IGDBGame) -> dict[str, Any]:
-    return {
-        "igdb_id": game.igdb_id,
-        "name": game.name,
-        "slug": game.slug,
-        "cover_url": https_url(game.cover_url),
-        "aggregated_rating": game.aggregated_rating,
-        "release_date": game.release_date.isoformat() if game.release_date else None,
-        "time_to_beat": _time_to_beat(game),
-    }
-
-
-def _stores_by_game(
-    db: Session, profile_id: int, igdb_ids: Collection[int] | None = None
-) -> dict[int, list[dict[str, Any]]]:
-    stores: dict[int, list[dict[str, Any]]] = {}
-    if igdb_ids is not None and not igdb_ids:
-        return stores
-    for store in STORES:
-        model = store.model
-        query = select(model).where(model.profile_id == profile_id, model.igdb_id.is_not(None))
-        if igdb_ids is not None:
-            query = query.where(model.igdb_id.in_(igdb_ids))
-        if not store.needs_raw:
-            query = query.options(defer(model.raw_data))
-        for item in db.scalars(query):
-            stores.setdefault(item.igdb_id, []).append(store.board_out(item))
-    return stores
-
-
-def _card_fields(card: BoardCard) -> dict[str, Any]:
-    return {
-        "notes": card.notes,
-        "user_rating": card.user_rating,
-        "finish_date": card.finish_date.isoformat() if card.finish_date else None,
-        "target": card.target,
-        "hidden": card.hidden,
-        "up_next_position": card.up_next_position,
-    }
-
-
-def _cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict[str, Any] | None]:
-    card_game_ids = {card.igdb_id for card in cards}
-    stores_by_game = _stores_by_game(db, profile_id, card_game_ids)
-    dlc_by_parent: dict[int, list[int]] = {}
-    if card_game_ids:
-        for rel in db.scalars(
-            select(GameRelationship).where(
-                GameRelationship.kind == "dlc", GameRelationship.parent_igdb_id.in_(card_game_ids)
-            )
-        ):
-            dlc_by_parent.setdefault(rel.parent_igdb_id, []).append(rel.child_igdb_id)
-    dlc_ids = {child for children in dlc_by_parent.values() for child in children}
-    dlc_games = (
-        {
-            g.igdb_id: g
-            for g in db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(dlc_ids)).options(defer(IGDBGame.raw_data)))
-        }
-        if dlc_ids
-        else {}
-    )
-    lists: dict[int, list[dict[str, Any]]] = {}
-    for summary in completion_data.list_summaries(db, profile_id, card_game_ids, include_hidden=True):
-        lists.setdefault(summary["igdb_id"], []).append(summary)
-    out: list[dict[str, Any] | None] = []
-    for card in cards:
-        game = card.game
-        if not game:
-            out.append(None)
-            continue
-        out.append(
-            {
-                "id": card.id,
-                "igdb_id": game.igdb_id,
-                "position": card.position,
-                **_card_fields(card),
-                "game": _game_summary(game),
-                "stores": stores_by_game.get(game.igdb_id, []),
-                "platinum": any(s["kind"] for s in lists.get(game.igdb_id, [])),
-                "no_achievements": any(s["no_achievements"] for s in lists.get(game.igdb_id, [])),
-                "achievement_percent": max(
-                    (
-                        completion_data.percent_of(s)
-                        for s in lists.get(game.igdb_id, [])
-                        if completion_data.has_progress(s)
-                    ),
-                    default=None,
-                ),
-                "dlc": [_game_summary(dlc_games[i]) for i in dlc_by_parent.get(game.igdb_id, []) if i in dlc_games],
-            }
-        )
-    return out
-
-
-def _reindex(db: Session, profile_id: int, column_id: int) -> None:
-    cards = db.scalars(
-        select(BoardCard)
-        .where(BoardCard.profile_id == profile_id, BoardCard.column_id == column_id)
-        .order_by(BoardCard.position, BoardCard.id)
-    ).all()
-    for i, card in enumerate(cards, 1):
-        card.position = i * 1024
 
 
 def _run_out(run: SyncRun) -> dict[str, Any]:
@@ -416,9 +285,7 @@ def ready(db: Session = Depends(get_db)):
 
 @app.get("/api/v1/board")
 def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    columns = db.scalars(
-        select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
-    ).all()
+    columns = library.columns_of(db, profile.id)
     cards = db.scalars(
         select(BoardCard)
         .where(BoardCard.profile_id == profile.id)
@@ -427,7 +294,7 @@ def get_board(profile: Profile = Depends(active_profile), db: Session = Depends(
     ).all()
     cards_by_column: dict[int, list[dict[str, Any]]] = {column.id: [] for column in columns}
     hidden: list[dict[str, Any]] = []
-    for card, out in zip(cards, _cards_out(db, profile.id, cards)):
+    for card, out in zip(cards, library.cards_out(db, profile.id, cards)):
         if not out:
             continue
         if card.hidden:
@@ -460,7 +327,7 @@ def create_column(payload: ColumnCreate, profile: Profile = Depends(active_profi
 def update_column(
     column_id: int, payload: ColumnUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
-    column = _owned_or_404(db, BoardColumn, column_id, profile, "Column")
+    column = library.owned_or_404(db, BoardColumn, column_id, profile, "Column")
     name = payload.name.strip()
     if not name:
         raise HTTPException(400, "Column name cannot be empty")
@@ -471,7 +338,7 @@ def update_column(
 
 @app.delete("/api/v1/columns/{column_id}", status_code=204)
 def delete_column(column_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    column = _owned_or_404(db, BoardColumn, column_id, profile, "Column")
+    column = library.owned_or_404(db, BoardColumn, column_id, profile, "Column")
     if (db.scalar(select(func.count(BoardColumn.id)).where(BoardColumn.profile_id == profile.id)) or 0) < 2:
         raise HTTPException(409, "The board must keep at least one column")
     if db.scalar(select(BoardCard.id).where(BoardCard.column_id == column_id).limit(1)):
@@ -498,21 +365,12 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_pr
     return {"ok": True}
 
 
-def _stamp_finish_date(cards: list[BoardCard], target: BoardColumn, payload: CardMove | CardsMove) -> list[int]:
-    if not payload.stamp_finish or target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
-        return []
-    stamped = [card for card in cards if card.finish_date is None and card.column_id != target.id]
-    for card in stamped:
-        card.finish_date = upcoming_data.clamp_today(payload.today)
-    return [card.id for card in stamped]
-
-
 @app.patch("/api/v1/cards/{card_id}/move")
 def move_card(
     card_id: int, payload: CardMove, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
-    card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
-    target = _owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
+    card = library.owned_or_404(db, BoardCard, card_id, profile, "Card")
+    target = library.owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
     origin_id = card.column_id
     target_cards = [
         item
@@ -530,15 +388,15 @@ def move_card(
         target_cards.insert(before_index, card)
     else:
         target_cards.append(card)
-    finish_date_set = _stamp_finish_date([card], target, payload)
+    finish_date_set = library.stamp_finish_date([card], target, payload.stamp_finish, payload.today)
     card.column_id = target.id
     for index, item in enumerate(target_cards, 1):
         item.position = index * 1024
     db.flush()
     if origin_id != target.id:
-        _reindex(db, profile.id, origin_id)
+        library.reindex(db, profile.id, origin_id)
     db.commit()
-    full = _cards_out(db, profile.id, [card])[0]
+    full = library.cards_out(db, profile.id, [card])[0]
     return {
         "ok": True,
         "card_id": card.id,
@@ -554,7 +412,7 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
-    target = _owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
+    target = library.owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
     found = {
         card.id: card
         for card in db.scalars(
@@ -566,46 +424,14 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
     if len(found) != len(ids):
         raise HTTPException(404, "Card not found")
     cards = [found[card_id] for card_id in ids]
-
-    following: dict[int, int | None] = {}
-    for column_id in {card.column_id for card in cards}:
-        old_order = db.scalars(
-            select(BoardCard.id)
-            .where(BoardCard.profile_id == profile.id, BoardCard.column_id == column_id)
-            .order_by(BoardCard.position, BoardCard.id)
-        ).all()
-        following.update(zip(old_order, [*old_order[1:], None]))
-    previous = [
-        {
-            "card_id": card.id,
-            "column_id": card.column_id,
-            "position": card.position,
-            "before_card_id": following.get(card.id),
-        }
-        for card in cards
-    ]
-    origins = {card.column_id for card in cards} - {target.id}
-    moving = set(ids)
-    rest = db.scalars(
-        select(BoardCard)
-        .where(BoardCard.profile_id == profile.id, BoardCard.column_id == target.id, BoardCard.id.not_in(moving))
-        .order_by(BoardCard.position, BoardCard.id)
-    ).all()
-    finish_date_set = _stamp_finish_date(cards, target, payload)
-    for card in cards:
-        card.column_id = target.id
-    for index, card in enumerate([*rest, *cards], 1):
-        card.position = index * 1024
-    db.flush()
-    for origin_id in origins:
-        _reindex(db, profile.id, origin_id)
+    previous, finish_date_set = library.move_cards(db, profile.id, cards, target, payload.stamp_finish, payload.today)
     db.commit()
     return {
         "ok": True,
         "column_id": target.id,
         "previous": previous,
         "finish_date_set": finish_date_set,
-        "cards": _cards_out(db, profile.id, cards),
+        "cards": library.cards_out(db, profile.id, cards),
     }
 
 
@@ -623,7 +449,7 @@ def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
         db.delete(card)
     db.flush()
     for column_id in columns:
-        _reindex(db, profile_id, column_id)
+        library.reindex(db, profile_id, column_id)
     db.commit()
 
 
@@ -641,7 +467,7 @@ def delete_cards(payload: CardsDelete, profile: Profile = Depends(active_profile
 
 @app.delete("/api/v1/cards/{card_id}", status_code=204)
 def delete_card(card_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
+    card = library.owned_or_404(db, BoardCard, card_id, profile, "Card")
     _remove_cards(db, profile.id, [card])
     return Response(status_code=204)
 
@@ -668,10 +494,7 @@ def set_cards_hidden(payload: CardsHide, profile: Profile = Depends(active_profi
     cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
     if len(cards) != len(ids):
         raise HTTPException(404, "Card not found")
-    for card in cards:
-        card.hidden = payload.hidden
-        if payload.hidden:
-            card.up_next_position = None
+    library.set_hidden(cards, payload.hidden)
     db.commit()
     return {"ok": True, "hidden": payload.hidden, "card_ids": ids}
 
@@ -680,64 +503,22 @@ def set_cards_hidden(payload: CardsHide, profile: Profile = Depends(active_profi
 def update_card(
     card_id: int, payload: CardUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
-    card = _owned_or_404(db, BoardCard, card_id, profile, "Card")
-    for field in payload.model_fields_set:
-        value = getattr(payload, field)
-        if field == "notes" and value is None:
-            value = ""
-        setattr(card, field, value)
-    if card.hidden:
-        card.up_next_position = None
+    card = library.owned_or_404(db, BoardCard, card_id, profile, "Card")
+    library.update_card(card, {field: getattr(payload, field) for field in payload.model_fields_set})
     db.commit()
-    return {"id": card.id, **_card_fields(card)}
-
-
-UP_NEXT_LIMIT = 5
-
-
-def _up_next_out(db: Session, profile_id: int) -> dict[str, Any]:
-    cards = db.scalars(
-        select(BoardCard)
-        .where(BoardCard.profile_id == profile_id, BoardCard.up_next_position.is_not(None), BoardCard.hidden.is_(False))
-        .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
-        .order_by(BoardCard.up_next_position, BoardCard.id)
-    ).all()
-    return {"cards": [out for out in _cards_out(db, profile_id, list(cards)) if out]}
+    return {"id": card.id, **library.card_fields(card)}
 
 
 @app.get("/api/v1/up-next")
 def get_up_next(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    return _up_next_out(db, profile.id)
+    return library.up_next_out(db, profile.id)
 
 
 @app.put("/api/v1/up-next")
 def set_up_next(payload: UpNextUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    ids = payload.card_ids
-    if len(set(ids)) != len(ids):
-        raise HTTPException(400, "card_ids must not repeat a card")
-    if len(ids) > UP_NEXT_LIMIT:
-        raise HTTPException(400, f"Up Next holds at most {UP_NEXT_LIMIT} games")
-    db.execute(select(Profile.id).where(Profile.id == profile.id).with_for_update())
-    owned = {
-        card.id: card
-        for card in db.scalars(
-            select(BoardCard).where(
-                BoardCard.profile_id == profile.id, BoardCard.hidden.is_(False), BoardCard.id.in_(ids)
-            )
-        )
-    }
-    if len(owned) != len(ids):
-        raise HTTPException(404, "Card not found")
-    db.execute(
-        update(BoardCard)
-        .where(BoardCard.profile_id == profile.id, BoardCard.up_next_position.is_not(None))
-        .values(up_next_position=None)
-    )
-    db.expire_all()
-    for index, card_id in enumerate(ids, 1):
-        owned[card_id].up_next_position = index
+    library.set_up_next(db, profile.id, payload.card_ids)
     db.commit()
-    return _up_next_out(db, profile.id)
+    return library.up_next_out(db, profile.id)
 
 
 @app.get("/api/v1/igdb/search", dependencies=[Depends(ratelimit.IGDB)])
@@ -749,43 +530,15 @@ def igdb_search(
     unavailable = igdb_unavailable_message(db, profile)
     if unavailable:
         raise HTTPException(503, unavailable)
-    try:
-        records = search_games(db, q.strip())
-    except IGDBError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    output = []
-    for record in records:
-        if not record.get("id") or not record.get("name"):
-            continue
-        cover = record.get("cover") or {}
-        cover_url = https_url(cover.get("url") if isinstance(cover, dict) else None)
-        output.append(
-            {
-                "igdb_id": int(record["id"]),
-                "name": record["name"],
-                "slug": record.get("slug"),
-                "cover_url": cover_url,
-                "aggregated_rating": record.get("aggregated_rating"),
-            }
-        )
-    return {"results": output}
+    return {"results": library.search_igdb(db, q)}
 
 
 @app.post("/api/v1/games", status_code=201, dependencies=[Depends(ratelimit.IGDB)])
 def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    try:
-        game = add_game_by_id(db, payload.igdb_id)
-    except IGDBError as exc:
-        raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
-    if payload.column_id is not None:
-        column = db.get(BoardColumn, payload.column_id)
-        if not column or column.profile_id != profile.id:
-            raise HTTPException(status_code=400, detail="Choose a valid board column")
-    card = ensure_card(db, profile.id, game, payload.column_id, explicit=True)
-    column = db.get(BoardColumn, card.column_id) if card else None
+    game, card, column = library.add_game(db, profile.id, payload.igdb_id, payload.column_id)
     db.commit()
     return {
-        "game": _game_summary(game),
+        "game": library.game_summary(game),
         "card_id": card.id if card else None,
         "column": {"id": column.id, "name": column.name} if column else None,
         "is_dlc": is_dlc(game),
@@ -794,47 +547,16 @@ def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), d
 
 @app.get("/api/v1/games/{igdb_id}")
 def get_game_detail(igdb_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    game = db.get(IGDBGame, igdb_id)
-    if not game:
-        raise HTTPException(404, "IGDB game not found; add it through IGDB search or ID first")
-    card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.igdb_id == igdb_id))
-    dlc_games = db.scalars(
-        select(IGDBGame)
-        .join(GameRelationship, GameRelationship.child_igdb_id == IGDBGame.igdb_id)
-        .where(GameRelationship.parent_igdb_id == igdb_id, GameRelationship.kind == "dlc")
-        .options(defer(IGDBGame.raw_data))
-    ).all()
-    return {
-        "game": _game_summary(game),
-        "igdb_data": game.raw_data,
-        "card": {"id": card.id, **_card_fields(card), "column_id": card.column_id} if card else None,
-        "stores": [
-            store.board_out(item, detailed=True)
-            for store in STORES
-            for item in db.scalars(
-                select(store.model).where(store.model.profile_id == profile.id, store.model.igdb_id == igdb_id)
-            )
-        ],
-        "dlc": [_game_summary(item) for item in dlc_games],
-    }
+    return library.game_detail(db, profile.id, igdb_id)
 
 
 @app.post("/api/v1/games/{igdb_id}/match", dependencies=[Depends(ratelimit.IGDB)])
 def change_game_match(
     igdb_id: int, payload: ManualMatch, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
-    card = db.scalar(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.igdb_id == igdb_id))
-    if card is None and not any(
-        db.scalar(select(store.model).where(store.model.profile_id == profile.id, store.model.igdb_id == igdb_id))
-        for store in STORES
-    ):
-        raise HTTPException(404, "Game not found in your library")
-    game = _resolve_game(db, payload)
-    if is_dlc(game):
-        raise HTTPException(400, "That IGDB entry is DLC or an expansion. Choose its main game.")
-    new_card = rematch_game(db, profile.id, igdb_id, game)
+    game, new_card = library.change_match(db, profile.id, igdb_id, payload)
     db.commit()
-    return {"game": _game_summary(game), "card_id": new_card.id if new_card else None}
+    return {"game": library.game_summary(game), "card_id": new_card.id if new_card else None}
 
 
 @app.get("/api/v1/games/{igdb_id}/achievements")
@@ -920,16 +642,7 @@ def get_out_now(
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    ids = upcoming_data.out_now_card_ids(db, profile.id, today)
-    cards = {
-        card.id: card
-        for card in db.scalars(
-            select(BoardCard)
-            .where(BoardCard.id.in_(ids))
-            .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
-        )
-    }
-    return {"cards": [out for out in _cards_out(db, profile.id, [cards[i] for i in ids]) if out]}
+    return {"cards": library.out_now_cards(db, profile.id, today)}
 
 
 @app.get("/api/v1/people")
@@ -1147,7 +860,7 @@ def sync_step(profile: Profile = Depends(active_profile), db: Session = Depends(
 
 @app.get("/api/v1/sync/runs/{run_id}")
 def get_sync_run(run_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    return _run_out(_owned_or_404(db, SyncRun, run_id, profile, "Sync run"))
+    return _run_out(library.owned_or_404(db, SyncRun, run_id, profile, "Sync run"))
 
 
 @app.post("/api/v1/sync/{store}", status_code=202, dependencies=[Depends(ratelimit.STORE_ACTION)])
@@ -1213,14 +926,6 @@ def classify_store_item(
     return {store.key: getattr(row, store.key), "app_type": row.app_type}
 
 
-def _resolve_game(db: Session, payload: ManualMatch) -> IGDBGame:
-    try:
-        ref = payload.ref
-        return add_game_by_id(db, ref) if isinstance(ref, int) else add_game_by_slug(db, ref)
-    except IGDBError as exc:
-        raise HTTPException(404 if "No IGDB game" in str(exc) else 502, str(exc)) from exc
-
-
 @app.post("/api/v1/sync/{store}/items/{key:path}/match", dependencies=[Depends(ratelimit.IGDB)])
 def match_store_item(
     store: str,
@@ -1230,108 +935,17 @@ def match_store_item(
     db: Session = Depends(get_db),
 ):
     row = _item_or_404(db, profile, _store_or_404(store), key)
-    game = _resolve_game(db, payload)
+    game = library.resolve_game(db, payload)
     link_item(db, row, game, "manual")
 
     ensure_card(db, profile.id, game, default_column="owned", explicit=True)
     db.commit()
-    return {"matched": True, "game": _game_summary(game)}
-
-
-FINISHED_STATUSES = progress_data.FINISHED_STATUSES
+    return {"matched": True, "game": library.game_summary(game)}
 
 
 @app.get("/api/v1/stats")
 def stats(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    columns = db.scalars(
-        select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position, BoardColumn.id)
-    ).all()
-    cards = db.scalars(
-        select(BoardCard)
-        .where(visible_cards(profile.id))
-        .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
-    ).all()
-    stores_by_game = _stores_by_game(db, profile.id)
-    without_achievements = completion_data.no_achievement_games(db, profile.id)
-    column_names = {c.id: c.name.strip().lower() for c in columns}
-    counts: dict[int, int] = {}
-    minutes = {store.label: 0 for store in STORES}
-    store_games = {store.label: 0 for store in STORES}
-    ratings = {star: 0 for star in range(1, 6)}
-    by_year: dict[int, int] = {}
-    finished = perfect = played = 0
-    backlog_seconds = backlog_known = backlog_unknown = 0
-    top: list[tuple[int, str, BoardCard, str | None]] = []
-    for card in cards:
-        counts[card.column_id] = counts.get(card.column_id, 0) + 1
-        stores = stores_by_game.get(card.igdb_id, [])
-        total = 0
-        for platform in {store["platform"] for store in stores}:
-            store_games[platform] += 1
-        for store in stores:
-            value = store["playtime_forever"] or 0
-            minutes[store["platform"]] += value
-            total += value
-        if total > 0:
-            played += 1
-            image = next((s["image_url"] for s in stores if s.get("image_url")), None)
-            top.append((total, card.game.name, card, image))
-        if card.finish_date or column_names.get(card.column_id) in FINISHED_STATUSES:
-            finished += 1
-        if progress_data.in_backlog(card.finish_date, card.target, card.column_id, column_names):
-            estimate = beat_seconds(card.game)
-            if estimate:
-                backlog_seconds += estimate
-                backlog_known += 1
-            else:
-                backlog_unknown += 1
-        if card.finish_date:
-            by_year[card.finish_date.year] = by_year.get(card.finish_date.year, 0) + 1
-        if any(s["perfect"] for s in stores) or card.igdb_id in without_achievements:
-            perfect += 1
-        if card.user_rating in ratings:
-            ratings[card.user_rating] += 1
-    rated = sum(ratings.values())
-    top.sort(key=lambda row: (-row[0], row[1].lower()))
-    return {
-        "game_count": len(cards),
-        "column_counts": [{"id": c.id, "name": c.name, "count": counts.get(c.id, 0)} for c in columns],
-        "playtime": {
-            "total_minutes": sum(minutes.values()),
-            "steam_minutes": minutes["Steam"],
-            "playstation_minutes": minutes["PlayStation"],
-            "nintendo_minutes": minutes["Nintendo"],
-            "xbox_minutes": minutes["Xbox"],
-            "played_games": played,
-        },
-        "store_counts": {
-            "steam": store_games["Steam"],
-            "playstation": store_games["PlayStation"],
-            "gog": store_games["GOG"],
-            "nintendo": store_games["Nintendo"],
-            "xbox": store_games["Xbox"],
-        },
-        "finished_count": finished,
-        "backlog": {"hours": round(backlog_seconds / 3600, 1), "games": backlog_known, "unknown": backlog_unknown},
-        "perfect_count": perfect,
-        "ratings": {
-            "average": round(sum(star * n for star, n in ratings.items()) / rated, 2) if rated else None,
-            "rated": rated,
-            "unrated": len(cards) - rated,
-            "distribution": [{"stars": star, "count": n} for star, n in ratings.items()],
-        },
-        "finished_by_year": [{"year": year, "count": count} for year, count in sorted(by_year.items())],
-        "achievements": achievement_data.stats_summary(db, profile.id),
-        "top_played": [
-            {
-                "igdb_id": card.igdb_id,
-                "name": name,
-                "cover_url": https_url(card.game.cover_url) or image,
-                "minutes": total,
-            }
-            for total, name, card, image in top[:10]
-        ],
-    }
+    return library.stats(db, profile.id)
 
 
 def _download(content: str, media_type: str, filename: str) -> Response:

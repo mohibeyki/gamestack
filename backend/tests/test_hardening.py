@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app import igdb, main
+from app import igdb, library, main
 from app.config import get_settings
 from app.database import get_db
 from app.models import BoardCard, IGDBGame, IGDBQueryCache, Profile, SteamLibraryItem, utcnow
@@ -65,7 +65,7 @@ def test_add_game_and_manual_match_use_the_right_columns(client, factory, monkey
             db.flush()
         return game
 
-    monkeypatch.setattr(main, "add_game_by_id", fake_add)
+    monkeypatch.setattr(library, "add_game_by_id", fake_add)
     added = client.post("/api/v1/games", json={"igdb_id": 5}, headers=H)
     assert added.status_code == 201 and added.json()["is_dlc"] is False
     dlc = client.post("/api/v1/games", json={"igdb_id": 9}, headers=H)

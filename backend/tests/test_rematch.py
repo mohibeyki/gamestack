@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import main, rematch
+from app import library, rematch
 from app.models import BoardCard, BoardColumn, DismissedGame, GOGLibraryItem, IGDBGame
 from tests.fakes import gog_connect, gog_fake_igdb, gog_run_sync, product
 from tests.helpers import new_profile
@@ -111,7 +111,7 @@ def test_changing_a_match_onto_a_game_with_a_card_keeps_that_card_and_fills_its_
 
 def test_changing_the_game_of_a_card_without_store_items_swaps_the_game(client, factory, monkeypatch):
     pid, _ = new_profile(client)
-    monkeypatch.setattr(main, "add_game_by_id", _game)
+    monkeypatch.setattr(library, "add_game_by_id", _game)
     created = client.post("/api/v1/games", json={"igdb_id": 5}).json()
     client.patch(f"/api/v1/cards/{created['card_id']}", json={"notes": "n"})
     with factory() as db:
@@ -138,7 +138,7 @@ def test_changing_a_match_rejects_unknown_games_and_dlc(client, factory, fake, m
     synced_library(client, factory, fake, monkeypatch, games={"Alpha": 1})
     assert client.post("/api/v1/games/999/match", json={"igdb_id": 5}).status_code == 404
     monkeypatch.setattr(
-        main, "add_game_by_id", lambda db, i: IGDBGame(igdb_id=i, name="DLC", raw_data={"game_type": 1})
+        library, "add_game_by_id", lambda db, i: IGDBGame(igdb_id=i, name="DLC", raw_data={"game_type": 1})
     )
     assert client.post("/api/v1/games/1/match", json={"igdb_id": 9}).status_code == 400
     assert card(factory, 1) is not None
