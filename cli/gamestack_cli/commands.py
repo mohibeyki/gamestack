@@ -10,6 +10,7 @@ from .client import McpClient
 from .config import remember_server
 
 DEFAULT_LIST_LIMIT = 50
+UP_NEXT_LIMIT = 5
 
 
 @dataclass
@@ -53,8 +54,7 @@ def login(context: Context, args) -> None:
         return
     context.store.require_usable()
     previous = context.store.load()
-    tokens = auth.login(context.http, endpoints, args.read_only)
-    context.store.save(tokens)
+    tokens = auth.login(context.http, endpoints, args.read_only, context.store.save, args.port)
     remember_server(context.origin)
     if previous:
         auth.revoke(context.http, previous)
@@ -75,7 +75,7 @@ def logout(context: Context, args) -> None:
         print(f"Signed out of {context.origin}.")
     else:
         print(
-            "Signed out on this computer. The server could not be reached, so remove the app under Connected apps in "
+            "Signed out on this computer. The server did not confirm it, so remove the app under Connected apps in "
             "Settings."
         )
 
@@ -97,9 +97,10 @@ def status(context: Context, args) -> None:
 
 def ls(context: Context, args) -> None:
     mcp = context.mcp
+    everything = args.all or (args.json and args.limit is None)
     data = resolve.list_games(
         mcp,
-        args.limit or DEFAULT_LIST_LIMIT,
+        None if everything else args.limit or DEFAULT_LIST_LIMIT,
         search=" ".join(args.text) or None,
         status=resolve.status_name(mcp, args.status),
         store=args.store,
@@ -113,13 +114,17 @@ def ls(context: Context, args) -> None:
 
 def show(context: Context, args) -> None:
     mcp = context.mcp
-    _show(args, mcp.call("get_game", igdb_id=resolve.game_id(mcp, args.game)), views.game)
+    _show(args, mcp.call("get_game", igdb_id=_one_game(mcp, args)), views.game)
+
+
+def _one_game(mcp: McpClient, args) -> int:
+    return resolve.game_id(mcp, " ".join(args.game))
 
 
 def move(context: Context, args) -> None:
     mcp = context.mcp
     target = resolve.status_name(mcp, args.status)
-    ids = [resolve.game_id(mcp, name) for name in args.games]
+    ids = resolve.game_ids(mcp, args.games, "gamestack move", args.status)
     result = mcp.call("move_games", igdb_ids=ids, status=target, today=_today())
     for game in result["moved"]:
         _say(f"Moved {game['name']} to {game['status']}.")
@@ -130,7 +135,7 @@ def move(context: Context, args) -> None:
 def rate(context: Context, args) -> None:
     mcp = context.mcp
     change = {"clear": ["my_rating"]} if args.rating == "none" else {"my_rating": int(args.rating)}
-    result = mcp.call("update_game", igdb_id=resolve.game_id(mcp, args.game), **change)
+    result = mcp.call("update_game", igdb_id=_one_game(mcp, args), **change)
     if args.rating == "none":
         _say(f"Cleared the rating of {result['name']}.")
     else:
@@ -141,6 +146,8 @@ def note(context: Context, args) -> None:
     mcp = context.mcp
     text = " ".join(args.text)
     change = {"notes": text} if text else {"clear": ["notes"]}
+    if args.text[0]:
+        resolve.refuse_split_name(mcp, [args.game, args.text[0]], "gamestack note", "TEXT")
     result = mcp.call("update_game", igdb_id=resolve.game_id(mcp, args.game), **change)
     _say(f"{'Saved' if text else 'Cleared'} the note for {result['name']}.")
 
@@ -149,9 +156,10 @@ def _choose(found: list[dict]) -> int | None:
     interactive = sys.stdin.isatty()
     for number, game in enumerate(found, 1):
         year = f" ({game['release_year']})" if game["release_year"] else ""
-        status = f"  [{game['status']}{', hidden' if game['hidden'] else ''}]" if game["status"] else ""
+        state = f"{game['status']}{', hidden' if game['hidden'] else ''}" if game["status"] else ""
+        status = f"  [{output.clean(state)}]" if state else ""
         label = f"{number:>3}" if interactive else f"{game['igdb_id']:>8}"
-        _say(f"{label}  {game['name']}{year}{status}")
+        print(f"{label}  {output.clean(game['name'])}{year}{status}")
     if not interactive:
         raise CliError("Choose a game with gamestack add --id ID.")
     answer = input("Number (Enter to cancel): ").strip()
@@ -192,8 +200,14 @@ def next_games(context: Context, args) -> None:
 
 def next_set(context: Context, args) -> None:
     mcp = context.mcp
-    ids = [resolve.game_id(mcp, name) for name in args.games]
+    ids = resolve.game_ids(mcp, args.games, "gamestack next set")
+    if len(set(ids)) > UP_NEXT_LIMIT:
+        raise CliError(f"Nothing changed. Up Next takes at most {UP_NEXT_LIMIT} games.")
     _show(args, mcp.call("set_up_next", igdb_ids=ids), views.up_next)
+
+
+def next_clear(context: Context, args) -> None:
+    _show(args, context.mcp.call("set_up_next", igdb_ids=[]), views.up_next)
 
 
 def upcoming(context: Context, args) -> None:

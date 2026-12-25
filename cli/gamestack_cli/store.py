@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,6 +13,8 @@ from keyring.errors import PasswordDeleteError
 from . import CliError
 
 SERVICE = "gamestack-cli"
+READ_RETRY_SECONDS = 0.1
+TOKEN_TEXTS = ("access_token", "refresh_token", "token_endpoint", "revocation_endpoint", "resource")
 TOKEN_FILE_VARIABLE = "GAMESTACK_TOKEN_FILE"
 NO_KEYCHAIN = f"No system keychain is available. Set {TOKEN_FILE_VARIABLE} to a file path to store the sign-in there."
 
@@ -24,6 +27,11 @@ def _keychain_errors() -> Iterator[None]:
         raise
     except Exception as exc:
         raise CliError(f"The system keychain failed ({type(exc).__name__}).") from exc
+
+
+def _tokens(value: object) -> dict | None:
+    complete = isinstance(value, dict) and all(isinstance(value.get(key), str) for key in TOKEN_TEXTS)
+    return value if complete and isinstance(value.get("expires_at"), (int, float)) else None
 
 
 class KeychainStore:
@@ -41,9 +49,18 @@ class KeychainStore:
     def load(self) -> dict | None:
         if not self._available():
             return None
+        stored = self._read()
+        if stored is None:
+            time.sleep(READ_RETRY_SECONDS)
+            stored = self._read()
+        try:
+            return _tokens(json.loads(stored)) if stored else None
+        except ValueError:
+            return None
+
+    def _read(self) -> str | None:
         with _keychain_errors():
-            stored = keyring.get_password(SERVICE, self.origin)
-        return json.loads(stored) if stored else None
+            return keyring.get_password(SERVICE, self.origin)
 
     def save(self, tokens: dict) -> None:
         if not self._available():
@@ -65,12 +82,17 @@ class FileStore:
         self.path = path
 
     def _read(self) -> dict:
+        unreadable = f"Cannot read the token file {self.path}. Delete it or use another path."
         try:
-            return json.loads(self.path.read_text(encoding="utf-8"))
+            text = self.path.read_text(encoding="utf-8")
+            entries = json.loads(text) if text.strip() else {}
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as exc:
-            raise CliError(f"Cannot read the token file {self.path}.") from exc
+            raise CliError(unreadable) from exc
+        if not isinstance(entries, dict):
+            raise CliError(unreadable)
+        return entries
 
     def _write(self, entries: dict) -> None:
         try:
@@ -86,7 +108,7 @@ class FileStore:
         self._write(self._read())
 
     def load(self) -> dict | None:
-        return self._read().get(self.origin)
+        return _tokens(self._read().get(self.origin))
 
     def save(self, tokens: dict) -> None:
         self._write({**self._read(), self.origin: tokens})

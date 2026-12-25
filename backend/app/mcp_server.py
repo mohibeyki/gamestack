@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import inspect
 import logging
+import re
 import unicodedata
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -13,7 +14,7 @@ from typing import Annotated, Any, Literal
 import anyio.to_thread
 from fastapi import HTTPException
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import ToolAnnotations
 from pydantic import BaseModel, Field, ValidationError
@@ -481,6 +482,24 @@ def _require_igdb(db: Session, profile: Profile) -> None:
         raise ToolError(unavailable)
 
 
+def _argument_problem(error: dict[str, Any]) -> str:
+    field = str(error["loc"][0]) if error["loc"] else ""
+    limits = error.get("ctx", {})
+    if error["type"] == "missing":
+        return f"{field} is required."
+    if error["type"] == "too_long":
+        return f"{field} takes at most {limits['max_length']} items."
+    if error["type"] == "too_short":
+        return f"{field} takes at least {limits['min_length']} items."
+    message = error["msg"].removeprefix("Value error, ").rstrip(".")
+    message, rephrased = re.subn(r"^(Input|String) should ", f"{field} must ", message)
+    return f"{message}." if rephrased or not field else f"{field}: {message}."
+
+
+def _invalid_arguments(exc: ValidationError) -> ToolError:
+    return ToolError(" ".join(dict.fromkeys(map(_argument_problem, exc.errors()))))
+
+
 class GamestackServer(MCPServer):
     write_tools: set[str]
 
@@ -499,7 +518,14 @@ class GamestackServer(MCPServer):
             raise ToolError(
                 f"Unknown parameter {', '.join(map(repr, unknown))}. Valid parameters: {', '.join(valid) or 'none'}."
             )
-        return await super().call_tool(name, arguments, context)
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError:
+            raise
+        except ToolError as exc:
+            if isinstance(exc.__cause__, ValidationError):
+                raise _invalid_arguments(exc.__cause__) from exc
+            raise
 
 
 server = GamestackServer(
@@ -532,7 +558,7 @@ def tool(
             except HTTPException as exc:
                 raise ToolError(str(exc.detail)) from exc
             except ValidationError as exc:
-                raise ToolError("; ".join(error["msg"] for error in exc.errors())) from exc
+                raise _invalid_arguments(exc) from exc
             except Exception as exc:
                 logger.error("Tool %s failed\n%s", fn.__name__, format_exception_scrubbed())
                 raise ToolError("Something went wrong on the server. Try again later.") from exc

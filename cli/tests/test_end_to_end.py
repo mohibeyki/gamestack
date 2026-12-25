@@ -80,6 +80,9 @@ def test_sign_in_and_use_the_library(backend, monkeypatch, capsys):
     assert "Set" not in run("next", "set", "tunic", "Celeste")
     assert run("next").index("Tunic") < run("next").index("Celeste")
     assert "Chapter 7" in run("show", "celeste")
+    assert "Up Next is empty." in run("next", "clear")
+    assert main(["show", "999", "--server", origin]) == 1
+    assert "Use gamestack ls to find ids." in capsys.readouterr().err
     assert "Moved Tunic to Playing." in run("move", "tunic", "playi")
     assert "Rated Tunic 4/5." in run("rate", "tunic", "4")
     assert "Saved the note for Tunic." in run("note", "tunic", "Find", "the", "manual")
@@ -96,4 +99,5 @@ def test_sign_in_and_use_the_library(backend, monkeypatch, capsys):
 
     run("login", "--read-only")
     assert main(["rate", "14", "5", "--server", origin]) == 1
-    assert "read-only" in capsys.readouterr().err
+    refusal = capsys.readouterr().err
+    assert "read-only" in refusal and "Run gamestack login to allow changes." in refusal

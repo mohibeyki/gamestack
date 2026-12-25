@@ -3,6 +3,7 @@ import hashlib
 import secrets
 import time
 import webbrowser
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
@@ -19,6 +20,7 @@ RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource/mcp"
 SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server"
 LOGIN_SECONDS = 300
 REFRESH_EARLY_SECONDS = 60
+NOT_GAMESTACK = "The server sent an answer that is not from Gamestack."
 
 
 @dataclass(frozen=True)
@@ -41,30 +43,41 @@ def _json(response: httpx.Response) -> dict:
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        raise CliError("The server sent an answer that is not from Gamestack.")
+        raise CliError(NOT_GAMESTACK)
     return data
 
 
 def _own_url(origin: str, value: object) -> str:
     if not isinstance(value, str) or origin_of(value) != origin:
         raise CliError("The server points sign-in at another address. Check the server address.")
+    if not value.isprintable() or "#" in value:
+        raise CliError("The server sent a sign-in address that is not safe to use.")
     return value
+
+
+def _metadata(response: httpx.Response, origin: str) -> dict:
+    if response.status_code == 429:
+        raise CliError("Too many requests. Try again later.")
+    if response.status_code >= 500:
+        raise CliError(f"The server has a problem (status {response.status_code}). Try again later.")
+    if response.status_code != 200:
+        raise CliError(f"{origin} does not offer Gamestack sign-in.")
+    return _json(response)
+
+
+def _listed(value: object) -> list:
+    return value if isinstance(value, list) else []
 
 
 def discover(http: httpx.Client, origin: str) -> Endpoints | None:
     found = http.get(origin + RESOURCE_METADATA_PATH)
     if found.status_code == 404 and is_loopback(origin):
         return None
-    if found.status_code != 200:
-        raise CliError(f"{origin} does not offer Gamestack sign-in.")
-    resource = _json(found)
-    issuers = resource.get("authorization_servers") or [None]
+    resource = _metadata(found, origin)
+    issuers = _listed(resource.get("authorization_servers")) or [None]
     issuer = _own_url(origin, issuers[0])
-    server = http.get(origin + SERVER_METADATA_PATH)
-    if server.status_code != 200:
-        raise CliError(f"{origin} does not offer Gamestack sign-in.")
-    metadata = _json(server)
-    if metadata.get("issuer") != issuer or "S256" not in metadata.get("code_challenge_methods_supported", []):
+    metadata = _metadata(http.get(origin + SERVER_METADATA_PATH), origin)
+    if metadata.get("issuer") != issuer or "S256" not in _listed(metadata.get("code_challenge_methods_supported")):
         raise CliError("The server's sign-in settings are not safe to use.")
     return Endpoints(
         issuer=issuer,
@@ -85,15 +98,21 @@ def _token_request(http: httpx.Client, url: str, form: dict) -> tuple[dict | Non
     data = _json(response)
     if not data.get("access_token") or not data.get("refresh_token"):
         raise CliError("The server sent no tokens.")
+    try:
+        lifetime = float(data.get("expires_in") or 0)
+    except (TypeError, ValueError) as exc:
+        raise CliError(NOT_GAMESTACK) from exc
     return {
-        "access_token": data["access_token"],
-        "refresh_token": data["refresh_token"],
-        "expires_at": time.time() + float(data.get("expires_in") or 0),
-        "scope": data.get("scope", ""),
+        "access_token": str(data["access_token"]),
+        "refresh_token": str(data["refresh_token"]),
+        "expires_at": time.time() + lifetime,
+        "scope": str(data.get("scope") or ""),
     }, None
 
 
-def login(http: httpx.Client, endpoints: Endpoints, read_only: bool) -> dict:
+def login(
+    http: httpx.Client, endpoints: Endpoints, read_only: bool, save: Callable[[dict], None], port: int | None = None
+) -> dict:
     state = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -126,8 +145,13 @@ def login(http: httpx.Client, endpoints: Endpoints, read_only: bool) -> dict:
             revocation_endpoint=endpoints.revocation,
             resource=endpoints.resource,
         )
+        try:
+            save(tokens)
+        except BaseException:
+            revoke(http, tokens)
+            raise
 
-    with CallbackListener(state, finish) as listener:
+    with CallbackListener(state, finish, port or 0) as listener:
         scopes = [READ_SCOPE] if read_only else [READ_SCOPE, WRITE_SCOPE]
         query = {
             "response_type": "code",

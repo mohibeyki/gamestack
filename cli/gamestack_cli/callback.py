@@ -11,7 +11,8 @@ IDLE_CONNECTION_SECONDS = 10
 
 SIGNED_IN = "You're signed in to Gamestack. You can close this tab."
 CANCELLED = "Sign-in was cancelled. You can close this tab."
-FAILED = "Sign-in did not finish. Return to the terminal. You can close this tab."
+FAILED = "Sign-in failed. Return to the terminal. You can close this tab."
+CLOSE_TAB = "<script>window.close()</script>\n"
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -28,8 +29,7 @@ h1 {{ margin: 0 0 8px; font-size: 20px; color: #a99bff; }}
 p {{ margin: 0; }}
 </style>
 <main><h1>Gamestack</h1><p>{message}</p></main>
-<script>window.close()</script>
-</html>
+{script}</html>
 """
 
 HEADERS = {
@@ -46,13 +46,16 @@ class SignInCancelled(CliError):
 
 
 class CallbackListener:
-    def __init__(self, state: str, on_answer: Callable[[dict[str, str]], None]):
+    def __init__(self, state: str, on_answer: Callable[[dict[str, str]], None], port: int = 0):
         self.state = state
         self.on_answer = on_answer
         self.error: BaseException | None = None
         self.finished = threading.Event()
         self._claimed = threading.Lock()
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
+        try:
+            self.server = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
+        except OSError as exc:
+            raise CliError(f"Cannot use port {port}. Choose another one with --port.") from exc
         self.server.daemon_threads = True
         self.redirect_uri = f"http://127.0.0.1:{self.server.server_port}{CALLBACK_PATH}"
 
@@ -103,7 +106,9 @@ class CallbackListener:
                     self.send_error(409)
                     return
                 try:
-                    body = PAGE.format(message=listener._answer(query)).encode()
+                    message = listener._answer(query)
+                    script = CLOSE_TAB if message == SIGNED_IN else ""
+                    body = PAGE.format(message=message, script=script).encode()
                     self.send_response(200)
                     for name, value in HEADERS.items():
                         self.send_header(name, value)

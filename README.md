@@ -53,14 +53,14 @@ uv tool install "git+https://github.com/mohibeyki/gamestack#subdirectory=cli"
 gamestack login                  # --server URL for another server, --read-only for read access
 gamestack status
 gamestack ls hades
-gamestack ls --backlog
+gamestack ls --backlog       # --all for every game
 gamestack show "Hades II"
 gamestack move celeste finished
 gamestack next
 gamestack --help
 ```
 
-`gamestack` uses `https://gamestack.biook.me` unless you give `--server` or set `GAMESTACK_SERVER`; it remembers the server you signed in to. The sign-in is kept in the system keychain. On a machine without one, set `GAMESTACK_TOKEN_FILE` to a file path; the file is readable only by you.
+`gamestack` uses `https://gamestack.biook.me` unless you give `--server` or set `GAMESTACK_SERVER`; it remembers the server you signed in to. The sign-in is kept in the system keychain. On a machine without one, set `GAMESTACK_TOKEN_FILE` to a file path; the file is readable only by you. To sign in on a machine without a browser, connect to it with `ssh -L 8765:127.0.0.1:8765 you@machine`, run `gamestack login --port 8765` there and open the printed address on your own computer.
 
 ## Documentation
 

@@ -1,10 +1,11 @@
 import os
 import shutil
 import sys
-import textwrap
 import unicodedata
 
 MIN_COLUMN = 6
+KEPT_COLUMNS = 2
+CANDIDATES_SHOWN = 10
 GAP = "  "
 UNLIMITED_WIDTH = 10_000
 BOLD = "1"
@@ -45,6 +46,34 @@ def display_width(text: str) -> int:
     return sum(map(_char_width, text))
 
 
+def capped(items: list[str]) -> list[str]:
+    extra = len(items) - CANDIDATES_SHOWN
+    return [*items[:CANDIDATES_SHOWN], f"and {extra} more"] if extra > 0 else items
+
+
+def wrap(text: str, width: int) -> list[str]:
+    if display_width(text) <= width:
+        return [text]
+    lines, used = [""], 0
+    for word in text.split():
+        length = display_width(word)
+        gap = 1 if used else 0
+        if used + gap + length <= width:
+            lines[-1] += " " * gap + word
+            used += gap + length
+            continue
+        if used:
+            lines.append("")
+            used = 0
+        for char in word:
+            if used and used + _char_width(char) > width:
+                lines.append("")
+                used = 0
+            lines[-1] += char
+            used += _char_width(char)
+    return lines
+
+
 def fit(text: str, width: int) -> str:
     if display_width(text) <= width:
         return text
@@ -56,8 +85,13 @@ def fit(text: str, width: int) -> str:
     return kept.rstrip() + "…"
 
 
-def _column_widths(rows: list[list[str]], available: int) -> list[int]:
+def _column_widths(rows: list[list[str]], gap: int) -> list[int]:
     widths = [max(display_width(row[i]) for row in rows) for i in range(len(rows[0]))]
+    while len(widths) > KEPT_COLUMNS and sum(min(w, MIN_COLUMN) for w in widths) + gap * (len(widths) - 1) > (
+        terminal_width()
+    ):
+        widths.pop()
+    available = terminal_width() - gap * (len(widths) - 1)
     while sum(widths) > available:
         widest = widths.index(max(widths))
         if widths[widest] <= MIN_COLUMN:
@@ -68,7 +102,7 @@ def _column_widths(rows: list[list[str]], available: int) -> list[int]:
 
 def table(headers: list[str], rows: list[list[str]]) -> None:
     everything = [headers, *rows]
-    widths = _column_widths(everything, terminal_width() - len(GAP) * (len(headers) - 1))
+    widths = _column_widths(everything, len(GAP))
     for index, row in enumerate(everything):
         cells = [fit(cell, width) for cell, width in zip(row, widths)]
         line = GAP.join(cell + " " * (width - display_width(cell)) for cell, width in zip(cells, widths)).rstrip()
@@ -81,7 +115,7 @@ def fields(pairs: list[tuple[str, object]]) -> None:
         return
     indent = max(len(label) for label, _ in shown) + len(GAP)
     for label, value in shown:
-        lines = textwrap.wrap(value, max(terminal_width() - indent, 20)) or [""]
+        lines = wrap(value, max(terminal_width() - indent, 20))
         print(style(label.ljust(indent), DIM) + lines[0])
         for line in lines[1:]:
             print(" " * indent + line)
@@ -93,4 +127,4 @@ def heading(text: str) -> None:
 
 def paragraph(text: str) -> None:
     for line in text.splitlines():
-        print(textwrap.fill(line, terminal_width()))
+        print("\n".join(wrap(line, terminal_width())))

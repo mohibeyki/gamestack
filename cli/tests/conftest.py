@@ -43,9 +43,7 @@ def memory_keyring(monkeypatch, tmp_path):
 @pytest.fixture
 def server(monkeypatch):
     fake = FakeServer()
-    monkeypatch.setattr(
-        client, "new_http_client", lambda origin, loopback: httpx.Client(transport=fake.transport(), timeout=5)
-    )
+    monkeypatch.setattr(client, "new_http_client", lambda loopback: httpx.Client(transport=fake.transport(), timeout=5))
     monkeypatch.setenv("GAMESTACK_SERVER", ORIGIN)
     return fake
 

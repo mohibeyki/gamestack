@@ -3,6 +3,7 @@ from itertools import groupby
 from . import output
 
 ACCESS_LABELS = {"write": "read and change", "read": "read only"}
+MAX_TOGETHER = 100
 
 
 def hours(value: float | None) -> str:
@@ -74,8 +75,13 @@ def games(data: dict) -> None:
         print("No games match.")
         return
     _game_table(data["games"], "ID", [str(game["igdb_id"]) for game in data["games"]])
-    if data["total"] > len(data["games"]):
-        print(f"\n{len(data['games'])} of {data['total']} games. Use --limit to see more.")
+    _cut_off(data, "Use --all to see every game.")
+
+
+def _cut_off(data: dict, hint: str) -> None:
+    shown = len(data["games"])
+    if data["total"] > shown:
+        print(f"\nShowing {shown} of {data['total']} games. {hint}".rstrip())
 
 
 def up_next(data: dict) -> None:
@@ -86,7 +92,8 @@ def up_next(data: dict) -> None:
 
 
 def candidates(found: list[dict]) -> str:
-    return "\n".join(f"  {game['igdb_id']}  {output.clean(game['name'])}" for game in found)
+    lines = [f"{game['igdb_id']}  {output.clean(game['name'])}" for game in found]
+    return "\n".join(f"  {line}" for line in output.capped(lines))
 
 
 def game(data: dict) -> None:
@@ -152,8 +159,7 @@ def upcoming(data: dict) -> None:
             ["DATE", "NAME", "PLATFORMS", "STATUS"],
             [[item["date_label"], item["title"], ", ".join(item["platforms"]), item["status"] or ""] for item in found],
         )
-    if data["total"] > len(data["games"]):
-        print(f"\n{len(data['games'])} of {data['total']} games. Use --limit to see more.")
+    _cut_off(data, "Use --limit to see more.")
 
 
 def together(data: dict) -> None:
@@ -172,3 +178,4 @@ def together(data: dict) -> None:
             for item in data["games"]
         ],
     )
+    _cut_off(data, "Use --limit to see more." if len(data["games"]) < MAX_TOGETHER else "")

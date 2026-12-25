@@ -1,4 +1,5 @@
 import argparse
+import math
 import os
 import sys
 
@@ -11,17 +12,25 @@ from .store import open_store
 
 SORTS = ["name", "rating", "critic_score", "time_to_beat", "playtime", "release_date", "added"]
 MAX_LIMIT = 200
-MAX_TOGETHER = 100
+MAX_PORT = 65535
 
 
-def _limit(maximum: int):
+def _limit(maximum: int | None = None):
     def parse(text: str) -> int:
         value = int(text)
-        if not 1 <= value <= maximum:
-            raise argparse.ArgumentTypeError(f"use a number from 1 to {maximum}")
+        if value < 1 or (maximum and value > maximum):
+            allowed = f"from 1 to {maximum}" if maximum else "above 0"
+            raise argparse.ArgumentTypeError(f"use a number {allowed}")
         return value
 
     return parse
+
+
+def _hours(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("use a number of hours, 0 or more")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     login = command("login", commands.login, "Sign in with your browser")
     login.add_argument("--read-only", action="store_true", help="ask for read access only")
+    login.add_argument("--port", type=_limit(MAX_PORT), help="port for the answer from the browser (default: any free)")
     command("logout", commands.logout, "Sign out")
     command("whoami", commands.whoami, "Show the server and your access", readable)
     command("status", commands.status, "Show a summary of your library", readable)
@@ -52,19 +62,23 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--status")
     ls.add_argument("--store")
     ls.add_argument("--genre")
-    ls.add_argument("--max-hours", type=float, help="longest time to beat")
+    ls.add_argument("--max-hours", type=_hours, help="longest time to beat")
     ls.add_argument("--backlog", action="store_true", help="only games still to play")
     ls.add_argument("--sort", choices=SORTS)
-    ls.add_argument("--limit", type=_limit(MAX_LIMIT))
+    amount = ls.add_mutually_exclusive_group()
+    amount.add_argument(
+        "--limit", type=_limit(), help=f"how many games to show (default: {commands.DEFAULT_LIST_LIMIT})"
+    )
+    amount.add_argument("--all", action="store_true", help="show every game")
 
-    command("show", commands.show, "Show one game", readable).add_argument("game", metavar="GAME")
+    command("show", commands.show, "Show one game", readable).add_argument("game", nargs="+", metavar="GAME")
 
     move = command("move", commands.move, "Move games to a status")
     move.add_argument("games", nargs="+", metavar="GAME")
     move.add_argument("status", metavar="STATUS")
 
     rate = command("rate", commands.rate, "Rate a game")
-    rate.add_argument("game", metavar="GAME")
+    rate.add_argument("game", nargs="+", metavar="GAME")
     rate.add_argument("rating", choices=["1", "2", "3", "4", "5", "none"])
 
     note = command("note", commands.note, "Replace the note of a game")
@@ -73,13 +87,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     add = command("add", commands.add, "Search for a game and add it")
     add.add_argument("text", nargs="*", metavar="TEXT")
-    add.add_argument("--id", type=int, help="IGDB id to add without a search")
+    add.add_argument("--id", type=_limit(), help="IGDB id to add without a search")
     add.add_argument("--status")
 
     up_next = command("next", commands.next_games, "Show or set Up Next", readable)
-    actions = up_next.add_subparsers(metavar="set")
+    actions = up_next.add_subparsers(metavar="set|clear")
     set_up_next = command("set", commands.next_set, "Replace Up Next", readable, actions)
     set_up_next.add_argument("games", nargs="+", metavar="GAME")
+    command("clear", commands.next_clear, "Empty Up Next", readable, actions)
 
     upcoming = command("upcoming", commands.upcoming, "Show coming releases", readable)
     upcoming.add_argument("--limit", type=_limit(MAX_LIMIT))
@@ -87,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
     together = command("together", commands.together, "Find games to play with other people", readable)
     together.add_argument("people", nargs="*", metavar="PERSON")
     together.add_argument("--multiplayer", action="store_true", help="only multiplayer games")
-    together.add_argument("--limit", type=_limit(MAX_TOGETHER))
+    together.add_argument("--limit", type=_limit(views.MAX_TOGETHER))
     return parser
 
 
@@ -96,20 +111,28 @@ def _fail(message: str) -> int:
     return 1
 
 
+def _network_problem(error: httpx.HTTPError, origin: str) -> str:
+    if "CERTIFICATE_VERIFY_FAILED" in str(error):
+        return f"The certificate of {origin} is not valid."
+    if isinstance(error, httpx.TimeoutException) and not isinstance(error, httpx.ConnectTimeout):
+        return f"{origin} did not answer in time. A change may have been saved. Check before you try again."
+    return f"Cannot reach {origin}."
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     origin = None
     try:
         origin = chosen_server(args.server)
-        with client.new_http_client(origin, is_loopback(origin)) as http:
+        with client.new_http_client(is_loopback(origin)) as http:
             args.run(commands.Context(origin, http, open_store(origin)), args)
         sys.stdout.flush()
     except AmbiguousGame as error:
         return _fail(f"{error}\n{views.candidates(error.games)}")
     except CliError as error:
         return _fail(" ".join(output.clean(str(error)).split()))
-    except httpx.HTTPError:
-        return _fail(f"Cannot reach {origin}.")
+    except httpx.HTTPError as error:
+        return _fail(_network_problem(error, origin))
     except (KeyboardInterrupt, EOFError):
         return _fail("\nCancelled.")
     except BrokenPipeError:

@@ -5,6 +5,8 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
+from gamestack_cli.resolve import _folded
+
 ORIGIN = "https://games.example"
 
 
@@ -13,6 +15,9 @@ class FakeServer:
         self.requests = []
         self.revoked = []
         self.games = []
+        self.calls = []
+        self.tool_error = None
+        self.shared = None
         self.person = "Alex"
         self.statuses = ["Wishlist", "Owned", "Playing", "Paused", "Finished"]
         self.valid_access = {"access-1"}
@@ -83,14 +88,21 @@ class FakeServer:
         if request.headers.get("mcp-method") == "tools/list":
             data = {"tools": [{"name": "move_games"}]}
             return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": data})
-        if params["name"] == "library_overview":
+        self.calls.append((params["name"], arguments))
+        if self.tool_error and params["name"] == self.tool_error[0]:
+            text = f"Error executing tool {params['name']}: {self.tool_error[1]}"
+            result = {"isError": True, "content": [{"type": "text", "text": text}]}
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})
+        if params["name"] == "play_together":
+            data = self.shared
+        elif params["name"] == "library_overview":
             statuses = [{"name": name, "count": 0} for name in self.statuses]
             data = {"person": self.person, "statuses": statuses}
         elif params["name"] == "list_games":
-            found = [game for game in self.games if arguments.get("search", "").casefold() in game["name"].casefold()]
+            found = [game for game in self.games if _folded(arguments.get("search", "")) in _folded(game["name"])]
             data = {"total": len(found), "games": found[arguments.get("offset", 0) :][: min(2, arguments["limit"])]}
         else:
-            data = {"moved": [], "already_there": [], "got": arguments}
+            data = {"moved": [], "already_there": [], "name": "Game", "my_rating": 5, "got": arguments}
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": data}})
 
 

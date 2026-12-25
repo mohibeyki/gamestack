@@ -276,6 +276,20 @@ def test_bad_input_says_what_to_do(local, factory):
     assert changes(factory) == []
 
 
+@pytest.mark.parametrize(
+    ("name", "arguments", "message"),
+    [
+        ("get_game", {"igdb_id": 0}, "igdb_id must be greater than 0."),
+        ("get_game", {}, "igdb_id is required."),
+        ("set_up_next", {"igdb_ids": [1, 2, 3, 4, 5, 6]}, "igdb_ids takes at most 5 items."),
+        ("play_together", {"limit": 200}, "limit must be less than or equal to 100."),
+        ("move_games", {"igdb_ids": [0, -1], "status": "Owned"}, "igdb_ids must be greater than 0."),
+    ],
+)
+def test_invalid_arguments_get_one_plain_sentence(local, name, arguments, message):
+    assert refused(name, arguments) == message
+
+
 def test_only_the_newest_changes_are_kept(local, factory, monkeypatch):
     monkeypatch.setattr(mcp_server, "CHANGES_KEPT", 2)
     for status in ("Playing", "Owned", "Finished"):

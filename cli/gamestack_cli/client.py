@@ -5,15 +5,24 @@ from . import VERSION, CliError, auth
 PROTOCOL_VERSION = "2026-07-28"
 TOOL_ERROR_PREFIX = "Error executing tool "
 TIMEOUT_SECONDS = 60
+READ_ONLY_PREFIX = "This app has read-only access."
+CLI_WORDING = {
+    "Use list_games to find ids.": "Use gamestack ls to find ids.",
+    "Use list_games or search_igdb to find ids.": "Use gamestack ls to find ids.",
+    "Unhide them with set_hidden first.": "Unhide them in the Gamestack app first.",
+}
 
 
-def new_http_client(origin: str, loopback: bool) -> httpx.Client:
-    return httpx.Client(
-        timeout=TIMEOUT_SECONDS,
-        follow_redirects=False,
-        trust_env=not loopback,
-        headers={"User-Agent": f"gamestack-cli/{VERSION}"},
-    )
+def new_http_client(loopback: bool) -> httpx.Client:
+    try:
+        return httpx.Client(
+            timeout=TIMEOUT_SECONDS,
+            follow_redirects=False,
+            trust_env=not loopback,
+            headers={"User-Agent": f"gamestack-cli/{VERSION}"},
+        )
+    except (ImportError, ValueError) as exc:
+        raise CliError("Cannot use your proxy settings. Check ALL_PROXY, HTTP_PROXY and HTTPS_PROXY.") from exc
 
 
 class McpClient:
@@ -27,17 +36,22 @@ class McpClient:
         result = self._request("tools/call", {"name": tool, "arguments": sent}, {"Mcp-Name": tool})
         if result.get("isError"):
             raise CliError(_tool_message(tool, result))
-        return result["structuredContent"]
+        return _expected(result.get("structuredContent"), dict)
 
     def tool_names(self) -> set[str]:
-        return {tool["name"] for tool in self._request("tools/list", {}, {})["tools"]}
+        return {tool["name"] for tool in _expected(self._request("tools/list", {}, {}).get("tools"), list)}
 
     def _renewed(self, tokens: dict, refused: str | None = None) -> dict:
         latest = self.store.load() or tokens
         if latest["access_token"] != refused and not auth.expires_soon(latest):
             return latest
         renewed = auth.refresh(self.http, latest)
-        self.store.save(renewed)
+        try:
+            self.store.save(renewed)
+        except CliError:
+            stored = self.store.load()
+            if not stored or stored["refresh_token"] == latest["refresh_token"]:
+                raise
         return renewed
 
     def _request(self, method: str, params: dict, headers: dict) -> dict:
@@ -59,7 +73,7 @@ class McpClient:
             body = response.json()
             if "error" in body:
                 raise CliError(f"The server refused the request: {body['error']['message']}")
-            return body["result"]
+            return _expected(body["result"], dict)
         except (ValueError, KeyError, TypeError) as exc:
             raise CliError(f"The server answered with status {response.status_code}.") from exc
 
@@ -83,7 +97,18 @@ class McpClient:
         )
 
 
+def _expected(value, kind: type):
+    if not isinstance(value, kind):
+        raise CliError(auth.NOT_GAMESTACK)
+    return value
+
+
 def _tool_message(tool: str, result: dict) -> str:
     content = result.get("content") or [{}]
     text = content[0].get("text") or "The server could not do that."
-    return text.removeprefix(f"{TOOL_ERROR_PREFIX}{tool}: ")
+    text = text.removeprefix(f"{TOOL_ERROR_PREFIX}{tool}: ")
+    for server_words, cli_words in CLI_WORDING.items():
+        text = text.replace(server_words, cli_words)
+    if text.startswith(READ_ONLY_PREFIX):
+        return f"{text} Run gamestack login to allow changes."
+    return text

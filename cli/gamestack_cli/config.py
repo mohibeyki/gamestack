@@ -24,7 +24,10 @@ def origin_of(url: str) -> str | None:
 
 
 def is_loopback(origin: str) -> bool:
-    return urlsplit(origin).hostname in LOOPBACK_HOSTS
+    try:
+        return urlsplit(origin).hostname in LOOPBACK_HOSTS
+    except ValueError:
+        return False
 
 
 def server_origin(value: str) -> str:
