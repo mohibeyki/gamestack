@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import ConnectedAppsPage from './connectedapps';
 import SettingsPage from './settings';
 
-const app = { id: 7, name: 'Robot', verified: false, access: 'read', created_at: '2026-12-01T00:00:00+00:00', last_used_at: null };
+const app = { id: 7, name: 'Robot', verified: false, redirect_host: 'robot.example', access: 'read', created_at: '2026-12-01T00:00:00+00:00', last_used_at: null };
 let apps: unknown[];
 let calls: string[];
 
@@ -32,6 +32,7 @@ describe('connected apps', () => {
     render(<ConnectedAppsPage />);
     const revoke = await screen.findByRole('button', { name: /Revoke\s+Robot/ });
     expect(screen.getByText('Read only · Never used')).toBeTruthy();
+    expect(screen.getByText('Returns to robot.example')).toBeTruthy();
     expect(screen.getByText('Moved Hades II to Playing')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: 'Copy' })[1]);
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('claude mcp add --transport http gamestack https://games.example/mcp');

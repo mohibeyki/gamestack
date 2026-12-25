@@ -39,6 +39,7 @@ export default function ConnectedAppsPage() {
             <div className="provider-who"><div>
               <strong>{app.name}</strong>
               <small>{ACCESS_NAME[app.access]} · {app.last_used_at ? `Last used ${ago(app.last_used_at)}` : 'Never used'}</small>
+              {app.redirect_host && <small>Returns to {app.redirect_host}</small>}
               {!app.verified && <small className="provider-hint">Unverified</small>}
             </div></div>
             <div className="provider-actions">

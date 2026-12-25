@@ -3,12 +3,12 @@ import threading
 import time
 from datetime import timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, exists
 from sqlalchemy.orm import Session
 
 from . import ephemeral, runs
 from .config import get_settings
-from .models import AuthSession, IGDBQueryCache, utcnow
+from .models import AuthSession, IGDBQueryCache, OAuthGrant, OAuthToken, utcnow
 from .util import format_exception_scrubbed
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,8 @@ def delete_expired(db: Session) -> None:
     cache_cutoff = now - timedelta(hours=get_settings().igdb_cache_ttl_hours)
     db.execute(delete(AuthSession).where(AuthSession.expires_at < now))
     db.execute(delete(IGDBQueryCache).where(IGDBQueryCache.fetched_at < cache_cutoff))
+    db.execute(delete(OAuthToken).where(OAuthToken.expires_at <= now))
+    db.execute(delete(OAuthGrant).where(~exists().where(OAuthToken.grant_id == OAuthGrant.id)))
     db.commit()
 
 

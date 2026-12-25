@@ -14,6 +14,8 @@ const ACCESS_HINT: Record<AppAccess, string> = {
 };
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 const INVALID = 'This request is not valid or has expired. Start again from the app.';
+const UNKNOWN_APP = 'This app\'s registration is no longer known. Remove Gamestack from the app, then add it again.';
+const ERROR_PAGES: Record<string, string> = { invalid: INVALID, 'unknown-app': UNKNOWN_APP };
 
 function isSafeRedirect(url: string): boolean {
   try {
@@ -33,25 +35,25 @@ function Page({ children }: { children: ReactNode }) {
 
 export default function ConnectPage() {
   const { id = '' } = useParams();
-  const usable = id !== 'invalid' && CONNECT_ID.test(id);
+  const usable = !(id in ERROR_PAGES) && CONNECT_ID.test(id);
   const { data, error } = useLoad<{ found: ConnectRequest | null }>(
     async () => ({ found: usable ? await api.connectRequest(id).catch(orNull) : null }), [id], 'Could not load the request');
 
   if (error) return <Page><h1>Gamestack</h1><Notice kind="error">{error}</Notice></Page>;
   if (!data) return <Page><Loading /></Page>;
-  if (!data.found) return <Page><h1>Gamestack</h1><Notice kind="error">{INVALID}</Notice></Page>;
+  if (!data.found) return <Page><h1>Gamestack</h1><Notice kind="error">{ERROR_PAGES[id] ?? INVALID}</Notice></Page>;
   return <Approval key={id} id={id} request={data.found} />;
 }
 
 function Approval({ id, request }: { id: string; request: ConnectRequest }) {
   const user = useAuth().session?.user;
   const canWrite = request.scopes.includes('gamestack:write');
-  const [access, setAccess] = useState<AppAccess>(canWrite ? 'write' : 'read');
+  const [access, setAccess] = useState<AppAccess | null>(!canWrite ? 'read' : request.verified ? 'write' : null);
   const [outcome, setOutcome] = useState<'done' | 'invalid' | null>(null);
   const { busy, error, run } = useAction();
 
   const decide = (approve: boolean) => void run(async () => {
-    const answer = await api.decideConnect(id, approve, access).catch(orNull);
+    const answer = await api.decideConnect(id, approve, access ?? 'read').catch(orNull);
     if (!answer) return setOutcome('invalid');
     if (!isSafeRedirect(answer.redirect_to)) throw new Error('The app gave an unsafe return address. Nothing was opened.');
     window.location.assign(answer.redirect_to);
@@ -81,7 +83,7 @@ function Approval({ id, request }: { id: string; request: ConnectRequest }) {
     {error && <Notice kind="error">{error}</Notice>}
     <div className="connect-actions">
       <button className="button button-secondary" disabled={busy} onClick={() => decide(false)}>Cancel</button>
-      <button className="button button-primary" disabled={busy} onClick={() => decide(true)}>Allow</button>
+      <button className="button button-primary" disabled={busy || !access} onClick={() => decide(true)}>Allow</button>
     </div>
   </Page>;
 }

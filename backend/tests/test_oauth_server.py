@@ -6,9 +6,9 @@ from datetime import timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 
-from app import auth, oauth_server, ratelimit
+from app import auth, housekeeping, oauth_provider, oauth_server, ratelimit
 from app.database import SessionLocal
 from app.models import AppChange, OAuthClient, OAuthGrant, OAuthToken, User, utcnow
 from app.util import pkce_challenge
@@ -18,6 +18,8 @@ ORIGIN = "http://localhost:8000"
 RESOURCE = ORIGIN + "/mcp"
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 BOTH = "gamestack:read gamestack:write"
+LOOPBACK = "http://127.0.0.1/cb"
+BROWSER = {"Accept": "text/html,*/*"}
 SAME_ORIGIN = {"Origin": "http://localhost"}
 
 
@@ -115,6 +117,16 @@ def count(model):
         return db.scalar(select(func.count()).select_from(model))
 
 
+def count_pending():
+    with SessionLocal() as db:
+        return db.scalar(text("SELECT count(*) FROM ephemeral_state WHERE key LIKE 'connect:%'"))
+
+
+def clean_up():
+    with SessionLocal() as db:
+        housekeeping.delete_expired(db)
+
+
 def age(model, column, delta, **where):
     with SessionLocal() as db:
         statement = update(model).values({column: utcnow() - delta})
@@ -179,10 +191,33 @@ def test_unsafe_redirect_uris_cannot_be_registered(app_client, discord, uri):
     response = register(app_client, redirect_uris=[uri])
     assert response.status_code == 400 and response.json()["error"] == "invalid_redirect_uri", response.text
     assert count(OAuthClient) == 0
+    mixed = register(app_client, redirect_uris=[uri, REDIRECT])
+    assert mixed.status_code == 201 and mixed.json()["redirect_uris"] == [REDIRECT], mixed.text
+    with SessionLocal() as db:
+        assert db.scalar(select(OAuthClient.redirect_uris)) == [REDIRECT]
+
+
+def test_a_registration_without_redirect_uris_is_refused(app_client, discord):
+    assert register(app_client, redirect_uris=None).status_code == 400
+    assert count(OAuthClient) == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("\u3164\u2800\u115f\uffa0", "Unnamed app"),
+        ("\u0301\ufe0f\U000e0041", "Unnamed app"),
+        ("  Cla\u200bude\u034f \t\n Code\u2800 ", "Claude Code"),
+    ],
+)
+def test_invisible_characters_are_removed_from_names(app_client, discord, name, shown):
+    assert register(app_client, client_name=name).json()["client_name"] == shown
 
 
 def test_registration_is_capped(app_client, discord):
-    assert register(app_client, redirect_uris=[f"https://a.example/{n}" for n in range(11)]).status_code == 400
+    five = [f"https://a.example/{n}" for n in range(5)]
+    assert register(app_client, redirect_uris=five).status_code == 201
+    assert register(app_client, redirect_uris=[*five, "https://a.example/5"]).status_code == 400
     named = register(app_client, client_name="x\u202e\n" + "y" * 200).json()["client_name"]
     assert len(named) == 100 and "\u202e" not in named and "\n" not in named
     assert app_client.post("/oauth/register", content=b" " * 70_000).status_code == 413
@@ -221,28 +256,74 @@ def test_redirect_uri_matching(alice, registered, requested, allowed):
         assert response.status_code == 400 and "location" not in response.headers
 
 
-def test_a_browser_gets_the_error_page_when_there_is_nowhere_safe_to_return(alice, flow):
-    for url in (Flow("nobody").authorize_url(), flow.authorize_url(redirect_uri="https://evil.example/cb")):
-        response = alice.get(url, headers={"Accept": "text/html,*/*"})
-        assert response.status_code == 302 and response.headers["location"] == "/connect/invalid"
+def test_a_browser_gets_our_page_when_there_is_nowhere_safe_to_return(alice, flow):
+    for url, page in (
+        (Flow("nobody").authorize_url(), "/connect/unknown-app"),
+        (Flow("nobody").authorize_url(response_type="token"), "/connect/unknown-app"),
+        (flow.authorize_url(redirect_uri="https://evil.example/cb"), "/connect/invalid"),
+        (flow.authorize_url(client_id=None), "/connect/invalid"),
+    ):
+        response = alice.get(url, headers=BROWSER)
+        assert response.status_code == 302 and response.headers["location"] == page
 
 
-@pytest.mark.parametrize(
-    ("override", "error"),
-    [
-        ({"code_challenge_method": "plain"}, "invalid_request"),
-        ({"code_challenge": None}, "invalid_request"),
-        ({"resource": "https://other.example/mcp"}, "invalid_target"),
-        ({"response_type": "token"}, "unsupported_response_type"),
-    ],
-)
-def test_authorize_errors_return_to_the_app_with_the_issuer(alice, flow, override, error):
-    response = alice.get(flow.authorize_url(**override))
+BAD_AUTHORIZE_REQUESTS = [
+    ({"code_challenge_method": "plain"}, "invalid_request"),
+    ({"code_challenge": None}, "invalid_request"),
+    ({"code_challenge": "a" * 42}, "invalid_request"),
+    ({"code_challenge": "a" * 44}, "invalid_request"),
+    ({"code_challenge": "a" * 42 + "="}, "invalid_request"),
+    ({"state": "s" * 2049}, "invalid_request"),
+    ({"resource": "https://other.example/mcp"}, "invalid_target"),
+    ({"resource": "http://["}, "invalid_target"),
+    ({"response_type": "token"}, "unsupported_response_type"),
+]
+
+
+@pytest.mark.parametrize(("override", "error"), BAD_AUTHORIZE_REQUESTS)
+def test_authorize_errors_return_to_a_loopback_app_with_the_issuer(alice, override, error, caplog):
+    flow = Flow(client_id_of(alice, redirect_uris=[LOOPBACK]), "http://127.0.0.1:5/cb")
+    response = alice.get(flow.authorize_url(**override), headers=BROWSER)
     location = response.headers["location"]
-    assert location.startswith(REDIRECT), response.text
+    assert location.startswith(flow.redirect + "?"), response.text
     assert query_of(location)["error"] == error
-    assert query_of(location)["iss"] == ORIGIN and query_of(location)["state"] == "st"
+    assert query_of(location)["iss"] == ORIGIN and query_of(location)["state"] == override.get("state", "st")
     assert response.headers["cache-control"] == "no-store"
+    assert not any(record.exc_info for record in caplog.records)
+
+
+@pytest.mark.parametrize(("override", "error"), BAD_AUTHORIZE_REQUESTS)
+def test_authorize_errors_never_leave_for_another_site_before_approval(alice, flow, override, error):
+    browser = alice.get(flow.authorize_url(**override), headers=BROWSER)
+    assert browser.headers["location"] == "/connect/invalid"
+    other = alice.get(flow.authorize_url(**override))
+    assert other.status_code == 400 and "location" not in other.headers
+    assert other.json()["error"] == error
+    assert count_pending() == 0
+
+
+def test_a_malformed_resource_is_refused_at_the_token_endpoint(alice, flow):
+    response = flow.exchange(alice, flow.code(alice), resource="http://[")
+    assert response.status_code == 400 and response.json()["error"] == "invalid_target"
+
+
+def test_the_longest_state_is_accepted(alice, flow):
+    assert flow.request_id(alice, state="s" * 2048)
+
+
+def test_only_the_newest_pending_requests_are_kept(alice, flow, monkeypatch):
+    monkeypatch.setattr(oauth_provider, "MAX_PENDING_REQUESTS", 2)
+    requests = [flow.request_id(alice) for _ in range(3)]
+    assert [alice.get(f"/api/v1/connect/{r}").status_code for r in requests] == [404, 200, 200]
+
+
+def test_empty_query_values_survive_the_redirect(alice):
+    registered = "http://127.0.0.1/cb?x=&y=1"
+    flow = Flow(client_id_of(alice, redirect_uris=[registered]), registered)
+    error = alice.get(flow.authorize_url(response_type="token")).headers["location"]
+    assert error.startswith(registered + "&error=")
+    response = alice.post(f"/api/v1/connect/{flow.request_id(alice)}", json={"approve": True}, headers=SAME_ORIGIN)
+    assert response.json()["redirect_to"].startswith(registered + "&code=")
 
 
 def test_a_registered_app_signs_in_and_gets_tokens(alice, app_client, flow):
@@ -327,7 +408,7 @@ def test_two_exchanges_at_once_have_one_winner(alice, flow):
     for _ in range(5):
         code = flow.code(alice)
         with ThreadPoolExecutor(2) as pool:
-            results = list(pool.map(lambda _: oauth_server._redeem_code(code), range(2)))
+            results = list(pool.map(lambda _: oauth_provider._redeem_code(code), range(2)))
         assert sum(result is not None for result in results) == 1
 
 
@@ -338,7 +419,7 @@ def test_refresh_rotates_and_late_reuse_revokes_the_grant(alice, flow):
     assert second.json()["refresh_token"] != first["refresh_token"]
     again = flow.refresh(alice, first["refresh_token"])
     assert again.status_code == 200 and grant_of(again.json()["access_token"])
-    age(OAuthToken, "used_at", timedelta(seconds=61), token_hash=oauth_server._hash(first["refresh_token"]))
+    age(OAuthToken, "used_at", timedelta(seconds=61), token_hash=oauth_server.hash_token(first["refresh_token"]))
     late = flow.refresh(alice, first["refresh_token"])
     assert late.json()["error"] == "invalid_grant"
     assert grant_of(again.json()["access_token"]) is None
@@ -422,24 +503,45 @@ def test_only_the_owner_sees_and_revokes_an_app(bob, alice, flow):
     assert grant_of(token) is None
 
 
-def test_expired_tokens_dead_grants_and_unused_apps_are_purged(alice, flow):
+def test_housekeeping_deletes_expired_tokens_and_dead_grants(alice, flow):
     cli = Flow("gamestack-cli", "http://127.0.0.1:1/callback")
     old = cli.tokens(alice)
-    client_id_of(alice)
-    age(OAuthClient, "created_at", timedelta(days=8))
     age(OAuthToken, "expires_at", timedelta(seconds=1))
     assert grant_of(old["access_token"]) is None
     assert cli.refresh(alice, old["refresh_token"]).status_code == 400
     assert alice.get("/api/v1/connected-apps").json()["apps"] == []
-    client_id_of(alice)
-    assert count(OAuthGrant) == 0 and count(OAuthToken) == 0 and count(OAuthClient) == 1
+    live = flow.tokens(alice)
+    assert count(OAuthGrant) == 2
+    clean_up()
+    assert count(OAuthGrant) == 1 and count(OAuthToken) == 2 and grant_of(live["access_token"])
 
 
-def test_a_used_app_is_not_purged(alice, flow):
+def test_registering_keeps_only_the_newest_unused_apps(alice, flow, monkeypatch):
+    monkeypatch.setattr(oauth_provider, "MAX_UNUSED_CLIENTS", 2)
     flow.tokens(alice)
+    oldest, older = client_id_of(alice), client_id_of(alice)
     age(OAuthClient, "created_at", timedelta(days=30))
-    client_id_of(alice)
-    assert count(OAuthClient) == 2
+    newest = client_id_of(alice)
+    age(OAuthClient, "created_at", timedelta(days=60), client_id=oldest)
+    last = client_id_of(alice)
+    with SessionLocal() as db:
+        kept = set(db.scalars(select(OAuthClient.client_id)))
+    assert kept == {flow.client_id, newest, last} and older not in kept
+
+
+def test_connected_apps_show_where_an_app_returns_to(alice, flow):
+    Flow("gamestack-cli", "http://127.0.0.1:1/callback").tokens(alice)
+    flow.tokens(alice)
+    apps = alice.get("/api/v1/connected-apps").json()["apps"]
+    assert [app["redirect_host"] for app in apps] == ["claude.ai", None]
+
+
+def test_approvals_at_the_same_time_leave_one_grant(alice, flow):
+    with ThreadPoolExecutor(2) as pool:
+        for _ in range(10):
+            codes = [flow.code(alice), flow.code(alice)]
+            assert all(pool.map(oauth_provider._redeem_code, codes))
+            assert count(OAuthGrant) == 1
 
 
 def test_deleting_the_account_removes_its_apps(alice, flow):

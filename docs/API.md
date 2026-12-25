@@ -48,14 +48,14 @@ Admin-only (`403` for other users, `401` without a session), under `/api/admin`.
 
 Apps (a model client such as Claude, or the `gamestack` command line) reach the library at `<GAMESTACK_PUBLIC_ORIGIN>/mcp` with an OAuth 2.1 access token that the person approves in the browser. These tokens work only on `/mcp`, never on `/api`, and a session never works on `/mcp`. With `GAMESTACK_AUTH=none` none of the OAuth routes exist (`404`).
 
-Scopes are `gamestack:read` and `gamestack:write` (write includes read). Asking for no scope asks for both; unknown scopes are ignored. All apps are public clients with PKCE `S256`. `resource` is optional and must be the `/mcp` address (`invalid_target`). Redirect URIs are `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]`, without user info or fragment; they match exactly, except that the port of a loopback address is ignored.
+Scopes are `gamestack:read` and `gamestack:write` (write includes read). Asking for no scope asks for both; unknown scopes are ignored. All apps are public clients with PKCE `S256`. `resource` is optional and must be the `/mcp` address (`invalid_target`). Redirect URIs are `https`, or `http` on `localhost`, `127.0.0.1` or `[::1]`, without user info or fragment; they match exactly, except that the port of a loopback address is ignored. Browser-only clients on other sites are not supported.
 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /.well-known/oauth-authorization-server` | Server metadata (RFC 8414). The issuer is the public origin. |
 | `GET /.well-known/oauth-protected-resource/mcp`, `GET /.well-known/oauth-protected-resource` | Resource metadata (RFC 9728). |
-| `POST /oauth/register` | Dynamic client registration (RFC 7591): at most 10 redirect URIs of 500 characters, name cut at 100. The answer is always a public client. 10 a minute per IP. An app that never signs in is removed after 7 days. |
-| `GET /oauth/authorize` | Checks the request and redirects to the approval page `/connect/<id>`. Errors return to the app with `error`, `state` and `iss`; when there is no safe address to return to, a browser goes to `/connect/invalid`. 30 a minute per IP. |
+| `POST /oauth/register` | Dynamic client registration (RFC 7591): 1 to 5 redirect URIs of at most 500 characters; unsupported ones are dropped, and `400` when none remain. Invisible characters are removed from the name, which is cut at 100. The answer is always a public client. 10 a minute per IP. Only the newest 1000 apps that never signed in are kept. |
+| `GET /oauth/authorize` | Checks the request and redirects to the approval page `/connect/<id>`. `code_challenge` is exactly 43 URL-safe characters and `state` at most 2048. Before approval, errors return to the app with `error`, `state` and `iss` only when its redirect address is loopback; otherwise a browser goes to `/connect/invalid` (`/connect/unknown-app` when the app is not registered) and other clients get `400`. 30 a minute per IP. |
 | `POST /oauth/token` | `authorization_code` (the code works once, for 60 seconds) and `refresh_token`. Access tokens last 1 hour, refresh tokens 90 days. Each refresh gives a new refresh token; an old one still works for 60 seconds, and using it later ends the app's access. 60 a minute per IP. |
 | `POST /oauth/revoke` | `token` and `client_id` (RFC 7009): ends the app's access. 60 a minute per IP. |
 
@@ -67,7 +67,7 @@ The approval page and the Connected apps page use the signed-in session:
 | --- | --- |
 | `GET /api/v1/connect/{id}` | `{"client_name", "verified", "redirect_host", "loopback", "scopes"}`. `404` when unknown or older than 15 minutes. |
 | `POST /api/v1/connect/{id}` | `{"approve", "access": "read" \| "write"}` (`access` defaults to `read` and never adds to what the app asked for): `{"redirect_to"}`. Works once. A cookie session must send an `Origin` header of this site (`403`). |
-| `GET /api/v1/connected-apps` | `{"mcp_url", "apps": [{"id", "name", "verified", "access", "created_at", "last_used_at"}], "changes": [{"id", "app", "summary", "created_at"}]}` with the newest 50 changes made by apps. |
+| `GET /api/v1/connected-apps` | `{"mcp_url", "apps": [{"id", "name", "verified", "redirect_host", "access", "created_at", "last_used_at"}], "changes": [{"id", "app", "summary", "created_at"}]}` with the newest 50 changes made by apps. `redirect_host` is where the app returns to, `null` for the command line. |
 | `DELETE /api/v1/connected-apps/{id}` | Ends the app's access at once: `204`. |
 
 ## MCP (`/mcp`)

@@ -44,12 +44,36 @@ describe('approval page', () => {
     expect(screen.getByText(/on this computer/)).toBeTruthy();
     expect(screen.getByText('Alice')).toBeTruthy();
     expect(screen.queryByRole('navigation')).toBeNull();
-    expect((screen.getByRole('radio', { name: 'Read and change' }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByRole('radio').some(radio => (radio as HTMLInputElement).checked)).toBe(false);
+    expect((screen.getByRole('button', { name: 'Allow' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('radio', { name: 'Read only' }));
     await press('Allow');
     expect(await screen.findByText('Done. You can close this tab.')).toBeTruthy();
     expect(posts).toEqual([{ approve: true, access: 'read' }]);
     expect(assign).toHaveBeenCalledWith('http://127.0.0.1:5000/cb?code=abc');
+  });
+
+  it('preselects read and change only for a verified app', async () => {
+    routes['GET /api/v1/connect/req_1-A'] = { status: 200, body: { ...pending, verified: true } };
+    render(<App />);
+    expect((await screen.findByRole('radio', { name: 'Read and change' }) as HTMLInputElement).checked).toBe(true);
+    await press('Allow');
+    expect(await screen.findByText('Done. You can close this tab.')).toBeTruthy();
+    expect(posts).toEqual([{ approve: true, access: 'write' }]);
+  });
+
+  it('cancels without a choice', async () => {
+    render(<App />);
+    await press('Cancel');
+    expect(await screen.findByText('Done. You can close this tab.')).toBeTruthy();
+    expect(posts).toEqual([{ approve: false, access: 'read' }]);
+  });
+
+  it('tells how to fix an app that is no longer known', async () => {
+    window.history.replaceState({}, '', '/connect/unknown-app');
+    render(<App />);
+    expect(await screen.findByText("This app's registration is no longer known. Remove Gamestack from the app, then add it again.")).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
   });
 
   it('offers no choice when only reading was asked, and cancels', async () => {
@@ -66,6 +90,7 @@ describe('approval page', () => {
   it.each(['javascript:alert(1)', 'data:text/html,x', 'http://evil.example/cb', 'http://localhost.evil.example/', '/library'])('refuses to go to %s', async url => {
     routes['POST /api/v1/connect/req_1-A'] = answer(url);
     render(<App />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Read only' }));
     await press('Allow');
     expect(await screen.findByText(/unsafe return address/)).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
@@ -79,7 +104,10 @@ describe('approval page', () => {
     window.history.replaceState({}, '', path);
     routes[`${method} /api/v1/connect/req_1-A`] = { status: 404 };
     render(<App />);
-    if (method === 'POST') await press('Allow');
+    if (method === 'POST') {
+      fireEvent.click(await screen.findByRole('radio', { name: 'Read only' }));
+      await press('Allow');
+    }
     expect(await screen.findByText(/not valid or has expired/)).toBeTruthy();
     expect(assign).not.toHaveBeenCalled();
   });

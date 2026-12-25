@@ -31,6 +31,7 @@ def upgrade() -> None:
         _user(),
         sa.Column("client_id", sa.String(64), nullable=False),
         sa.Column("client_name", sa.String(100), nullable=False),
+        sa.Column("redirect_host", sa.String(500), nullable=True),
         sa.Column("scopes", sa.String(100), nullable=False),
         _time("created_at"),
         _time("last_used_at", nullable=True),
