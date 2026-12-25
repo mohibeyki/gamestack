@@ -72,16 +72,13 @@ struct ConnectedAppsView: View {
                     .foregroundStyle(.secondary)
             }
             if !item.verified {
-                Label("Unverified app", systemImage: "exclamationmark.shield")
+                Text("\(Image(systemName: "exclamationmark.shield")) Unverified app")
                     .font(.footnote)
                     .foregroundStyle(.orange)
             }
-            Group {
-                Text(item.accessLabel)
-                Text(item.lastUsedText)
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            Text("\(item.accessLabel) · \(item.lastUsedText)")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
