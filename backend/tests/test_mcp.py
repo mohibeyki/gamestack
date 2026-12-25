@@ -1,0 +1,375 @@
+import asyncio
+import hashlib
+from contextlib import asynccontextmanager
+from datetime import timedelta
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
+from sqlalchemy import event, select
+
+from app import igdb, library, main, mcp_server, ratelimit
+from app.database import engine
+from app.models import (
+    AppChange,
+    BoardCard,
+    BoardColumn,
+    IGDBGame,
+    OAuthGrant,
+    OAuthToken,
+    Profile,
+    SteamLibraryItem,
+    utcnow,
+)
+from tests.helpers import profile_of
+
+ERAS = ["legacy", "auto"]
+READ_TOOLS = {
+    "library_overview",
+    "list_games",
+    "get_game",
+    "get_up_next",
+    "upcoming_games",
+    "out_now",
+    "list_people",
+    "play_together",
+    "year_in_review",
+    "search_igdb",
+}
+WRITE_TOOLS = {"move_games", "update_game", "set_up_next", "add_game", "set_hidden", "fix_match"}
+HADES, CELESTE, TUNIC = 11, 12, 13
+
+
+@asynccontextmanager
+async def connect(mode, token=None):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    async with httpx2.AsyncClient(transport=httpx2.ASGITransport(main.app), headers=headers) as http:
+        transport = streamable_http_client("http://localhost/mcp", http_client=http)
+        async with Client(transport, mode=mode) as client:
+            yield client
+
+
+def call(name, arguments=None, *, token=None, mode="auto"):
+    async def run():
+        async with connect(mode, token) as client:
+            return await client.call_tool(name, arguments or {})
+
+    return asyncio.run(run())
+
+
+def ok(name, arguments=None, **options):
+    result = call(name, arguments, **options)
+    assert not result.is_error, result.content[0].text
+    return result.structured_content
+
+
+def refused(name, arguments=None, **options):
+    result = call(name, arguments, **options)
+    assert result.is_error
+    return result.content[0].text
+
+
+def tool_names(**options):
+    async def run():
+        async with connect(options.get("mode", "auto"), options.get("token")) as client:
+            return {tool.name for tool in (await client.list_tools()).tools}
+
+    return asyncio.run(run())
+
+
+def raw_post(headers=None, body=None):
+    with TestClient(main.app, base_url="http://localhost") as http:
+        message = body or {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        accept = {"Accept": "application/json, text/event-stream"}
+        return http.post("/mcp", json=message, headers=accept | (headers or {}))
+
+
+def record(igdb_id, name, genre="Indie"):
+    return {
+        "id": igdb_id,
+        "name": name,
+        "summary": f"About {name}",
+        "genres": [{"id": 1, "name": genre}],
+        "themes": [17],
+        "game_modes": [1],
+    }
+
+
+def seed_games(db, profile_id, games):
+    columns = {c.name: c.id for c in db.scalars(select(BoardColumn).where(BoardColumn.profile_id == profile_id))}
+    for position, (igdb_id, name, status, fields) in enumerate(games, 1):
+        fields = dict(fields)
+        game = db.get(IGDBGame, igdb_id) or IGDBGame(
+            igdb_id=igdb_id, name=name, raw_data=record(igdb_id, name, fields.pop("genre", "Indie"))
+        )
+        game.ttb_normally = fields.pop("seconds", None)
+        game.aggregated_rating = fields.pop("critic", None)
+        db.add(game)
+        db.flush()
+        minutes = fields.pop("minutes", None)
+        if minutes is not None:
+            db.add(
+                SteamLibraryItem(
+                    profile_id=profile_id,
+                    app_id=str(igdb_id),
+                    igdb_id=igdb_id,
+                    source_title=name,
+                    playtime_forever=minutes,
+                )
+            )
+        db.add(
+            BoardCard(
+                profile_id=profile_id,
+                igdb_id=igdb_id,
+                column_id=columns[status],
+                position=position * 1024,
+                **fields,
+            )
+        )
+    db.commit()
+
+
+@pytest.fixture
+def local(factory):
+    ok("library_overview")
+    with factory() as db:
+        profile_id = db.scalar(select(Profile.id))
+        seed_games(
+            db,
+            profile_id,
+            [
+                (HADES, "Hades", "Owned", {"seconds": 80000, "minutes": 120, "critic": 93.4, "genre": "Roguelike"}),
+                (CELESTE, "Celeste", "Playing", {"seconds": 30000, "user_rating": 5, "critic": 88.0}),
+                (TUNIC, "Tunic", "Wishlist", {"notes": "x" * 500}),
+            ],
+        )
+    return profile_id
+
+
+def changes(factory):
+    with factory() as db:
+        return [(row.tool, row.summary) for row in db.scalars(select(AppChange).order_by(AppChange.id))]
+
+
+@pytest.mark.parametrize("mode", ERAS)
+def test_both_protocol_generations_list_read_and_write(local, mode):
+    assert tool_names(mode=mode) == READ_TOOLS | WRITE_TOOLS
+    assert ok("move_games", {"igdb_ids": [HADES], "status": "playing"}, mode=mode)["moved"][0]["status"] == "Playing"
+
+    async def prompt():
+        async with connect(mode) as client:
+            assert "igdb_id" in client.instructions
+            assert (client.protocol_version == "2026-07-28") == (mode == "auto")
+            return await client.get_prompt("what_to_play_next", {"mood": "cosy"})
+
+    assert "cosy" in asyncio.run(prompt()).messages[0].content.text
+
+
+def test_read_tools_on_a_small_library(local, monkeypatch):
+    overview = ok("library_overview", {"today": "2026-03-01"})
+    assert overview["total_games"] == 3 and overview["playtime_hours"] == 2.0
+    assert {"name": "Playing", "count": 1} in overview["statuses"]
+
+    hades = ok("get_game", {"igdb_id": HADES})
+    assert hades["summary"] == "About Hades" and hades["themes"] == ["Fantasy"]
+    assert hades["game_modes"] == ["Single player"] and hades["stores"][0]["playtime_hours"] == 2.0
+    assert ok("get_up_next")["games"] == []
+    assert ok("out_now")["games"] == []
+    assert ok("list_people")["people"][0]["me"]
+    assert ok("play_together")["total"] == 3
+    assert ok("year_in_review", {"year": 2026})["added_count"] == 3
+
+    monkeypatch.setattr(igdb, "is_configured", lambda: True)
+    monkeypatch.setattr(igdb, "upcoming_candidates", lambda *_: [])
+    monkeypatch.setattr(library, "search_games", lambda db, q: [{"id": HADES, "name": "Hades"}])
+    assert ok("upcoming_games")["total"] == 0
+    assert ok("search_igdb", {"query": "hades"})["results"][0]["status"] == "Owned"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "names"),
+    [
+        ({}, ["Celeste", "Hades", "Tunic"]),
+        ({"status": "PLAYING"}, ["Celeste"]),
+        ({"store": "steam"}, ["Hades"]),
+        ({"genre": "roguelike"}, ["Hades"]),
+        ({"search": "un"}, ["Tunic"]),
+        ({"min_hours_to_beat": 10}, ["Hades"]),
+        ({"max_hours_to_beat": 10}, ["Celeste"]),
+        ({"unplayed_only": True}, ["Celeste", "Tunic"]),
+        ({"min_rating": 4}, ["Celeste"]),
+        ({"finished_year": 2020}, []),
+        ({"sort": "time_to_beat"}, ["Celeste", "Hades", "Tunic"]),
+        ({"sort": "critic_score"}, ["Hades", "Celeste", "Tunic"]),
+        ({"sort": "playtime"}, ["Hades", "Celeste", "Tunic"]),
+        ({"limit": 1, "offset": 1}, ["Hades"]),
+    ],
+)
+def test_list_games_filters_and_sorts(local, arguments, names):
+    result = ok("list_games", arguments)
+    assert [game["name"] for game in result["games"]] == names
+
+
+def test_list_games_trims_notes_and_hides_hidden_games(local):
+    assert len(ok("list_games", {"search": "tunic"})["games"][0]["notes"]) <= 201
+    ok("set_hidden", {"igdb_ids": [TUNIC], "hidden": True})
+    assert ok("list_games")["total"] == 2
+    assert ok("list_games", {"include_hidden": True})["total"] == 3
+
+
+def test_list_games_query_count_does_not_grow_with_the_library(local, factory):
+    def queries():
+        seen = []
+
+        def count(*_):
+            seen.append(1)
+
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            ok("list_games", {"limit": 200})
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        return len(seen)
+
+    small = queries()
+    with factory() as db:
+        seed_games(db, local, [(100 + i, f"Game {i}", "Owned", {"minutes": i}) for i in range(30)])
+    assert queries() == small
+
+
+def test_writes_change_the_library_and_are_recorded(local, factory, monkeypatch):
+    moved = ok("move_games", {"igdb_ids": [HADES], "status": "Finished", "today": utcnow().date().isoformat()})
+    assert moved["moved"][0]["finish_date"] == utcnow().date().isoformat()
+    updated = ok("update_game", {"igdb_id": HADES, "my_rating": 4, "notes": "Great"})
+    assert (updated["my_rating"], updated["notes"]) == (4, "Great")
+    assert ok("update_game", {"igdb_id": HADES, "clear": ["my_rating"]})["my_rating"] is None
+    assert [g["name"] for g in ok("set_up_next", {"igdb_ids": [TUNIC, CELESTE]})["games"]] == ["Tunic", "Celeste"]
+
+    def fetched(db, igdb_id):
+        return db.merge(IGDBGame(igdb_id=igdb_id, name="Outer Wilds", raw_data=record(igdb_id, "Outer Wilds")))
+
+    monkeypatch.setattr(library, "add_game_by_id", fetched)
+    assert ok("add_game", {"igdb_id": 50, "status": "owned"})["game"]["status"] == "Owned"
+    assert ok("add_game", {"igdb_id": 50})["already_in_library"]
+    assert ok("fix_match", {"igdb_id": 50, "new_igdb_id": 51})["igdb_id"] == 51
+
+    assert changes(factory) == [
+        ("move_games", "Moved Hades to Finished"),
+        ("update_game", "Updated Hades: rating 4, notes"),
+        ("update_game", "Updated Hades: cleared rating"),
+        ("set_up_next", "Set Up Next: Tunic, Celeste"),
+        ("add_game", "Added Outer Wilds to Owned"),
+        ("fix_match", "Changed the match of Outer Wilds to Outer Wilds"),
+    ]
+
+
+def test_bad_input_says_what_to_do(local, factory):
+    assert "Valid statuses: Wishlist, Owned" in refused("move_games", {"igdb_ids": [HADES], "status": "Nope"})
+    assert "list_games" in refused("move_games", {"igdb_ids": [999], "status": "Owned"})
+    assert refused("set_up_next", {"igdb_ids": [1, 2, 3, 4, 5, 6]})
+    assert changes(factory) == []
+
+
+def test_only_the_newest_changes_are_kept(local, factory, monkeypatch):
+    monkeypatch.setattr(mcp_server, "CHANGES_KEPT", 2)
+    for status in ("Playing", "Owned", "Finished"):
+        ok("move_games", {"igdb_ids": [HADES], "status": status})
+    assert [summary for _, summary in changes(factory)] == ["Moved Hades to Owned", "Moved Hades to Finished"]
+
+
+def test_unexpected_errors_stay_on_the_server(local, monkeypatch, caplog):
+    def broken(*_):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(library, "game_detail", broken)
+    assert "secret" not in refused("get_game", {"igdb_id": HADES})
+    assert "RuntimeError" in caplog.text
+
+
+def test_other_methods_bad_origins_and_large_bodies_are_refused():
+    with TestClient(main.app, base_url="http://localhost") as http:
+        assert [http.get("/mcp").status_code, http.delete("/mcp").status_code] == [405, 405]
+    assert raw_post({"Origin": "https://evil.example"}).status_code == 403
+    assert raw_post({"Origin": "http://localhost"}).status_code == 200
+    assert raw_post(body={"padding": "x" * mcp_server.MAX_BODY_BYTES}).status_code == 413
+
+
+def grant(factory, user_id, token, scopes="gamestack:read gamestack:write"):
+    with factory() as db:
+        row = OAuthGrant(user_id=user_id, client_id="app", client_name="Test app", scopes=scopes)
+        db.add(row)
+        db.flush()
+        db.add(
+            OAuthToken(
+                grant_id=row.id,
+                kind="access",
+                token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                scopes=scopes,
+                expires_at=utcnow() + timedelta(hours=1),
+            )
+        )
+        db.commit()
+
+
+@pytest.fixture
+def people(alice, bob, factory):
+    for client, token, igdb_id in ((alice, "alice-token", HADES), (bob, "bob-token", CELESTE)):
+        profile_id = profile_of(factory, client)
+        client.get("/api/v1/board")
+        with factory() as db:
+            seed_games(db, profile_id, [(igdb_id, f"Game {igdb_id}", "Owned", {})])
+        grant(factory, client.get("/api/auth/me").json()["user"]["id"], token)
+    grant(factory, alice.get("/api/auth/me").json()["user"]["id"], "reader-token", "gamestack:read")
+
+
+@pytest.mark.parametrize("token", [None, "wrong"])
+def test_a_missing_or_wrong_token_gets_a_challenge(people, token):
+    response = raw_post({"Authorization": f"Bearer {token}"} if token else {})
+    challenge = response.headers["www-authenticate"]
+    assert response.status_code == 401
+    assert 'resource_metadata="http://localhost:8000/.well-known/oauth-protected-resource/mcp"' in challenge
+    assert 'scope="gamestack:read gamestack:write"' in challenge
+    assert ('error="invalid_token"' in challenge) == bool(token)
+
+
+def test_a_token_reaches_only_its_own_library(people, factory):
+    assert [g["igdb_id"] for g in ok("list_games", token="alice-token")["games"]] == [HADES]
+    for name, arguments in (
+        ("move_games", {"igdb_ids": [CELESTE], "status": "Playing"}),
+        ("update_game", {"igdb_id": CELESTE, "notes": "mine"}),
+        ("set_hidden", {"igdb_ids": [CELESTE], "hidden": True}),
+        ("set_up_next", {"igdb_ids": [CELESTE]}),
+    ):
+        assert "Not in your library" in refused(name, arguments, token="alice-token")
+    assert ok("get_game", {"igdb_id": CELESTE}, token="alice-token")["status"] is None
+    with factory() as db:
+        card = db.scalar(select(BoardCard).where(BoardCard.igdb_id == CELESTE))
+        assert (card.notes, card.hidden, card.up_next_position) == ("", False, None)
+
+
+@pytest.mark.parametrize("mode", ERAS)
+def test_a_read_only_grant_cannot_see_or_call_write_tools(people, factory, mode):
+    assert tool_names(token="reader-token", mode=mode) == READ_TOOLS
+    message = refused("move_games", {"igdb_ids": [HADES], "status": "Playing"}, token="reader-token", mode=mode)
+    assert "read-only" in message
+    assert changes(factory) == []
+
+
+def test_each_grant_has_a_rate_limit(people, monkeypatch):
+    monkeypatch.setattr(mcp_server, "REQUESTS_PER_MINUTE", 1)
+    ratelimit.reset()
+    headers = {"Authorization": "Bearer alice-token"}
+    assert raw_post(headers).status_code == 200
+    limited = raw_post(headers)
+    assert limited.status_code == 429 and int(limited.headers["retry-after"]) > 0
+    assert raw_post({"Authorization": "Bearer bob-token"}).status_code == 200
+
+
+def test_the_change_names_the_app_and_the_person(people, factory):
+    ok("move_games", {"igdb_ids": [HADES], "status": "Playing"}, token="alice-token")
+    with factory() as db:
+        row = db.scalar(select(AppChange))
+        assert (row.app_name, row.user_id is not None) == ("Test app", True)
+        assert row.summary == f"Moved Game {HADES} to Playing"

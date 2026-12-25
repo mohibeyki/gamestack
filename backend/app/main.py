@@ -19,6 +19,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer, joinedload
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.routing import Route
 
 from . import achievements as achievement_data
 from . import activity as activity_data
@@ -984,6 +985,15 @@ def export_library_csv(
         filename_for(user and user.display_name, "csv"),
     )
 
+
+class _MCPEndpoint:
+    async def __call__(self, scope, receive, send):
+        from .mcp_server import serve
+
+        await serve(scope, receive, send)
+
+
+app.router.routes.extend(Route(path, _MCPEndpoint()) for path in ("/mcp", "/mcp/"))
 
 frontend_dist = Path(settings.frontend_dist).resolve()
 if (frontend_dist / "index.html").exists():
