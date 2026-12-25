@@ -40,7 +40,7 @@ export default function ConnectedAppsPage() {
               <strong>{app.name}</strong>
               <small>{ACCESS_NAME[app.access]} · {app.last_used_at ? `Last used ${ago(app.last_used_at)}` : 'Never used'}</small>
               {app.redirect_host && <small>Returns to {app.redirect_host}</small>}
-              {!app.verified && <small className="provider-hint">Unverified</small>}
+              {!app.verified && <small className="provider-hint">Unverified app</small>}
             </div></div>
             <div className="provider-actions">
               <button className="button button-secondary" disabled={busy} onClick={() => revoke(app)}><Trash2 size={14} aria-hidden="true" /> Revoke <span className="sr-only">{app.name}</span></button>
