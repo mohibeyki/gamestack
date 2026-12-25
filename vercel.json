@@ -12,7 +12,7 @@
     "server.py": {
       "maxDuration": 300,
       "includeFiles": "frontend/dist/**",
-      "excludeFiles": "{{.venv,.git,.claude,.obsidian,.pi,.github,.vercel/python,ios,data,Games,docs,deploy,scripts,backups,backend/{.venv,tests,probes},frontend/{node_modules,src}}/**,**/.*_cache/**,games.csv,.env*}"
+      "excludeFiles": "{{.venv,.git,.claude,.obsidian,.pi,.github,.vercel/python,ios,cli,data,Games,docs,deploy,scripts,backups,backend/{.venv,tests,probes},frontend/{node_modules,src}}/**,**/.*_cache/**,games.csv,.env*}"
     }
   },
   "schedules": {

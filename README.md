@@ -40,6 +40,27 @@ just check   # backend, frontend and launcher tests, plus a production build
 
 The iOS app lives in `ios/` (`just ios-build`, `just ios-test`).
 
+## Connect a model or the command line
+
+A model or the `gamestack` command can read your library and, when you allow it, change it. You approve each one in the browser, with "Read only" or "Read and change", and you can revoke it under Settings, Connected apps. The address is your server plus `/mcp`, for example `https://gamestack.biook.me/mcp`.
+
+- **claude.ai and Claude Desktop:** in Settings, Connectors, add a custom connector with that address. The server must be reachable over HTTPS.
+- **Claude Code:** `claude mcp add --transport http gamestack https://gamestack.biook.me/mcp`, then run `/mcp` to sign in.
+- **Command line** (Python 3.11 or newer):
+
+```sh
+uv tool install "git+https://github.com/mohibeyki/gamestack#subdirectory=cli"
+gamestack login                  # --server URL for another server, --read-only for read access
+gamestack status
+gamestack ls hades
+gamestack show "Hades II"
+gamestack move celeste finished
+gamestack next
+gamestack --help
+```
+
+`gamestack` uses `https://gamestack.biook.me` unless you give `--server` or set `GAMESTACK_SERVER`; it remembers the server you signed in to. The sign-in is kept in the system keychain. On a machine without one, set `GAMESTACK_TOKEN_FILE` to a file path; the file is readable only by you.
+
 ## Documentation
 
 - [docs/FEATURES.md](docs/FEATURES.md): what the app does, store by store

@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CHANGELOG = ROOT / "CHANGELOG.md"
 VERSION_FILE = ROOT / "backend/app/version.py"
 PYPROJECT = ROOT / "backend/pyproject.toml"
+CLI_PYPROJECT = ROOT / "cli/pyproject.toml"
 PACKAGE_JSON = ROOT / "frontend/package.json"
 IOS_PROJECT = ROOT / "ios/Gamestack.xcodeproj/project.pbxproj"
 VERSION_PATTERN = re.compile(r"\d+\.\d+\.\d+")
@@ -56,10 +57,12 @@ def main() -> None:
         raise SystemExit(f"Tag v{version} exists")
     replace_once(VERSION_FILE, r'__version__ = "[^"]+"', f'__version__ = "{version}"')
     replace_once(PYPROJECT, r'^version = "[^"]+"', f'version = "{version}"')
+    replace_once(CLI_PYPROJECT, r'^version = "[^"]+"', f'version = "{version}"')
     replace_once(PACKAGE_JSON, r'^  "version": "[^"]+"', f'  "version": "{version}"')
     set_marketing_version(IOS_PROJECT, version)
     release_changelog(version, date.today())
-    paths = [str(path.relative_to(ROOT)) for path in (CHANGELOG, VERSION_FILE, PYPROJECT, PACKAGE_JSON, IOS_PROJECT)]
+    changed = (CHANGELOG, VERSION_FILE, PYPROJECT, CLI_PYPROJECT, PACKAGE_JSON, IOS_PROJECT)
+    paths = [str(path.relative_to(ROOT)) for path in changed]
     git("add", *paths)
     git("commit", "-m", f"chore: release {version}")
     git("tag", "-a", f"v{version}", "-m", f"Release {version}")

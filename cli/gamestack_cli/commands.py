@@ -1,0 +1,198 @@
+import json
+import sys
+from dataclasses import dataclass
+from datetime import date
+
+import httpx
+
+from . import CliError, auth, output, resolve, views
+from .client import McpClient
+from .config import remember_server
+
+
+@dataclass
+class Context:
+    origin: str
+    http: httpx.Client
+    store: object
+
+    @property
+    def mcp(self) -> McpClient:
+        return McpClient(self.http, self.origin, self.store)
+
+
+def _today() -> str:
+    return date.today().isoformat()
+
+
+def _show(args, data: dict, view) -> None:
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        view(output.clean(data))
+
+
+def _say(message: str) -> None:
+    print(output.clean(message))
+
+
+def login(context: Context, args) -> None:
+    endpoints = auth.discover(context.http, context.origin)
+    if endpoints is None:
+        remember_server(context.origin)
+        print(f"{context.origin} has sign-in turned off. No login is needed.")
+        return
+    context.store.require_usable()
+    previous = context.store.load()
+    tokens = auth.login(context.http, endpoints, args.read_only)
+    context.store.save(tokens)
+    remember_server(context.origin)
+    if previous:
+        auth.revoke(context.http, previous)
+    access = "write" if auth.WRITE_SCOPE in tokens["scope"].split() else "read"
+    print(f"Logged in to {context.origin} ({views.ACCESS_LABELS[access]}).")
+
+
+def logout(context: Context, args) -> None:
+    tokens = context.store.load()
+    if not tokens:
+        print(f"You are not signed in to {context.origin}.")
+        return
+    revoked = auth.revoke(context.http, tokens)
+    context.store.delete()
+    if revoked:
+        print(f"Signed out of {context.origin}.")
+    else:
+        print(
+            "Signed out on this computer. The server could not be reached, so remove the app under Connected apps in "
+            "Settings."
+        )
+
+
+def whoami(context: Context, args) -> None:
+    names = context.mcp.tool_names()
+    data = {
+        "server": context.origin,
+        "access": "write" if "move_games" in names else "read",
+        "signed_in": context.store.load() is not None,
+    }
+    _show(args, data, views.whoami)
+
+
+def status(context: Context, args) -> None:
+    _show(args, context.mcp.call("library_overview", today=_today()), views.overview)
+
+
+def ls(context: Context, args) -> None:
+    mcp = context.mcp
+    data = mcp.call(
+        "list_games",
+        search=" ".join(args.text) or None,
+        status=resolve.status_name(mcp, args.status),
+        store=args.store,
+        genre=args.genre,
+        max_hours_to_beat=args.max_hours,
+        unplayed_only=args.unplayed or None,
+        sort=args.sort,
+        limit=args.limit,
+    )
+    _show(args, data, views.games)
+
+
+def show(context: Context, args) -> None:
+    mcp = context.mcp
+    _show(args, mcp.call("get_game", igdb_id=resolve.game_id(mcp, args.game)), views.game)
+
+
+def move(context: Context, args) -> None:
+    mcp = context.mcp
+    target = resolve.status_name(mcp, args.status)
+    ids = [resolve.game_id(mcp, name) for name in args.games]
+    result = mcp.call("move_games", igdb_ids=ids, status=target, today=_today())
+    for game in result["moved"]:
+        _say(f"Moved {game['name']} to {game['status']}.")
+    for game in result["already_there"]:
+        _say(f"{game['name']} is already in {game['status']}.")
+
+
+def rate(context: Context, args) -> None:
+    mcp = context.mcp
+    change = {"clear": ["my_rating"]} if args.rating == "none" else {"my_rating": int(args.rating)}
+    result = mcp.call("update_game", igdb_id=resolve.game_id(mcp, args.game), **change)
+    if args.rating == "none":
+        _say(f"Cleared the rating of {result['name']}.")
+    else:
+        _say(f"Rated {result['name']} {views.rating(result['my_rating'])}.")
+
+
+def note(context: Context, args) -> None:
+    mcp = context.mcp
+    text = " ".join(args.text)
+    change = {"notes": text} if text else {"clear": ["notes"]}
+    result = mcp.call("update_game", igdb_id=resolve.game_id(mcp, args.game), **change)
+    _say(f"{'Saved' if text else 'Cleared'} the note for {result['name']}.")
+
+
+def _choose(found: list[dict]) -> int | None:
+    interactive = sys.stdin.isatty()
+    for number, game in enumerate(found, 1):
+        year = f" ({game['release_year']})" if game["release_year"] else ""
+        status = f"  [{game['status']}]" if game["status"] else ""
+        label = f"{number:>3}" if interactive else f"{game['igdb_id']:>8}"
+        _say(f"{label}  {game['name']}{year}{status}")
+    if not interactive:
+        raise CliError("Choose a game with gamestack add --id ID.")
+    answer = input("Number (Enter to cancel): ").strip()
+    if not answer:
+        return None
+    if not answer.isdecimal() or not 1 <= int(answer) <= len(found):
+        raise CliError(f"Choose a number from 1 to {len(found)}.")
+    return found[int(answer) - 1]["igdb_id"]
+
+
+def add(context: Context, args) -> None:
+    mcp = context.mcp
+    target = resolve.status_name(mcp, args.status)
+    chosen = args.id
+    if chosen is None:
+        query = " ".join(args.text).strip()
+        if not query:
+            raise CliError("Give a name to search for, or --id.")
+        found = mcp.call("search_igdb", query=query)["results"]
+        if not found:
+            raise CliError(f"No game found for '{query}'.")
+        chosen = _choose(found)
+        if chosen is None:
+            print("Nothing added.")
+            return
+    result = mcp.call("add_game", igdb_id=chosen, status=target)
+    game = result["game"]
+    if result["already_in_library"]:
+        _say(f"{game['name']} is already in your library ({game['status']}).")
+    else:
+        _say(f"Added {game['name']} to {game['status']}.")
+
+
+def next_games(context: Context, args) -> None:
+    _show(args, context.mcp.call("get_up_next"), views.up_next)
+
+
+def next_set(context: Context, args) -> None:
+    mcp = context.mcp
+    ids = [resolve.game_id(mcp, name) for name in args.games]
+    _show(args, mcp.call("set_up_next", igdb_ids=ids), views.up_next)
+
+
+def upcoming(context: Context, args) -> None:
+    _show(args, context.mcp.call("upcoming_games", today=_today(), limit=args.limit), views.upcoming)
+
+
+def together(context: Context, args) -> None:
+    mcp = context.mcp
+    data = mcp.call(
+        "play_together",
+        person_ids=resolve.person_ids(mcp, args.people) or None,
+        multiplayer_only=args.multiplayer or None,
+        limit=args.limit,
+    )
+    _show(args, data, views.together)

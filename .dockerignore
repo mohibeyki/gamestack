@@ -15,6 +15,7 @@
 frontend/dist
 frontend/coverage
 backend/tests
+cli
 frontend/src/**/*.test.tsx
 data
 backups

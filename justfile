@@ -5,7 +5,7 @@ default:
 
 setup:
     test -x .venv/bin/python || uv venv .venv
-    uv pip install --python .venv/bin/python -r backend/requirements-dev.txt
+    uv pip install --python .venv/bin/python -r backend/requirements-dev.txt -e ./cli
     cd frontend && corepack pnpm install --frozen-lockfile
 
 lock *args:
@@ -113,7 +113,14 @@ import-csv *args:
 test *args: db
     cd backend && ../.venv/bin/python -m pytest -q -n auto {{args}}
 
-check: db
+cli-install:
+    uv tool install --force --reinstall ./cli
+
+cli-test: db
+    uv pip install --quiet --python .venv/bin/python -e ./cli
+    cd cli && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check . && ../.venv/bin/python -m pytest -q
+
+check: db cli-test
     .venv/bin/python -m unittest discover -s scripts/tests
     cd backend && ../.venv/bin/ruff check . && ../.venv/bin/ruff format --check . && ../.venv/bin/python -m pytest -q -n auto
     cd frontend && corepack pnpm test && corepack pnpm build

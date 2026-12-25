@@ -31,6 +31,11 @@ class MarketingVersionTests(unittest.TestCase):
         versions = set(release.re.findall(r"MARKETING_VERSION = ([^;]+);", release.IOS_PROJECT.read_text()))
         self.assertEqual(versions, {__version__})
 
+    def test_cli_version_matches_the_backend_version(self):
+        from backend.app.version import __version__
+
+        self.assertIn(f'\nversion = "{__version__}"\n', release.CLI_PYPROJECT.read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
