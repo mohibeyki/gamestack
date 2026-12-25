@@ -55,10 +55,15 @@ gamestack status
 gamestack ls hades
 gamestack ls --backlog       # --all for every game
 gamestack show "Hades II"
-gamestack move celeste finished
+gamestack move hades ii playing
+gamestack rate celeste 5
+gamestack note "hades ii" "so good"
 gamestack next
+gamestack next add hades ii --first    # also: next remove GAME, next clear
 gamestack --help
 ```
+
+Each command changes one game. All words of the name (or its id) name that game, so quotes are not needed, except for `note`: there the name is the first word, or quoted. Case, accents and punctuation do not matter. An exact name wins, then an id, then the start of a name, then part of a name. When several games match, `gamestack` lists them and changes nothing. A status with spaces needs quotes (`"gave up"`).
 
 `gamestack` uses `https://gamestack.biook.me` unless you give `--server` or set `GAMESTACK_SERVER`; it remembers the server you signed in to. The sign-in is kept in the system keychain. On a machine without one, set `GAMESTACK_TOKEN_FILE` to a file path; the file is readable only by you. To sign in on a machine without a browser, connect to it with `ssh -L 8765:127.0.0.1:8765 you@machine`, run `gamestack login --port 8765` there and open the printed address on your own computer.
 

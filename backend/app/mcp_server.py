@@ -44,6 +44,7 @@ REQUESTS_PER_MINUTE = 120
 IGDB_REQUESTS_PER_MINUTE = 60
 MAX_BODY_BYTES = 256 * 1024
 CHANGES_KEPT = 200
+APOSTROPHES = "'\u2018\u2019"
 NAMES_IN_SUMMARY = 10
 NOTES_PREVIEW = 200
 LOCAL_APP_NAME = "Local app"
@@ -348,8 +349,13 @@ def _display_name(name: str) -> str:
 
 
 def _folded(text: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", text.replace("\u2019", "'").replace("\u2018", "'"))
-    return "".join(c for c in decomposed if not unicodedata.combining(c)).casefold().strip()
+    spaced = "".join(" " if unicodedata.category(c) == "So" else c for c in text)
+    kept = "".join(
+        c if c.isalnum() else " "
+        for c in unicodedata.normalize("NFKD", spaced)
+        if c not in APOSTROPHES and not unicodedata.combining(c)
+    )
+    return " ".join(kept.casefold().split()) or text.strip().casefold()
 
 
 def _unknown_game(igdb_id: int) -> ToolError:
@@ -938,6 +944,7 @@ def move_games(
     today: Today = None,
     stamp_finish_date: bool = True,
 ) -> MoveResult:
+    library.lock_library(db, profile.id)
     target = _column(db, profile.id, status)
     statuses = _statuses(db, profile.id)
     found = _cards(db, profile.id, igdb_ids)
@@ -1061,6 +1068,7 @@ def add_game(
     write=True,
 )
 def set_hidden(db: Session, profile: Profile, igdb_ids: IgdbIds, hidden: bool) -> HiddenResult:
+    library.lock_library(db, profile.id)
     found = _cards(db, profile.id, igdb_ids)
     statuses = _statuses(db, profile.id)
     changed = [(card, name) for card, name in found if card.hidden != hidden]

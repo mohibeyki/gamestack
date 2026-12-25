@@ -352,6 +352,7 @@ def delete_column(column_id: int, profile: Profile = Depends(active_profile), db
 
 @app.put("/api/v1/columns/order")
 def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    library.lock_library(db, profile.id)
     columns = db.scalars(
         select(BoardColumn).where(BoardColumn.profile_id == profile.id).order_by(BoardColumn.position)
     ).all()
@@ -372,6 +373,7 @@ def reorder_columns(payload: ColumnReorder, profile: Profile = Depends(active_pr
 def move_card(
     card_id: int, payload: CardMove, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)
 ):
+    library.lock_library(db, profile.id)
     card = library.owned_or_404(db, BoardCard, card_id, profile, "Card")
     target = library.owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
     origin_id = card.column_id
@@ -415,6 +417,7 @@ def move_cards(payload: CardsMove, profile: Profile = Depends(active_profile), d
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
+    library.lock_library(db, profile.id)
     target = library.owned_or_404(db, BoardColumn, payload.target_column_id, profile, "Target column")
     found = {
         card.id: card
@@ -461,6 +464,7 @@ def delete_cards(payload: CardsDelete, profile: Profile = Depends(active_profile
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
+    library.lock_library(db, profile.id)
     cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
     if len(cards) != len(ids):
         raise HTTPException(404, "Card not found")
@@ -470,6 +474,7 @@ def delete_cards(payload: CardsDelete, profile: Profile = Depends(active_profile
 
 @app.delete("/api/v1/cards/{card_id}", status_code=204)
 def delete_card(card_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    library.lock_library(db, profile.id)
     card = library.owned_or_404(db, BoardCard, card_id, profile, "Card")
     _remove_cards(db, profile.id, [card])
     return Response(status_code=204)
@@ -482,6 +487,7 @@ def clear_finish_dates(
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
+    library.lock_library(db, profile.id)
     cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
     for card in cards:
         card.finish_date = None
@@ -494,6 +500,7 @@ def set_cards_hidden(payload: CardsHide, profile: Profile = Depends(active_profi
     ids = payload.card_ids
     if len(set(ids)) != len(ids):
         raise HTTPException(400, "card_ids must not repeat a card")
+    library.lock_library(db, profile.id)
     cards = db.scalars(select(BoardCard).where(BoardCard.profile_id == profile.id, BoardCard.id.in_(ids))).all()
     if len(cards) != len(ids):
         raise HTTPException(404, "Card not found")

@@ -49,69 +49,98 @@ def test_a_network_error_keeps_the_tokens(signed_in, capsys):
     assert open_store(ORIGIN).load()["refresh_token"] == "refresh-1"
 
 
-@pytest.mark.parametrize(
-    ("query", "moved"),
-    [("hades", [1]), ("42", [42]), ("celes", [3]), ("HADES II", [2])],
-)
-def test_a_name_finds_one_game(signed_in, capsys, query, moved):
-    signed_in.games = [game(2, "Hades II"), game(1, "Hades"), game(3, "Celeste")]
-
-    assert main(["next", "set", query, "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["got"] == {"igdb_ids": moved}
+def moved(server):
+    return [arguments["igdb_ids"] for name, arguments in server.calls if name == "move_games"]
 
 
 def tools_called(server):
     return [name for name, _ in server.calls]
 
 
-def test_several_matches_are_listed_and_nothing_changes(signed_in, capsys):
-    signed_in.games = [game(1, "Hades"), game(2, "Hades II"), game(4, "Shades")]
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        (["hades"], 1),
+        (["42"], 42),
+        (["celes"], 3),
+        (["HADES", "II"], 2),
+        (["half", "life"], 4),
+        (["nier", "automata"], 5),
+        (["assassins"], 6),
+        (["portal", "2"], 7),
+        (["life", "is"], 8),
+        (["mata"], 5),
+    ],
+)
+def test_all_words_before_the_status_name_one_game(signed_in, typed, found):
+    signed_in.games = [
+        game(1, "Hades"),
+        game(2, "Portal and Thief II"),
+        game(3, "Celeste"),
+        game(4, "Half-Life"),
+        game(5, "NieR: Automata"),
+        game(6, "Assassin\u2019s Creed"),
+        game(7, "Portal 2"),
+        game(8, "Life is Strange"),
+    ]
+    if found == 2:
+        signed_in.games[1] = game(2, "Hades II")
 
-    assert main(["move", "had", "playing"]) == 1
+    assert main(["move", *typed, "playing"]) == 0
 
-    err = capsys.readouterr().err
-    assert err.startswith("Nothing changed. Several games match 'had'.")
-    assert "1  Hades" in err and "2  Hades II" in err and "Shades" not in err
-    assert "move_games" not in tools_called(signed_in)
+    assert moved(signed_in) == [[found]]
+
+
+@pytest.mark.parametrize("command", [["move", "hades", "celeste", "playing"], ["move", "nope", "playing"]])
+def test_no_command_takes_two_games(signed_in, capsys, command):
+    signed_in.games = [game(1, "Hades"), game(3, "Celeste")]
+
+    assert main(command) == 1
+
+    assert "No game in your library matches" in capsys.readouterr().err
+    assert moved(signed_in) == []
 
 
 @pytest.mark.parametrize(
-    ("typed", "suggestion"),
+    ("typed", "listed"), [("had", ["Hades", "Hades II"]), ("ades", ["Hades", "Hades II", "Shades"])]
+)
+def test_several_matches_are_listed_and_nothing_changes(signed_in, capsys, typed, listed):
+    signed_in.games = [game(1, "Hades"), game(2, "Hades II"), game(4, "Shades")]
+
+    assert main(["move", typed, "playing"]) == 1
+
+    lines = capsys.readouterr().err.splitlines()
+    assert lines[0] == f"Several games match '{typed}'. Use an id."
+    assert [line.split("  ")[-1] for line in lines[1:]] == listed
+    assert moved(signed_in) == []
+
+
+@pytest.mark.parametrize(
+    "typed",
     [
-        (["move", "hades", "ii", "playing"], 'gamestack move "hades ii" playing'),
-        (["move", "final", "fantasy", "playing"], 'gamestack move "final fantasy" playing'),
-        (["move", "witcher", "3", "playing"], 'gamestack move "The Witcher 3" playing'),
-        (["next", "set", "hades", "ii"], 'gamestack next set "hades ii"'),
-        (["note", "hades", "ii", "so", "good"], 'gamestack note "hades ii" TEXT'),
+        ["hades", "ii", "so", "good"],
+        ["final", "fantasy", "was", "fine"],
+        ["witcher", "3", "great"],
+        ["hades", "i", "love", "it"],
     ],
 )
-def test_an_unquoted_name_never_changes_other_games(signed_in, capsys, typed, suggestion):
-    names = ["Hades", "Hades II", "Final Fantasy", "Fantasy Life", "Witcher", "The Witcher 3"]
+def test_a_note_never_goes_to_a_shorter_name(signed_in, capsys, typed):
+    names = ["Hades", "Hades II", "Final", "Final Fantasy", "Witcher", "The Witcher 3"]
     signed_in.games = [game(number, name) for number, name in enumerate(names, 1)]
 
-    assert main(typed) == 1
+    assert main(["note", *typed]) == 1
 
-    err = capsys.readouterr().err.strip()
-    assert err == f"Nothing changed. Put quotes around a name that has spaces: {suggestion}"
-    assert set(tools_called(signed_in)) <= {"library_overview", "list_games"}
-
-
-@pytest.mark.parametrize("name", ["ade", "nope"])
-def test_several_games_need_the_start_of_each_name(signed_in, capsys, name):
-    signed_in.games = [game(1, "Hades"), game(3, "Celeste")]
-
-    assert main(["move", "cel", name, "playing"]) == 1
-
-    assert f"starts with '{name}'" in capsys.readouterr().err
-    assert "move_games" not in tools_called(signed_in)
+    assert "Put quotes around the name and the text" in capsys.readouterr().err
+    assert "update_game" not in tools_called(signed_in)
 
 
-def test_several_games_move_by_prefix_name_and_id(signed_in):
-    signed_in.games = [game(3, "Celeste"), game(5, "Pok\u00e9mon Red"), game(1, "Hades")]
+@pytest.mark.parametrize("text", ["i love it", "!!!", ""])
+def test_a_quoted_note_is_saved(signed_in, text):
+    signed_in.games = [game(1, "Hades"), game(2, "Hades II")]
 
-    assert main(["move", "cel", "pokemon", "1", "playing"]) == 0
+    assert main(["note", "hades", text]) == 0
 
-    assert signed_in.calls[-1][1]["igdb_ids"] == [3, 5, 1]
+    assert signed_in.calls[-1][1]["igdb_id"] == 1
 
 
 @pytest.mark.parametrize(
@@ -136,15 +165,52 @@ def test_a_number_that_is_a_name_and_an_id_lists_both(signed_in, capsys):
 
     err = capsys.readouterr().err
     assert "21  1942" in err and "1942  The Witcher 3" in err
-    assert "move_games" not in tools_called(signed_in)
+    assert moved(signed_in) == []
 
 
-def test_a_number_is_a_name_before_it_is_an_id(signed_in):
-    signed_in.games = [game(21, "1942")]
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [("1942", 21), ("99", 99), ("2", 2), ("2077", 8)],
+)
+def test_a_number_is_a_name_then_an_id_then_part_of_a_name(signed_in, typed, found):
+    signed_in.games = [game(21, "1942"), game(2, "Celeste"), game(7, "Portal 2"), game(8, "Cyberpunk 2077")]
 
-    assert main(["move", "1942", "77", "playing"]) == 0
+    assert main(["move", typed, "playing"]) == 0
 
-    assert signed_in.calls[-1][1]["igdb_ids"] == [21, 77]
+    assert moved(signed_in) == [[found]]
+
+
+@pytest.mark.parametrize(
+    ("before", "typed", "after"),
+    [
+        ([1], ["add", "hades", "ii"], [1, 2]),
+        ([1], ["add", "hades", "ii", "--first"], [2, 1]),
+        ([1, 2], ["add", "hades", "ii"], [1, 2]),
+        ([1, 2], ["add", "hades", "ii", "--first"], [2, 1]),
+        ([1, 2, 3, 4, 5], ["add", "5", "--first"], [5, 1, 2, 3, 4]),
+        ([1, 2], ["remove", "hades"], [2]),
+    ],
+)
+def test_next_changes_one_game(signed_in, before, typed, after):
+    signed_in.games = [game(1, "Hades"), game(2, "Hades II")]
+    signed_in.up_next = before
+
+    assert main(["next", *typed]) == 0
+
+    assert signed_in.up_next == after
+
+
+@pytest.mark.parametrize(
+    ("typed", "message"),
+    [(["add", "9"], "Up Next is full (5 games)"), (["remove", "9"], "is not in Up Next")],
+)
+def test_next_refuses_what_it_cannot_do(signed_in, capsys, typed, message):
+    signed_in.up_next = [1, 2, 3, 4, 5]
+
+    assert main(["next", *typed]) == 1
+
+    assert message in capsys.readouterr().err
+    assert "set_up_next" not in tools_called(signed_in)
 
 
 def test_long_candidate_lists_are_cut(signed_in, capsys):
@@ -196,13 +262,6 @@ def test_next_clear_empties_up_next(signed_in):
     assert main(["next", "clear", "--json"]) == 0
 
     assert signed_in.calls == [("set_up_next", {"igdb_ids": []})]
-
-
-def test_next_set_takes_at_most_five_games(signed_in, capsys):
-    assert main(["next", "set", "1", "2", "3", "4", "5", "6"]) == 1
-
-    assert "at most 5 games" in capsys.readouterr().err
-    assert "set_up_next" not in tools_called(signed_in)
 
 
 @pytest.mark.parametrize(

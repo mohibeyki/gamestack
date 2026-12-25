@@ -9,7 +9,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import AnyUrl, BaseModel, TypeAdapter
-from sqlalchemy import exists, select
+from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 from starlette.requests import Request as StarletteRequest
 from starlette.responses import JSONResponse
@@ -88,8 +88,10 @@ def grant_for_access_token(db: Session, token: str) -> OAuthGrant | None:
         return None
     now = utcnow()
     if grant.last_used_at is None or now - aware(grant.last_used_at) >= GRANT_TOUCH:
-        grant.last_used_at = now
+        touched = db.execute(update(OAuthGrant).where(OAuthGrant.id == grant.id).values(last_used_at=now))
         db.commit()
+        if not touched.rowcount:
+            return None
     db.expunge(grant)
     grant.scopes = stored.scopes
     return grant

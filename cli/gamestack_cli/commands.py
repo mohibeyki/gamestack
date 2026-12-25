@@ -46,18 +46,25 @@ def _person_name(context: Context) -> str | None:
         return None
 
 
+def _remember(origin: str) -> None:
+    try:
+        remember_server(origin)
+    except OSError as error:
+        print(f"Could not save the server address ({type(error).__name__}). Use --server next time.", file=sys.stderr)
+
+
 def login(context: Context, args) -> None:
     endpoints = auth.discover(context.http, context.origin)
     if endpoints is None:
-        remember_server(context.origin)
+        _remember(context.origin)
         print(f"{context.origin} has sign-in turned off. No login is needed.")
         return
     context.store.require_usable()
     previous = context.store.load()
     tokens = auth.login(context.http, endpoints, args.read_only, context.store.save, args.port)
-    remember_server(context.origin)
     if previous:
         auth.revoke(context.http, previous)
+    _remember(context.origin)
     access = "write" if auth.WRITE_SCOPE in tokens["scope"].split() else "read"
     name = _person_name(context)
     who = f"as {name} " if name else ""
@@ -124,8 +131,7 @@ def _one_game(mcp: McpClient, args) -> int:
 def move(context: Context, args) -> None:
     mcp = context.mcp
     target = resolve.status_name(mcp, args.status)
-    ids = resolve.game_ids(mcp, args.games, "gamestack move", args.status)
-    result = mcp.call("move_games", igdb_ids=ids, status=target, today=_today())
+    result = mcp.call("move_games", igdb_ids=[_one_game(mcp, args)], status=target, today=_today())
     for game in result["moved"]:
         _say(f"Moved {game['name']} to {game['status']}.")
     for game in result["already_there"]:
@@ -147,7 +153,7 @@ def note(context: Context, args) -> None:
     text = " ".join(args.text)
     change = {"notes": text} if text else {"clear": ["notes"]}
     if args.text[0]:
-        resolve.refuse_split_name(mcp, [args.game, args.text[0]], "gamestack note", "TEXT")
+        resolve.refuse_split_name(mcp, args.game, args.text[0])
     result = mcp.call("update_game", igdb_id=resolve.game_id(mcp, args.game), **change)
     _say(f"{'Saved' if text else 'Cleared'} the note for {result['name']}.")
 
@@ -198,12 +204,37 @@ def next_games(context: Context, args) -> None:
     _show(args, context.mcp.call("get_up_next"), views.up_next)
 
 
-def next_set(context: Context, args) -> None:
+def _up_next_ids(data: dict) -> list[int]:
+    return [game["igdb_id"] for game in data["games"]]
+
+
+def next_add(context: Context, args) -> None:
     mcp = context.mcp
-    ids = resolve.game_ids(mcp, args.games, "gamestack next set")
-    if len(set(ids)) > UP_NEXT_LIMIT:
-        raise CliError(f"Nothing changed. Up Next takes at most {UP_NEXT_LIMIT} games.")
-    _show(args, mcp.call("set_up_next", igdb_ids=ids), views.up_next)
+    chosen = _one_game(mcp, args)
+    current = mcp.call("get_up_next")
+    ids = _up_next_ids(current)
+    others = [game_id for game_id in ids if game_id != chosen]
+    if args.first:
+        wanted = [chosen, *others]
+    else:
+        wanted = ids if chosen in ids else [*ids, chosen]
+    if wanted == ids:
+        _show(args, current, views.up_next)
+        return
+    if len(wanted) > UP_NEXT_LIMIT:
+        raise CliError(
+            f"Nothing changed. Up Next is full ({UP_NEXT_LIMIT} games). Remove one with gamestack next remove GAME."
+        )
+    _show(args, mcp.call("set_up_next", igdb_ids=wanted), views.up_next)
+
+
+def next_remove(context: Context, args) -> None:
+    mcp = context.mcp
+    chosen = _one_game(mcp, args)
+    ids = _up_next_ids(mcp.call("get_up_next"))
+    if chosen not in ids:
+        raise CliError(f"Nothing changed. '{' '.join(args.game)}' is not in Up Next.")
+    _show(args, mcp.call("set_up_next", igdb_ids=[game_id for game_id in ids if game_id != chosen]), views.up_next)
 
 
 def next_clear(context: Context, args) -> None:

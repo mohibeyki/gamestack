@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
-from gamestack_cli.resolve import _folded
+from gamestack_cli.resolve import folded
 
 ORIGIN = "https://games.example"
 
@@ -15,6 +15,7 @@ class FakeServer:
         self.requests = []
         self.revoked = []
         self.games = []
+        self.up_next = []
         self.calls = []
         self.tool_error = None
         self.shared = None
@@ -93,13 +94,18 @@ class FakeServer:
             text = f"Error executing tool {params['name']}: {self.tool_error[1]}"
             result = {"isError": True, "content": [{"type": "text", "text": text}]}
             return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": result})
-        if params["name"] == "play_together":
+        if params["name"] in ("get_up_next", "set_up_next"):
+            if params["name"] == "set_up_next":
+                self.up_next = arguments["igdb_ids"]
+            named = {item["igdb_id"]: item for item in self.games}
+            data = {"games": [named.get(i) or game(i, f"Game {i}") for i in self.up_next]}
+        elif params["name"] == "play_together":
             data = self.shared
         elif params["name"] == "library_overview":
             statuses = [{"name": name, "count": 0} for name in self.statuses]
             data = {"person": self.person, "statuses": statuses}
         elif params["name"] == "list_games":
-            found = [game for game in self.games if _folded(arguments.get("search", "")) in _folded(game["name"])]
+            found = [game for game in self.games if folded(arguments.get("search", "")) in folded(game["name"])]
             data = {"total": len(found), "games": found[arguments.get("offset", 0) :][: min(2, arguments["limit"])]}
         else:
             data = {"moved": [], "already_there": [], "name": "Game", "my_rating": 5, "got": arguments}

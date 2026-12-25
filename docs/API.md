@@ -78,8 +78,8 @@ Games are named by `igdb_id`, statuses by name (any case). Playtime is in hours 
 
 | Read tool | Returns |
 | --- | --- |
-| `library_overview` | Status names with counts, Up Next, goals, totals, rating average, connected stores. |
-| `list_games` | Filtered and sorted games (50 by default, at most 200) and the total. Notes are cut to 200 characters. |
+| `library_overview` | The signed-in person, status names with their meaning and counts, Up Next, goals, totals, rating average, connected stores. |
+| `list_games` | Filtered and sorted games (50 by default, at most 100) and the total. A name search ignores case, accents and punctuation (`half life` finds Half-Life). Notes are cut to 200 characters. |
 | `get_game` | One game with full notes, description, genres, themes, modes, hours to beat, store playtime, achievements and DLC. |
 | `get_up_next`, `out_now` | The Up Next list; wishlisted games that just came out. |
 | `upcoming_games`, `search_igdb` | Coming releases; an IGDB name search. |

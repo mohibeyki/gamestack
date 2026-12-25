@@ -75,11 +75,14 @@ def delete_prefix(prefix: str) -> None:
 def keep_newest(prefix: str, count: int) -> None:
     _execute(
         """DELETE FROM ephemeral_state WHERE key IN (SELECT key FROM ephemeral_state WHERE key LIKE :pattern
-        ORDER BY expires_at DESC OFFSET :count)""",
+        ORDER BY expires_at DESC OFFSET :count FOR UPDATE SKIP LOCKED)""",
         pattern=f"{prefix}%",
         count=count,
     )
 
 
 def purge() -> None:
-    _execute("DELETE FROM ephemeral_state WHERE expires_at <= now()")
+    _execute(
+        """DELETE FROM ephemeral_state WHERE key IN (SELECT key FROM ephemeral_state WHERE expires_at <= now()
+        FOR UPDATE SKIP LOCKED)"""
+    )

@@ -67,6 +67,20 @@ def test_login_without_a_name_still_says_where(server, monkeypatch, capsys):
     assert f"Logged in to {ORIGIN} (read and change)." in capsys.readouterr().out
 
 
+def test_an_unwritable_config_folder_still_signs_in_and_revokes_the_old_sign_in(
+    signed_in, monkeypatch, capsys, tmp_path
+):
+    (tmp_path / "file").write_text("")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "file"))
+    use_browser(monkeypatch, signed_in.browser)
+
+    assert main(["login"]) == 0
+
+    captured = capsys.readouterr()
+    assert "Logged in as Alex" in captured.out and "Could not save the server address" in captured.err
+    assert signed_in.revoked == ["refresh-1"]
+
+
 def test_login_times_out(server, monkeypatch, capsys):
     monkeypatch.setattr(auth, "LOGIN_SECONDS", 0.05)
     use_browser(monkeypatch, lambda url: None)

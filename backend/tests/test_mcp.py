@@ -417,6 +417,45 @@ def test_search_ignores_accents_and_curly_apostrophes(local, factory):
     assert ok("list_games", {"search": "pokemon assassin's"})["total"] == 1
 
 
+@pytest.mark.parametrize(
+    ("query", "name"),
+    [
+        ("half life", "Half-Life"),
+        ("nier automata", "NieR: Automata"),
+        ("NIER:AUTOMATA", "NieR: Automata"),
+        ("assassins creed", "Assassin\u2019s Creed"),
+    ],
+)
+def test_search_ignores_punctuation(local, factory, query, name):
+    with factory() as db:
+        seed_games(db, local, [(20, name, "Owned", {})])
+    assert [game["name"] for game in ok("list_games", {"search": query})["games"]] == [name]
+
+
+def test_a_search_of_only_punctuation_does_not_match_everything(local):
+    assert ok("list_games", {"search": "!!!"})["total"] == 0
+
+
+def test_parallel_moves_do_not_deadlock(local, factory):
+    ids = list(range(100, 250))
+    with factory() as db:
+        seed_games(db, local, [(i, f"Game {i}", "Owned", {}) for i in ids])
+    targets = ["Playing", "Finished", "Playlist", "Gave up", "Wishlist"]
+
+    async def run():
+        failures = []
+        async with connect("auto") as client:
+            for round_number in range(8):
+                moves = [
+                    client.call_tool("move_games", {"igdb_ids": [ids[round_number * 5 + i]], "status": target})
+                    for i, target in enumerate(targets)
+                ]
+                failures += [result.content[0].text for result in await asyncio.gather(*moves) if result.is_error]
+        return failures
+
+    assert asyncio.run(run()) == []
+
+
 def test_backlog_only_matches_the_backlog_count(local, factory):
     with factory() as db:
         seed_games(

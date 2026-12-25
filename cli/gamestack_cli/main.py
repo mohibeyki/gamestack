@@ -71,18 +71,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     amount.add_argument("--all", action="store_true", help="show every game")
 
-    command("show", commands.show, "Show one game", readable).add_argument("game", nargs="+", metavar="GAME")
+    def takes_game(added):
+        added.add_argument("game", nargs="+", metavar="GAME", help="name or id of one game")
+        return added
 
-    move = command("move", commands.move, "Move games to a status")
-    move.add_argument("games", nargs="+", metavar="GAME")
+    takes_game(command("show", commands.show, "Show one game", readable))
+
+    move = takes_game(command("move", commands.move, "Move one game to a status"))
     move.add_argument("status", metavar="STATUS")
 
-    rate = command("rate", commands.rate, "Rate a game")
-    rate.add_argument("game", nargs="+", metavar="GAME")
+    rate = takes_game(command("rate", commands.rate, "Rate one game"))
     rate.add_argument("rating", choices=["1", "2", "3", "4", "5", "none"])
 
     note = command("note", commands.note, "Replace the note of a game")
-    note.add_argument("game", metavar="GAME")
+    note.add_argument("game", metavar="GAME", help="name or id; use quotes for several words")
     note.add_argument("text", nargs="+", metavar="TEXT")
 
     add = command("add", commands.add, "Search for a game and add it")
@@ -90,10 +92,11 @@ def build_parser() -> argparse.ArgumentParser:
     add.add_argument("--id", type=_limit(), help="IGDB id to add without a search")
     add.add_argument("--status")
 
-    up_next = command("next", commands.next_games, "Show or set Up Next", readable)
-    actions = up_next.add_subparsers(metavar="set|clear")
-    set_up_next = command("set", commands.next_set, "Replace Up Next", readable, actions)
-    set_up_next.add_argument("games", nargs="+", metavar="GAME")
+    up_next = command("next", commands.next_games, "Show or change Up Next", readable)
+    actions = up_next.add_subparsers(metavar="add|remove|clear")
+    queue = takes_game(command("add", commands.next_add, "Add one game to Up Next", readable, actions))
+    queue.add_argument("--first", action="store_true", help="put it at the top")
+    takes_game(command("remove", commands.next_remove, "Remove one game from Up Next", readable, actions))
     command("clear", commands.next_clear, "Empty Up Next", readable, actions)
 
     upcoming = command("upcoming", commands.upcoming, "Show coming releases", readable)

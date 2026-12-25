@@ -144,6 +144,10 @@ def cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict
     return out
 
 
+def lock_library(db: Session, profile_id: int) -> None:
+    db.execute(select(Profile.id).where(Profile.id == profile_id).with_for_update(key_share=True))
+
+
 def reindex(db: Session, profile_id: int, column_id: int) -> None:
     cards = db.scalars(
         select(BoardCard)
@@ -236,7 +240,7 @@ def set_up_next(db: Session, profile_id: int, ids: list[int]) -> None:
         raise HTTPException(400, "card_ids must not repeat a card")
     if len(ids) > UP_NEXT_LIMIT:
         raise HTTPException(400, f"Up Next holds at most {UP_NEXT_LIMIT} games")
-    db.execute(select(Profile.id).where(Profile.id == profile_id).with_for_update())
+    lock_library(db, profile_id)
     owned = {
         card.id: card
         for card in db.scalars(
@@ -341,6 +345,9 @@ def change_match(db: Session, profile_id: int, igdb_id: int, payload: ManualMatc
     game = resolve_game(db, payload)
     if is_dlc(game):
         raise HTTPException(400, "That IGDB entry is DLC or an expansion. Choose its main game.")
+    db.flush()
+    lock_library(db, profile_id)
+    db.expire_all()
     new_card = rematch_game(db, profile_id, igdb_id, game)
     return game, new_card
 

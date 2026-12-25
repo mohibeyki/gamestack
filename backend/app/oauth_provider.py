@@ -163,6 +163,7 @@ def _drop_oldest_unused_clients(db: Session) -> None:
         .where(unused)
         .order_by(OAuthClient.created_at.desc(), OAuthClient.client_id)
         .offset(MAX_UNUSED_CLIENTS)
+        .with_for_update(skip_locked=True)
     )
     db.execute(delete(OAuthClient).where(unused, OAuthClient.client_id.in_(excess)))
 

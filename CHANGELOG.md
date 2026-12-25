@@ -2,9 +2,11 @@
 
 ## Unreleased
 
-- **Command line.** `gamestack` signs in through your browser and lists, shows, moves, rates, annotates and adds games, sets Up Next, shows upcoming releases and finds games to play together. Install it with `uv tool install "git+https://github.com/mohibeyki/gamestack#subdirectory=cli"`.
+- **Command line.** `gamestack` signs in through your browser and lists, shows, moves, rates, annotates and adds games, changes Up Next (`next add`, `next remove`, `next clear`), shows upcoming releases and finds games to play together. Install it with `uv tool install "git+https://github.com/mohibeyki/gamestack#subdirectory=cli"`.
 
-- **MCP server.** Models can read your library at `/mcp` and, with read and change access, change it: move games, rate, write notes, set Up Next, add, hide and fix matches. Each change is listed under Connected apps. A `what_to_play_next` prompt is included.
+- **MCP server.** Models can read your library at `/mcp` and, with read and change access, change it: move games, rate, write notes, set Up Next, add, hide and fix matches. Name searches ignore case, accents and punctuation. Each change is listed under Connected apps. A `what_to_play_next` prompt is included.
+
+- **Safer library changes.** Changes that happen at the same time (for example several moves from a model) wait for each other and no longer fail.
 
 - **App sign-in.** Gamestack is now an OAuth 2.1 server for its `/mcp` address: apps register themselves, you approve them in the browser with read only or read and change access, and you can revoke them under Connected apps. New tables come with migration `0037` (run `just migrate`). Deleting an account removes its app access.
 

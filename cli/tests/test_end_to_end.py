@@ -77,9 +77,11 @@ def test_sign_in_and_use_the_library(backend, monkeypatch, capsys):
     assert "Celeste" in run("ls")
     backlog = run("ls", "--backlog")
     assert "Celeste" in backlog and "Hades II" not in backlog
-    assert "Set" not in run("next", "set", "tunic", "Celeste")
+    run("next", "add", "Celeste")
+    run("next", "add", "tunic", "--first")
     assert run("next").index("Tunic") < run("next").index("Celeste")
     assert "Chapter 7" in run("show", "celeste")
+    assert "Celeste" not in run("next", "remove", "celeste")
     assert "Up Next is empty." in run("next", "clear")
     assert main(["show", "999", "--server", origin]) == 1
     assert "Use gamestack ls to find ids." in capsys.readouterr().err
