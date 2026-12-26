@@ -124,12 +124,11 @@ def http_client(**kwargs: Any) -> httpx.Client:
     return httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS, cookies=no_cookies, **kwargs)
 
 
-http = http_client()
-
-
-def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+def _request(method: str, url: str, client: httpx.Client | None = None, **kwargs: Any) -> httpx.Response:
     try:
-        return http.request(method, url, **kwargs)
+        if client:
+            return client.request(method, url, **kwargs)
+        return httpx.request(method, url, timeout=REQUEST_TIMEOUT_SECONDS, **kwargs)
     except httpx.HTTPError as exc:
         raise XboxError("Could not reach Xbox") from exc
 
@@ -258,9 +257,11 @@ def xbox_session(access_token: str) -> XboxSession:
         raise XboxError("Xbox returned an unexpected authorization response") from exc
 
 
-def api_get(session: XboxSession, url: str, contract: str, what: str, **params: Any) -> Any:
+def api_get(
+    session: XboxSession, url: str, contract: str, what: str, client: httpx.Client | None = None, **params: Any
+) -> Any:
     headers = {"Authorization": session.authorization, "x-xbl-contract-version": contract, "Accept-Language": "en-US"}
-    return _json(_request("GET", url, params=params, headers=headers), what)
+    return _json(_request("GET", url, client, params=params, headers=headers), what)
 
 
 def fetch_title_history(session: XboxSession, decorations: str = DECORATIONS) -> list[dict[str, Any]]:
@@ -285,7 +286,9 @@ def is_legacy(title: dict[str, Any]) -> bool:
     return bool(devices) and devices <= LEGACY_DEVICES
 
 
-def fetch_achievements(session: XboxSession, title_id: str, legacy: bool) -> list[dict[str, Any]]:
+def fetch_achievements(
+    session: XboxSession, title_id: str, legacy: bool, client: httpx.Client | None = None
+) -> list[dict[str, Any]]:
     path, contract, read = (
         ("titleachievements", LEGACY_CONTRACT, _legacy_item) if legacy else ("achievements", ONE_CONTRACT, _one_item)
     )
@@ -296,7 +299,7 @@ def fetch_achievements(session: XboxSession, title_id: str, legacy: bool) -> lis
         params: dict[str, Any] = {"titleId": title_id, "maxItems": ACHIEVEMENT_PAGE}
         if token:
             params["continuationToken"] = token
-        body = api_get(session, url, contract, "Xbox achievements", **params)
+        body = api_get(session, url, contract, "Xbox achievements", client, **params)
         items += [read(raw) for raw in body.get("achievements") or [] if isinstance(raw, dict)]
         token = (body.get("pagingInfo") or {}).get("continuationToken") or ""
         if not token:
@@ -343,12 +346,13 @@ def _legacy_item(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def fetch_minutes_played(session: XboxSession, scid: str) -> int | None:
+def fetch_minutes_played(session: XboxSession, scid: str, client: httpx.Client | None = None) -> int | None:
     body = api_get(
         session,
         f"{USERSTATS_URL}/users/xuid({session.xuid})/scids/{scid}/stats/MinutesPlayed",
         "2",
         "Xbox playtime",
+        client,
     )
     for collection in body.get("statlistscollection") or []:
         for stat in collection.get("stats") or []:
@@ -470,20 +474,22 @@ class _ReadAhead:
         )
         self.started: dict[str, TitleRead] = {}
         self.pool = ThreadPoolExecutor(PARALLEL_READS, thread_name_prefix="xbox-read")
+        self.client = http_client()
 
     def __enter__(self) -> _ReadAhead:
         return self
 
     def __exit__(self, *_: object) -> None:
         self.pool.shutdown(wait=False, cancel_futures=True)
+        self.client.close()
 
     def _submit(self, title_id: str) -> TitleRead:
         row = self.db.get(XboxLibraryItem, (self.profile_id, title_id))
         raw = row.raw_data or {}
         scid, legacy = raw.get("scid"), bool(raw.get("legacy"))
         return TitleRead(
-            self.pool.submit(fetch_minutes_played, self.session, scid) if scid else None,
-            self.pool.submit(fetch_achievements, self.session, title_id, legacy)
+            self.pool.submit(fetch_minutes_played, self.session, scid, self.client) if scid else None,
+            self.pool.submit(fetch_achievements, self.session, title_id, legacy, self.client)
             if raw.get("offers_achievements")
             else None,
         )

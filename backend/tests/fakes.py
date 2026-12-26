@@ -1,5 +1,6 @@
 import json
 import threading
+from types import SimpleNamespace
 
 import httpx
 from fakehttp import Router
@@ -507,7 +508,7 @@ class FakeXbox(Router):
         self.page_size = 0
         self.achievement_requests: list[tuple[str, dict]] = []
         self.current = threading.local()
-        monkeypatch.setattr(xbox.http, "request", self.request)
+        monkeypatch.setattr(xbox, "http_client", lambda: SimpleNamespace(request=self.request, close=lambda: None))
         self.on("POST", "login.live.com/oauth20_token", self.token)
         self.on(
             "POST",

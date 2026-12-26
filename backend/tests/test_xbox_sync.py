@@ -1,6 +1,8 @@
 import threading
 import time
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 import pytest
@@ -21,6 +23,7 @@ from tests.resume import assert_resumed_sync_equals_one_run
 
 HALO, FABLE, NETFLIX = "219630713", "1297290392", "55"
 EARNED = "2026-11-01T12:00:00.0000000Z"
+REAL_HTTP_CLIENT = xbox.http_client
 
 
 @pytest.fixture
@@ -509,14 +512,63 @@ def test_a_rate_limit_keeps_the_earlier_titles_and_stops_the_later_ones(alice, f
     assert [title_id for title_id in ids if stored[title_id].achievements_total] == ids[:2]
 
 
-def test_the_shared_client_keeps_no_cookies_between_accounts(monkeypatch):
+def test_the_reading_client_keeps_no_cookies_between_accounts():
     sent = []
 
     def answer(request):
         sent.append(request.headers.get("cookie"))
         return httpx.Response(200, headers={"set-cookie": "session=alice; Domain=login.live.com; Path=/"})
 
-    monkeypatch.setattr(xbox, "http", xbox.http_client(transport=httpx.MockTransport(answer)))
-    xbox._request("POST", xbox.TOKEN_URL)
-    xbox._request("POST", xbox.TOKEN_URL)
+    with REAL_HTTP_CLIENT(transport=httpx.MockTransport(answer)) as client:
+        xbox._request("POST", xbox.TOKEN_URL, client)
+        xbox._request("POST", xbox.TOKEN_URL, client)
     assert sent == [None, None]
+
+
+@pytest.fixture
+def droppable_server(library, monkeypatch):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        def setup(self):
+            super().setup()
+            self.generation = self.server.generation
+
+        def do_GET(self):
+            if self.generation != self.server.generation:
+                self.close_connection = True
+                return
+            url = urlsplit(self.path)
+            answer = library.request("GET", f"https:/{url.path}", params=dict(parse_qsl(url.query)))
+            self.send_response(answer.status_code)
+            self.send_header("Content-Length", str(len(answer.content)))
+            self.end_headers()
+            self.wfile.write(answer.content)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.generation = 0
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setattr(xbox, "http_client", REAL_HTTP_CLIENT)
+    monkeypatch.setattr(xbox, "ACHIEVEMENTS_URL", f"{base}/achievements.xboxlive.com")
+    monkeypatch.setattr(xbox, "USERSTATS_URL", f"{base}/userstats.xboxlive.com")
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_connection_closed_between_two_steps_fails_no_title(alice, factory, library, droppable_server):
+    many_titles(library, 12)
+    run_id = alice.post("/api/v1/sync/xbox").json()["id"]
+    clock = TickClock()
+    with factory() as db:
+        while (row := db.get(SyncRun, run_id, populate_existing=True)).status in ("queued", "running"):
+            claimed = runs.claim(db, run_id=run_id)
+            runs.advance(db, claimed.run_id, claimed.token, 3.5, clock)
+            droppable_server.generation += 1
+    assert row.status == "completed", row.error_message
+    assert row.summary["achievements_checked"] == 12 and row.summary["achievements_failed"] == 0
+    assert all(item.playtime_forever == int(title_id) for title_id, item in items(factory).items())

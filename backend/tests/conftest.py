@@ -127,7 +127,9 @@ def _no_real_network(monkeypatch):
 
     monkeypatch.setattr(httpx, "post", blocked)
     monkeypatch.setattr(httpx, "get", blocked)
-    monkeypatch.setattr(xbox.http, "request", blocked)
+    monkeypatch.setattr(httpx, "request", blocked)
+    offline = httpx.MockTransport(blocked)
+    monkeypatch.setattr(xbox, "http_client", lambda: httpx.Client(transport=offline))
 
 
 @pytest.fixture(autouse=True)
