@@ -14,14 +14,14 @@ struct ConnectionGuide {
         case .psn:
             ConnectionGuide(
                 title: "PlayStation",
-                intro: "PlayStation has no public sign-in for apps, so you hand Gamestack a one-time code from your own browser session.",
+                intro: "PlayStation has no public sign-in for apps, so you hand Gamestack a code from your own browser session.",
                 steps: [
                     "Sign in at [playstation.com](https://www.playstation.com) in your browser.",
                     "Then open [ca.account.sony.com/api/v1/ssocookie](https://ca.account.sony.com/api/v1/ssocookie).",
                     "Copy the `npsso` value (pasting the whole page text is fine) and paste it below.",
                 ],
                 field: "NPSSO code", placeholder: "Paste NPSSO", empty: "Paste your NPSSO code first.",
-                note: "Gamestack swaps the code for an expiring sign-in and does not keep the NPSSO itself, so you will need to reconnect from time to time. This uses an unofficial PlayStation API that may stop working.")
+                note: "Gamestack stores this code encrypted to keep you connected. Reconnect about every two months. This uses an unofficial PlayStation API that may stop working.")
         case .gog:
             ConnectionGuide(
                 title: "GOG",

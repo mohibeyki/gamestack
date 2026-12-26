@@ -86,12 +86,15 @@ def psn_status(creds: dict[str, Any]) -> dict[str, Any]:
             configured = parsed > datetime.now(timezone.utc)
             expires_out = parsed.astimezone(timezone.utc).isoformat()
 
-    needs_reconnect = bool(creds.get("refresh_token")) and (bool(creds.get("needs_reconnect")) or not configured)
-    configured = configured and not needs_reconnect
+    renewable = bool(creds.get("npsso"))
+    needs_reconnect = bool(creds.get("refresh_token")) and (
+        bool(creds.get("needs_reconnect")) or not (configured or renewable)
+    )
+    configured = bool(creds.get("refresh_token")) and (configured or renewable) and not needs_reconnect
     return {
         "configured": configured,
         "online_id": creds.get("online_id") or None,
-        "expires_at": expires_out if configured else None,
+        "expires_at": expires_out if configured and not renewable else None,
         "needs_reconnect": needs_reconnect,
     }
 

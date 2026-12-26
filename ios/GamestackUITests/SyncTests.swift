@@ -29,7 +29,7 @@ final class SyncTests: GamestackUITestCase {
         reveal(connect)
         connect.tap()
         expect(app.navigationBars["Connect PlayStation"])
-        expect(app.staticTexts["PlayStation has no public sign-in for apps, so you hand Gamestack a one-time code from your own browser session."])
+        expect(app.staticTexts["PlayStation has no public sign-in for apps, so you hand Gamestack a code from your own browser session."])
         element("connection-save").tap()
         expect(app.staticTexts["Paste your NPSSO code first."])
         app.buttons["Cancel"].tap()

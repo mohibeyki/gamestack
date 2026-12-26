@@ -36,7 +36,8 @@ def test_connecting_links_the_account_with_its_avatar(alice, factory, fake):
     assert link.avatar_url == "https://image.api.playstation.com/avatar/xl.png"
     psn = alice.get("/api/auth/me").json()["user"]["connections"]["psn"]
     assert psn["online_id"] == "PlayerOne" and psn["avatar_url"] == link.avatar_url
-    assert psn["linked_at"] and psn["expires_at"] and psn["needs_reconnect"] is False
+    assert psn["linked_at"] and psn["expires_at"] is None and psn["needs_reconnect"] is False
+    assert NPSSO not in alice.get("/api/auth/me").text
 
 
 def test_psn_is_not_a_sign_in_method(alice):

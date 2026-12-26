@@ -86,6 +86,8 @@ class FakePSN:
         self.total: int | None = None
         self.page_size = 200
         self.reject_npsso = False
+        self.authorize_status = 302
+        self.code_status = 200
         self.account_id: str | None = "1111111111111111111"
         self.online_id = "PlayerOne"
         self.avatar = "https://image.api.playstation.com/avatar/xl.png"
@@ -107,12 +109,16 @@ class FakePSN:
         self.calls.append((method, url, kw))
         req = httpx.Request(method, url)
         if url.endswith("/oauth/authorize"):
-            if self.reject_npsso:
-                return httpx.Response(200, request=req)
-            return httpx.Response(302, headers={"location": f"{psn.REDIRECT_URI}?code=v3.abc"}, request=req)
+            if self.authorize_status == 0:
+                raise httpx.ConnectError("down", request=req)
+            query = "error=login_required&error_code=4165" if self.reject_npsso else "code=v3.abc"
+            headers = {"location": f"{psn.REDIRECT_URI}?{query}"} if self.authorize_status == 302 else {}
+            return httpx.Response(self.authorize_status, headers=headers, request=req)
         if url.endswith("/oauth/token"):
             if kw["data"]["grant_type"] == "refresh_token" and self.refresh_status != 200:
                 return httpx.Response(self.refresh_status, json={"error": "invalid_grant"}, request=req)
+            if kw["data"]["grant_type"] == "authorization_code" and self.code_status != 200:
+                return httpx.Response(self.code_status, request=req)
             self.token_n += 1
             return httpx.Response(
                 200,
@@ -120,7 +126,7 @@ class FakePSN:
                     "access_token": f"access-{self.token_n}",
                     "expires_in": 3599,
                     "refresh_token": f"refresh-{self.token_n}",
-                    "refresh_token_expires_in": 5184000,
+                    "refresh_token_expires_in": 863999,
                 },
                 request=req,
             )

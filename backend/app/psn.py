@@ -33,7 +33,7 @@ from .integrations import (
 )
 from .matching import clean_title, link_match, match_titles_phase, normalized_title, unmatched_present
 from .models import Achievement, IGDBGame, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
-from .oauth import access_token, refresh_name
+from .oauth import access_token, refresh_name, unexpired_token
 from .runs import (
     Phase,
     StepContext,
@@ -60,6 +60,11 @@ MAX_PAGES = 100
 PLATFORM_BY_CATEGORY = {"ps4_game": "PS4", "ps5_native_game": "PS5"}
 ALREADY_LINKED = "This PlayStation account is already connected to another Gamestack account"
 EXPIRED = "Your PlayStation sign-in has expired. Reconnect PlayStation in the Sync tab."
+REJECTED = "PlayStation rejected the NPSSO token. Sign in at playstation.com and copy a fresh one."
+UNFINISHED = "PlayStation did not complete the sign-in. Try again in a while."
+NOT_CONNECTED = "Connect PlayStation first"
+RENEW_MARGIN = timedelta(days=3)
+RENEW_RETRY = timedelta(hours=1)
 
 
 class PSNError(RuntimeError): ...
@@ -141,7 +146,6 @@ def _token_request(data: dict[str, str]) -> dict[str, Any]:
 
 
 def _exchange_npsso(npsso: str) -> dict[str, Any]:
-    rejected = PSNError("PlayStation rejected the NPSSO token. Sign in at playstation.com and copy a fresh one.")
     response = _request(
         "GET",
         f"{get_settings().psn_auth_url}/api/authz/v3/oauth/authorize",
@@ -155,16 +159,19 @@ def _exchange_npsso(npsso: str) -> dict[str, Any]:
         headers={"Cookie": f"npsso={npsso}"},
         follow_redirects=False,
     )
-    location = response.headers.get("location", "")
-    code = (parse_qs(urlparse(location).query).get("code") or [""])[0]
+    query = parse_qs(urlparse(response.headers.get("location", "")).query)
+    if query.get("error") == ["login_required"]:
+        raise PSNAuthError(EXPIRED)
+    code = query.get("code", [""])[0]
     if not code:
-        raise rejected
+        status = response.status_code
+        raise PSNError(f"PlayStation sign-in returned HTTP {status}" if status >= 400 else UNFINISHED)
     try:
         return _token_request(
             {"code": code, "redirect_uri": REDIRECT_URI, "grant_type": "authorization_code", "token_format": "jwt"}
         )
     except PSNAuthError as exc:
-        raise rejected from exc
+        raise PSNError(UNFINISHED) from exc
 
 
 def _fetch_profile(access_token: str) -> dict[str, str | None] | None:
@@ -198,8 +205,11 @@ def _fetch_online_id(access_token: str) -> str | None:
 
 
 def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
-    body = _exchange_npsso(npsso)
-    payload = _token_payload(body, None)
+    try:
+        body = _exchange_npsso(npsso)
+    except PSNAuthError as exc:
+        raise PSNError(REJECTED) from exc
+    payload = {**_token_payload(body, None), "npsso": npsso}
     profile = _fetch_profile(payload["access_token"])
     payload["online_id"] = profile["online_id"] if profile else None
     user_id = profile_user_id(db, profile_id)
@@ -234,23 +244,79 @@ def disconnect(db: Session, profile_id: int) -> None:
     db.commit()
 
 
+def _refresh_expiry(creds: dict[str, Any]) -> datetime | None:
+    return parse_time(creds.get("refresh_expires_at"))
+
+
+def _refresh_live(creds: dict[str, Any]) -> bool:
+    expires = _refresh_expiry(creds)
+    return expires is not None and expires > utcnow()
+
+
+def _renewal_due(creds: dict[str, Any]) -> bool:
+    if not creds.get("npsso"):
+        return False
+    if not _refresh_live(creds):
+        return True
+    if _refresh_expiry(creds) - RENEW_MARGIN > utcnow():
+        return False
+    retry = parse_time(creds.get("renew_after"))
+    return retry is None or retry <= utcnow()
+
+
+def _sign_in_again(stored: dict[str, Any]) -> dict[str, Any]:
+    try:
+        body = _exchange_npsso(stored["npsso"])
+    except PSNAuthError:
+        del stored["npsso"]
+        raise
+    return _token_payload(body, stored.get("online_id"))
+
+
+def _refresh_grant(stored: dict[str, Any]) -> dict[str, Any]:
+    body = _token_request(
+        {
+            "refresh_token": stored["refresh_token"],
+            "grant_type": "refresh_token",
+            "scope": SCOPE,
+            "token_format": "jwt",
+        }
+    )
+    payload = _token_payload(body, stored.get("online_id"))
+    if payload["refresh_token"] == stored["refresh_token"] and (expires := _refresh_expiry(stored)):
+        payload["refresh_expires_at"] = min(expires, _refresh_expiry(payload)).isoformat()
+    return payload
+
+
+def _new_tokens(stored: dict[str, Any]) -> dict[str, Any]:
+    if not stored:
+        raise PSNError(NOT_CONNECTED)
+    if _renewal_due(stored):
+        try:
+            return _sign_in_again(stored)
+        except PSNAuthError:
+            if not _refresh_live(stored):
+                raise
+        except PSNError as exc:
+            if not _refresh_live(stored):
+                raise
+            logger.warning("PSN sign-in renewal postponed: %s", exc)
+            stored["renew_after"] = (utcnow() + RENEW_RETRY).isoformat()
+    if unexpired_token(stored):
+        return stored
+    try:
+        return _refresh_grant(stored)
+    except PSNAuthError:
+        if not stored.get("npsso"):
+            raise
+        return _sign_in_again(stored)
+
+
 def _access_token(db: Session, profile_id: int) -> str:
     creds = credentials_for(db, profile_id, "psn")
     if not psn_status(creds)["configured"]:
-        raise PSNError("Connect PlayStation first")
-
-    def refresh(stored: dict[str, Any]) -> dict[str, Any]:
-        body = _token_request(
-            {
-                "refresh_token": stored["refresh_token"],
-                "grant_type": "refresh_token",
-                "scope": SCOPE,
-                "token_format": "jwt",
-            }
-        )
-        return _token_payload(body, stored.get("online_id"))
-
-    return access_token(db, profile_id, "psn", creds, refresh, PSNAuthError)
+        raise PSNError(NOT_CONNECTED)
+    return access_token(db, profile_id, "psn", creds, _new_tokens, PSNAuthError, due=_renewal_due)
 
 
 def test_connection(db: Session, profile_id: int) -> dict[str, Any]:

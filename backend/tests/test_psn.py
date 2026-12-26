@@ -63,7 +63,7 @@ def test_title_cleanup():
         assert matching.clean_title(raw) == expected
 
 
-def test_connect_stores_tokens_never_the_npsso(client, factory, fake):
+def test_connect_stores_the_npsso_encrypted_and_never_returns_it(client, factory, fake):
     pid, h = new_profile(client)
     body = psn_connect(client, h).json()
     assert body == {"configured": True, "online_id": "PlayerOne"}
@@ -72,12 +72,12 @@ def test_connect_stores_tokens_never_the_npsso(client, factory, fake):
         assert NPSSO not in row.encrypted_payload
         stored = json.loads(decrypt_secret(row.encrypted_payload))
     assert set(stored) == {
-        "access_token", "access_expires_at", "refresh_token", "refresh_expires_at", "online_id",
+        "access_token", "access_expires_at", "refresh_token", "refresh_expires_at", "online_id", "npsso",
     }  # fmt: skip
-    assert NPSSO not in json.dumps(stored)
+    assert stored["npsso"] == NPSSO
     assert stored["refresh_token"] == "refresh-1"
     status = client.get("/api/v1/integrations", headers=h).json()["psn"]
-    assert status["configured"] is True and status["online_id"] == "PlayerOne" and status["expires_at"]
+    assert status["configured"] is True and status["online_id"] == "PlayerOne" and status["expires_at"] is None
     method, url, kw = fake.calls[0]
     assert kw["headers"] == {"Cookie": f"npsso={NPSSO}"} and kw["follow_redirects"] is False
     assert kw["params"]["client_id"] == psn.CLIENT_ID
@@ -126,6 +126,7 @@ def test_expired_refresh_token_gives_a_clear_message(client, factory, fake):
     psn_connect(client, h)
     with factory() as db:
         creds = credentials_for(db, pid, "psn")
+        del creds["npsso"]
         creds["access_expires_at"] = (utcnow() - timedelta(minutes=5)).isoformat()
         save_credentials(db, pid, "psn", creds)
     fake.refresh_status = 400

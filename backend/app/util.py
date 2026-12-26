@@ -24,7 +24,7 @@ IMAGE_HOSTS = (
     "*.xboxlive.com",
 )
 
-_KEY_PARAM = re.compile(r"(?i)\b((?:api[_-]?)?key=)[^&\s\"')>]+")
+_KEY_PARAM = re.compile(r"(?i)\b((?:(?:api[_-]?)?key|npsso)=)[^&\s\"')>]+")
 
 
 def scrub_secrets(text: str) -> str:

@@ -182,13 +182,13 @@ def test_a_rejected_refresh_asks_to_reconnect_and_stops_auto_sync(client, factor
 
         creds = credentials_for(db, pid, "psn")
         save_credentials(db, pid, "psn", {**creds, "access_expires_at": "2000-01-01T00:00:00+00:00"})
-    fake.refresh_status = 400
+    fake.refresh_status, fake.reject_npsso = 400, True
     status, _, error = psn_run_sync(client, factory, h)
     assert status == "failed" and error == psn.EXPIRED
     state = client.get("/api/v1/integrations", headers=h).json()["psn"]
     assert state["needs_reconnect"] is True and state["configured"] is False
     assert client.post("/api/v1/sync/psn", headers=h).status_code == 409
-    fake.refresh_status = 200
+    fake.refresh_status, fake.reject_npsso = 200, False
     psn_connect(client, h)
     state = client.get("/api/v1/integrations", headers=h).json()["psn"]
     assert state["needs_reconnect"] is False and state["configured"] is True

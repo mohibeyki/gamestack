@@ -47,13 +47,13 @@ type PsnModalProps = { configured: boolean; onClose: () => void; onSaved: (msg: 
 
 export function PsnModal({ configured, onClose, onSaved }: PsnModalProps) {
   return <TokenModal title="PlayStation" field="NPSSO code" placeholder="Paste NPSSO" empty="Paste your NPSSO code first." configured={configured}
-    intro="PlayStation has no public sign-in for apps, so you hand Gamestack a one-time code from your own browser session."
+    intro="PlayStation has no public sign-in for apps, so you hand Gamestack a code from your own browser session."
     steps={<>
       <li>Sign in at <a href="https://www.playstation.com" target="_blank" rel="noreferrer">playstation.com</a> in this browser.</li>
       <li>Then open <a href="https://ca.account.sony.com/api/v1/ssocookie" target="_blank" rel="noreferrer">ca.account.sony.com/api/v1/ssocookie</a>.</li>
       <li>Copy the <code>npsso</code> value (pasting the whole page text is fine) and paste it below.</li>
     </>}
-    note="Gamestack swaps the code for an expiring sign-in and does not keep the NPSSO itself, so you will need to reconnect from time to time. This uses an unofficial PlayStation API that may stop working."
+    note="Gamestack stores this code encrypted to keep you connected. Reconnect about every two months. This uses an unofficial PlayStation API that may stop working."
     save={api.savePSN} test={async () => (await api.testPSN()).online_id} disconnect={api.disconnectPSN} onClose={onClose} onSaved={onSaved} />;
 }
 
