@@ -119,11 +119,12 @@ def test_a_rejected_npsso_is_deleted_and_the_live_refresh_token_is_still_used(co
     assert status()["configured"] is True and status()["expires_at"]
 
 
+@pytest.mark.parametrize("error", ["login_required", "interaction_required", "access_denied"])
 @pytest.mark.parametrize("refresh", [PAST, timedelta(days=5)])
-def test_a_rejected_npsso_and_a_dead_refresh_token_need_a_reconnect(connected, fake, refresh):
+def test_a_rejected_npsso_and_a_dead_refresh_token_need_a_reconnect(connected, fake, refresh, error):
     age, stored, use, status = connected
     age(refresh=refresh, access=PAST)
-    fake.reject_npsso = True
+    fake.authorize_error = error
     fake.refresh_status = 400
     response = use()
     assert response.status_code == 502 and response.json()["detail"] == psn.EXPIRED
@@ -160,6 +161,16 @@ def test_a_temporary_failure_with_a_dead_refresh_token_stays_connected(connected
     assert NPSSO not in response.text
     assert stored()["npsso"] == NPSSO
     assert status()["configured"] is True and status()["needs_reconnect"] is False
+
+
+@pytest.mark.parametrize("error", ["temporarily_unavailable", "server_error"])
+def test_a_temporary_authorize_error_keeps_the_npsso(connected, fake, error):
+    age, stored, use, status = connected
+    age(refresh=PAST, access=PAST)
+    fake.authorize_error, fake.refresh_status = error, 400
+    assert use().status_code == 502
+    assert stored()["npsso"] == NPSSO
+    assert status()["needs_reconnect"] is False
 
 
 def test_parallel_requests_renew_once(connected, pid_and_headers, fake, factory):

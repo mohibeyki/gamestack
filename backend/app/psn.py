@@ -65,6 +65,8 @@ UNFINISHED = "PlayStation did not complete the sign-in. Try again in a while."
 NOT_CONNECTED = "Connect PlayStation first"
 RENEW_MARGIN = timedelta(days=3)
 RENEW_RETRY = timedelta(hours=1)
+SIGN_IN_TIMEOUT = 15
+TEMPORARY_AUTH_ERRORS = {"temporarily_unavailable", "server_error"}
 
 
 class PSNError(RuntimeError): ...
@@ -109,9 +111,9 @@ def _token_url() -> str:
     return f"{get_settings().psn_auth_url}/api/authz/v3/oauth/token"
 
 
-def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
+def _request(method: str, url: str, timeout: float = 45, **kwargs: Any) -> httpx.Response:
     try:
-        return httpx.request(method, url, timeout=45, **kwargs)
+        return httpx.request(method, url, timeout=timeout, **kwargs)
     except httpx.HTTPError as exc:
         raise PSNError("Could not reach PlayStation Network") from exc
 
@@ -131,7 +133,7 @@ def _token_payload(body: dict[str, Any], online_id: str | None) -> dict[str, Any
 
 
 def _token_request(data: dict[str, str]) -> dict[str, Any]:
-    response = _request("POST", _token_url(), data=data, headers={"Authorization": BASIC_AUTH})
+    response = _request("POST", _token_url(), data=data, headers={"Authorization": BASIC_AUTH}, timeout=SIGN_IN_TIMEOUT)
     if response.status_code in (400, 401):
         raise PSNAuthError(EXPIRED)
     if response.status_code != 200:
@@ -158,9 +160,10 @@ def _exchange_npsso(npsso: str) -> dict[str, Any]:
         },
         headers={"Cookie": f"npsso={npsso}"},
         follow_redirects=False,
+        timeout=SIGN_IN_TIMEOUT,
     )
     query = parse_qs(urlparse(response.headers.get("location", "")).query)
-    if query.get("error") == ["login_required"]:
+    if "error" in query and query["error"][0] not in TEMPORARY_AUTH_ERRORS:
         raise PSNAuthError(EXPIRED)
     code = query.get("code", [""])[0]
     if not code:
@@ -826,7 +829,8 @@ def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
         return
     db, profile_id = ctx.db, ctx.profile_id
     try:
-        items = fetch_trophy_list(_access_token(db, profile_id), np_id, service)
+        token = _access_token(db, profile_id)
+        items = fetch_trophy_list(token, np_id, service)
     except PSNError as exc:
         ctx.counts["achievements_failed"] += 1
         logger.warning("PSN trophies for %s skipped: %s", np_id, exc)
@@ -844,7 +848,7 @@ def _read_trophy_list(ctx: StepContext, item: list[Any]) -> None:
     ctx.data["trophy_failure_streak"] = 0
     replace_achievements(db, profile_id, "psn", key, np_id, items)
     try:
-        groups = fetch_trophy_groups(_access_token(db, profile_id), np_id, service)
+        groups = fetch_trophy_groups(token, np_id, service)
     except PSNError as exc:
         logger.warning("PSN trophy group names for %s skipped: %s", np_id, exc)
     else:

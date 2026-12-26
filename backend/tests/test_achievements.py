@@ -6,6 +6,7 @@ from sqlalchemy import delete, select
 from app import igdb as igdb_module
 from app import psn, steam
 from app.achievements import aware
+from app.integrations import merge_credentials
 from app.models import (
     Achievement,
     BoardCard,
@@ -288,6 +289,22 @@ def test_trophy_group_names_are_fetched_and_stored_with_the_list(client, factory
         {"id": "default", "name": "Main Game", "icon_url": None, "earned": 1, "total": 2, "complete": False},
         {"id": "001", "name": "Extra Pack", "icon_url": "https://psnobj.prod.dl.playstation.net/p.png", "earned": 1, "total": 1, "complete": True},
     ]  # fmt: skip
+
+
+def test_a_sign_in_failure_between_the_trophy_calls_keeps_the_achievements(client, factory, fake, monkeypatch):
+    pid, h = psn_setup(client, factory, fake, monkeypatch)
+    read_list = psn.fetch_trophy_list
+
+    def read_then_expire(*args):
+        items = read_list(*args)
+        with factory() as db:
+            merge_credentials(db, pid, "psn", {"access_expires_at": "2000-01-01T00:00:00+00:00", "npsso": None})
+        fake.refresh_status = 503
+        return items
+
+    monkeypatch.setattr(psn, "fetch_trophy_list", read_then_expire)
+    psn_run_sync(client, factory, h)
+    assert len(rows(factory, pid, "psn")) == 3
 
 
 def test_trophy_group_names_are_only_fetched_when_a_list_is_read_again(client, factory, fake, monkeypatch):

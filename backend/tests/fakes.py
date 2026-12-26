@@ -86,6 +86,7 @@ class FakePSN:
         self.total: int | None = None
         self.page_size = 200
         self.reject_npsso = False
+        self.authorize_error: str | None = None
         self.authorize_status = 302
         self.code_status = 200
         self.account_id: str | None = "1111111111111111111"
@@ -111,7 +112,8 @@ class FakePSN:
         if url.endswith("/oauth/authorize"):
             if self.authorize_status == 0:
                 raise httpx.ConnectError("down", request=req)
-            query = "error=login_required&error_code=4165" if self.reject_npsso else "code=v3.abc"
+            error = "login_required" if self.reject_npsso else self.authorize_error
+            query = f"error={error}&error_code=4165" if error else "code=v3.abc"
             headers = {"location": f"{psn.REDIRECT_URI}?{query}"} if self.authorize_status == 302 else {}
             return httpx.Response(self.authorize_status, headers=headers, request=req)
         if url.endswith("/oauth/token"):
