@@ -360,7 +360,7 @@ def fetch_minutes_played(session: XboxSession, scid: str) -> int | None:
     return None
 
 
-DETAIL_LIMIT = 100
+DETAIL_LIMIT = 90
 MAX_FAILURES_IN_A_ROW = 3
 CONSOLE_PLATFORMS = [XBOX_PLATFORM_IDS[name] for name in ("Xbox360", "XboxOne", "XboxSeries")]
 NO_DATA_NOTE = "no played titles yet: Xbox lists a title once it has been played"
