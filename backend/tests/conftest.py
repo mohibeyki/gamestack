@@ -120,11 +120,14 @@ def _fresh_rate_limits():
 def _no_real_network(monkeypatch):
     import httpx
 
+    from app import xbox
+
     def blocked(*args, **kwargs):
         raise httpx.ConnectError("network is disabled in tests")
 
     monkeypatch.setattr(httpx, "post", blocked)
     monkeypatch.setattr(httpx, "get", blocked)
+    monkeypatch.setattr(xbox.http, "request", blocked)
 
 
 @pytest.fixture(autouse=True)

@@ -1,5 +1,8 @@
+import threading
+import time
 from datetime import timedelta
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -7,7 +10,13 @@ from app import ephemeral, runs, xbox
 from app.integrations import credentials_for, merge_credentials
 from app.models import Achievement, BoardCard, BoardColumn, PlaytimeSnapshot, SyncRun, XboxLibraryItem, utcnow
 from tests.fakes import gog_fake_igdb, xbox_legacy_achievement, xbox_one_achievement, xbox_title
-from tests.helpers import assert_steps_equal_one_run, profile_of, run_in_steps, xbox_sign_in
+from tests.helpers import (
+    TickClock,
+    assert_steps_equal_one_run,
+    profile_of,
+    run_in_steps,
+    xbox_sign_in,
+)
 from tests.resume import assert_resumed_sync_equals_one_run
 
 HALO, FABLE, NETFLIX = "219630713", "1297290392", "55"
@@ -414,3 +423,100 @@ def test_a_rejected_cached_sign_in_is_replaced_once(alice, factory, library, mon
     monkeypatch.setattr(xbox, "api_get", reject_first_cached_call)
     assert run(alice, factory)[0] == "completed"
     assert sign_ins(library) == signed_in + 1
+
+
+def many_titles(library, count):
+    ids = [str(1000 + n) for n in range(count)]
+    library.titles = [
+        xbox_title(title_id, f"Game {title_id}", total=10, current=1, played=f"2026-11-{28 - n:02d}T10:00:00.5Z")
+        for n, title_id in enumerate(ids)
+    ]
+    library.achievements = {title_id: [xbox_one_achievement(1, "One", earned_at=EARNED)] for title_id in ids}
+    library.minutes = {f"scid-{title_id}": int(title_id) for title_id in ids}
+    return ids
+
+
+def test_titles_are_read_in_parallel_within_the_worker_limit(alice, factory, library, monkeypatch):
+    many_titles(library, 20)
+    real_get, lock, active, peaks = xbox.api_get, threading.Lock(), [], []
+
+    def slow_get(*args, **kwargs):
+        with lock:
+            active.append(1)
+            peaks.append(len(active))
+        time.sleep(0.02)
+        with lock:
+            active.pop()
+        return real_get(*args, **kwargs)
+
+    monkeypatch.setattr(xbox, "api_get", slow_get)
+    assert run(alice, factory)[1]["achievements_checked"] == 20
+    assert 1 < max(peaks) <= xbox.PARALLEL_READS
+
+
+def test_answers_out_of_order_are_stored_in_steps_like_in_one_run(alice, factory, library, monkeypatch):
+    ids = many_titles(library, 9)
+    real_get = xbox.api_get
+
+    def uneven_get(session, url, *args, **kwargs):
+        time.sleep(0.03 if ids[0] in url else 0)
+        return real_get(session, url, *args, **kwargs)
+
+    monkeypatch.setattr(xbox, "api_get", uneven_get)
+    assert_steps_equal_one_run(factory, "xbox", profile_of(factory, alice), XboxLibraryItem)
+
+
+def test_a_paused_reading_shows_how_many_titles_are_done(alice, factory, library):
+    many_titles(library, 9)
+    run_id = alice.post("/api/v1/sync/xbox").json()["id"]
+    clock, seen = TickClock(), []
+    with factory() as db:
+        while (row := db.get(SyncRun, run_id, populate_existing=True)).status != "completed":
+            if row.progress_stage == "Reading achievements and playtime":
+                seen.append((row.progress_done, row.progress_total))
+            claimed = runs.claim(db, run_id=run_id)
+            runs.advance(db, claimed.run_id, claimed.token, 3.5, clock)
+    assert len(seen) > 1 and {total for _, total in seen} == {9}
+    assert [done for done, _ in seen] == sorted({done for done, _ in seen})
+
+
+def test_an_expired_sign_in_during_parallel_reads_signs_in_again_once(alice, factory, library, monkeypatch):
+    many_titles(library, 12)
+    real_get, expired = xbox.api_get, []
+
+    def expiring_get(session, url, *args, **kwargs):
+        if "titlehub" not in url:
+            expired[1:] or expired.append(session)
+            if session is expired[0]:
+                raise xbox.XboxHttpError("expired", 401)
+        return real_get(session, url, *args, **kwargs)
+
+    signed_in = sign_ins(library)
+    monkeypatch.setattr(xbox, "api_get", expiring_get)
+    status, summary, _ = run(alice, factory)
+    assert status == "completed" and summary["achievements_checked"] == 12 and summary["achievements_failed"] == 0
+    assert sign_ins(library) == signed_in + 2
+    assert all(row.playtime_forever == int(title_id) for title_id, row in items(factory).items())
+
+
+def test_a_rate_limit_keeps_the_earlier_titles_and_stops_the_later_ones(alice, factory, library):
+    ids = many_titles(library, 12)
+    library.failing[f"userstats:scid-{ids[2]}"] = 429
+    status, summary, _ = run(alice, factory)
+    assert status == "completed" and summary["achievements_checked"] == 2
+    assert len(summary["skipped_sources"]) == 1
+    stored = items(factory)
+    assert [title_id for title_id in ids if stored[title_id].achievements_total] == ids[:2]
+
+
+def test_the_shared_client_keeps_no_cookies_between_accounts(monkeypatch):
+    sent = []
+
+    def answer(request):
+        sent.append(request.headers.get("cookie"))
+        return httpx.Response(200, headers={"set-cookie": "session=alice; Domain=login.live.com; Path=/"})
+
+    monkeypatch.setattr(xbox, "http", xbox.http_client(transport=httpx.MockTransport(answer)))
+    xbox._request("POST", xbox.TOKEN_URL)
+    xbox._request("POST", xbox.TOKEN_URL)
+    assert sent == [None, None]

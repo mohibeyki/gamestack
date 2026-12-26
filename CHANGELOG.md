@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **PlayStation stays connected.** The NPSSO is now stored encrypted and renews the sign-in, so you reconnect about every two months instead of every 10 days. It is removed on Disconnect. Reconnect PlayStation once to get this.
-
+- **Faster Xbox sync.** Titles are read six at a time over reused connections, and the sync shows "n of m" titles. Each sync phase logs how long it took.
 - **Command line.** `gamestack` signs in through your browser and lists, shows, moves, rates, annotates and adds games, changes Up Next (`next add`, `next remove`, `next clear`), shows upcoming releases and finds games to play together. Install it with `uv tool install "git+https://github.com/mohibeyki/gamestack#subdirectory=cli"`.
 
 - **MCP server.** Models can read your library at `/mcp` and, with read and change access, change it: move games, rate, write notes, set Up Next, add, hide and fix matches. Name searches ignore case, accents and punctuation. Each change is listed under Connected apps. A `what_to_play_next` prompt is included.

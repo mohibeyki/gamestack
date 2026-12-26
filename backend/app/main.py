@@ -96,6 +96,7 @@ from .version import __version__
 
 logging.basicConfig(level=get_settings().log_level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("gamestack")
+logging.getLogger("app.runs").setLevel(get_settings().log_level)
 
 for _noisy in ("httpx", "httpcore", "mcp.server.streamable_http_manager"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)

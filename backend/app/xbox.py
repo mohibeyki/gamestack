@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import logging
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import timedelta
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from operator import itemgetter
 from typing import Any
 from urllib.parse import urlencode
@@ -51,6 +54,9 @@ LEGACY_CONTRACT = "3"
 LEGACY_DEVICES = {"Xbox360"}
 LEGACY_SOURCE_VERSION = 1
 ONE_SOURCE_VERSION = 2
+REQUEST_TIMEOUT_SECONDS = 45
+PARALLEL_READS = 6
+READ_AHEAD = PARALLEL_READS
 
 EXPIRED = "Microsoft rejected the stored Xbox sign-in; connect Xbox again"
 XSTS_ERRORS = {
@@ -113,9 +119,17 @@ def is_configured() -> bool:
     return bool(settings.xbox_client_id and settings.xbox_client_secret)
 
 
+def http_client(**kwargs: Any) -> httpx.Client:
+    no_cookies = CookieJar(DefaultCookiePolicy(allowed_domains=[]))
+    return httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS, cookies=no_cookies, **kwargs)
+
+
+http = http_client()
+
+
 def _request(method: str, url: str, **kwargs: Any) -> httpx.Response:
     try:
-        return httpx.request(method, url, timeout=45, **kwargs)
+        return http.request(method, url, **kwargs)
     except httpx.HTTPError as exc:
         raise XboxError("Could not reach Xbox") from exc
 
@@ -437,21 +451,77 @@ def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> l
     return rows
 
 
-def _read_title(db: Session, profile_id: int, session: XboxSession, row: XboxLibraryItem) -> bool:
+@dataclass(frozen=True)
+class TitleRead:
+    minutes: Future[int | None] | None
+    achievements: Future[list[dict[str, Any]]] | None
+
+    def cancel(self) -> None:
+        for future in (self.minutes, self.achievements):
+            if future:
+                future.cancel()
+
+
+class _ReadAhead:
+    def __init__(self, ctx: StepContext, session: XboxSession) -> None:
+        self.db, self.profile_id, self.session = ctx.db, ctx.profile_id, session
+        self.queue = deque(
+            title_id for position, title_id in ctx.data["todo"] if ctx.cursor is None or position > ctx.cursor
+        )
+        self.started: dict[str, TitleRead] = {}
+        self.pool = ThreadPoolExecutor(PARALLEL_READS, thread_name_prefix="xbox-read")
+
+    def __enter__(self) -> _ReadAhead:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.pool.shutdown(wait=False, cancel_futures=True)
+
+    def _submit(self, title_id: str) -> TitleRead:
+        row = self.db.get(XboxLibraryItem, (self.profile_id, title_id))
+        raw = row.raw_data or {}
+        scid, legacy = raw.get("scid"), bool(raw.get("legacy"))
+        return TitleRead(
+            self.pool.submit(fetch_minutes_played, self.session, scid) if scid else None,
+            self.pool.submit(fetch_achievements, self.session, title_id, legacy)
+            if raw.get("offers_achievements")
+            else None,
+        )
+
+    def _fill(self) -> None:
+        while self.queue and len(self.started) < READ_AHEAD:
+            title_id = self.queue.popleft()
+            self.started[title_id] = self._submit(title_id)
+
+    def take(self, title_id: str) -> TitleRead:
+        self._fill()
+        read = self.started.pop(title_id)
+        self._fill()
+        return read
+
+    def restart_from(self, title_id: str, session: XboxSession) -> None:
+        for read in self.started.values():
+            read.cancel()
+        self.queue.extendleft(reversed([title_id, *self.started]))
+        self.started.clear()
+        self.session = session
+
+
+def _read_title(db: Session, profile_id: int, row: XboxLibraryItem, read: TitleRead) -> bool:
     raw = dict(row.raw_data or {})
     complete = True
     refused = False
-    if raw.get("scid"):
+    if read.minutes:
         try:
-            row.playtime_forever = fetch_minutes_played(session, raw["scid"])
+            row.playtime_forever = read.minutes.result()
         except XboxRateLimited:
             raise
         except XboxError as exc:
             logger.warning("Xbox playtime of title %s skipped: %s", row.title_id, exc)
             complete = isinstance(exc, XboxHttpError) and exc.is_final
-    if raw.get("offers_achievements"):
+    if read.achievements:
         try:
-            items = fetch_achievements(session, row.title_id, bool(raw.get("legacy")))
+            items = read.achievements.result()
         except XboxHttpError as exc:
             if not exc.is_final:
                 raise
@@ -507,9 +577,10 @@ def _is_unauthorized(exc: XboxError) -> bool:
     return isinstance(exc, XboxHttpError) and exc.status == 401
 
 
-def _read_one(ctx: StepContext, session: XboxSession, row: XboxLibraryItem, retry_unauthorized: bool = True) -> bool:
+def _read_one(ctx: StepContext, reader: _ReadAhead, title_id: str, retry_unauthorized: bool = True) -> bool:
+    row = ctx.db.get(XboxLibraryItem, (ctx.profile_id, title_id))
     try:
-        read_fully = _read_title(ctx.db, ctx.profile_id, session, row)
+        read_fully = _read_title(ctx.db, ctx.profile_id, row, reader.take(title_id))
     except XboxError as exc:
         ctx.db.rollback()
         if retry_unauthorized and _is_unauthorized(exc):
@@ -536,17 +607,17 @@ def _read_one(ctx: StepContext, session: XboxSession, row: XboxLibraryItem, retr
 def _read_titles(ctx: StepContext) -> bool:
     if "todo" not in ctx.data:
         ctx.data["todo"] = _plan_reads(ctx)
+    ctx.count_items(len(ctx.data["todo"]))
     if ctx.data["todo"]:
-        session = _session(ctx.db, ctx.profile_id)
-        for _, title_id in ctx.each(ctx.data["todo"], itemgetter(0)):
-            row = ctx.db.get(XboxLibraryItem, (ctx.profile_id, title_id))
-            try:
-                stop = _read_one(ctx, session, row)
-            except XboxHttpError:
-                session = _sign_in_again(ctx.db, ctx.profile_id)
-                stop = _read_one(ctx, session, row, retry_unauthorized=False)
-            if stop:
-                break
+        with _ReadAhead(ctx, _session(ctx.db, ctx.profile_id)) as reader:
+            for _, title_id in ctx.each(ctx.data["todo"], itemgetter(0)):
+                try:
+                    stop = _read_one(ctx, reader, title_id)
+                except XboxHttpError:
+                    reader.restart_from(title_id, _sign_in_again(ctx.db, ctx.profile_id))
+                    stop = _read_one(ctx, reader, title_id, retry_unauthorized=False)
+                if stop:
+                    break
     if ctx.out_of_time:
         return False
     del ctx.data["todo"]

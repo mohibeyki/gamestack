@@ -373,7 +373,16 @@ def advance(
             ctx.label = phase.label
             if ctx.cursor is None:
                 reporter.stage(phase.label)
+            started = time.monotonic()
             finished = phase.fn(ctx)
+            logger.info(
+                "%s sync phase %s %s after %.1fs, %d items done",
+                platform,
+                phase.name,
+                "finished" if finished else "paused",
+                time.monotonic() - started,
+                ctx.done,
+            )
             if finished:
                 index, ctx.cursor, ctx.done, ctx.total, ctx.out_of_time = index + 1, None, 0, None, False
             state = {

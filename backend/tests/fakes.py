@@ -1,11 +1,12 @@
 import json
+import threading
 
 import httpx
 from fakehttp import Router
 from sqlalchemy import select
 
 from app import igdb as igdb_module
-from app import matching, psn, runs, steam
+from app import matching, psn, runs, steam, xbox
 from app.models import BoardColumn, IGDBGame, Profile, SyncRun
 
 NPSSO = "a" * 64
@@ -505,7 +506,8 @@ class FakeXbox(Router):
         self.tokens_issued = 0
         self.page_size = 0
         self.achievement_requests: list[tuple[str, dict]] = []
-        self.url = ""
+        self.current = threading.local()
+        monkeypatch.setattr(xbox.http, "request", self.request)
         self.on("POST", "login.live.com/oauth20_token", self.token)
         self.on(
             "POST",
@@ -561,11 +563,11 @@ class FakeXbox(Router):
         return body
 
     def request(self, method, url, **kwargs):
-        self.url = url
+        self.current.url = url
         return super().request(method, url, **kwargs)
 
     def stats(self, kwargs):
-        scid = self.url.split("/scids/")[1].split("/")[0]
+        scid = self.current.url.split("/scids/")[1].split("/")[0]
         if scid in self.minutes:
             stat = [
                 {
