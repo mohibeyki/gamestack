@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **What to play next.** Home and a new page suggest games from your library, each picked a different way and with the reason. Filter by time or store, ask for others, and start, queue or set aside a game with Undo. It replaces "Pick for me". Also in the MCP server and as `gamestack suggest`. Migration `0040` adds the "Not now" date (run `just migrate`).
+
 - **Release reminders on iPhone and iPad.** Turn on Settings > Notifications > Release reminders to get a notification at 10:00 on the day a Wishlist game comes out.
 
 - **Disconnect deletes the store's data.** Disconnecting or unlinking a store, or connecting a different account of it, now deletes that store's games, playtime and achievements, and the library cards that no other store has and that you have not changed. Web and iOS ask first. Migration `0039` marks the cards that a sync surely added; older cards without proof stay (run `just migrate`).

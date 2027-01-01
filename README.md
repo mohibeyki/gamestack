@@ -11,7 +11,8 @@ Several people can share one install: everyone signs in with Discord, Steam or X
 - Achievements and trophies per game, with rarity, plus Platinum / 100% badges
 - Progress: yearly goals, targets (Beat it or 100% it), quick wins, "gone cold" games, backlog hours and badges
 - Stats, playtime history and a year in review; an Upcoming page for releases
-- IGDB time to beat, "Pick for me", and JSON/CSV export and CSV import
+- What to play next: a few games from your library, each with a reason
+- IGDB time to beat, and JSON/CSV export and CSV import
 - Accounts, each with its own library and store connections
 
 See [docs/FEATURES.md](docs/FEATURES.md) for the details.
@@ -58,6 +59,7 @@ gamestack show "Hades II"
 gamestack move hades ii playing
 gamestack rate celeste 5
 gamestack note "hades ii" "so good"
+gamestack suggest            # what to play next; also --hours 10, --store steam, --more 1
 gamestack next
 gamestack next add hades ii --first    # also: next remove GAME, next clear
 gamestack --help
