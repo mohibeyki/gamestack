@@ -127,7 +127,9 @@ def seed_catalog(db, base: str, now: datetime) -> None:
         if igdb_id not in RELEASES:
             return date(2015 + igdb_id % 9, 1 + igdb_id % 12, 1 + igdb_id % 27), []
         days, fmt = RELEASES[igdb_id]
-        when = date(2027, 6, 30) if fmt == 4 else date(2027, 12, 31) if fmt == 2 else now.date() + timedelta(days=days)
+        today = date.today()
+        when = (date(today.year + 1, 6, 30) if fmt == 4 else date(today.year + 1, 12, 31) if fmt == 2
+                else today + timedelta(days=days))
         stamp = int(datetime(when.year, when.month, when.day, tzinfo=timezone.utc).timestamp())
         return when, [{"date": stamp, "date_format": fmt, "platform": {"id": PC, "abbreviation": "PC"}}]
 
@@ -339,7 +341,7 @@ def add_isolated_library_routes(app, base: str) -> None:
 
 
 def upcoming_stub(base: str) -> list[dict]:
-    today = datetime.now(timezone.utc).date()
+    today = date.today()
     records = []
     for igdb_id, title, days, fmt, platform_ids in UPCOMING_STUB:
         entries = []
