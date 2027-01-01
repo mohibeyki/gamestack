@@ -1,9 +1,9 @@
 import pytest
-from fakehttp import Router
 
 from app import igdb
 from app.models import IGDBQueryCache
 from probes import igdb_probe
+from tests.fakehttp import Router
 
 SECRET = "twitch-secret-abcdef"
 

@@ -1,13 +1,10 @@
-# Environment / secrets
 .env
 
-# Local files that are not part of the app
 .obsidian/
 Games
 .pi/
 games.csv
 
-# Python
 __pycache__/
 *.py[cod]
 .venv/
@@ -19,7 +16,6 @@ frontend/node_modules/
 frontend/dist/
 frontend/coverage/
 
-# Local database and app state
 data/
 *.sqlite
 *.sqlite3
@@ -27,23 +23,19 @@ data/
 *.db-shm
 *.db-wal
 
-# API caches
 .cache/
 
 *.tsbuildinfo
 
-# iOS app (Xcode)
 ios/DerivedData/
 ios/build/
 xcuserdata/
 *.xcuserstate
 
-# Backups and local databases
 backups/
 *.db*
 .vercel
 .env*
 !.env.example
 
-# iOS signing (team id, bundle prefix)
 ios/Config/Local.xcconfig

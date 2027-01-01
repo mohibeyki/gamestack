@@ -3,12 +3,12 @@ import threading
 from types import SimpleNamespace
 
 import httpx
-from fakehttp import Router
 from sqlalchemy import select
 
 from app import igdb as igdb_module
 from app import matching, psn, runs, steam, xbox
 from app.models import BoardColumn, IGDBGame, Profile, SyncRun
+from tests.fakehttp import Router
 
 NPSSO = "a" * 64
 CODE = "AbCd-123_xyz" * 6

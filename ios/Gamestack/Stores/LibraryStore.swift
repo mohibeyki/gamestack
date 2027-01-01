@@ -453,10 +453,7 @@ final class LibraryStore {
                 newIds[item.cardId] = newId
                 guard restoredColumn else { continue }
                 let follower = item.beforeCardId.map { newIds[$0] ?? $0 }
-                if let follower {
-                    do { _ = try await api.moveCard(id: newId, toColumn: item.columnId, before: follower, stampFinish: false) }
-                    catch APIError.server(400, _) { /* the follower is gone: the end is fine */ }
-                }
+                if let follower { try await moveUnlessFollowerIsGone(newId, in: item.columnId, before: follower, api: api) }
             } catch is CancellationError {
                 stop = CancellationError(); failed += 1
             } catch {
@@ -476,6 +473,11 @@ final class LibraryStore {
     @discardableResult
     func setFinishDate(cardId: Int, _ day: String?) -> Task<Void, Never>? { edit(cardId, finishDate: .some(day)) }
     func setTarget(cardId: Int, _ target: String?) { edit(cardId, target: .some(target)) }
+
+    private func moveUnlessFollowerIsGone(_ cardId: Int, in columnId: Int, before follower: Int, api: APIClient) async throws {
+        do { _ = try await api.moveCard(id: cardId, toColumn: columnId, before: follower, stampFinish: false) }
+        catch APIError.server(400, _) {}
+    }
 
     @discardableResult
     private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) -> Task<Void, Never>? {

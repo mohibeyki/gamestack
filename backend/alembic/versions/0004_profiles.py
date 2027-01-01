@@ -10,7 +10,10 @@ branch_labels = None
 depends_on = None
 
 TS = sa.DateTime(timezone=True)
-PROFILE_FK = lambda: sa.ForeignKey("profiles.id", ondelete="CASCADE")  # noqa: E731
+
+
+def profile_fk() -> sa.ForeignKey:
+    return sa.ForeignKey("profiles.id", ondelete="CASCADE")
 
 
 def _copy(table: str, columns: list[str], profile_id: int) -> None:
@@ -48,7 +51,7 @@ def upgrade() -> None:
     op.create_table(
         "board_columns__new",
         sa.Column("id", sa.Integer, primary_key=True),
-        sa.Column("profile_id", sa.Integer, PROFILE_FK(), nullable=False),
+        sa.Column("profile_id", sa.Integer, profile_fk(), nullable=False),
         sa.Column("name", sa.String(100), nullable=False),
         sa.Column("position", sa.Integer, nullable=False),
         sa.Column("created_at", TS, nullable=False),
@@ -57,7 +60,7 @@ def upgrade() -> None:
     op.create_table(
         "board_cards__new",
         sa.Column("id", sa.Integer, primary_key=True),
-        sa.Column("profile_id", sa.Integer, PROFILE_FK(), nullable=False),
+        sa.Column("profile_id", sa.Integer, profile_fk(), nullable=False),
         sa.Column("igdb_id", sa.Integer, sa.ForeignKey("igdb_games.igdb_id", ondelete="CASCADE"), nullable=False),
         sa.Column("column_id", sa.Integer, sa.ForeignKey("board_columns__new.id", ondelete="RESTRICT"), nullable=False),
         sa.Column("position", sa.Integer, nullable=False),
@@ -70,7 +73,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "steam_library_items__new",
-        sa.Column("profile_id", sa.Integer, PROFILE_FK(), primary_key=True),
+        sa.Column("profile_id", sa.Integer, profile_fk(), primary_key=True),
         sa.Column("app_id", sa.String(32), primary_key=True),
         sa.Column("source_title", sa.String(500), nullable=False),
         sa.Column("app_type", sa.String(30), nullable=False),
@@ -87,7 +90,7 @@ def upgrade() -> None:
     op.create_table(
         "sync_runs__new",
         sa.Column("id", sa.Integer, primary_key=True),
-        sa.Column("profile_id", sa.Integer, PROFILE_FK(), nullable=False),
+        sa.Column("profile_id", sa.Integer, profile_fk(), nullable=False),
         sa.Column("platform", sa.String(40), nullable=False),
         sa.Column("status", sa.String(30), nullable=False),
         sa.Column("started_at", TS, nullable=False),
@@ -97,7 +100,7 @@ def upgrade() -> None:
     )
     op.create_table(
         "integration_credentials__new",
-        sa.Column("profile_id", sa.Integer, PROFILE_FK(), primary_key=True),
+        sa.Column("profile_id", sa.Integer, profile_fk(), primary_key=True),
         sa.Column("platform", sa.String(40), primary_key=True),
         sa.Column("encrypted_payload", sa.Text, nullable=False),
         sa.Column("updated_at", TS, nullable=False),

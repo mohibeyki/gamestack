@@ -1,8 +1,8 @@
 import pytest
-from fakehttp import Router
 
 from app import nintendo
 from probes import nintendo_probe
+from tests.fakehttp import Router
 
 SESSION = "session-token-aaaa1111"
 ID_TOKEN = "id-token-bbbb2222"

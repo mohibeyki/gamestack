@@ -5,13 +5,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-from fakehttp import Router
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app import nintendo, runs, util
 from app.integrations import credentials_for
 from app.models import BoardCard, IntegrationCredential, NintendoAccount, NintendoLibraryItem, SyncRun
+from tests.fakehttp import Router
 from tests.fakes import gog_fake_igdb
 from tests.helpers import (
     alembic,

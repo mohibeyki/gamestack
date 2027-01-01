@@ -364,7 +364,7 @@ def _get_json(url: str, token: str, params: dict[str, Any], what: str, headers: 
             return response.json()
         except ValueError as exc:
             raise PSNError(f"PlayStation returned invalid JSON for the {what}") from exc
-    raise PSNError(f"PlayStation could not be read ({what})")  # pragma: no cover
+    raise PSNError(f"PlayStation could not be read ({what})")
 
 
 def fetch_played(token: str) -> list[dict[str, Any]]:

@@ -13,6 +13,7 @@ from app.database import SessionLocal
 from app.models import AppChange, OAuthClient, OAuthGrant, OAuthToken, User, utcnow
 from app.util import pkce_challenge
 from tests.helpers import expire_ephemeral_state
+from tests.test_mcp import raw_post
 
 ORIGIN = "http://localhost:8000"
 RESOURCE = ORIGIN + "/mcp"
@@ -588,3 +589,21 @@ def test_secrets_are_hidden_in_access_logs():
 def test_the_approval_page_cannot_be_framed(app_client, discord):
     headers = app_client.get("/connect/abc").headers
     assert headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in headers["content-security-policy"]
+
+
+def test_a_grant_revoked_during_a_request_answers_401(alice, flow, monkeypatch):
+    access = flow.tokens(alice)["access_token"]
+    with SessionLocal() as db:
+        db.scalar(select(OAuthGrant)).last_used_at = utcnow() - timedelta(hours=1)
+        db.commit()
+    real_aware = oauth_server.aware
+
+    def revoke_then_compare(value):
+        with SessionLocal() as db:
+            db.delete(db.scalar(select(OAuthGrant)))
+            db.commit()
+        return real_aware(value)
+
+    monkeypatch.setattr(oauth_server, "aware", revoke_then_compare)
+
+    assert raw_post({"Authorization": f"Bearer {access}"}).status_code == 401

@@ -1,22 +1,15 @@
-import os
-import tempfile
 import uuid
+from urllib.parse import parse_qs
 
-from cryptography.fernet import Fernet
+import httpx
+import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import DBAPIError, OperationalError
 
-from app.config import DEV_DATABASE_URL
-
-_tmp = tempfile.mkdtemp(prefix="gamestack-tests-")
-DEFAULT_TEST_DATABASE = "gamestack_test"
-POSTGRES_URL = os.environ.get("TEST_DATABASE_URL") or make_url(DEV_DATABASE_URL).set(database=DEFAULT_TEST_DATABASE)
-POSTGRES_SCHEMA = f"gamestack_test_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}_{uuid.uuid4().hex[:10]}"
-
-
-def schema_url(base: URL, schema: str) -> str:
-    return base.update_query_dict({"options": f"-c search_path={schema}"}).render_as_string(hide_password=False)
+from tests import POSTGRES_SCHEMA, POSTGRES_URL, schema_url
+from tests.helpers import ALICE, BOB, EVE, sign_in
 
 
 def _ensure_database(base: URL) -> None:
@@ -45,39 +38,6 @@ def _create_schema() -> None:
         ) from error
     finally:
         admin.dispose()
-
-
-os.environ.update(
-    {
-        "DATABASE_URL": schema_url(make_url(POSTGRES_URL), POSTGRES_SCHEMA),
-        "FRONTEND_DIST": f"{_tmp}/no-frontend",
-        "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
-        "IGDB_CLIENT_ID": "",
-        "IGDB_CLIENT_SECRET": "",
-        "STEAM_API_KEY": "",
-        "XBOX_CLIENT_ID": "",
-        "XBOX_CLIENT_SECRET": "",
-        "CORS_ORIGINS": "http://localhost:5173",
-        "AUTO_SYNC_HOURS": "0",
-        "GAMESTACK_AUTH": "none",
-        "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
-        "GAMESTACK_SIGNUP": "open",
-        "GAMESTACK_ADMINS": "",
-        "GAMESTACK_PUBLIC_ORIGIN": "",
-        "DISCORD_REDIRECT_URI": "",
-        "DISCORD_CLIENT_ID": "",
-        "DISCORD_CLIENT_SECRET": "",
-        "GAMESTACK_COOKIE_SECURE": "true",
-    }
-)
-
-from urllib.parse import parse_qs  # noqa: E402
-
-import httpx  # noqa: E402
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-
-from tests.helpers import ALICE, BOB, EVE, sign_in  # noqa: E402
 
 
 @pytest.fixture(autouse=True, scope="session")

@@ -4,6 +4,10 @@ import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
+import uvicorn
+from sqlalchemy import text
+
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
 sys.path.insert(0, str(BACKEND))
 port = int(sys.argv[1])
@@ -23,12 +27,9 @@ os.environ.update(
 )
 get_settings.cache_clear()
 
-import httpx  # noqa: E402
-import uvicorn  # noqa: E402
 from app import auth, igdb, library, main  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.models import IGDBGame, User  # noqa: E402
-from sqlalchemy import text  # noqa: E402
 from tests.test_mcp import record, seed_games  # noqa: E402
 
 

@@ -1,4 +1,5 @@
 import os
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -7,9 +8,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from sqlalchemy import create_engine, func, inspect, select
 
-from app import activity, runs
+from app import activity, library, runs
 from app.board import create_profile
-from app.database import get_db
+from app.database import SessionLocal, get_db
 from app.integrations import credentials_for, save_credentials
 from app.models import (
     Achievement,
@@ -25,6 +26,7 @@ from app.stores import STORES_BY_NAME
 
 BACKEND = Path(__file__).resolve().parents[1]
 ALICE, BOB, EVE = "111111111111111111", "222222222222222222", "333333333333333333"
+HELD_SECONDS = 0.4
 
 
 def new_profile(client):
@@ -371,3 +373,17 @@ def _run_unlimited(factory, run_id):
     with factory() as db:
         runs.run_sync(db, run_id)
     return 1
+
+
+def blocked_by_the_library_lock(action):
+    with ThreadPoolExecutor(1) as pool, SessionLocal() as holder:
+        library.lock_library(holder, holder.scalar(select(Profile.id)))
+        running = pool.submit(action)
+        try:
+            running.result(HELD_SECONDS)
+            waited = False
+        except TimeoutError:
+            waited = True
+        holder.rollback()
+        running.result(10)
+    return waited

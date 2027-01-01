@@ -1,31 +1,13 @@
-from concurrent.futures import ThreadPoolExecutor, TimeoutError
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import select, text
 
-from app import ephemeral, igdb, library, oauth_provider, oauth_server
+from app import ephemeral, oauth_provider
 from app.database import SessionLocal
-from app.models import BoardCard, IGDBGame, OAuthClient, OAuthGrant, Profile, utcnow
-from tests.helpers import seed_board
-from tests.test_mcp import HADES, call, local, raw_post  # noqa: F401
-from tests.test_oauth_server import Flow, app_client, flow  # noqa: F401
-
-HELD_SECONDS = 0.4
-
-
-def blocked_by_the_library_lock(action):
-    with ThreadPoolExecutor(1) as pool, SessionLocal() as holder:
-        library.lock_library(holder, holder.scalar(select(Profile.id)))
-        running = pool.submit(action)
-        try:
-            running.result(HELD_SECONDS)
-            waited = False
-        except TimeoutError:
-            waited = True
-        holder.rollback()
-        running.result(10)
-    return waited
+from app.models import BoardCard, OAuthClient, utcnow
+from tests.helpers import blocked_by_the_library_lock, seed_board
 
 
 @pytest.mark.parametrize(
@@ -50,27 +32,6 @@ def test_web_writes_wait_for_the_library_lock(client, session_factory, request_f
 
     def action():
         client.request(method, f"/api/v1/{path}", json=body).raise_for_status()
-
-    assert blocked_by_the_library_lock(action)
-
-
-@pytest.mark.parametrize(
-    ("tool", "arguments"),
-    [
-        ("move_games", {"igdb_ids": [HADES], "status": "Playing"}),
-        ("set_hidden", {"igdb_ids": [HADES], "hidden": True}),
-        ("set_up_next", {"igdb_ids": [HADES]}),
-        ("fix_match", {"igdb_id": HADES, "new_igdb_id": 90}),
-    ],
-)
-def test_tool_writes_wait_for_the_library_lock(local, factory, monkeypatch, tool, arguments):  # noqa: F811
-    monkeypatch.setattr(igdb, "is_configured", lambda: True)
-    monkeypatch.setattr(
-        library, "add_game_by_id", lambda db, ref: db.merge(IGDBGame(igdb_id=ref, name="New", raw_data={}))
-    )
-
-    def action():
-        assert not call(tool, arguments).is_error
 
     assert blocked_by_the_library_lock(action)
 
@@ -103,21 +64,3 @@ def test_client_cleanup_skips_rows_that_are_locked(monkeypatch):
             running.result(5)
         finally:
             holder.rollback()
-
-
-def test_a_grant_revoked_during_a_request_answers_401(alice, flow, monkeypatch):  # noqa: F811
-    access = flow.tokens(alice)["access_token"]
-    with SessionLocal() as db:
-        db.scalar(select(OAuthGrant)).last_used_at = utcnow() - timedelta(hours=1)
-        db.commit()
-    real_aware = oauth_server.aware
-
-    def revoke_then_compare(value):
-        with SessionLocal() as db:
-            db.delete(db.scalar(select(OAuthGrant)))
-            db.commit()
-        return real_aware(value)
-
-    monkeypatch.setattr(oauth_server, "aware", revoke_then_compare)
-
-    assert raw_post({"Authorization": f"Bearer {access}"}).status_code == 401

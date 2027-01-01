@@ -71,7 +71,8 @@ export function SignInScreen({ message = '' }: { message?: string }) {
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
-  const [flash, setFlash] = useState<Flash | null>(takeAuthParams);
+  const [arrival] = useState(takeAuthParams);
+  const [flash, setFlash] = useState<Flash | null>(arrival);
   const clearFlash = useCallback(() => setFlash(null), []);
 
   const [failure, setFailure] = useState('');
@@ -82,14 +83,13 @@ export function AuthGate({ children }: { children: ReactNode }) {
     getSession().then(found => {
       if (found) {
         const connect = takeConnect();
-        const target = connect ? `/connect/${connect}` : flash ? '/account' : null;
+        const target = connect ? `/connect/${connect}` : arrival ? '/account' : null;
         if (target && window.location.pathname === '/') window.history.replaceState(window.history.state, '', target);
       }
       if (live) { setFailure(''); setSession(found); }
     }, e => { if (live) setFailure(errorText(e, 'Could not reach the server')); });
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  }, [attempt, arrival]);
   const refresh = useCallback(async () => {
     try { setSession(await getSession()); } catch { }
   }, []);

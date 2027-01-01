@@ -2,11 +2,11 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from fakehttp import Router
 
 from app.integrations import _stored, save_credentials
 from app.models import Profile, utcnow
 from probes import gog_probe
+from tests.fakehttp import Router
 
 ACCESS, REFRESH, USER = "acc-token-1111", "ref-token-2222", "5555555555"
 

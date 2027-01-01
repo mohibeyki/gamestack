@@ -1,9 +1,9 @@
 import httpx
-from fakehttp import Router
 
 from app import psn
 from probes import psn_probe
 from probes.common import Checklist, Redactor
+from tests.fakehttp import Router
 from tests.fakes import bought, trophy
 from tests.fakes import title as psn_title
 

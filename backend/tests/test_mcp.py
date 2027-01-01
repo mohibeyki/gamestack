@@ -24,7 +24,7 @@ from app.models import (
     User,
     utcnow,
 )
-from tests.helpers import profile_of
+from tests.helpers import blocked_by_the_library_lock, profile_of
 
 ERAS = ["legacy", "auto"]
 READ_TOOLS = {
@@ -587,3 +587,24 @@ def test_names_chosen_by_others_are_cleaned_and_unknown_ids_refused(people, fact
     assert ok("library_overview", token="bob-token")["person"] == name
     message = refused("play_together", {"person_ids": [ids[0], 99999]}, token=token)
     assert "99999" in message and "list_people" in message
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("move_games", {"igdb_ids": [HADES], "status": "Playing"}),
+        ("set_hidden", {"igdb_ids": [HADES], "hidden": True}),
+        ("set_up_next", {"igdb_ids": [HADES]}),
+        ("fix_match", {"igdb_id": HADES, "new_igdb_id": 90}),
+    ],
+)
+def test_tool_writes_wait_for_the_library_lock(local, factory, monkeypatch, tool, arguments):
+    monkeypatch.setattr(igdb, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        library, "add_game_by_id", lambda db, ref: db.merge(IGDBGame(igdb_id=ref, name="New", raw_data={}))
+    )
+
+    def action():
+        assert not call(tool, arguments).is_error
+
+    assert blocked_by_the_library_lock(action)

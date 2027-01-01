@@ -1,15 +1,11 @@
-import sys
 from logging.config import fileConfig
-from pathlib import Path
 
 from sqlalchemy import engine_from_config, pool
 
 from alembic import context
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app import models  # noqa: F401,E402
-from app.config import get_settings  # noqa: E402
-from app.database import Base, use_utc  # noqa: E402
+from app.config import get_settings
+from app.database import use_utc
+from app.models import Base
 
 config = context.config
 if config.config_file_name:

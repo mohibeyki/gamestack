@@ -14,9 +14,9 @@ from sqlalchemy.exc import DatabaseError
 
 from alembic import command
 
-from . import models  # noqa: F401
-from .database import Base, engine
+from .database import engine
 from .migrate import BACKEND, migrate
+from .models import Base
 
 BATCH_SIZE = 1000
 MAX_REPORTED_PROBLEMS = 20
