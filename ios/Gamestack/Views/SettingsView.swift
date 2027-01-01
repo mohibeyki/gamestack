@@ -53,7 +53,7 @@ struct AvatarView: View {
 }
 
 enum SettingsPage: Hashable {
-    case account, sync, stats, statuses, connectedApps, server, storage, about
+    case account, sync, stats, statuses, connectedApps, notifications, server, storage, about
 
     static func path(for destination: Destination?) -> NavigationPath? {
         var path = NavigationPath()
@@ -76,6 +76,7 @@ extension Bundle {
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
+    @Environment(ReleaseReminders.self) private var reminders
     @State private var connectedStores: Int?
 
     private var host: String { app.serverURL.host() ?? app.serverURL.absoluteString }
@@ -100,6 +101,8 @@ struct SettingsView: View {
                 row("Statuses", symbol: "list.bullet.rectangle", color: .indigo, page: .statuses)
                 row("Connected apps", symbol: "app.connected.to.app.below.fill", color: .teal, page: .connectedApps)
                     .accessibilityIdentifier("settings-connected-apps")
+                row("Notifications", symbol: "bell.badge", color: .red, page: .notifications, value: reminders.isOn ? "On" : "Off")
+                    .accessibilityIdentifier("settings-notifications")
             }
             Section {
                 row("Server", symbol: "server.rack", color: .blue, page: .server, value: host)
@@ -118,12 +121,14 @@ struct SettingsView: View {
             case .stats: StatsView()
             case .statuses: StatusesView()
             case .connectedApps: ConnectedAppsView()
+            case .notifications: NotificationSettingsView()
             case .server: ServerSettingsView()
             case .storage: StorageSettingsView()
             case .about: AboutView()
             }
         }
         .task { await loadConnectedStores() }
+        .task { await reminders.refreshPermission() }
     }
 
     private var accountHeader: some View {

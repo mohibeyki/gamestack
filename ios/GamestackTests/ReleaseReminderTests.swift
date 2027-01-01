@@ -98,3 +98,38 @@ struct ReleaseReminderPlanTests {
         #expect(releases[2]?.releaseDate == "2027-04-01")
     }
 }
+
+private actor FakeReminderCenter: ReminderCenter {
+    let answer: Bool
+    private(set) var removedAll = 0
+
+    init(answer: Bool) { self.answer = answer }
+
+    func permission() -> ReminderPermission { .notAsked }
+    func requestPermission() -> Bool { answer }
+    func replacePending(with reminders: [ReleaseReminder]) {}
+    func removeAll() { removedAll += 1 }
+}
+
+@MainActor
+struct ReleaseReminderSwitchTests {
+    private func make(allow: Bool) throws -> (ReleaseReminders, FakeReminderCenter) {
+        let defaults = try #require(UserDefaults(suiteName: "reminders-\(UUID().uuidString)"))
+        let app = AppModel(defaults: defaults)
+        let center = FakeReminderCenter(answer: allow)
+        return (ReleaseReminders(app: app, library: LibraryStore(app: app), center: center, defaults: defaults), center)
+    }
+
+    @Test func aDeniedPermissionLeavesTheSwitchOff() async throws {
+        let (reminders, _) = try make(allow: false)
+        await reminders.setEnabled(true)
+        #expect(!reminders.isOn)
+        #expect(reminders.permission == .denied)
+    }
+
+    @Test func turningOffRemovesEverything() async throws {
+        let (reminders, center) = try make(allow: true)
+        await reminders.setEnabled(false)
+        #expect(await center.removedAll == 1)
+    }
+}

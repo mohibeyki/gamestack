@@ -2,6 +2,7 @@ import SwiftUI
 
 struct UpcomingView: View {
     @Environment(AppModel.self) private var app
+    @Environment(ReleaseReminders.self) private var reminders
     @State private var upcoming: Upcoming?
     @State private var loadError: Error?
     @State private var chosenPlatforms: [String]?
@@ -85,6 +86,7 @@ struct UpcomingView: View {
             upcoming = try await api.upcoming(platforms: chosenPlatforms)
             loadedPlatforms = chosenPlatforms
             loadError = nil
+            if chosenPlatforms == nil, let upcoming { reminders.upcomingLoaded(upcoming) }
         } catch is CancellationError {
         } catch {
             app.handle(error)

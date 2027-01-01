@@ -1,18 +1,25 @@
 import UIKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct GamestackApp: App {
     @State private var app: AppModel
     @State private var library: LibraryStore
     @State private var activity: SyncActivity
+    @State private var reminders: ReleaseReminders
+    private let reminderTaps: ReminderTapHandler
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         Debug.prepare()
         let model = AppModel()
         _app = State(initialValue: model)
-        _library = State(initialValue: LibraryStore(app: model))
+        let store = LibraryStore(app: model)
+        _library = State(initialValue: store)
+        _reminders = State(initialValue: ReleaseReminders(app: model, library: store))
+        reminderTaps = ReminderTapHandler { model.pendingGameId = $0 }
+        UNUserNotificationCenter.current().delegate = reminderTaps
         _activity = State(initialValue: SyncActivity(app: model))
     }
 
@@ -22,6 +29,7 @@ struct GamestackApp: App {
                 .environment(app)
                 .environment(library)
                 .environment(activity)
+                .environment(reminders)
                 .preferredColorScheme(Debug.appearance)
         }
         .onChange(of: scenePhase) { _, phase in
@@ -43,6 +51,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
     @Environment(SyncActivity.self) private var activity
+    @Environment(ReleaseReminders.self) private var reminders
 
     var body: some View {
         Group {
@@ -64,7 +73,11 @@ struct RootView: View {
             if old != nil { library.reset() }
             activity.reset()
         }
-        .onChange(of: app.serverURL) { library.reset(); activity.reset() }
+        .onChange(of: app.serverURL) { library.reset(); activity.reset(); reminders.clear() }
+        .onChange(of: app.authState) { _, state in
+            if case .signedOut = state { reminders.clear() }
+        }
+        .onChange(of: library.boardVersion) { reminders.replan() }
     }
 }
 
