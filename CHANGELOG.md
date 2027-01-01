@@ -18,7 +18,7 @@
 
 - **Sync fixes.** A newly linked Xbox account now syncs at once, not the old account. PlayStation games with "Avatar", "Theme" or "Trial" in their name are no longer left out; migration `0038` lists the ones already dropped (run `just migrate`). A match or "Not a game / hide" made while a sync runs is no longer undone by it. Titles in Japanese, Chinese and other non-Latin scripts are no longer treated as the same title. A 100% Xbox game whose achievements are not read yet now lands in Completed. An Xbox answer without playtime no longer erases the stored playtime. Nintendo titles listed as a raw id get their name even without new play.
 
-- **Release dates.** The 6-hour refresh now re-reads undated and recent or coming games on your boards, so a new or changed release date shows up.
+- **Release dates.** The 6-hour refresh now re-reads undated and recent or coming games on your boards, so a new or changed release date shows up. Upcoming lists a library game's new port even when the game first came out long ago.
 
 ## 0.3.0 — 2026-12-19
 

@@ -650,3 +650,16 @@ def test_the_refresh_reads_new_release_dates_of_library_games(client, igdb_answe
     with session_factory() as db:
         assert db.get(IGDBGame, 1).release_date == date(2027, 1, 5)
     assert client.post(REFRESH, headers=BEARER).json()["library_games"] == 0
+
+
+def test_a_new_port_of_an_old_library_game_is_listed_for_its_platform(client, igdb_answer, session_factory):
+    with session_factory() as db:
+        user, wishlist, _ = make_profile(db)
+        releases = [release((2019, 3, 1)), release((2027, 2, 10), PS5)]
+        library_game(db, 1, "Old game, new port", releases, platforms=(PC, PS5))
+        db.flush()
+        db.add(BoardCard(profile_id=user.id, igdb_id=1, column_id=wishlist.id, position=1))
+        db.commit()
+    body = client.get("/api/v1/upcoming", params={"platforms": "ps5"}).json()
+    assert titles_by_group(body) == {"next-3-months": ["Old game, new port"]}
+    assert client.get("/api/v1/upcoming", params={"platforms": "pc"}).json()["count"] == 0

@@ -190,14 +190,26 @@ def _library_cards(db: Session, profile_id: int, igdb_ids: list[int]) -> dict[in
     }
 
 
-def _library_records(db: Session, profile_id: int, first_day: date, last_day: date) -> list[dict[str, Any]]:
+def _library_records(
+    db: Session, profile_id: int, platform_ids: set[int], now: date, cutoff: date, last_day: date
+) -> list[dict[str, Any]]:
     owned = select(BoardCard.igdb_id).where(visible_cards(profile_id))
-    rows = db.scalars(
-        select(IGDBGame.raw_data).where(
-            IGDBGame.igdb_id.in_(owned), IGDBGame.release_date >= first_day, IGDBGame.release_date <= last_day
+    rows = db.execute(
+        select(IGDBGame.igdb_id, IGDBGame.raw_data["release_dates"]).where(
+            IGDBGame.igdb_id.in_(owned), IGDBGame.release_date <= last_day
         )
-    )
-    return [record for record in rows if record.get("id") and record.get("release_dates")]
+    ).all()
+    wanted = []
+    for igdb_id, release_dates in rows:
+        release = release_on({"release_dates": release_dates}, platform_ids, now)
+        if release is not None and not _is_past(release, cutoff):
+            wanted.append(igdb_id)
+    records = db.scalars(select(IGDBGame.raw_data).where(IGDBGame.igdb_id.in_(wanted)))
+    return [record for record in records if record.get("id")]
+
+
+def _is_past(release: tuple[date, str, int | None] | None, cutoff: date) -> bool:
+    return release is not None and release[1] == "day" and release[0] < cutoff
 
 
 def _refresh_catalog(db: Session, records: list[dict[str, Any]]) -> None:
@@ -287,8 +299,8 @@ def upcoming(
     last_day = date(utc_today.year + YEARS_AHEAD, 12, 31)
     candidates = _candidates(db, utc_today)
     from_igdb = {int(record["id"]) for record in candidates}
-    library_records = _library_records(db, profile_id, now - timedelta(days=igdb.IMPRECISE_LOOKBACK_DAYS), last_day)
     cutoff = now - timedelta(days=OUT_NOW_DAYS)
+    library_records = _library_records(db, profile_id, selected_ids, now, cutoff, last_day)
     left_out = set(db.scalars(excluded_igdb_ids(profile_id)))
     entries = []
     library_only = [record for record in library_records if int(record["id"]) not in from_igdb]
@@ -299,9 +311,7 @@ def upcoming(
         if not wanted or not record.get("name"):
             continue
         release = release_on(record, selected_ids, now)
-        if release is None and record in library_only:
-            continue
-        if release is not None and release[1] == "day" and release[0] < cutoff:
+        if _is_past(release, cutoff):
             continue
         entries.append((record, release, wanted))
     entries.sort(key=lambda e: (e[1][0] if e[1] else date.max, -(e[0].get("hypes") or 0), e[0]["name"].casefold()))
