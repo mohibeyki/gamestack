@@ -64,6 +64,10 @@ describe('account section', () => {
     renderPage();
     const unlink = await screen.findByRole('button', { name: /Unlink\s+Steam/ });
     expect((unlink as HTMLButtonElement).disabled).toBe(false);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    fireEvent.click(unlink);
+    expect(calls.some(c => c.method === 'DELETE')).toBe(false);
+    expect(confirm).toHaveBeenLastCalledWith('Unlink Steam? This deletes your synced Steam games, playtime and achievements. It also removes library cards that no other store has and that you have not changed.');
     routes['GET /api/auth/me'] = { status: 200, body: me() };
     fireEvent.click(unlink);
     expect(await screen.findByRole('link', { name: /Link\s+Steam/ })).toBeTruthy();
@@ -74,6 +78,7 @@ describe('account section', () => {
     routes['GET /api/auth/me'] = { status: 200, body: me({ providers: linkedBoth }) };
     routes['DELETE /api/auth/steam'] = { status: 409, body: { detail: 'That is your only sign-in method' } };
     renderPage();
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
     fireEvent.click(await screen.findByRole('button', { name: /Unlink\s+Steam/ }));
     expect(await screen.findByText('That is your only sign-in method')).toBeTruthy();
   });
@@ -446,6 +451,7 @@ describe('connected accounts: Nintendo', () => {
     routes['GET /api/v1/integrations'] = { status: 200, body: integrations() };
     fireEvent.click(button);
     expect(await screen.findByText('Nintendo disconnected.')).toBeTruthy();
+    expect(confirm).toHaveBeenCalledWith('Disconnect Nintendo? This deletes your synced Nintendo games, playtime and achievements. It also removes library cards that no other store has and that you have not changed. Nintendo playtime older than about 12 months cannot be restored.');
     expect(calls.filter(c => c.method === 'DELETE')).toEqual([{ url: '/api/v1/integrations/nintendo', method: 'DELETE', body: undefined }]);
     confirm.mockRestore();
   });

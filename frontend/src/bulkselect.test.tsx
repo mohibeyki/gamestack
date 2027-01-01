@@ -254,7 +254,7 @@ describe('Bulk select and move', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await screen.findByText(/1 of 2 games could not be added back: IGDB is down/);
     const adds = calls.filter(c => c.method === 'POST' && c.url === '/api/v1/games').map(c => c.body);
-    expect(adds).toContainEqual({ igdb_id: 2 });
+    expect(adds).toContainEqual({ igdb_id: 2, restore: true });
     expect(names(2)).toContain('Re-added 2');
     confirm.mockRestore();
   });

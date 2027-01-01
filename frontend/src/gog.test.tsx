@@ -93,6 +93,7 @@ describe('GOG sync page', () => {
     fireEvent.click(screen.getByRole('button', { name: /Connect\s+GOG/ }));
     expect((await screen.findByRole('link', { name: 'the GOG sign-in page' })).getAttribute('href')).toBe(LOGIN_URL);
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
+    expect(screen.queryByText(/replaces the old account/)).toBeNull();
     const url = 'https://embed.gog.com/on_login_success?origin=client&code=abc123';
     fireEvent.change(screen.getByLabelText('Code or redirect URL'), { target: { value: url } });
     fireEvent.click(screen.getByRole('button', { name: 'Connect & test' }));
@@ -104,7 +105,12 @@ describe('GOG sync page', () => {
     cleanup();
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: /Configure\s+GOG/ }));
+    expect(screen.getByText("If you connect a different GOG account, it replaces the old account's data.")).toBeTruthy();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+    expect(calls.some(c => c.method === 'DELETE')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(confirm).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.getByText('GOG disconnected.')).toBeTruthy());
     expect(calls.some(c => c.method === 'DELETE' && c.url === '/api/v1/integrations/gog')).toBe(true);
   });

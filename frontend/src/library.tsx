@@ -231,11 +231,11 @@ export default function LibraryPage() {
       let columnId: number | null = item.columnId;
       try {
         let result;
-        try { result = await api.addGame(item.card.igdb_id, item.columnId); }
+        try { result = await api.restoreGame(item.card.igdb_id, item.columnId); }
         catch (e) {
           if (!(e instanceof ApiError) || e.status !== 400) throw e;
           columnId = null;
-          result = await api.addGame(item.card.igdb_id);
+          result = await api.restoreGame(item.card.igdb_id);
         }
         if (result.card_id == null) continue;
         restored.set(item.card.id, result.card_id);

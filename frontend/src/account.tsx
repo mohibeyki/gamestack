@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, RefreshCw, Trash2, Unlink } from 'lucide-react';
 import { api, CreatedInvite, linkUrl, IntegrationStatuses, Invite, SignInProvider } from './api';
 import { expiryHint } from './format';
+import { confirmPurge } from './storepurge';
 import { GogModal, NintendoModal, PsnModal } from './psnmodal';
 import { PROVIDER_NAME, useAuth } from './auth';
 import { PROVIDER_ICONS, ProviderIcon } from './providerIcons';
@@ -40,7 +41,7 @@ export function AccountSection({ available, integrations }: { available: SignInP
             {found && expired && <a className="button button-secondary" href={linkUrl(provider)}><RefreshCw size={15} aria-hidden="true" /> Reconnect <span className="sr-only">{name}</span></a>}
             {found
               ? <button className="button button-secondary" disabled={busy || count < 2} title={count < 2 ? 'This is your only sign-in method' : undefined}
-                  onClick={() => void run(async () => { await api.unlinkProvider(provider); await refresh(); }, `Could not unlink ${name}`)}><Unlink size={15} aria-hidden="true" /> Unlink <span className="sr-only">{name}</span></button>
+                  onClick={() => { if (provider === 'discord' || confirmPurge('Unlink', name)) void run(async () => { await api.unlinkProvider(provider); await refresh(); }, `Could not unlink ${name}`); }}><Unlink size={15} aria-hidden="true" /> Unlink <span className="sr-only">{name}</span></button>
               : available.includes(provider)
                 ? <a className="button button-primary" href={linkUrl(provider)}><ProviderIcon provider={provider} size={16} /> Link <span className="sr-only">{name}</span></a>
                 : <small>{unavailable}</small>}
@@ -99,7 +100,7 @@ export function ConnectedAccounts() {
   const linkedSince = (linked_at?: string | null) => (linked_at && hasUser ? ` · linked ${when(linked_at)}` : '');
   async function saved(message: string) { setModal(null); setNotice(message); setVersion(v => v + 1); await refresh(); }
   function disconnect(name: string, remove: () => Promise<unknown>) {
-    if (!window.confirm(`Disconnect ${name}? Your synced games stay in your library, but ${name} will stop syncing until you connect again.`)) return;
+    if (!confirmPurge('Disconnect', name)) return;
     void run(async () => { await remove(); await saved(`${name} disconnected.`); }, `Could not disconnect ${name}`);
   }
   return <section className="account-section" aria-labelledby="connected-accounts">

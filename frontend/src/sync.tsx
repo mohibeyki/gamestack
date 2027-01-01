@@ -2,13 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Download, LoaderCircle, RefreshCw, Settings2, ShieldCheck, Trophy, X } from 'lucide-react';
 import { ProviderIcon } from './providerIcons';
-import { api, downloadExport, GameSummary, IntegrationStatuses, linkUrl, MatchRef, Store, StoreItem, STORES, SyncRun } from './api';
+import { api, ApiError, downloadExport, GameSummary, IntegrationStatuses, linkUrl, MatchRef, Store, StoreItem, STORES, SyncRun } from './api';
 import { errorText, expiryHint, STORE_NAME, syncedAgo } from './format';
 import { useAuth } from './auth';
 import { Cover, MatchPicker } from './game';
 import { useAction } from './hooks';
 import { Modal } from './modal';
 import { GogModal, NintendoModal, PsnModal } from './psnmodal';
+import { replaceHint } from './storepurge';
 import { overall, progressText, useSyncActivity } from './syncactivity';
 import { Notice, StatTile } from './ui';
 
@@ -92,7 +93,9 @@ export default function SyncPage() {
         setNotice(run.status === 'completed' ? `${STORE_NAME[store]} sync completed.` : `${STORE_NAME[store]} sync failed. See details below.`);
         setWatching(current => ({ ...current, [store]: null }));
         void reload();
-      } catch { }
+      } catch (e) {
+        if (!stopped && e instanceof ApiError && e.status === 404) setWatching(current => ({ ...current, [store]: null }));
+      }
     });
     poll();
     const timer = window.setInterval(poll, 1800);
@@ -244,13 +247,13 @@ function StoreCard({ store, state, identity, warning, noConfigure, count, unmatc
 }
 
 function IntegrationModal({ name, statuses, onClose, onSaved }: { name: IntegrationName; statuses: IntegrationStatuses | null; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
-  if (name === 'psn') return <PsnModal configured={!!statuses?.psn?.configured} onClose={onClose} onSaved={onSaved} />;
-  if (name === 'nintendo') return <NintendoModal configured={!!statuses?.nintendo?.configured} onClose={onClose} onSaved={onSaved} />;
-  if (name === 'gog') return <GogModal configured={!!statuses?.gog?.configured} loginUrl={statuses?.gog?.login_url} onClose={onClose} onSaved={onSaved} />;
-  return <SteamIdModal configured={!!statuses?.steam.configured} onClose={onClose} onSaved={onSaved} />;
+  if (name === 'psn') return <PsnModal configured={!!statuses?.psn?.configured || !!statuses?.psn?.needs_reconnect} onClose={onClose} onSaved={onSaved} />;
+  if (name === 'nintendo') return <NintendoModal configured={!!statuses?.nintendo?.configured || !!statuses?.nintendo?.needs_reconnect} onClose={onClose} onSaved={onSaved} />;
+  if (name === 'gog') return <GogModal configured={!!statuses?.gog?.configured || !!statuses?.gog?.needs_reconnect} loginUrl={statuses?.gog?.login_url} onClose={onClose} onSaved={onSaved} />;
+  return <SteamIdModal saved={!!statuses?.steam.steam_id_hint} configured={!!statuses?.steam.configured} onClose={onClose} onSaved={onSaved} />;
 }
 
-function SteamIdModal({ configured, onClose, onSaved }: { configured: boolean; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
+function SteamIdModal({ saved, configured, onClose, onSaved }: { saved: boolean; configured: boolean; onClose: () => void; onSaved: (msg: string) => Promise<void> }) {
   const [steamId, setSteamId] = useState('');
   const { busy, error, run } = useAction();
   function saveAndTest() {
@@ -266,6 +269,7 @@ function SteamIdModal({ configured, onClose, onSaved }: { configured: boolean; o
     <p className="modal-intro">This server has no sign-in, so enter your SteamID yourself. The Steam Web API key is set on the server.</p>
     <label className="field-label">SteamID64<input autoComplete="off" inputMode="numeric" value={steamId} onChange={e => setSteamId(e.target.value)} placeholder={configured ? 'Saved; blank keeps current value' : '17-digit SteamID64'} />
     </label><p className="help-text">Your Steam game details must be visible to the Steam Web API.</p>
+    {saved && <p className="help-text">{replaceHint('Steam')}</p>}
     {error && <Notice kind="error">{error}</Notice>}
     <div className="modal-actions"><button className="button button-secondary" onClick={onClose}>Cancel</button>
       <button className="button button-primary" disabled={busy} onClick={saveAndTest}>{busy ? 'Saving & testing…' : 'Save & test connection'}</button></div>

@@ -4,6 +4,7 @@ import { api } from './api';
 import { useAction } from './hooks';
 import { Modal } from './modal';
 import { errorText } from './format';
+import { confirmPurge, replaceHint } from './storepurge';
 import { Notice } from './ui';
 
 type TokenModalProps = {
@@ -27,7 +28,10 @@ export function TokenModal({ title, intro, steps, field, placeholder, empty, not
       await onSaved(successMessage);
     }, `Could not connect to ${title}`);
   }
-  const disconnectStore = () => run(async () => { await disconnect(); await onSaved(`${title} disconnected.`); }, 'Could not disconnect');
+  function disconnectStore() {
+    if (!confirmPurge('Disconnect', title)) return;
+    void run(async () => { await disconnect(); await onSaved(`${title} disconnected.`); }, 'Could not disconnect');
+  }
   return <Modal label={`Connect ${title}`} className="credentials-modal" onClose={onClose}>
     <button className="modal-close" onClick={onClose} aria-label="Close"><X /></button><div className="eyebrow">INTEGRATION SETUP</div><h2>Connect {title}</h2>
     <p className="modal-intro">{intro}</p>
@@ -36,8 +40,9 @@ export function TokenModal({ title, intro, steps, field, placeholder, empty, not
       <input type="password" autoComplete="new-password" value={code} onChange={e => setCode(e.target.value)} 
         placeholder={configured ? 'Connected; paste a new code to reconnect' : placeholder} /></label>
     <p className="help-text">{note}</p>
+    {configured && <p className="help-text">{replaceHint(title)}</p>}
     {error && <Notice kind="error">{error}</Notice>}{message && <Notice kind="success">{message}</Notice>}
-    <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={() => void disconnectStore()}>Disconnect</button>}
+    <div className="modal-actions">{configured && <button className="button button-secondary" disabled={busy} onClick={disconnectStore}>Disconnect</button>}
       <button className="button button-secondary" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={busy} onClick={connect}>
       {busy ? 'Connecting…' : 'Connect & test'}</button></div>
   </Modal>;
