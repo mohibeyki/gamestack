@@ -64,14 +64,20 @@ def test_rotate_key_reencrypts_with_the_first_key(settings_env, factory, monkeyp
     old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
     settings_env(app_encryption_key=old)
     with factory() as db:
-        db.add(Profile())
+        profile = Profile()
+        db.add(profile)
         db.flush()
-        db.add(IntegrationCredential(profile_id=1, platform="steam", encrypted_payload=security.encrypt_secret("{}")))
+        profile_id = profile.id
+        db.add(
+            IntegrationCredential(
+                profile_id=profile_id, platform="steam", encrypted_payload=security.encrypt_secret("{}")
+            )
+        )
         db.commit()
     monkeypatch.setattr(rotate_key, "SessionLocal", factory)
     settings_env(app_encryption_key=f"{new},{old}")
     assert rotate_key.rotate() == 1
     settings_env(app_encryption_key=new)
     with factory() as db:
-        assert security.decrypt_secret(db.get(IntegrationCredential, (1, "steam")).encrypted_payload) == "{}"
+        assert security.decrypt_secret(db.get(IntegrationCredential, (profile_id, "steam")).encrypted_payload) == "{}"
     assert get_settings().app_encryption_key == new
