@@ -2,6 +2,7 @@ from starlette.requests import Request
 
 from app import ratelimit
 from app.config import get_settings
+from app.models import IGDBGame
 
 
 def test_login_is_limited_with_retry_after(client):
@@ -45,3 +46,13 @@ def test_client_ip_headers_are_read_only_when_serverless(monkeypatch):
     assert ratelimit.client_ip(request) == "3.3.3.3"
     assert ratelimit.client_ip(request_with({"x-forwarded-for": "4.4.4.4, 5.5.5.5"})) == "4.4.4.4"
     assert ratelimit.client_ip(request_with({})) == "10.0.0.1"
+
+
+def test_adding_a_stored_game_does_not_use_the_igdb_limit(client, session_factory):
+    with session_factory() as db:
+        db.add(IGDBGame(igdb_id=1, name="Stored", raw_data={}))
+        db.commit()
+    for _ in range(61):
+        assert client.post("/api/v1/games", json={"igdb_id": 1}).status_code == 201
+    statuses = [client.post("/api/v1/games", json={"igdb_id": 999}).status_code for _ in range(61)]
+    assert statuses[-1] == 429 and 429 not in statuses[:60]

@@ -545,8 +545,15 @@ def igdb_search(
     return {"results": [{k: v for k, v in game.items() if k != "release_date"} for game in found]}
 
 
-@app.post("/api/v1/games", status_code=201, dependencies=[Depends(ratelimit.IGDB)])
-def add_game(payload: AddIGDBGame, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+@app.post("/api/v1/games", status_code=201)
+def add_game(
+    payload: AddIGDBGame,
+    request: Request,
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    if db.get(IGDBGame, payload.igdb_id) is None:
+        ratelimit.IGDB(request)
     game, card, column = library.add_game(db, profile.id, payload.igdb_id, payload.column_id)
     db.commit()
     return {
