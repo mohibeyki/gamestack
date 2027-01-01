@@ -25,7 +25,7 @@ from . import achievements as achievement_data
 from . import activity as activity_data
 from . import auth as auth_module
 from . import badges as badge_data
-from . import gog, housekeeping, igdb, library, nintendo, oauth_server, psn, ratelimit, runs
+from . import gog, housekeeping, igdb, library, nintendo, oauth_server, psn, purge, ratelimit, runs
 from . import progress as progress_data
 from . import review as review_data
 from . import together as together_data
@@ -455,6 +455,7 @@ def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
         dismissed.target = card.target
         dismissed.dismissed_at = datetime.now(timezone.utc)
         dismissed.added_at = card.created_at
+        dismissed.added_by_sync = card.added_by_sync
         db.delete(card)
     db.flush()
     for column_id in columns:
@@ -556,7 +557,7 @@ def add_game(
 ):
     if db.get(IGDBGame, payload.igdb_id) is None:
         ratelimit.IGDB(request)
-    game, card, column = library.add_game(db, profile.id, payload.igdb_id, payload.column_id)
+    game, card, column = library.add_game(db, profile.id, payload.igdb_id, payload.column_id, payload.restore)
     db.commit()
     return {
         "game": library.game_summary(game),
@@ -731,6 +732,8 @@ def set_steam_id(payload: SteamCredentials, profile: Profile = Depends(active_pr
     steam_id = (payload.steam_id or "").strip()
     if not steam_id:
         raise HTTPException(400, "Enter a SteamID64")
+    library.lock_library(db, profile.id)
+    purge.replace_account(db, profile.id, "steam", credentials_for(db, profile.id, "steam")["steam_id"], steam_id)
     merge_credentials(db, profile.id, "steam", {"steam_id": steam_id})
     return {"configured": bool(get_settings().steam_api_key), "steam_id_hint": "••••" + steam_id[-4:]}
 
@@ -960,8 +963,13 @@ def match_store_item(
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
-    row = _item_or_404(db, profile, _store_or_404(store), key)
+    store = _store_or_404(store)
+    _item_or_404(db, profile, store, key)
     game = library.resolve_game(db, payload)
+    db.flush()
+    library.lock_library(db, profile.id)
+    db.expire_all()
+    row = _item_or_404(db, profile, store, key)
     link_item(db, row, game, "manual")
 
     ensure_card(db, profile.id, game, default_column="owned", explicit=True)

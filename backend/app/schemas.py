@@ -60,6 +60,7 @@ class CardUpdate(BaseModel):
 class AddIGDBGame(BaseModel):
     igdb_id: int = Field(gt=0)
     column_id: int | None = None
+    restore: bool = False
 
 
 class ManualMatch(BaseModel):

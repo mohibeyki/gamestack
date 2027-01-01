@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .board import ensure_card, link_item
+from .board import ensure_card, link_item, lock_library
 from .igdb import IGDBError, IGDBRejected, add_game_by_id, games_for_store_ids, search_games
 from .models import IGDBGame
 from .runs import Phase, StepContext, among, keyset_order, keyset_phase, planned_phase
@@ -98,11 +98,13 @@ def unmatched_present(ctx: StepContext, model: Any, key: str, where: tuple[Any, 
 
 
 def link_match(ctx: StepContext, row: Any, game: IGDBGame, method: str, default_column: str) -> bool:
+    ctx.db.commit()
+    lock_library(ctx.db, ctx.profile_id)
     ctx.db.refresh(row, with_for_update=True)
     still_open = row.igdb_id is None and row.app_type != "other"
     if still_open:
         link_item(ctx.db, row, game, method)
-        ensure_card(ctx.db, ctx.profile_id, game, default_column=default_column, promote_wishlist=True)
+        ensure_card(ctx.db, ctx.profile_id, game, default_column=default_column, promote_wishlist=True, by_sync=True)
     ctx.db.commit()
     return still_open
 

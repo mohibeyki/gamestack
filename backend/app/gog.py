@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,6 @@ from .igdb import (
 from .integrations import (
     GOG_CLIENT_ID,
     credentials_for,
-    delete_credentials,
     gog_redirect_uri,
     gog_status,
     link_connection,
@@ -29,6 +28,7 @@ from .integrations import (
 from .matching import match_ids_phase, match_titles_phase
 from .models import GogAccount, GOGLibraryItem, utcnow
 from .oauth import access_token, refresh_name
+from .purge import connect_account, disconnect_account
 from .runs import (
     Phase,
     StepContext,
@@ -148,8 +148,8 @@ def _fetch_username(access_token: str) -> str | None:
     return str(username) if username else None
 
 
-def link_account(db: Session, user_id: int, gog_user_id: str, username: str | None) -> None:
-    link_connection(
+def link_account(db: Session, user_id: int, gog_user_id: str, username: str | None) -> bool:
+    return link_connection(
         db,
         GogAccount,
         "gog_user_id",
@@ -163,12 +163,15 @@ def link_account(db: Session, user_id: int, gog_user_id: str, username: str | No
 def connect(db: Session, profile_id: int, code: str) -> dict[str, Any]:
     payload = _token_payload(_exchange_code(code), None)
     payload["username"] = _fetch_username(payload["access_token"])
-    user_id = profile_user_id(db, profile_id)
+    account_id = payload["user_id"]
+
+    def link(user_id: int) -> bool:
+        if not account_id:
+            raise GOGError("Could not read your GOG account. Try again in a moment.")
+        return link_account(db, user_id, account_id, payload["username"])
+
     try:
-        if user_id is not None:
-            if not payload["user_id"]:
-                raise GOGError("Could not read your GOG account. Try again in a moment.")
-            link_account(db, user_id, payload["user_id"], payload["username"])
+        connect_account(db, profile_id, "gog", account_id, link, id_key="user_id")
         save_credentials(db, profile_id, "gog", payload, commit=False)
         db.commit()
     except IntegrityError as exc:
@@ -181,11 +184,7 @@ def connect(db: Session, profile_id: int, code: str) -> dict[str, Any]:
 
 
 def disconnect(db: Session, profile_id: int) -> None:
-    user_id = profile_user_id(db, profile_id)
-    if user_id is not None:
-        db.execute(delete(GogAccount).where(GogAccount.user_id == user_id))
-    delete_credentials(db, profile_id, "gog", commit=False)
-    db.commit()
+    disconnect_account(db, profile_id, "gog", GogAccount)
 
 
 def _link_known_account(db: Session, profile_id: int, creds: dict[str, Any]) -> None:

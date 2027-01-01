@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,14 +19,13 @@ from . import ephemeral
 from .igdb import SWITCH_PLATFORM_IDS, IGDBError
 from .integrations import (
     credentials_for,
-    delete_credentials,
     link_connection,
     nintendo_status,
-    profile_user_id,
     save_credentials,
 )
 from .matching import match_titles_phase
 from .models import NintendoAccount, NintendoLibraryItem, utcnow
+from .purge import connect_account, disconnect_account
 from .runs import Phase, StepContext, SyncSpec, count_rows_phase, progress_stage, unmatched_games
 from .util import https_url
 
@@ -285,8 +284,8 @@ def _fetch_account(access_token: str | None) -> dict[str, Any]:
     return body if isinstance(body, dict) else {}
 
 
-def link_account(db: Session, user_id: int, account_id: str, nickname: str | None) -> None:
-    link_connection(
+def link_account(db: Session, user_id: int, account_id: str, nickname: str | None) -> bool:
+    return link_connection(
         db,
         NintendoAccount,
         "nintendo_account_id",
@@ -304,15 +303,16 @@ def connect(db: Session, profile_id: int, link: str) -> dict[str, Any]:
     profile = _fetch_account(tokens.get("access_token"))
     account_id = str(_id_token_claims(str(tokens["id_token"])).get("sub") or profile.get("id") or "")
     nickname = str(profile["nickname"]) if profile.get("nickname") else None
-    user_id = profile_user_id(db, profile_id)
+    credentials = {"session_token": session_token, "nickname": nickname, "account_id": account_id}
+
+    def link(user_id: int) -> bool:
+        if not account_id:
+            raise NintendoError("Could not read your Nintendo account. Try again in a moment.")
+        return link_account(db, user_id, account_id, nickname)
+
     try:
-        if user_id is not None:
-            if not account_id:
-                raise NintendoError("Could not read your Nintendo account. Try again in a moment.")
-            link_account(db, user_id, account_id, nickname)
-        save_credentials(
-            db, profile_id, "nintendo", {"session_token": session_token, "nickname": nickname}, commit=False
-        )
+        connect_account(db, profile_id, "nintendo", account_id, link)
+        save_credentials(db, profile_id, "nintendo", credentials, commit=False)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -324,11 +324,7 @@ def connect(db: Session, profile_id: int, link: str) -> dict[str, Any]:
 
 
 def disconnect(db: Session, profile_id: int) -> None:
-    user_id = profile_user_id(db, profile_id)
-    if user_id is not None:
-        db.execute(delete(NintendoAccount).where(NintendoAccount.user_id == user_id))
-    delete_credentials(db, profile_id, "nintendo", commit=False)
-    db.commit()
+    disconnect_account(db, profile_id, "nintendo", NintendoAccount)
 
 
 def _id_token(db: Session, profile_id: int) -> str:

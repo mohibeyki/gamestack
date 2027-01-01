@@ -156,20 +156,22 @@ def integration_status(db: Session, profile_id: int) -> dict[str, dict[str, Any]
 
 def link_connection(
     db: Session, model: Any, key_column: str, user_id: int, key: str, fields: dict[str, Any], taken: Exception
-) -> None:
+) -> bool:
     owner = db.scalar(select(model.user_id).where(getattr(model, key_column) == key))
     if owner is not None and owner != user_id:
         raise taken
     row = db.scalar(select(model).where(model.user_id == user_id))
+    replaced = row is not None and getattr(row, key_column) != key
     if row is None:
         row = model(user_id=user_id, **{key_column: key})
         db.add(row)
-    elif getattr(row, key_column) != key:
+    elif replaced:
         setattr(row, key_column, key)
         row.linked_at = utcnow()
     for name, value in fields.items():
         setattr(row, name, value[: column_length(getattr(model, name))] if isinstance(value, str) else value)
     db.flush()
+    return replaced
 
 
 def profile_user_id(db: Session, profile_id: int) -> int | None:

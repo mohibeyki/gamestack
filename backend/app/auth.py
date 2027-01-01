@@ -19,10 +19,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import ephemeral, invites, ratelimit, steam_login, xbox
-from .board import create_profile
+from .board import create_profile, lock_library
 from .config import Settings, get_settings
 from .database import get_db
-from .integrations import credentials_for, delete_credentials, gog_status, nintendo_status, psn_status, save_credentials
+from .integrations import credentials_for, gog_status, nintendo_status, psn_status, save_credentials
 from .models import (
     Achievement,
     AppChange,
@@ -47,7 +47,8 @@ from .models import (
     iso_utc,
     utcnow,
 )
-from .stores import STORES
+from .purge import purge_store
+from .stores import STORES, STORES_BY_NAME
 from .util import pkce_challenge
 
 logger = logging.getLogger("gamestack.auth")
@@ -992,10 +993,13 @@ def unlink(provider: str, user: User | None = Depends(optional_user), db: Sessio
     if sum(1 for v in linked.values() if v is not None) < 2:
         raise HTTPException(409, "That is your only sign-in method; link another one before removing it")
     model = ACCOUNT_PROVIDERS[provider][0]
-    db.execute(delete(model).where(model.user_id == user.id))
     profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user.id))
-    if provider == "xbox" and profile_id is not None:
-        delete_credentials(db, profile_id, "xbox", commit=False)
+    purged = profile_id is not None and provider in STORES_BY_NAME
+    if purged:
+        lock_library(db, profile_id)
+    db.execute(delete(model).where(model.user_id == user.id))
+    if purged:
+        purge_store(db, profile_id, provider)
     db.commit()
     return Response(status_code=204)
 

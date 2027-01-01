@@ -69,6 +69,20 @@ def _end_position(db: Session, profile_id: int, column_id: int) -> int:
     return (last or 0) + 1024
 
 
+def lock_library(db: Session, profile_id: int) -> None:
+    db.connection().execute(select(Profile.id).where(Profile.id == profile_id).with_for_update(key_share=True))
+
+
+def reindex(db: Session, profile_id: int, column_id: int) -> None:
+    cards = db.scalars(
+        select(BoardCard)
+        .where(BoardCard.profile_id == profile_id, BoardCard.column_id == column_id)
+        .order_by(BoardCard.position, BoardCard.id)
+    ).all()
+    for i, card in enumerate(cards, 1):
+        card.position = i * 1024
+
+
 def ensure_card(
     db: Session,
     profile_id: int,
@@ -77,6 +91,8 @@ def ensure_card(
     default_column: str = "wishlist",
     promote_wishlist: bool = False,
     explicit: bool = False,
+    by_sync: bool = False,
+    restore: bool = False,
 ) -> BoardCard | None:
     column = db.get(BoardColumn, column_id) if column_id is not None else None
     if is_dlc(game):
@@ -102,10 +118,12 @@ def ensure_card(
         igdb_id=game.igdb_id,
         column_id=column.id,
         position=_end_position(db, profile_id, column.id),
+        added_by_sync=by_sync,
     )
     if dismissed is not None:
         card.notes, card.user_rating, card.finish_date = dismissed.notes, dismissed.user_rating, dismissed.finish_date
         card.target = dismissed.target
+        card.added_by_sync = restore and dismissed.added_by_sync
         if dismissed.added_at is not None:
             card.created_at = dismissed.added_at
     try:

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from . import activity
 from .achievements import all_earned, aware, delete_item, replace_achievements
-from .board import column_by_name, ensure_card, is_dlc
+from .board import column_by_name, ensure_card, is_dlc, lock_library
 from .config import get_settings
 from .database import upsert
 from .igdb import (
@@ -403,7 +403,8 @@ def _add_wishlist_card(ctx: StepContext, planned: list[Any]) -> None:
     game = ctx.db.get(IGDBGame, planned[1])
     if column is None or game is None:
         return
-    if ensure_card(ctx.db, ctx.profile_id, game, column_id=column.id) is not None:
+    lock_library(ctx.db, ctx.profile_id)
+    if ensure_card(ctx.db, ctx.profile_id, game, column_id=column.id, by_sync=True) is not None:
         ctx.counts["wishlist_added"] += 1
     ctx.db.commit()
 

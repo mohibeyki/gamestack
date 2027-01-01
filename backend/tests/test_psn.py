@@ -72,7 +72,7 @@ def test_connect_stores_the_npsso_encrypted_and_never_returns_it(client, factory
         assert NPSSO not in row.encrypted_payload
         stored = json.loads(decrypt_secret(row.encrypted_payload))
     assert set(stored) == {
-        "access_token", "access_expires_at", "refresh_token", "refresh_expires_at", "online_id", "npsso",
+        "access_token", "access_expires_at", "refresh_token", "refresh_expires_at", "online_id", "npsso", "account_id",
     }  # fmt: skip
     assert stored["npsso"] == NPSSO
     assert stored["refresh_token"] == "refresh-1"

@@ -12,7 +12,7 @@ from . import achievements as achievement_data
 from . import completion as completion_data
 from . import progress as progress_data
 from . import upcoming as upcoming_data
-from .board import ensure_card, is_dlc
+from .board import ensure_card, is_dlc, lock_library, reindex
 from .igdb import IGDBError, add_game_by_id, add_game_by_slug, release_date_of, search_games
 from .models import (
     BoardCard,
@@ -144,20 +144,6 @@ def cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict
     return out
 
 
-def lock_library(db: Session, profile_id: int) -> None:
-    db.execute(select(Profile.id).where(Profile.id == profile_id).with_for_update(key_share=True))
-
-
-def reindex(db: Session, profile_id: int, column_id: int) -> None:
-    cards = db.scalars(
-        select(BoardCard)
-        .where(BoardCard.profile_id == profile_id, BoardCard.column_id == column_id)
-        .order_by(BoardCard.position, BoardCard.id)
-    ).all()
-    for i, card in enumerate(cards, 1):
-        card.position = i * 1024
-
-
 def stamp_finish_date(cards: list[BoardCard], target: BoardColumn, stamp: bool, today: date | None) -> list[int]:
     if not stamp or target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
         return []
@@ -286,7 +272,7 @@ def search_igdb(db: Session, q: str) -> list[dict[str, Any]]:
 
 
 def add_game(
-    db: Session, profile_id: int, igdb_id: int, column_id: int | None
+    db: Session, profile_id: int, igdb_id: int, column_id: int | None, restore: bool = False
 ) -> tuple[IGDBGame, BoardCard | None, BoardColumn | None]:
     try:
         game = add_game_by_id(db, igdb_id)
@@ -296,7 +282,11 @@ def add_game(
         column = db.get(BoardColumn, column_id)
         if not column or column.profile_id != profile_id:
             raise HTTPException(status_code=400, detail="Choose a valid board column")
-    card = ensure_card(db, profile_id, game, column_id, explicit=True)
+    db.flush()
+    lock_library(db, profile_id)
+    card = ensure_card(db, profile_id, game, column_id, explicit=True, restore=restore)
+    if card and not restore:
+        card.added_by_sync = False
     column = db.get(BoardColumn, card.column_id) if card else None
     return game, card, column
 

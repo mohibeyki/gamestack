@@ -33,6 +33,7 @@ def _merge_dismissal(card: BoardCard, dismissed: DismissedGame | None) -> None:
     _fill_gaps(card, dismissed)
     card.notes = card.notes or dismissed.notes
     card.created_at = _earliest(card.created_at, dismissed.added_at)
+    card.added_by_sync = card.added_by_sync and dismissed.added_by_sync
 
 
 def _merge_into(kept: BoardCard, old: BoardCard, db: Session) -> None:
@@ -40,6 +41,7 @@ def _merge_into(kept: BoardCard, old: BoardCard, db: Session) -> None:
     kept.notes = "\n\n".join(text for text in (old.notes, kept.notes) if text)
     kept.created_at = _earliest(kept.created_at, old.created_at)
     kept.hidden = kept.hidden and old.hidden
+    kept.added_by_sync = kept.added_by_sync and old.added_by_sync
     pins = [pin for pin in (kept.up_next_position, old.up_next_position) if pin is not None]
     kept.up_next_position = None if kept.hidden or not pins else min(pins)
     column = db.get(BoardColumn, kept.column_id)
@@ -48,13 +50,16 @@ def _merge_into(kept: BoardCard, old: BoardCard, db: Session) -> None:
     db.delete(old)
 
 
-def _dismiss(db: Session, profile_id: int, igdb_id: int, like: DismissedGame | None = None) -> None:
+def _dismiss(
+    db: Session, profile_id: int, igdb_id: int, like: DismissedGame | None = None, added_by_sync: bool = False
+) -> None:
     if db.get(DismissedGame, (profile_id, igdb_id)) is not None:
         return
-    record = DismissedGame(profile_id=profile_id, igdb_id=igdb_id)
+    record = DismissedGame(profile_id=profile_id, igdb_id=igdb_id, added_by_sync=added_by_sync)
     if like is not None:
         record.notes, record.user_rating, record.finish_date = like.notes, like.user_rating, like.finish_date
         record.target, record.added_at = like.target, like.added_at
+        record.added_by_sync = like.added_by_sync
     db.add(record)
 
 
@@ -69,6 +74,7 @@ def rematch_game(db: Session, profile_id: int, old_igdb_id: int, game: IGDBGame)
         for row in rows:
             link_item(db, row, game, "manual")
     old = _card_of(db, profile_id, old_igdb_id)
+    moved_by_sync = old is not None and old.added_by_sync
     old_dismissed = db.get(DismissedGame, (profile_id, old_igdb_id))
     new_dismissed = db.get(DismissedGame, (profile_id, new_id))
     kept = _card_of(db, profile_id, new_id)
@@ -92,6 +98,6 @@ def rematch_game(db: Session, profile_id: int, old_igdb_id: int, game: IGDBGame)
         _merge_into(kept, old, db)
     if new_dismissed is not None and kept is not None and new_dismissed in db:
         db.delete(new_dismissed)
-    _dismiss(db, profile_id, old_igdb_id)
+    _dismiss(db, profile_id, old_igdb_id, added_by_sync=moved_by_sync)
     db.flush()
     return kept

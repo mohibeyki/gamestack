@@ -25,15 +25,14 @@ from .igdb import (
 )
 from .integrations import (
     credentials_for,
-    delete_credentials,
     link_connection,
-    profile_user_id,
     psn_status,
     save_credentials,
 )
 from .matching import clean_title, link_match, match_titles_phase, normalized_title, unmatched_present
 from .models import Achievement, IGDBGame, PsnAccount, PSNLibraryItem, TrophyGroup, utcnow
 from .oauth import access_token, refresh_name, unexpired_token
+from .purge import connect_account, disconnect_account
 from .runs import (
     Phase,
     StepContext,
@@ -215,12 +214,16 @@ def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
     payload = {**_token_payload(body, None), "npsso": npsso}
     profile = _fetch_profile(payload["access_token"])
     payload["online_id"] = profile["online_id"] if profile else None
-    user_id = profile_user_id(db, profile_id)
+    account_id = profile["account_id"] if profile else None
+    payload["account_id"] = account_id
+
+    def link(user_id: int) -> bool:
+        if not profile or not account_id:
+            raise PSNError("Could not read your PlayStation profile. Try again in a moment.")
+        return link_account(db, user_id, profile)
+
     try:
-        if user_id is not None:
-            if not profile or not profile["account_id"]:
-                raise PSNError("Could not read your PlayStation profile. Try again in a moment.")
-            link_account(db, user_id, profile)
+        connect_account(db, profile_id, "psn", account_id, link)
         save_credentials(db, profile_id, "psn", payload, commit=False)
         db.commit()
     except IntegrityError as exc:
@@ -232,19 +235,15 @@ def connect(db: Session, profile_id: int, npsso: str) -> dict[str, Any]:
     return {"configured": True, "online_id": payload["online_id"]}
 
 
-def link_account(db: Session, user_id: int, profile: dict[str, str | None]) -> None:
+def link_account(db: Session, user_id: int, profile: dict[str, str | None]) -> bool:
     fields = {"online_id": profile["online_id"] or "", "avatar_url": profile["avatar_url"]}
-    link_connection(
+    return link_connection(
         db, PsnAccount, "psn_account_id", user_id, str(profile["account_id"]), fields, PSNLinkConflict(ALREADY_LINKED)
     )
 
 
 def disconnect(db: Session, profile_id: int) -> None:
-    user_id = profile_user_id(db, profile_id)
-    if user_id is not None:
-        db.execute(delete(PsnAccount).where(PsnAccount.user_id == user_id))
-    delete_credentials(db, profile_id, "psn", commit=False)
-    db.commit()
+    disconnect_account(db, profile_id, "psn", PsnAccount)
 
 
 def _refresh_expiry(creds: dict[str, Any]) -> datetime | None:
