@@ -170,6 +170,9 @@ def test_games_dropped_for_a_word_in_their_name_are_listed_again(new_schema):
         ("3", "Kratos Avatar (PS4)", "{}"),
         ("4", "Some Game Demo", "{}"),
         ("5", "Theme Player", '{"titles": [{"category": "ps4_nongame_mini_app"}]}'),
+        ("6", "FIFA 22 Trial PS4™ & PS5™", "{}"),
+        ("7", "Kratos Avatar PS4 & PS5", "{}"),
+        ("8", "EA SPORTS FC 24 Trial (PS4/PS5)", "{}"),
     ]
     with raw(url) as con:
         con.execute("INSERT INTO users (id,display_name,created_at) VALUES (1,'a','2026-01-01')")

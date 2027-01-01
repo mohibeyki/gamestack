@@ -15,7 +15,8 @@ NON_GAME_WORDS = re.compile(
     r"dynamic theme|(theme|avatar)s? (set|pack|bundle)|soundtrack|season pass)\b|\b(theme|avatars?|trial)\W*$",
     re.IGNORECASE,
 )
-DECORATIONS = re.compile(r"[™®©]|\(?\s*PS[45]\s*\)?\s*$", re.IGNORECASE)
+SYMBOLS = re.compile(r"[™®©]")
+PLATFORM_TAG = re.compile(r"\s*(?:[-–—:]\s*)?\(?\s*PS[45](?:\s*(?:&|and|/|,|\+)\s*PS[45])*\s*\)?\s*$", re.IGNORECASE)
 NON_GAME_CATEGORIES = ("app", "nongame", "media")
 
 items = sa.table(
@@ -29,8 +30,15 @@ items = sa.table(
 )
 
 
+def _clean(title: str) -> str:
+    name = " ".join(SYMBOLS.sub("", title).split())
+    while (stripped := PLATFORM_TAG.sub("", name).strip()) and stripped != name:
+        name = stripped
+    return name
+
+
 def _dropped_by_name_only(title: str, raw_data: dict | None) -> bool:
-    name = DECORATIONS.sub("", title).strip()
+    name = _clean(title)
     categories = [str(t.get("category") or "") for t in (raw_data or {}).get("titles") or []]
     return (
         bool(OLD_WORDS.search(name))
