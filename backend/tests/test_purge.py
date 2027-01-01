@@ -187,6 +187,66 @@ def test_a_card_with_something_of_the_users_stays(alice, factory, fields):
     assert cards(factory, profile_id) == {1}
 
 
+def column_id(db, profile_id, status):
+    return db.scalar(select(BoardColumn.id).where(BoardColumn.profile_id == profile_id, BoardColumn.name == status))
+
+
+def local_library_with_a_sync_card(client, factory, status):
+    profile_id, headers = new_profile(client)
+    with factory() as db:
+        connect_store(db, None, profile_id, "psn")
+        add_item(db, profile_id, "psn", 1)
+        add_card(db, profile_id, 1, status=status)
+        card_id = db.scalar(select(BoardCard.id).where(BoardCard.profile_id == profile_id))
+        db.commit()
+    return profile_id, headers, card_id
+
+
+def move_one(client, headers, card_id, target, status):
+    body = {"target_column_id": target, "stamp_finish": False}
+    client.patch(f"/api/v1/cards/{card_id}/move", json=body, headers=headers).raise_for_status()
+
+
+def move_in_bulk(client, headers, card_id, target, status):
+    body = {"card_ids": [card_id], "target_column_id": target, "stamp_finish": False}
+    client.post("/api/v1/cards/move", json=body, headers=headers).raise_for_status()
+
+
+def move_by_mcp(client, headers, card_id, target, status):
+    ok("move_games", {"igdb_ids": [1], "status": status, "stamp_finish_date": False})
+
+
+def move_then_clear_the_date(client, headers, card_id, target, status):
+    client.patch(f"/api/v1/cards/{card_id}/move", json={"target_column_id": target}, headers=headers).raise_for_status()
+    client.patch(f"/api/v1/cards/{card_id}", json={"finish_date": None}, headers=headers).raise_for_status()
+
+
+@pytest.mark.parametrize("status", ["Finished", "Completed"])
+@pytest.mark.parametrize("move", [move_one, move_in_bulk, move_by_mcp, move_then_clear_the_date])
+def test_a_card_the_user_moved_to_a_finished_status_stays(client, factory, move, status):
+    profile_id, headers, card_id = local_library_with_a_sync_card(client, factory, "Owned")
+    with factory() as db:
+        target = column_id(db, profile_id, status)
+    move(client, headers, card_id, target, status)
+    with factory() as db:
+        db.get(BoardCard, card_id).column_id = column_id(db, profile_id, "Completed")
+        assert db.get(BoardCard, card_id).finish_date is None
+        db.commit()
+    client.delete("/api/v1/integrations/psn", headers=headers).raise_for_status()
+    assert cards(factory, profile_id) == {1}
+
+
+def test_a_card_the_sync_moved_to_completed_still_goes(client, factory):
+    profile_id, headers, card_id = local_library_with_a_sync_card(client, factory, "Wishlist")
+    with factory() as db:
+        game = db.get(IGDBGame, 1)
+        ensure_card(db, profile_id, game, default_column="completed", promote_wishlist=True, by_sync=True)
+        assert db.get(BoardCard, card_id).column_id == column_id(db, profile_id, "Completed")
+        db.commit()
+    client.delete("/api/v1/integrations/psn", headers=headers).raise_for_status()
+    assert cards(factory, profile_id) == set()
+
+
 @pytest.mark.parametrize("status", ["Wishlist", "Owned", "Completed"])
 def test_an_untouched_card_in_a_status_the_sync_sets_goes(alice, factory, status):
     profile_id = library_of(factory, alice, "psn")
@@ -363,15 +423,28 @@ def test_a_first_link_keeps_the_data_of_an_unknown_account(alice, factory, fake_
     assert cards(factory, profile_id) == {1}
 
 
-@pytest.mark.parametrize(("steam_id", "kept"), [("76561198000000001", True), ("76561198000000002", False)])
-def test_a_new_steam_id_without_sign_in_replaces_the_old_data(client, factory, steam_id, kept):
+@pytest.mark.parametrize(
+    ("steam_id", "players", "status", "kept"),
+    [
+        ("76561198000000001", [], 200, True),
+        ("76561198000000002", [{"personaname": "Two"}], 200, False),
+        ("76561198000000002", [], 502, True),
+    ],
+    ids=["same", "another", "unknown"],
+)
+def test_a_new_steam_id_without_sign_in_replaces_the_old_data_only_when_steam_knows_it(
+    client, factory, monkeypatch, steam_id, players, status, kept
+):
+    monkeypatch.setenv("STEAM_API_KEY", "key")
+    get_settings.cache_clear()
+    monkeypatch.setattr("app.steam._steam_get", lambda *_: {"response": {"players": players}})
     profile_id, _ = new_profile(client)
     client.put("/api/v1/integrations/steam", json={"steam_id": "76561198000000001"}).raise_for_status()
     with factory() as db:
         add_item(db, profile_id, "steam", 1)
         add_card(db, profile_id, 1)
         db.commit()
-    client.put("/api/v1/integrations/steam", json={"steam_id": steam_id}).raise_for_status()
+    assert client.put("/api/v1/integrations/steam", json={"steam_id": steam_id}).status_code == status
     assert stored(factory, profile_id, "steam")["items"] == int(kept)
     assert cards(factory, profile_id) == ({1} if kept else set())
 
@@ -621,16 +694,22 @@ def test_the_migration_marks_only_cards_a_sync_surely_made(new_schema):
         add("profiles", id=1, user_id=1, created_at=when(0))
         add("profiles", id=2, user_id=None, created_at=when(0))
         add("board_columns", id=1, profile_id=1, name="Owned", position=1, created_at=when(0))
-        for run, platform in enumerate(("steam", "gog"), 1):
+        runs_by_id = [
+            ("steam", "completed", 10, 20),
+            ("gog", "completed", 10, 20),
+            ("gog", "failed", 22, 24),
+            ("gog", "completed", 26, 50),
+        ]
+        for run, (platform, status, started, finished) in enumerate(runs_by_id, 1):
             add(
                 "sync_runs",
                 id=run,
                 profile_id=1,
                 platform=platform,
-                status="completed",
+                status=status,
                 summary={},
-                started_at=when(10),
-                finished_at=when(20),
+                started_at=when(started),
+                finished_at=when(finished),
             )
 
         def game(igdb_id, card_minute):
@@ -646,7 +725,7 @@ def test_the_migration_marks_only_cards_a_sync_surely_made(new_schema):
                 updated_at=when(card_minute),
             )
 
-        def item(igdb_id, seen_minute, profile_id=1, method="exact_title"):
+        def item(igdb_id, seen_minute=12, profile_id=1, method="exact_title"):
             add(
                 "gog_library_items",
                 profile_id=profile_id,
@@ -662,18 +741,24 @@ def test_the_migration_marks_only_cards_a_sync_surely_made(new_schema):
             )
 
         game(1, 15)
-        item(1, 12)
+        item(1)
         game(2, 15)
         add("steam_wishlist_items", profile_id=1, app_id="2", igdb_id=2, first_seen_at=when(12), last_seen_at=when(12))
-        game(3, 11)
-        item(3, 12)
-        game(4, 15)
-        item(4, 12, method="manual")
-        game(5, 30)
-        item(5, 12)
-        game(6, 15)
-        game(7, 15)
-        item(7, 12, profile_id=2)
+        game(3, 16)
+        item(3, method="manual")
+        game(4, 16)
+        game(5, 16)
+        item(5, profile_id=2)
+        game(6, 17)
+        item(6, 18)
+        game(7, 21)
+        item(7)
+        game(8, 23)
+        item(8)
+        game(9, 30)
+        item(9)
+        game(10, 15)
+        item(10)
     engine.dispose()
     alembic(url, "upgrade", "head")
     engine = create_engine(url)
