@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- **Wishlist deals.** Wishlist games show their Steam price. Home has an **On sale** section, Library covers show the discount, and on the game page you can set a price to be told at (**Tell me at or below**). Prices are read by the 6-hour scheduled job, so they appear after its next run. Set `STORE_COUNTRY` for a country other than the US. Also in the MCP server (`list_games` with `on_sale`). Migration `0041` (run `just migrate`).
+- **Home.** The page is now titled Home, with Up Next, Now playing, What to play next, Out now and On sale in that order. Now playing shows 6 games until you choose Show all.
+
+- **Wishlist deals.** Wishlist games show their Steam price. Home has an **On sale** section with a link to all of them, Library has an **On sale** filter, covers show the discount, and on the game page you can set a **Target price**. Prices are read by the 6-hour scheduled job, so they appear after its next run. Set `STORE_COUNTRY` for a country other than the US. Also in the MCP server (`list_games` with `on_sale`). Migration `0041` (run `just migrate`).
 
 - **What to play next.** Home and a new page suggest games from your library, each picked a different way and with the reason. Filter by time or store, ask for others, and start, queue or set aside a game with Undo. It replaces "Pick for me". Also in the MCP server and as `gamestack suggest`. Migration `0040` adds the "Not now" date (run `just migrate`).
 
