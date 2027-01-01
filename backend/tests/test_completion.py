@@ -152,6 +152,20 @@ def test_quick_wins_use_main_time_minus_playtime_and_skip_finished_games(client,
     ]  # fmt: skip
 
 
+def test_closed_games_are_not_suggested(client, factory):
+    pid, headers = new_profile(client)
+    closed = ("Wishlist", "Finished", "Completed", "Gave up", "Not gonna bother")
+    for igdb_id, status in enumerate((*closed, "Playing"), 1):
+        on_board(factory, pid, igdb_id, status=status)
+        with factory() as db:
+            db.get(IGDBGame, igdb_id).ttb_normally = 36000
+            db.add(SteamLibraryItem(profile_id=pid, app_id=str(igdb_id), source_title="S", igdb_id=igdb_id))
+            db.commit()
+    report = client.get("/api/v1/completion", headers=headers).json()
+    assert [row["igdb_id"] for row in report["quick_wins"]] == [6]
+    assert report["maybe_finished"] == []
+
+
 def test_maybe_finished_starts_at_played_equals_main_and_leaves_quick_wins(client, factory):
     pid, headers = new_profile(client)
     for igdb_id, name in ((1, "Exact"), (2, "Over"), (3, "Under"), (4, "Done")):

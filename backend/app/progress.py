@@ -59,10 +59,6 @@ def backlog_cards(cards: list[BoardCard], names: dict[int, str]) -> list[BoardCa
     return [card for card in cards if in_backlog(card.finish_date, card.target, card.column_id, names)]
 
 
-def without_endless(cards: list[BoardCard]) -> list[BoardCard]:
-    return [card for card in cards if card.target != ENDLESS]
-
-
 def _games(db: Session, igdb_ids: set[int]) -> dict[int, IGDBGame]:
     rows = db.scalars(select(IGDBGame).where(IGDBGame.igdb_id.in_(igdb_ids)))
     return {g.igdb_id: g for g in rows}
@@ -183,7 +179,7 @@ def _unfinished_with_time(cards: list[BoardCard], played: dict[int, int]) -> lis
     return [
         (card, card.game.ttb_normally / 3600, played.get(card.igdb_id, 0) / 60)
         for card in cards
-        if card.finish_date is None and (card.game.ttb_normally or 0) > 0
+        if (card.game.ttb_normally or 0) > 0
     ]
 
 
@@ -272,7 +268,7 @@ def gone_cold(
     played: dict[int, int] | None = None,
 ) -> list[dict[str, Any]]:
     now = aware(now or utcnow())
-    cards = without_endless(_board_cards(db, profile_id) if cards is None else cards)
+    cards = backlog_cards(_board_cards(db, profile_id) if cards is None else cards, column_names(db, profile_id))
     played = playtime_minutes(db, profile_id) if played is None else played
     last: dict[int, datetime] = {}
     for row, _gained, igdb_id in gains(db, profile_id, datetime(2000, 1, 1, tzinfo=timezone.utc), now=now):
@@ -289,8 +285,6 @@ def gone_cold(
             last[igdb_id] = max(aware(when), last.get(igdb_id, aware(when)))
     rows = []
     for card in cards:
-        if card.finish_date is not None:
-            continue
         minutes, when = played.get(card.igdb_id, 0), last.get(card.igdb_id)
         if minutes < COLD_MIN_MINUTES or when is None:
             continue
@@ -368,7 +362,7 @@ def completion(db: Session, profile: Profile) -> dict[str, Any]:
     summaries = list_summaries(db, profile.id)
     cards = _board_cards(db, profile.id)
     played = playtime_minutes(db, profile.id)
-    unfinished = _unfinished_with_time(without_endless(cards), played)
+    unfinished = _unfinished_with_time(backlog_cards(cards, column_names(db, profile.id)), played)
     return {
         **trophy_case(db, summaries),
         "almost_there": almost_there(db, profile.id, summaries),
