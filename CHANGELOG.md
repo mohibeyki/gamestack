@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Disconnect deletes the store's data.** Disconnecting or unlinking a store, or connecting a different account of it, now deletes that store's games, playtime and achievements, and the library cards that no other store has and that you have not changed. Web and iOS ask first. Migration `0039` marks the cards that a sync surely added; older cards without proof stay (run `just migrate`).
+
 - **Nintendo sync works again.** Nintendo retired two `v2` addresses; the sync now uses `v3`. It also reads the names and pictures of known games again.
 
 - **PlayStation stays connected.** The NPSSO is now stored encrypted and renews the sign-in, so you reconnect about every two months instead of every 10 days. It is removed on Disconnect. Reconnect PlayStation once to get this.
