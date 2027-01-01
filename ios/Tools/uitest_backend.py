@@ -390,7 +390,7 @@ def main() -> None:
     from cryptography.fernet import Fernet
 
     os.environ.update({
-        "DATABASE_URL": args.database_url, "FRONTEND_DIST": str(work / "web"),
+        "DATABASE_URL": args.database_url, "MIGRATION_DATABASE_URL": "", "FRONTEND_DIST": str(work / "web"),
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(), "AUTO_SYNC_HOURS": "0",
         "GAMESTACK_AUTH": "accounts" if args.accounts else "none", "GAMESTACK_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
         "GAMESTACK_PUBLIC_ORIGIN": f"http://127.0.0.1:{args.port}" if args.accounts else "",
