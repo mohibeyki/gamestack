@@ -220,41 +220,30 @@ def game_achievements(db: Session, profile_id: int, igdb_id: int, *, reveal: boo
     return {"igdb_id": igdb_id, "no_achievements": none, "stores": stores}
 
 
-def library_achievements(profile_id: int, include_hidden: bool = False):
+def _matched_to_games(query, columns, profile_id: int, include_hidden: bool):
     steam, psn, xbox = SteamLibraryItem, PSNLibraryItem, XboxLibraryItem
     matched = func.coalesce(steam.igdb_id, psn.igdb_id, xbox.igdb_id)
-    return (
-        select(Achievement, matched.label("igdb_id"))
-        .outerjoin(
-            steam,
-            and_(
-                Achievement.store == "steam",
-                steam.profile_id == Achievement.profile_id,
-                steam.app_id == Achievement.item_key,
-            ),
+    for store, model, key in (
+        ("steam", steam, steam.app_id),
+        ("psn", psn, psn.title_id),
+        ("xbox", xbox, xbox.title_id),
+    ):
+        query = query.outerjoin(
+            model, and_(columns.store == store, model.profile_id == profile_id, key == columns.item_key)
         )
-        .outerjoin(
-            psn,
-            and_(
-                Achievement.store == "psn",
-                psn.profile_id == Achievement.profile_id,
-                psn.title_id == Achievement.item_key,
-            ),
-        )
-        .outerjoin(
-            xbox,
-            and_(
-                Achievement.store == "xbox",
-                xbox.profile_id == Achievement.profile_id,
-                xbox.title_id == Achievement.item_key,
-            ),
-        )
-        .where(
-            Achievement.profile_id == profile_id,
-            matched.is_not(None),
-            matched.not_in(dismissed_igdb_ids(profile_id) if include_hidden else excluded_igdb_ids(profile_id)),
-        )
-    )
+    left_out = dismissed_igdb_ids(profile_id) if include_hidden else excluded_igdb_ids(profile_id)
+    return query.add_columns(matched.label("igdb_id")).where(matched.is_not(None), matched.not_in(left_out))
+
+
+def library_achievements(profile_id: int, include_hidden: bool = False):
+    query = select(Achievement).where(Achievement.profile_id == profile_id)
+    return _matched_to_games(query, Achievement, profile_id, include_hidden)
+
+
+def library_lists(profile_id: int, include_hidden: bool, *totals):
+    keys = (Achievement.store, Achievement.item_key, Achievement.game_key)
+    lists = select(*keys, *totals).where(Achievement.profile_id == profile_id).group_by(*keys).subquery()
+    return _matched_to_games(select(*lists.c), lists.c, profile_id, include_hidden)
 
 
 def _unlock_out(row: Achievement, game: Any) -> dict[str, Any]:
