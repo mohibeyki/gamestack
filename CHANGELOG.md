@@ -16,6 +16,8 @@
 
 - **App sign-in.** Gamestack is now an OAuth 2.1 server for its `/mcp` address: apps register themselves, you approve them in the browser with read only or read and change access, and you can revoke them under Connected apps. New tables come with migration `0037` (run `just migrate`). Deleting an account removes its app access.
 
+- **Sync fixes.** A newly linked Xbox account now syncs at once, not the old account.
+
 ## 0.3.0 — 2026-12-19
 
 - **Dependency updates.** Vite 8, `@vitejs/plugin-react` 6, lucide-react 1, `@testing-library/jest-dom` 8, cryptography 51.0.1, uvicorn 0.58.0, SQLAlchemy 2.1.10, Node 26.14 in the image and `extractions/setup-just` 4 in CI.
