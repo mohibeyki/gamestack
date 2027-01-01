@@ -42,7 +42,7 @@ describe('Targets', () => {
     expect(screen.getByRole('button', { name: '100% it' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(patches).toHaveLength(1));
-    expect(patches[0]).toMatchObject({ target: 'complete' });
+    expect(patches[0]).toEqual({ target: 'complete' });
   });
 
   it('shows the saved target and clears it with None', async () => {

@@ -66,7 +66,10 @@ export function MatchPicker({ initialQuery, label, onChoose, actions, beforeResu
   </>;
 }
 
+const editableFields = (card: Card) => ({ notes: card.notes ?? '', user_rating: card.user_rating ?? null, finish_date: card.finish_date || null, target: card.target ?? null });
+
 export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void>; onMatched?: (igdbId: number) => void; onRemove?: (saveEdits: () => Promise<void>) => void }) {
+  const [opened] = useState(() => editableFields(card));
   const [notes, setNotes] = useState(card.notes ?? '');
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
@@ -86,12 +89,12 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
     await api.setUpNext(card.up_next_position == null ? [...ids, card.id] : ids);
     await onSaved();
   }, 'Could not update Up Next');
-  const fields = () => ({ notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target });
-  const save = () => run(async () => { await api.updateCard(card.id, fields()); await onSaved(); onClose(); }, 'Save failed');
   async function saveEdits() {
-    const dirty = notes !== (card.notes ?? '') || rating !== (card.user_rating == null ? '' : String(card.user_rating)) || finishDate !== (card.finish_date ?? '') || target !== (card.target ?? null);
-    if (dirty) await api.updateCard(card.id, fields());
+    const fields: ReturnType<typeof editableFields> = { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target };
+    const changed = Object.entries(fields).filter(([key, value]) => value !== opened[key as keyof typeof opened]);
+    if (changed.length) await api.updateCard(card.id, Object.fromEntries(changed));
   }
+  const save = () => run(async () => { await saveEdits(); await onSaved(); onClose(); }, 'Save failed');
   const hours = hoursPlayed(card);
   const beat = timeToBeatText(card.game);
   const facts = [
