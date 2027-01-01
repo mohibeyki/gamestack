@@ -20,6 +20,7 @@ def schema_url(base: URL, schema: str) -> str:
 os.environ.update(
     {
         "DATABASE_URL": schema_url(make_url(POSTGRES_URL), POSTGRES_SCHEMA),
+        "MIGRATION_DATABASE_URL": "",
         "FRONTEND_DIST": f"{_tmp}/no-frontend",
         "APP_ENCRYPTION_KEY": Fernet.generate_key().decode(),
         "IGDB_CLIENT_ID": "",
