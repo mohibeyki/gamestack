@@ -161,6 +161,31 @@ def test_migration_0006_marks_existing_items_as_played(new_schema):
         )
 
 
+def test_games_dropped_for_a_word_in_their_name_are_listed_again(new_schema):
+    url = new_schema()
+    alembic(url, "upgrade", "0037_app_access")
+    rows = [
+        ("1", "Avatar: Frontiers of Pandora", "{}"),
+        ("2", "Theme Park (PS4)", "{}"),
+        ("3", "Kratos Avatar (PS4)", "{}"),
+        ("4", "Some Game Demo", "{}"),
+        ("5", "Theme Player", '{"titles": [{"category": "ps4_nongame_mini_app"}]}'),
+    ]
+    with raw(url) as con:
+        con.execute("INSERT INTO users (id,display_name,created_at) VALUES (1,'a','2026-01-01')")
+        con.execute("INSERT INTO profiles (id,user_id,created_at) VALUES (1,1,'2026-01-01')")
+        for title_id, title, data in rows:
+            con.execute(
+                "INSERT INTO psn_library_items (profile_id,title_id,source_title,platforms,app_type,raw_data,"
+                f"first_seen_at,last_seen_at,updated_at) VALUES (1,'{title_id}','{title}','PS4','other','{data}',"
+                "'2026-01-01','2026-01-01','2026-01-01')"
+            )
+    alembic(url, "upgrade", "head")
+    with raw(url) as con:
+        listed = con.execute("SELECT title_id FROM psn_library_items WHERE app_type='game' ORDER BY 1").fetchall()
+    assert listed == [("1",), ("2",)]
+
+
 def test_upgraded_installs_are_queued_for_an_achievements_backfill(new_schema):
     url = new_schema()
     alembic(url, "upgrade", "0010_achievements")
@@ -191,7 +216,7 @@ def test_the_accounts_migration_keeps_the_head_id_of_the_unreleased_chain():
     assert accounts.down_revision == "0019_card_target"
     ids = [rev.revision for rev in script.walk_revisions()]
     assert not [i for i in ids if i.startswith(("0020", "0021"))]
-    assert script.get_current_head() == "0037_app_access"
+    assert script.get_current_head() == "0038_psn_dropped_games"
 
 
 def test_accounts_migration_from_0019_keeps_profiles_and_their_data(new_schema):

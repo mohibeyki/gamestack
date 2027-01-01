@@ -357,3 +357,19 @@ def test_double_start_is_refused_per_platform(client, factory, fake):
         db.get(SyncRun, first.json()["id"]).status = "completed"
         db.commit()
     assert client.post("/api/v1/sync/psn", headers=h).status_code == 202
+
+
+@pytest.mark.parametrize(
+    "name, non_game",
+    [
+        ("Avatar: Frontiers of Pandora", False),
+        ("Theme Park", False),
+        ("Trial by Fire", False),
+        ("Kratos Avatar", True),
+        ("Winter Dynamic Theme", True),
+        ("Hero Avatar Set", True),
+        ("Great Game Free Trial", True),
+    ],
+)
+def test_only_add_on_names_are_not_games(name, non_game):
+    assert psn.looks_like_non_game({"title": name}) is non_game

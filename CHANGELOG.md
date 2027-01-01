@@ -16,7 +16,7 @@
 
 - **App sign-in.** Gamestack is now an OAuth 2.1 server for its `/mcp` address: apps register themselves, you approve them in the browser with read only or read and change access, and you can revoke them under Connected apps. New tables come with migration `0037` (run `just migrate`). Deleting an account removes its app access.
 
-- **Sync fixes.** A newly linked Xbox account now syncs at once, not the old account.
+- **Sync fixes.** A newly linked Xbox account now syncs at once, not the old account. PlayStation games with "Avatar", "Theme" or "Trial" in their name are no longer left out; migration `0038` lists the ones already dropped (run `just migrate`).
 
 ## 0.3.0 — 2026-12-19
 

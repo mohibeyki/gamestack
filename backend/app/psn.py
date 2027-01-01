@@ -595,8 +595,8 @@ def _fold_by_name(merged: dict[str, dict[str, Any]]) -> None:
 
 
 _NON_GAME_WORDS = re.compile(
-    r"\b(demo|beta|trial version|free trial|trial|test server|stage server|public test|playtest|benchmark|"
-    r"dynamic theme|theme|avatars?|soundtrack|season pass)\b",
+    r"\b(demo|beta|trial version|free trial|trial edition|test server|stage server|public test|playtest|benchmark|"
+    r"dynamic theme|(theme|avatar)s? (set|pack|bundle)|soundtrack|season pass)\b|\b(theme|avatars?|trial)\W*$",
     re.IGNORECASE,
 )
 _APPS = {
