@@ -79,7 +79,7 @@ Games are named by `igdb_id`, statuses by name (any case). Playtime is in hours 
 | Read tool | Returns |
 | --- | --- |
 | `library_overview` | The signed-in person, status names with their meaning and counts, Up Next, goals, totals, rating average, connected stores. |
-| `list_games` | Filtered and sorted games (50 by default, at most 100) and the total. A name search ignores case, accents and punctuation (`half life` finds Half-Life). Notes are cut to 200 characters. |
+| `list_games` | Filtered and sorted games (50 by default, at most 100) and the total. A name search ignores case, accents and punctuation (`half life` finds Half-Life). Notes are cut to 200 characters. Rows of Wishlist games carry `steam_price`; `on_sale: true` lists only those on sale. |
 | `get_game` | One game with full notes, description, genres, themes, modes, hours to beat, store playtime, achievements and DLC. |
 | `play_next` | Games to play next, each with a reason (see "What to play next"). Optional `today`, `max_hours`, `store`, `round`. |
 | `get_up_next`, `out_now` | The Up Next list; wishlisted games that just came out. |
@@ -106,19 +106,20 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | `PATCH /columns/{id}` | `{"name"}` renames: `{"id", "name", "position"}`. |
 | `PUT /columns/order` | `{"column_ids": [...]}` must list every status of the library exactly once (`400` otherwise): `{"ok": true}`. |
 | `DELETE /columns/{id}` | `204`; `409` when it is the last status or still has cards. |
-| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"`, `"endless"` or null), "hidden"? (boolean, never null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target", "hidden", "up_next_position"}`. Hiding a card also unpins it from Up Next. |
+| `PATCH /cards/{id}` | `{"notes"?, "user_rating"? (1 to 5 or null), "finish_date"? (`YYYY-MM-DD` or null), "target"? (`"beat"`, `"complete"`, `"endless"` or null), "target_price_cents"? (1 to 100000000 or null, see "Wishlist prices"), "hidden"? (boolean, never null)}`; only the fields sent change, and any other `target` value is `422`. Returns `{"id", "notes", "user_rating", "finish_date", "target", "hidden", "up_next_position"}`. Hiding a card also unpins it from Up Next. |
 | `PATCH /cards/{id}/move` | `{"target_column_id", "before_card_id"?, "today"? (`YYYY-MM-DD`, the client's local day; clamped to within one day of UTC today), "stamp_finish"? (default `true`; send `false` for an Undo or put-back so it never sets a finish date)}`. Moving a card into a status named Finished or Completed (any case) sets its `finish_date` to `today` (UTC today when omitted) unless it already has one; moving out never clears it. Returns `{"ok", "card_id", "column_id", "position", "card", "finish_date_set"}` (`finish_date_set` is `[card_id]` when the move set the finish date, else `[]`), where `card` is the moved card in the same shape as the cards in `GET /board` (its `position` is the new one), so clients need not reload the board; positions of the other cards in both columns change too. `400` when `before_card_id` is not in the target status. |
 | `POST /cards/move` | Move several cards to one status at once (see "Moving several cards"). Takes `today` and `stamp_finish` and sets finish dates like the single move. |
 | `POST /cards/clear-finish-date` | `{"card_ids"}` (1 to 500, no repeats). Clears the `finish_date` of your cards in the list in one call and skips ids that are unknown or not yours (no `404`): the Undo of a move that set dates (`finish_date_set`). Returns `{"ok", "card_ids"}` with the ids it cleared. |
 | `GET /up-next`, `PUT /up-next` | The Up Next queue (see "Up Next"). |
 | `GET /people`, `GET /together?people=1,2&multiplayer=1` | Everyone on the server and what a group could play together (see "Play together"). |
 | `GET /out-now?today=YYYY-MM-DD` | Wishlist games that came out in the last 14 days (see "Out now"). |
+| `GET /on-sale` | Wishlist games that are on sale on Steam (see "Wishlist prices"). |
 | `GET /play-next`, `PUT /play-next/{card_id}/snooze`, `DELETE /play-next/{card_id}/snooze` | Games to play next and "Not now" (see "What to play next"). |
 | `POST /cards/hidden` | Hide or unhide several cards at once (see "Hiding games"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
 | `GET /igdb/search?q=` | `q` is 1 to 200 characters. `{"results": [{"igdb_id", "name", "slug", "cover_url", "aggregated_rating"}]}`; `502` when IGDB fails, `503` with the not-configured message (see "Integrations") when the server has no IGDB credentials. |
 | `POST /games` | `{"igdb_id", "column_id"?, "restore"?}` (`restore: true` is for the undo of a removal: the card gets back whether a sync added it; without it the game counts as added by hand) fetches the game from IGDB if needed and adds a card (to `column_id`, else the status named Wishlist; a game that already has a card keeps it where it is): `201 {"game", "card_id", "column", "is_dlc"}`, where `column` is the card's status `{"id", "name"}`. DLC gets no card of its own (`card_id` and `column` are `null`). `404` for an unknown IGDB id, `502` when IGDB fails. |
-| `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "target", "hidden", "up_next_position", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
+| `GET /games/{igdb_id}` | One game: `game`, `igdb_data` (IGDB's raw record), `card` (`{"id", "notes", "user_rating", "finish_date", "target", "target_price_cents", "price", "hidden", "up_next_position", "column_id"}` or `null`), `stores` and `dlc`. `404` when the game is not in the local catalog yet. |
 | `GET /games/{igdb_id}/achievements`, `GET /achievements/recent` | Achievements and trophies (see "Achievements"). |
 | `GET /completion` | Trophy case, almost there, quick wins, maybe finished, targets, gone cold, pace and burndown (see "Completion"). |
 | `GET /goals`, `PUT /goals` | Yearly goals and progress (see "Goals"). |
@@ -503,6 +504,19 @@ A Steam sync (after the owned games, unless the account switched `import_wishlis
 
 `wishlist_items` is the wishlist size (apps the account already owns on Steam are left out), `wishlist_in_library` the matched games that already had a card, `wishlist_added` the cards created. A failure, or a missing Wishlist status, adds `{"source": "wishlist", "error": "..."}` to `skipped_sources`; the sync still completes.
 
+## Wishlist prices
+
+Every card has `target_price_cents` (the person's own, or `null`) and `price`, which is `null` unless the card is in the Wishlist status and a Steam price for the server's `STORE_COUNTRY` is known:
+
+```json
+{"final": "$6.24", "original": "$24.99", "discount_pct": 75, "ends_at": "2027-01-04T18:00:00+00:00",
+ "on_sale": true, "lowest_seen": false, "url": "https://store.steampowered.com/app/1145360/"}
+```
+
+`original` and `ends_at` are `null` without a discount; a discount whose end has passed is not shown. `on_sale` is true for a discount, or for a price at or below the target price; a price above the target is never on sale. `lowest_seen` is true when the price is the lowest seen since tracking began at least 30 days ago. `GET /on-sale` answers `{"cards": [...]}` in the shape of a card in `GET /board`: visible Wishlist games that are on sale, biggest discount first, at most 10.
+
+Prices are read by `POST /internal/refresh-upcoming`, after Upcoming, from `IStoreBrowseService/GetItems` (no key), 50 games per request, until 240 seconds after the job began. The Steam app ID comes from the Steam wishlist, else from IGDB (a game IGDB has no Steam ID for is asked again after 30 days). A failed or unusable answer keeps the stored price. A failure of one part does not stop the other; the answer has `prices` (`{"games", "updated", "failed_batches"}`, or `null` when the price part failed).
+
 ## Upcoming releases
 
 ### `GET /upcoming?today=YYYY-MM-DD&platforms=pc,ps5`
@@ -541,7 +555,7 @@ Anticipated main games from IGDB that came out in the last 14 days or are still 
 
 ### `POST /internal/refresh-upcoming`
 
-Called every 6 hours by Vercel Schedules (`vercel.json`, `17 */6 * * *`, UTC, up to 15 minutes late on Hobby). It is not a user route: no session is needed, it needs `Authorization: Bearer <CRON_SECRET>` instead (constant-time compare). `503` when `CRON_SECRET` is not set or IGDB is not set up, `401` for a missing or wrong secret, `502` when IGDB fails (the old cache stays). It asks IGDB again for the three Upcoming queries of today's window, and of tomorrow's window when that differs (the window moves on a Tuesday and on 31 December), reads the games in the same batches, and saves the games in the catalog. The queries are the same for every user, so there is nothing per user to track. It then asks IGDB again for games that are on anyone's board, are in alpha, beta or Early Access (`game_status` 2, 3 or 4), have no release date, one from 15 days ago onward, or a month, quarter or year date from the last 365 days, and were last read more than a day ago (oldest first, at most 600, in batches of 200), so a new or changed date reaches the library. Work is bounded by the query caps above (at most 8 release-date pages, one undated query, the game batches and 3 library batches). It answers `{"windows": 1, "games": 120, "library_games": 40, "seconds": 14.2}` and logs the same.
+Called every 6 hours by Vercel Schedules (`vercel.json`, `17 */6 * * *`, UTC, up to 15 minutes late on Hobby). It is not a user route: no session is needed, it needs `Authorization: Bearer <CRON_SECRET>` instead (constant-time compare). `503` when `CRON_SECRET` is not set or IGDB is not set up, `401` for a missing or wrong secret, `502` when IGDB fails (the old cache stays; prices are still checked, see "Wishlist prices"). It asks IGDB again for the three Upcoming queries of today's window, and of tomorrow's window when that differs (the window moves on a Tuesday and on 31 December), reads the games in the same batches, and saves the games in the catalog. The queries are the same for every user, so there is nothing per user to track. It then asks IGDB again for games that are on anyone's board, are in alpha, beta or Early Access (`game_status` 2, 3 or 4), have no release date, one from 15 days ago onward, or a month, quarter or year date from the last 365 days, and were last read more than a day ago (oldest first, at most 600, in batches of 200), so a new or changed date reaches the library. Work is bounded by the query caps above (at most 8 release-date pages, one undated query, the game batches and 3 library batches). It answers `{"windows": 1, "games": 120, "library_games": 40, "seconds": 14.2}` and logs the same.
 
 ## Moving several cards
 

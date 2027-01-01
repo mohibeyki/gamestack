@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Wishlist deals.** Wishlist games show their Steam price. Home has an **On sale** section, Library covers show the discount, and on the game page you can set a price to be told at (**Tell me at or below**). Prices are read by the 6-hour scheduled job, so they appear after its next run. Set `STORE_COUNTRY` for a country other than the US. Also in the MCP server (`list_games` with `on_sale`). Migration `0041` (run `just migrate`).
+
 - **What to play next.** Home and a new page suggest games from your library, each picked a different way and with the reason. Filter by time or store, ask for others, and start, queue or set aside a game with Undo. It replaces "Pick for me". Also in the MCP server and as `gamestack suggest`. Migration `0040` adds the "Not now" date (run `just migrate`).
 
 - **Release reminders on iPhone and iPad.** Turn on Settings > Notifications > Release reminders to get a notification at 10:00 on the day a Wishlist game comes out.

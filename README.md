@@ -12,6 +12,7 @@ Several people can share one install: everyone signs in with Discord, Steam or X
 - Progress: yearly goals, targets (Beat it or 100% it), quick wins, "gone cold" games, backlog hours and badges
 - Stats, playtime history and a year in review; an Upcoming page for releases
 - What to play next: a few games from your library, each with a reason
+- Wishlist deals: Steam prices, an On sale list and your own target price
 - IGDB time to beat, and JSON/CSV export and CSV import
 - Accounts, each with its own library and store connections
 
