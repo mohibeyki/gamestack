@@ -11,7 +11,7 @@ The web app (`frontend/`) and the API (`backend/`) moved on. This file lists wha
 | Auth | Accounts (Discord, Steam), session cookie, `auth=none` for loopback dev, `GET /api/auth/providers`, `/me` | Profile picker, `X-Gamestack-Profile` header, `/api/v1/profiles` (gone) |
 | Account page | Name, linked sign-in methods, PSN / GOG / Nintendo connections, sign out, delete account | None |
 | Navigation | Home, Library, Upcoming, Stats, Achievements, Progress, Sync, Account | Library (with statuses), Progress, Stats, Upcoming, Achievements, Sync, Settings. No Home. |
-| Home | "Now playing": Playing status plus games played in the last 14 days; own "Endless" section | None |
+| Home | Playing status plus games played in the last 14 days; own "Endless" section | None |
 | Library | Hidden tab, Hide and Unhide, status list | No hidden games (hidden cards are not in any column, so they are silently absent) |
 | Card visuals | Wishlist fold, progress ring around the cover (achievement percent), platinum tint, endless tint, target badge (beat, 100%, infinity), PS Plus badge | Platinum badge, trophy percent text, target badge for beat and complete only |
 | Endless target | `target = "endless"` | Not selectable, not shown |
@@ -39,10 +39,10 @@ Acceptance: the app builds for the iOS simulator; unit tests pass; the app runs 
 Acceptance: a web user finds Home, Library, Upcoming, Stats, Achievements, Progress, Sync and Account in that order, with the same names.
 
 - `TabView` with `.sidebarAdaptable` (`MainView`): tab bar on iPhone (the rest under More), sidebar or top bar on iPad and Mac. Tabs: Home, Library, Upcoming, Stats, Achievements, Progress, Sync, Account, then Settings (app only). `AppTab` and `Destination` (`AppModel.swift`) hold the selection; `WindowState.tab` maps between them. Only the open tab is built, so a pushed game does not linger.
-- Home ("Now playing", `HomeView`, rules in `HomeLogic` like `nowPlaying` and `splitEndless` in `cards.ts`): Playing status plus non-wishlist games played in the last 14 days, newest first, "Pinned" mark, "Played 2 days ago" line, an "Endless" section, empty state with "Browse your library", dismissible PlayStation notice (`ReconnectNotices`, the dismissal lasts until the next launch; Reconnect opens Account).
+- Home (`HomeView`, rules in `HomeLogic` like `nowPlaying` and `splitEndless` in `cards.ts`): Playing status plus non-wishlist games played in the last 14 days, newest first, "Pinned" mark, "Played 2 days ago" line, an "Endless" section, empty state with "Browse your library", dismissible PlayStation notice (`ReconnectNotices`, the dismissal lasts until the next launch; Reconnect opens Account).
 - Library: a `NavigationSplitView` inside the Library tab. The status list (`StatusListView`: All games, each status, Hidden) is the second level: beside the grid on iPad, behind the back button on iPhone. The Library opens on the grid. Drag onto a status still works on iPad.
 - Hidden games: "Hidden" entry (with a count) while `Board.hidden` has cards; Hidden games grid; Hide and Unhide in the tile menu, the game detail (with the "Hidden: left out of your lists, stats and Home." note) and the selection bar. One card uses `PATCH /cards/{id}`, several use `POST /cards/hidden` (500 per request); a toast offers Undo. A hidden card keeps its status; moving it reloads the board instead of putting it in a column.
-- Pick for me leaves out endless games and no-achievement games count as completed, as on the web.
+- What to play next leaves out endless games, and no-achievement games count as completed, as on the web.
 - Xbox (sign-in provider and store): sign-in already lists what the server offers; Xbox is in the Sync rows (with the expired warning and the server setup message), the Library filters (Nintendo too), `storeLabel`, Stats (games and playtime per store, Nintendo and Xbox once non-zero), unmatched titles (`/sync/xbox/unmatched`), achievement lists ("Xbox achievements"), unlock rows, the syncing banner, and Account (sign-in method row shows "Expired" when the Xbox sign-in needs renewing).
 - Settings keeps server address, statuses, cache. Account carries everything about the person.
 
