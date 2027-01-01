@@ -116,6 +116,13 @@ describe('Home', () => {
     expect(new Set(names(grid)).size).toBe(8);
   });
 
+  it.each([[2, 4], [3, 6], [5, 5]])('shows only full rows of Now playing with %i columns', async (columns, shown) => {
+    const style = document.head.appendChild(document.createElement('style'));
+    style.textContent = `.tile-grid { grid-template-columns: ${'1px '.repeat(columns)}; }`;
+    try { expect(names(await firstPage())).toHaveLength(shown); }
+    finally { style.remove(); }
+  });
+
   it('includes a game played 13.9 days ago and leaves out one played 14.1 days ago, in any status but Wishlist', async () => {
     const list = names(await home());
     expect(list).toContain('Just Inside');

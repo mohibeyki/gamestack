@@ -129,7 +129,7 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .igdb-result:hover, .match-result:hover { border-color: #a58cdd55; background: #ffffff06; }
 .result-name, .match-result > span { display: flex; flex: 1; flex-direction: column; gap: 5px; color: #dfe5f3; font-size: 12px; font-weight: 550; }
 .result-name small, .match-result small { color: #8c99af; font-size: 10px; font-weight: 400; }
-.detail-modal { width: min(680px, 100%); padding-bottom: 0; }
+.modal.detail-modal { width: min(680px, 100%); padding-bottom: 0; }
 .detail-header { display: flex; align-items: flex-start; gap: 22px; margin-bottom: 8px; padding-right: 36px; }
 .detail-header .cover { width: 120px; height: 168px; border-radius: 12px; box-shadow: 0 10px 28px #0006; }
 .detail-hero-main { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }

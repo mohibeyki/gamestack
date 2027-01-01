@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
 import { api, Board, Card, Column, PlayNextOption } from './api';
@@ -19,7 +19,8 @@ import './library.css';
 import './home.css';
 
 const HOME_PICKS = 3;
-const HOME_PLAYING = 6;
+const DEFAULT_COLUMNS = 6;
+const WIDE_GRID = 4;
 const PSN_NOTICE_KEY = 'gamestack.homePsnNoticeDismissed';
 const psnNoticeDismissed = () => { try { return window.sessionStorage.getItem(PSN_NOTICE_KEY) === '1'; } catch { return false; } };
 
@@ -32,12 +33,31 @@ function PsnNotice() {
   return <Notice kind="warning" role="status" dismissLabel="Dismiss PlayStation notice" onDismiss={dismiss}><span>{text} <Link to="/account">Reconnect</Link></span></Notice>;
 }
 
+function useGridColumns() {
+  const [grid, setGrid] = useState<HTMLElement | null>(null);
+  const [columns, setColumns] = useState(DEFAULT_COLUMNS);
+  useLayoutEffect(() => {
+    if (!grid) return;
+    const measure = () => {
+      const tracks = window.getComputedStyle(grid).gridTemplateColumns?.split(' ').filter(track => track.endsWith('px')).length;
+      if (tracks) setColumns(tracks);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [grid]);
+  return [setGrid, columns] as const;
+}
+
 export default function HomePage() {
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [allPlaying, setAllPlaying] = useState(false);
+  const [playingGrid, columnCount] = useGridColumns();
   const [detailId, setDetailId] = useState<number | null>(null);
   const [toast, setToast] = useToast();
 
@@ -112,6 +132,7 @@ export default function HomePage() {
     finally { setSavingUpNext(false); }
   }
   const nothingToShow = [playing, endless, upNextCards, playNextPicks, outNowCards, onSaleCards].every(list => list.length === 0);
+  const firstRows = columnCount * (columnCount < WIDE_GRID ? 2 : 1);
   const open = (entry: Entry) => setDetailId(entry.card.id);
 
   const tile = (entry: Entry & { pinned: boolean }) => <Tile key={entry.card.id} entry={entry} columns={columns} compact={false} showLastPlayed pinned={entry.pinned} selecting={false} selected={false}
@@ -126,8 +147,8 @@ export default function HomePage() {
     <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} saving={savingUpNext} />
     {playing.length > 0 && <section className="home-section">
       <div className="home-section-head"><h2>Now playing</h2><p className="subheading">{[`${playing.length} ${playing.length === 1 ? 'game' : 'games'}`, endless.length > 0 && `${endless.length} endless`].filter(Boolean).join(' · ')}</p></div>
-      <div className="tile-grid" aria-label="Now playing">{(allPlaying ? playing : playing.slice(0, HOME_PLAYING)).map(tile)}</div>
-      {!allPlaying && playing.length > HOME_PLAYING && <button type="button" className="button button-secondary home-more" onClick={() => setAllPlaying(true)}>Show all ({playing.length})</button>}</section>}
+      <div ref={playingGrid} className="tile-grid" aria-label="Now playing">{(allPlaying ? playing : playing.slice(0, firstRows)).map(tile)}</div>
+      {!allPlaying && playing.length > firstRows && <button type="button" className="button button-secondary home-more" onClick={() => setAllPlaying(true)}>Show all ({playing.length})</button>}</section>}
     <PlayNextSection picks={playNextPicks} onOpen={card => setDetailId(card.id)} />
     <OutNowSection cards={outNowCards} onOpen={card => setDetailId(card.id)} />
     <OnSaleSection cards={onSaleCards} onOpen={card => setDetailId(card.id)} />
