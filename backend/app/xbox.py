@@ -393,8 +393,12 @@ def _session_key(profile_id: int) -> str:
     return ephemeral.key_for("xbox-session", str(profile_id))
 
 
-def _sign_in_again(db: Session, profile_id: int) -> XboxSession:
+def forget_session(profile_id: int) -> None:
     ephemeral.take(_session_key(profile_id))
+
+
+def _sign_in_again(db: Session, profile_id: int) -> XboxSession:
+    forget_session(profile_id)
     return _session(db, profile_id)
 
 

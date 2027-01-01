@@ -572,3 +572,13 @@ def test_a_connection_closed_between_two_steps_fails_no_title(alice, factory, li
     assert row.status == "completed", row.error_message
     assert row.summary["achievements_checked"] == 12 and row.summary["achievements_failed"] == 0
     assert all(item.playtime_forever == int(title_id) for title_id, item in items(factory).items())
+
+
+def test_a_newly_linked_account_does_not_use_the_old_cached_sign_in(alice, factory, library):
+    assert run(alice, factory)[0] == "completed"
+    assert alice.delete("/api/auth/xbox").status_code == 204
+    library.xuid = "2535400000000002"
+    xbox_sign_in(alice, "?link=true")
+    assert run(alice, factory)[0] == "completed"
+    history = [url for _, url, _ in library.calls if "titlehistory" in url]
+    assert f"xuid({library.xuid})" in history[-1]

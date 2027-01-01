@@ -727,6 +727,7 @@ def _save_connection(db: Session, user_id: int, ident: Identity) -> None:
     profile_id = db.scalar(select(Profile.id).where(Profile.user_id == user_id))
     if ident.credentials is not None and profile_id is not None:
         save_credentials(db, profile_id, ident.provider, ident.credentials, commit=False)
+        xbox.forget_session(profile_id)
 
 
 def add_account(db: Session, user_id: int, ident: Identity) -> None:
