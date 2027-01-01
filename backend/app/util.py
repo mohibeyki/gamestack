@@ -56,6 +56,17 @@ def from_timestamp(value: Any) -> datetime | None:
         return None
 
 
+def ref_id(value: Any) -> int | None:
+    if isinstance(value, dict):
+        value = value.get("id")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def ref_ids(value: Any) -> frozenset[int]:
+    values = value if isinstance(value, list) else [value]
+    return frozenset(id_ for item in values if (id_ := ref_id(item)) is not None)
+
+
 def split_list(value: str | None) -> list[str]:
     return [part.strip() for part in (value or "").split(",") if part.strip()]
 

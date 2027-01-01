@@ -66,6 +66,9 @@ def list_summaries(
             func.max(case((base.c.earned.is_(True), base.c.earned_at))).label("last_at"),
             func.min(case((base.c.trophy_type == "platinum", base.c.rarity))).label("platinum_rarity"),
             func.min(base.c.rarity).label("lowest_rarity"),
+            func.min(
+                case((base.c.earned.is_not(True) & base.c.trophy_type.is_distinct_from("platinum"), base.c.rarity))
+            ).label("locked_rarity"),
         )
         .where(base.c.igdb_id.in_(select(BoardCard.igdb_id).where(cards)))
         .group_by(base.c.igdb_id, base.c.store, base.c.game_key)
@@ -90,6 +93,7 @@ def list_summaries(
                 "no_achievements": False,
                 "earned_at": aware(row.platinum_at if has_platinum else row.last_at),
                 "rarest_rarity": row.platinum_rarity if has_platinum else row.lowest_rarity,
+                "locked_rarity": row.locked_rarity,
             }
         )
     for igdb_id, app_id in no_achievement_games(db, profile_id, igdb_ids, include_hidden=include_hidden).items():
@@ -105,6 +109,7 @@ def list_summaries(
                 "no_achievements": True,
                 "earned_at": None,
                 "rarest_rarity": None,
+                "locked_rarity": None,
             }
         )
     return out

@@ -30,6 +30,7 @@ from . import progress as progress_data
 from .auth import current_profile
 from .config import get_settings
 from .database import SessionLocal
+from .igdb import THEMES
 from .integrations import integration_status
 from .models import AppChange, BoardCard, IGDBGame, Profile, User, visible_cards
 from .schemas import CardUpdate, ManualMatch
@@ -63,31 +64,6 @@ INSTRUCTIONS = (
 )
 
 PLAYTIME_NOTE = "Hours. null means unknown (some stores report no playtime), not zero"
-
-THEMES = {
-    1: "Action",
-    17: "Fantasy",
-    18: "Science fiction",
-    19: "Horror",
-    20: "Thriller",
-    21: "Survival",
-    22: "Historical",
-    23: "Stealth",
-    27: "Comedy",
-    28: "Business",
-    31: "Drama",
-    32: "Non-fiction",
-    33: "Sandbox",
-    34: "Educational",
-    35: "Kids",
-    38: "Open world",
-    39: "Warfare",
-    40: "Party",
-    41: "4X",
-    42: "Erotic",
-    43: "Mystery",
-    44: "Romance",
-}
 
 
 @dataclass(frozen=True)

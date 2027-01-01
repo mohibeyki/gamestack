@@ -42,6 +42,7 @@ def _merge_into(kept: BoardCard, old: BoardCard, db: Session) -> None:
     kept.created_at = _earliest(kept.created_at, old.created_at)
     kept.hidden = kept.hidden and old.hidden
     kept.added_by_sync = kept.added_by_sync and old.added_by_sync
+    kept.snoozed_until = max(filter(None, (kept.snoozed_until, old.snoozed_until)), default=None)
     pins = [pin for pin in (kept.up_next_position, old.up_next_position) if pin is not None]
     kept.up_next_position = None if kept.hidden or not pins else min(pins)
     column = db.get(BoardColumn, kept.column_id)

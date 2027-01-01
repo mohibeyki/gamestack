@@ -112,6 +112,7 @@ All paths below are under `/api/v1` and need a session (except `/health` and `/r
 | `GET /up-next`, `PUT /up-next` | The Up Next queue (see "Up Next"). |
 | `GET /people`, `GET /together?people=1,2&multiplayer=1` | Everyone on the server and what a group could play together (see "Play together"). |
 | `GET /out-now?today=YYYY-MM-DD` | Wishlist games that came out in the last 14 days (see "Out now"). |
+| `GET /play-next`, `PUT /play-next/{card_id}/snooze`, `DELETE /play-next/{card_id}/snooze` | Games to play next and "Not now" (see "What to play next"). |
 | `POST /cards/hidden` | Hide or unhide several cards at once (see "Hiding games"). |
 | `DELETE /cards/{id}`, `POST /cards/delete` | Remove one or several games from the library (see "Removing games"). |
 | `GET /igdb/search?q=` | `q` is 1 to 200 characters. `{"results": [{"igdb_id", "name", "slug", "cover_url", "aggregated_rating"}]}`; `502` when IGDB fails, `503` with the not-configured message (see "Integrations") when the server has no IGDB credentials. |
@@ -539,7 +540,7 @@ Anticipated main games from IGDB that came out in the last 14 days or are still 
 
 ### `POST /internal/refresh-upcoming`
 
-Called every 6 hours by Vercel Schedules (`vercel.json`, `17 */6 * * *`, UTC, up to 15 minutes late on Hobby). It is not a user route: no session is needed, it needs `Authorization: Bearer <CRON_SECRET>` instead (constant-time compare). `503` when `CRON_SECRET` is not set or IGDB is not set up, `401` for a missing or wrong secret, `502` when IGDB fails (the old cache stays). It asks IGDB again for the three Upcoming queries of today's window, and of tomorrow's window when that differs (the window moves on a Tuesday and on 31 December), reads the games in the same batches, and saves the games in the catalog. The queries are the same for every user, so there is nothing per user to track. It then asks IGDB again for games that are on anyone's board, have no release date, one from 15 days ago onward, or a month, quarter or year date from the last 365 days, and were last read more than a day ago (oldest first, at most 600, in batches of 200), so a new or changed date reaches the library. Work is bounded by the query caps above (at most 8 release-date pages, one undated query, the game batches and 3 library batches). It answers `{"windows": 1, "games": 120, "library_games": 40, "seconds": 14.2}` and logs the same.
+Called every 6 hours by Vercel Schedules (`vercel.json`, `17 */6 * * *`, UTC, up to 15 minutes late on Hobby). It is not a user route: no session is needed, it needs `Authorization: Bearer <CRON_SECRET>` instead (constant-time compare). `503` when `CRON_SECRET` is not set or IGDB is not set up, `401` for a missing or wrong secret, `502` when IGDB fails (the old cache stays). It asks IGDB again for the three Upcoming queries of today's window, and of tomorrow's window when that differs (the window moves on a Tuesday and on 31 December), reads the games in the same batches, and saves the games in the catalog. The queries are the same for every user, so there is nothing per user to track. It then asks IGDB again for games that are on anyone's board, are in alpha, beta or Early Access (`game_status` 2, 3 or 4), have no release date, one from 15 days ago onward, or a month, quarter or year date from the last 365 days, and were last read more than a day ago (oldest first, at most 600, in batches of 200), so a new or changed date reaches the library. Work is bounded by the query caps above (at most 8 release-date pages, one undated query, the game batches and 3 library batches). It answers `{"windows": 1, "games": 120, "library_games": 40, "seconds": 14.2}` and logs the same.
 
 ## Moving several cards
 
@@ -615,6 +616,44 @@ The order sent is the new order; cards left out are unpinned. Answers like `GET 
 ### Out now
 
 `GET /out-now` returns `{"cards": [...]}`: the visible cards in the Wishlist status whose game came out on an exact day from 14 days ago up to `today` (the client's local date, kept within a day of UTC like `GET /upcoming`), newest first, in the shape of a card in `GET /board`. The date is the earliest exact-day release in the game's stored IGDB record (any platform); a game dated only by month, quarter or year never appears. It reads the stored catalog and makes no IGDB call. Add a game to the Wishlist from Upcoming (`POST /games`) and it shows here once it is out.
+
+### What to play next
+
+`GET /play-next?today=YYYY-MM-DD&max_hours=10&store=steam&round=0` returns up to 6 games from your library, each picked by a different method. All parameters are optional. `today` is the client's local date (kept within a day of UTC). `max_hours` (1 to 100) keeps games with at most that many hours left; games with an unknown time to beat drop out. `store` is `steam`, `psn`, `gog`, `nintendo` or `xbox` (`422` otherwise). `round` (0 to 50) gives another set.
+
+```json
+{"round": 0, "has_more": true,
+ "stores": [{"key": "steam", "name": "Steam"}],
+ "playing_status": {"id": 3, "name": "Playing"},
+ "skip_status": {"id": 8, "name": "Not gonna bother"},
+ "options": [
+   {"method": "resume", "label": "Pick it back up",
+    "reason": "You played 12 h of about 26 h. Last played 3 months ago.",
+    "details": "Owned · Steam, GOG · About 14 h left",
+    "card_id": 412, "igdb_id": 14593, "name": "Hollow Knight", "cover_url": "https://images.igdb.com/...",
+    "status": "Owned", "stores": ["Steam", "GOG"], "hours_played": 12.0, "hours_to_beat": 26.0,
+    "early_access": false}
+ ]}
+```
+
+| `method` | `label` | Reason to play |
+| --- | --- | --- |
+| `resume` | Pick it back up | You started it and stopped. |
+| `taste` | Your kind of game | It is like games you finished, rated high or played a lot. |
+| `series` | Next in the series | You played the part before it. |
+| `almost_done` | Almost done | At most 10 hours or 10 achievements are left. |
+| `short` | Short one | You can beat it in 8 h or less. |
+| `change` | Change of pace | It is not the genre you played in the last 30 days. |
+| `gem` | Highly rated | IGDB rates it 80 or more, and you did not start it. |
+| `wild` | Wild card | Chance. It is always last. |
+
+- `stores` lists the stores that hold a game of yours outside the Wishlist; the filters do not change it. `playing_status` is the first status that means "playing", `skip_status` the status named Not gonna bother; each is `null` when you have none.
+- `hours_played` and `hours_to_beat` are `null` when unknown. `reason` and `details` are ready to show.
+- Left out: the Wishlist, Playing, Up Next, games played in the last 14 days (Home shows these), Gave up, Not gonna bother, endless games, platinumed or mastered games, games rated 1 or 2, games set aside, games not out yet, offline or cancelled games, and multiplayer-only games. Finished games can only be "Almost done".
+- A series is offered in release order. A port or remaster of a game you already know is not offered as new; a remake is.
+- The same library gives the same answer all day. Nothing is stored. No game appears twice in the rounds of one day. `has_more` says whether the next round has something new.
+- `PUT /play-next/{card_id}/snooze?today=` leaves a game out for 30 days and answers `{"card_id", "snoozed_until"}`. `DELETE` on the same path undoes it (`204`). Another account's card is `404`.
+- Early Access comes from the stored IGDB record. The scheduled refresh (see `POST /internal/refresh-upcoming`) reads such games again; without that schedule, as on a self-hosted server, the stored value does not change by itself.
 
 ### `PATCH /cards/{id}`
 

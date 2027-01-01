@@ -52,6 +52,58 @@ GAME_FIELDS = (
 )
 
 
+THEMES = {
+    1: "Action",
+    17: "Fantasy",
+    18: "Science fiction",
+    19: "Horror",
+    20: "Thriller",
+    21: "Survival",
+    22: "Historical",
+    23: "Stealth",
+    27: "Comedy",
+    28: "Business",
+    31: "Drama",
+    32: "Non-fiction",
+    33: "Sandbox",
+    34: "Educational",
+    35: "Kids",
+    38: "Open world",
+    39: "Warfare",
+    40: "Party",
+    41: "4X",
+    42: "Erotic",
+    43: "Mystery",
+    44: "Romance",
+}
+GENRES = {
+    2: "point-and-click",
+    4: "fighting",
+    5: "shooter",
+    7: "music",
+    8: "platform",
+    9: "puzzle",
+    10: "racing",
+    11: "real-time strategy",
+    12: "role-playing",
+    13: "simulation",
+    14: "sports",
+    15: "strategy",
+    16: "turn-based strategy",
+    24: "tactical",
+    25: "hack and slash",
+    26: "quiz",
+    30: "pinball",
+    31: "adventure",
+    32: "indie",
+    33: "arcade",
+    34: "visual novel",
+    35: "card and board",
+    36: "MOBA",
+}
+EARLY_ACCESS_STATUSES = {2, 3, 4}
+
+
 def is_configured() -> bool:
     settings = get_settings()
     return bool(settings.igdb_client_id and settings.igdb_client_secret)

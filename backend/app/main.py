@@ -26,6 +26,7 @@ from . import activity as activity_data
 from . import auth as auth_module
 from . import badges as badge_data
 from . import gog, housekeeping, igdb, library, nintendo, oauth_server, psn, purge, ratelimit, runs
+from . import play_next as play_next_data
 from . import progress as progress_data
 from . import review as review_data
 from . import together as together_data
@@ -665,6 +666,38 @@ def get_out_now(
     db: Session = Depends(get_db),
 ):
     return {"cards": library.out_now_cards(db, profile.id, today)}
+
+
+@app.get("/api/v1/play-next")
+def get_play_next(
+    today: ClientToday = None,
+    max_hours: int | None = Query(None, ge=1, le=100),
+    store: play_next_data.StoreName | None = None,
+    round_number: int = Query(0, ge=0, le=play_next_data.LAST_ROUND, alias="round"),
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    on = upcoming_data.clamp_today(today)
+    return play_next_data.play_next(db, profile.id, on, max_hours, store, round_number)
+
+
+@app.put("/api/v1/play-next/{card_id}/snooze")
+def snooze_card(
+    card_id: int,
+    today: ClientToday = None,
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
+    card = library.owned_or_404(db, BoardCard, card_id, profile, "Card")
+    until = play_next_data.snooze(card, upcoming_data.clamp_today(today))
+    db.commit()
+    return {"card_id": card_id, "snoozed_until": until.isoformat()}
+
+
+@app.delete("/api/v1/play-next/{card_id}/snooze", status_code=204)
+def unsnooze_card(card_id: int, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    library.owned_or_404(db, BoardCard, card_id, profile, "Card").snoozed_until = None
+    db.commit()
 
 
 @app.get("/api/v1/people")

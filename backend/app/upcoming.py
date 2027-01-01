@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from . import igdb
 from .models import BoardCard, BoardColumn, IGDBGame, excluded_igdb_ids, utcnow, visible_cards
 from .stores import STORES
-from .util import from_timestamp, https_url
+from .util import from_timestamp, https_url, ref_id
 
 OUT_NOW_DAYS = 14
 YEARS_AHEAD = 2
@@ -99,18 +99,12 @@ def _to_date(value: Any) -> date | None:
     return moment.date() if moment else None
 
 
-def _id_of(value: Any) -> int | None:
-    if isinstance(value, dict):
-        value = value.get("id")
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
 def _format_id(entry: dict[str, Any]) -> int | None:
-    return _id_of(entry.get("date_format", entry.get("category")))
+    return ref_id(entry.get("date_format", entry.get("category")))
 
 
 def _game_platform_ids(record: dict[str, Any]) -> set[int]:
-    return {id_ for platform in record.get("platforms") or [] if (id_ := _id_of(platform)) is not None}
+    return {id_ for platform in record.get("platforms") or [] if (id_ := ref_id(platform)) is not None}
 
 
 def period_span(when: date, precision: str, quarter: int | None) -> tuple[date, date]:
@@ -131,7 +125,7 @@ def period_span(when: date, precision: str, quarter: int | None) -> tuple[date, 
 def release_on(record: dict[str, Any], platform_ids: set[int], now: date) -> tuple[date, str, int | None] | None:
     dated = []
     for entry in record.get("release_dates") or []:
-        if not isinstance(entry, dict) or _id_of(entry.get("platform")) not in platform_ids:
+        if not isinstance(entry, dict) or ref_id(entry.get("platform")) not in platform_ids:
             continue
         when = _to_date(entry.get("date"))
         format_id = _format_id(entry)
@@ -272,14 +266,23 @@ def _date_may_change(release_date: date | None, release_dates: list[Any] | None)
 
 def _refresh_carded(db: Session) -> int:
     rows = db.execute(
-        select(IGDBGame.igdb_id, IGDBGame.release_date, IGDBGame.raw_data["release_dates"])
+        select(
+            IGDBGame.igdb_id,
+            IGDBGame.release_date,
+            IGDBGame.raw_data["release_dates"],
+            IGDBGame.raw_data["game_status"],
+        )
         .where(
             IGDBGame.igdb_id.in_(select(BoardCard.igdb_id)),
             IGDBGame.fetched_at < utcnow() - timedelta(days=CATALOG_REFRESH_DAYS),
         )
         .order_by(IGDBGame.fetched_at)
     ).all()
-    ids = [igdb_id for igdb_id, released, release_dates in rows if _date_may_change(released, release_dates)]
+    ids = [
+        igdb_id
+        for igdb_id, released, release_dates, status in rows
+        if ref_id(status) in igdb.EARLY_ACCESS_STATUSES or _date_may_change(released, release_dates)
+    ]
     ids = ids[:CARD_REFRESH_LIMIT]
     if ids:
         igdb.refresh_games(db, ids)
