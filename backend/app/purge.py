@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from . import xbox
@@ -52,6 +52,9 @@ def _delete_untouched_cards(db: Session, profile_id: int, released: set[int]) ->
     sync_columns = select(BoardColumn.id).where(
         BoardColumn.profile_id == profile_id, func.lower(BoardColumn.name).in_(STATUSES_SET_BY_SYNC)
     )
+    wishlist_columns = select(BoardColumn.id).where(
+        BoardColumn.profile_id == profile_id, func.lower(BoardColumn.name) == "wishlist"
+    )
     columns = db.scalars(
         delete(BoardCard)
         .where(
@@ -64,7 +67,7 @@ def _delete_untouched_cards(db: Session, profile_id: int, released: set[int]) ->
             BoardCard.user_rating.is_(None),
             BoardCard.finish_date.is_(None),
             BoardCard.target.is_(None),
-            BoardCard.target_price_cents.is_(None),
+            or_(BoardCard.target_price_cents.is_(None), BoardCard.column_id.not_in(wishlist_columns)),
             BoardCard.up_next_position.is_(None),
             BoardCard.hidden.is_(False),
         )

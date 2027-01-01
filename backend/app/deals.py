@@ -22,27 +22,44 @@ logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 50
 REQUEST_TIMEOUT_SECONDS = 15
-APP_LOOKUP_RETRY_DAYS = 30
+GAME_TYPE = 0
+STALE_AFTER_DAYS = 2
 LOWEST_SEEN_AFTER_DAYS = 30
 STORE_PAGE = "https://store.steampowered.com/app/{}/"
 
 
 def refresh(db: Session, deadline: float) -> dict[str, int]:
     rows = _tracked_rows(db)
-    _find_app_ids(db, rows, deadline)
-    priced = [row for row in rows.values() if row.app_id]
-    priced.sort(key=lambda row: (row.checked_at is not None, aware(row.checked_at) or utcnow(), row.igdb_id))
-    counts = {"games": len(priced), "updated": 0, "failed_batches": 0}
-    for batch in batched([row.igdb_id for row in priced], BATCH_SIZE):
+    counts = {"games": len(rows), "updated": 0, "failed_batches": 0}
+    known = sorted(
+        (row for row in rows.values() if row.app_id),
+        key=lambda row: (row.checked_at is not None, aware(row.checked_at) or utcnow(), row.igdb_id),
+    )
+    unpriced = _price(db, rows, {row.igdb_id: [row.app_id] for row in known}, deadline, counts)
+    matches = _wishlist_matches(db, rows.keys())
+    pending = sorted(rows, key=lambda igdb_id: (rows[igdb_id].app_id is not None, igdb_id))
+    for batch in batched(pending, igdb.EXTERNAL_BATCH_SIZE):
         if time.monotonic() >= deadline:
             logger.warning("Steam price check stopped at its time limit")
             break
         try:
-            counts["updated"] += _check_batch(db, [rows[igdb_id] for igdb_id in batch])
-        except (httpx.HTTPError, ValueError, SQLAlchemyError) as exc:
+            found = igdb.store_ids_for_games(db, list(batch), igdb.EXTERNAL_STEAM)
+            wanted = {}
+            for igdb_id in batch:
+                listed = {uid for uid in found.get(igdb_id, ()) if uid.isdecimal()}
+                candidates = sorted(listed or matches.get(igdb_id, set()), key=_app_order)
+                row = rows[igdb_id]
+                if row.app_id and row.app_id not in candidates:
+                    _forget_price(row)
+                    row.app_id = None
+                if candidates and (not row.app_id or igdb_id in unpriced):
+                    wanted[igdb_id] = candidates
+            db.commit()
+        except (igdb.IGDBError, SQLAlchemyError) as exc:
             db.rollback()
-            counts["failed_batches"] += 1
-            logger.warning("Steam price check failed for one batch: %s", exc)
+            logger.warning("Steam app id lookup failed: %s", exc)
+            break
+        _price(db, rows, wanted, deadline, counts)
     return counts
 
 
@@ -54,68 +71,63 @@ def _tracked_rows(db: Session) -> dict[int, SteamPrice]:
             .where(BoardCard.hidden.is_(False), func.lower(BoardColumn.name) == "wishlist")
         )
     )
-    from_wishlists: dict[int, str] = {}
-    for igdb_id, app_id in db.execute(
-        select(SteamWishlistItem.igdb_id, SteamWishlistItem.app_id).where(SteamWishlistItem.igdb_id.in_(wishlisted))
-    ):
-        from_wishlists[igdb_id] = min(app_id, from_wishlists.get(igdb_id, app_id), key=_app_order)
     rows = {row.igdb_id: row for row in db.scalars(select(SteamPrice).where(SteamPrice.igdb_id.in_(wishlisted)))}
     country = get_settings().store_country
-    for igdb_id in wishlisted:
-        row = rows.get(igdb_id)
-        if row is None:
-            row = rows[igdb_id] = SteamPrice(igdb_id=igdb_id, country=country)
-        app_id = from_wishlists.get(igdb_id)
-        if app_id and app_id != row.app_id:
-            _forget_price(row)
-            row.app_id = app_id
-            db.add(row)
-    db.commit()
-    return rows
+    return {igdb_id: rows.get(igdb_id) or SteamPrice(igdb_id=igdb_id, country=country) for igdb_id in wishlisted}
+
+
+def _wishlist_matches(db: Session, igdb_ids: Collection[int]) -> dict[int, set[str]]:
+    matches: dict[int, set[str]] = {}
+    for igdb_id, app_id in db.execute(
+        select(SteamWishlistItem.igdb_id, SteamWishlistItem.app_id).where(SteamWishlistItem.igdb_id.in_(igdb_ids))
+    ):
+        matches.setdefault(igdb_id, set()).add(app_id)
+    return matches
 
 
 def _app_order(app_id: str) -> tuple[int, str]:
     return len(app_id), app_id
 
 
-def _find_app_ids(db: Session, rows: dict[int, SteamPrice], deadline: float) -> None:
-    retry_before = utcnow() - timedelta(days=APP_LOOKUP_RETRY_DAYS)
-    unknown = sorted(
-        igdb_id
-        for igdb_id, row in rows.items()
-        if not row.app_id and (row.checked_at is None or aware(row.checked_at) < retry_before)
-    )
-    for batch in batched(unknown, igdb.EXTERNAL_BATCH_SIZE):
-        if time.monotonic() >= deadline:
-            return
-        try:
-            found = igdb.store_ids_for_games(db, list(batch), igdb.EXTERNAL_STEAM)
-            for igdb_id in batch:
-                app_ids = [uid for uid in found.get(igdb_id, ()) if uid.isdecimal()]
-                row = rows[igdb_id]
-                row.app_id = min(app_ids, key=_app_order, default=None)
-                row.checked_at = None if row.app_id else utcnow()
-                db.add(row)
-            db.commit()
-        except (igdb.IGDBError, SQLAlchemyError) as exc:
-            db.rollback()
-            logger.warning("Steam app id lookup failed for one batch: %s", exc)
-
-
-def _check_batch(db: Session, rows: list[SteamPrice]) -> int:
+def _price(
+    db: Session,
+    rows: dict[int, SteamPrice],
+    candidates: dict[int, list[str]],
+    deadline: float,
+    counts: dict[str, int],
+) -> set[int]:
     country = get_settings().store_country
-    answers = fetch_prices([int(row.app_id) for row in rows], country)
-    now = utcnow()
-    updated = 0
-    for row in rows:
-        price = answers.get(row.app_id)
-        if price is None:
-            row.checked_at = now
-            continue
-        _store_price(row, price, country, now)
-        updated += 1
-    db.commit()
-    return updated
+    unpriced: set[int] = set()
+    for batch in batched(candidates, BATCH_SIZE):
+        if time.monotonic() >= deadline:
+            logger.warning("Steam price check stopped at its time limit")
+            break
+        try:
+            answers: dict[str, dict[str, Any]] = {}
+            app_ids = dict.fromkeys(app_id for igdb_id in batch for app_id in candidates[igdb_id])
+            for request in batched(app_ids, BATCH_SIZE):
+                answers |= fetch_prices([int(app_id) for app_id in request], country)
+            now = utcnow()
+            updated = 0
+            for igdb_id in batch:
+                app_id = next((app_id for app_id in candidates[igdb_id] if app_id in answers), None)
+                if app_id is None:
+                    unpriced.add(igdb_id)
+                    continue
+                row = rows[igdb_id]
+                if row.app_id != app_id:
+                    _forget_price(row)
+                    row.app_id = app_id
+                _store_price(row, answers[app_id], country, now)
+                db.add(row)
+                updated += 1
+            db.commit()
+            counts["updated"] += updated
+        except (httpx.HTTPError, ValueError, SQLAlchemyError) as exc:
+            db.rollback()
+            counts["failed_batches"] += 1
+            logger.warning("Steam price check failed for one batch: %s", exc)
+    return unpriced
 
 
 def fetch_prices(app_ids: list[int], country: str) -> dict[str, dict[str, Any]]:
@@ -138,7 +150,12 @@ def fetch_prices(app_ids: list[int], country: str) -> dict[str, dict[str, Any]]:
         raise ValueError("Steam store returned an unexpected response")
     prices = {}
     for item in items:
-        if isinstance(item, dict) and item.get("success") == 1 and (price := _parse_price(item)):
+        if (
+            isinstance(item, dict)
+            and item.get("success") == 1
+            and item.get("type", 0) == GAME_TYPE
+            and (price := _parse_price(item))
+        ):
             prices[str(item.get("appid"))] = price
     return prices
 
@@ -160,12 +177,15 @@ def _parse_price(item: dict[str, Any]) -> dict[str, Any] | None:
         if isinstance(discount, dict) and (moment := from_timestamp(discount.get("discount_end_date")))
     ]
     pct = option.get("discount_pct")
+    hidden = option.get("price_cannot_be_displayed_as_discount") or option.get("hide_discount_pct_for_compliance")
+    if hidden or not (isinstance(pct, int) and 0 < pct <= 100):
+        return {"final_cents": final, "formatted_final": formatted}
     return {
         "final_cents": final,
         "formatted_final": formatted,
         "original_cents": _cents(option.get("original_price_in_cents")),
         "formatted_original": _text(option.get("formatted_original_price")),
-        "discount_pct": pct if isinstance(pct, int) and 0 < pct <= 100 else 0,
+        "discount_pct": pct,
         "discount_ends_at": min(ends, default=None),
     }
 
@@ -205,7 +225,7 @@ def _price_out(row: SteamPrice, target_cents: int | None, now: datetime) -> dict
     pct, ends_at = row.discount_pct, aware(row.discount_ends_at)
     if pct and ends_at and ends_at <= now:
         final, formatted, pct, ends_at = row.original_cents, row.formatted_original, 0, None
-    if final is None or formatted is None:
+    if final is None or formatted is None or aware(row.checked_at) < now - timedelta(days=STALE_AFTER_DAYS):
         return None
     within_target = target_cents is None or final <= target_cents
     return {
@@ -214,7 +234,8 @@ def _price_out(row: SteamPrice, target_cents: int | None, now: datetime) -> dict
         "discount_pct": pct,
         "ends_at": iso_utc(ends_at) if pct else None,
         "on_sale": within_target and (pct > 0 or target_cents is not None),
-        "lowest_seen": final <= row.lowest_cents
+        "lowest_seen": pct > 0
+        and final <= row.lowest_cents
         and now - aware(row.tracked_since) >= timedelta(days=LOWEST_SEEN_AFTER_DAYS),
         "url": STORE_PAGE.format(row.app_id),
     }

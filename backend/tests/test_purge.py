@@ -173,7 +173,7 @@ def test_disconnect_deletes_that_store_of_that_user_only(alice, bob, factory, st
         {"user_rating": 3},
         {"finish_date": date(2026, 1, 1)},
         {"target": "100"},
-        {"target_price_cents": 999},
+        {"target_price_cents": 999, "status": "Wishlist"},
         {"up_next_position": 1},
         {"hidden": True},
         {"status": "Playing"},
@@ -188,6 +188,16 @@ def test_a_card_with_something_of_the_users_stays(alice, factory, fields):
         db.commit()
     disconnect(alice, "psn")
     assert cards(factory, profile_id) == {1}
+
+
+def test_a_target_price_outside_the_wishlist_does_not_keep_a_card(alice, factory):
+    profile_id = library_of(factory, alice, "psn")
+    with factory() as db:
+        add_item(db, profile_id, "psn", 1)
+        add_card(db, profile_id, 1, target_price_cents=999)
+        db.commit()
+    disconnect(alice, "psn")
+    assert cards(factory, profile_id) == set()
 
 
 def column_id(db, profile_id, status):

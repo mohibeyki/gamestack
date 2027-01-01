@@ -472,7 +472,12 @@ def on_sale_cards(db: Session, profile_id: int) -> list[dict[str, Any]]:
     prices = deals.prices_by_card(db, profile_id, cards)
     on_sale = sorted(
         (card for card in cards if card.id in prices and prices[card.id]["on_sale"]),
-        key=lambda card: (-prices[card.id]["discount_pct"], card.game.name.casefold(), card.id),
+        key=lambda card: (
+            card.target_price_cents is None,
+            -prices[card.id]["discount_pct"],
+            card.game.name.casefold(),
+            card.id,
+        ),
     )
     return [out for out in cards_out(db, profile_id, on_sale[:ON_SALE_LIMIT]) if out]
 

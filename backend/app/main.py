@@ -654,9 +654,9 @@ def refresh_upcoming(request: Request, db: Session = Depends(get_db)):
     counts: dict[str, Any] = {}
     try:
         counts = upcoming_data.refresh_cache(db)
-    except IGDBError as exc:
+    except Exception as exc:
         db.rollback()
-        logger.warning("Upcoming refresh failed: %s", exc)
+        logger.warning("Upcoming refresh failed: %s", type(exc).__name__)
         upcoming_error = exc
     try:
         counts["prices"] = deals.refresh(db, started + REFRESH_DEADLINE_SECONDS)
@@ -664,8 +664,10 @@ def refresh_upcoming(request: Request, db: Session = Depends(get_db)):
         db.rollback()
         logger.error("Price refresh failed\n%s", format_exception_scrubbed())
         counts["prices"] = None
-    if upcoming_error:
+    if isinstance(upcoming_error, IGDBError):
         raise HTTPException(502, str(upcoming_error)) from upcoming_error
+    if upcoming_error:
+        raise upcoming_error
     counts["seconds"] = round(time.monotonic() - started, 1)
     logger.info("Upcoming refreshed: %s", counts)
     return counts

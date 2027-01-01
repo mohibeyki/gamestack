@@ -114,7 +114,8 @@ def test_on_sale_is_sorted_by_discount_and_follows_the_target(client, library, s
     }
     assert run(client) == {"games": 5, "updated": 5, "failed_batches": 0}
     found = on_sale(client)
-    assert [name for name, _ in found] == ["Big", "Small", "Cheap enough"]
+    assert [name for name, _ in found] == ["Cheap enough", "Big", "Small"]
+    found = found[1:]
     assert found[0][1]["final"] == "$2.50"
     assert found[0][1]["original"] == "$10.00"
     assert found[0][1]["url"] == "https://store.steampowered.com/app/12/"
@@ -123,6 +124,7 @@ def test_on_sale_is_sorted_by_discount_and_follows_the_target(client, library, s
     priced = {c["game"]["name"] for col in board["columns"] for c in col["cards"] if c["price"]}
     assert priced == {"Small", "Big", "Over target", "Cheap enough", "Full price"}
     assert [g["name"] for g in ok("list_games", {"on_sale": True})["games"]] == ["Big", "Cheap enough", "Small"]
+    assert card_of(client, 1)["price"]["on_sale"] is True
 
 
 def test_an_ended_discount_is_not_shown_before_the_next_check(client, factory, library, store):
@@ -137,15 +139,46 @@ def test_an_ended_discount_is_not_shown_before_the_next_check(client, factory, l
 
 def test_lowest_price_seen_needs_thirty_days(client, factory, library, store):
     library(1, "Alpha", app_id=11)
-    store.items = {11: item(11, 500)}
+    store.items = {11: item(11, 500, 1000, 50)}
     run(client)
     assert card_of(client, 1)["price"]["lowest_seen"] is False
     age(factory, tracked_since=utcnow() - timedelta(days=31))
     assert card_of(client, 1)["price"]["lowest_seen"] is True
-    store.items = {11: item(11, 900)}
+    store.items = {11: item(11, 900, 1000, 10)}
     run(client)
     assert card_of(client, 1)["price"]["lowest_seen"] is False
     assert row(factory, 1).lowest_cents == 500
+
+
+def test_a_price_without_a_discount_is_never_the_lowest_seen(client, factory, library, store):
+    library(1, "Alpha", app_id=11)
+    store.items = {11: item(11, 500)}
+    run(client)
+    age(factory, tracked_since=utcnow() - timedelta(days=31))
+    assert card_of(client, 1)["price"]["lowest_seen"] is False
+
+
+def test_a_price_that_steam_stops_confirming_expires(client, factory, library, store):
+    library(1, "Alpha", app_id=11)
+    store.items = {11: item(11, 250, 1000, 75)}
+    run(client)
+    age(factory, checked_at=utcnow() - timedelta(days=3))
+    store.items = {}
+    run(client)
+    assert card_of(client, 1)["price"] is None
+    assert on_sale(client) == []
+    assert row(factory, 1).lowest_cents == 250
+
+
+@pytest.mark.parametrize("flag", ["price_cannot_be_displayed_as_discount", "hide_discount_pct_for_compliance"])
+def test_a_discount_that_steam_says_to_hide_is_not_shown(client, library, store, flag):
+    library(1, "Alpha", app_id=11)
+    hidden = item(11, 250, 1000, 75, utcnow() + timedelta(days=1))
+    hidden["best_purchase_option"][flag] = True
+    store.items = {11: hidden}
+    run(client)
+    price = card_of(client, 1)["price"]
+    assert (price["final"], price["original"], price["discount_pct"], price["ends_at"]) == ("$2.50", None, 0, None)
 
 
 def test_another_country_replaces_the_price_and_the_lowest(client, factory, library, store, settings_env):
@@ -206,29 +239,84 @@ def test_the_price_check_stops_at_its_deadline(client, library, store, monkeypat
     assert store.asked == []
 
 
-def test_app_ids_come_from_igdb_once_and_none_is_asked_again_after_thirty_days(
-    client, factory, library, store, monkeypatch
-):
-    asked = []
+def listing(monkeypatch, ids_by_game):
+    monkeypatch.setattr(
+        igdb, "store_ids_for_games", lambda db, ids, source: {i: ids_by_game[i] for i in ids if i in ids_by_game}
+    )
 
-    def lookup(db, ids, source):
-        asked.append(ids)
-        return {1: {"1100", "900"}}
 
-    monkeypatch.setattr(igdb, "store_ids_for_games", lookup)
+@pytest.mark.parametrize("first", [{"type": 1}, {"type": 4}, {"best_purchase_option": None}], ids=str)
+def test_the_first_app_id_with_a_price_for_a_game_is_kept(client, factory, library, store, monkeypatch, first):
+    listing(monkeypatch, {1: {"1100", "900"}})
     library(1, "Alpha")
-    library(2, "Beta")
+    store.items = {900: item(900, 100) | first, 1100: item(1100, 500) | {"type": 0}}
+    assert run(client)["updated"] == 1
+    assert row(factory, 1).app_id == "1100"
+    assert card_of(client, 1)["price"]["final"] == "$5.00"
+
+
+def test_an_app_id_that_loses_its_price_gives_way_to_another(client, factory, library, store, monkeypatch):
+    listing(monkeypatch, {1: {"1100", "900"}})
+    library(1, "Alpha")
     store.items = {900: item(900, 100)}
     run(client)
+    store.items = {1100: item(1100, 500)}
     run(client)
-    assert asked == [[1, 2]]
-    assert row(factory, 1).app_id == "900"
-    assert row(factory, 2).app_id is None
+    assert (row(factory, 1).app_id, row(factory, 1).final_cents, row(factory, 1).lowest_cents) == ("1100", 500, 500)
+
+
+def test_the_igdb_id_wins_over_a_users_match(client, factory, library, store, monkeypatch):
+    library(1, "Alpha", app_id=11)
+    store.items = {11: item(11, 99), 900: item(900, 5999)}
+    run(client)
+    assert row(factory, 1).app_id == "11"
+    listing(monkeypatch, {1: {"900"}})
+    run(client)
+    assert (row(factory, 1).app_id, row(factory, 1).lowest_cents) == ("900", 5999)
+
+
+def test_the_price_of_a_removed_match_is_forgotten(client, factory, library, store):
+    library(1, "Alpha", app_id=11)
+    store.items = {11: item(11, 99)}
+    run(client)
     with factory() as db:
-        db.get(SteamPrice, 2).checked_at = utcnow() - timedelta(days=31)
+        db.delete(db.scalar(select(SteamWishlistItem)))
         db.commit()
     run(client)
-    assert asked == [[1, 2], [2]]
+    assert card_of(client, 1)["price"] is None
+    assert row(factory, 1).app_id is None
+
+
+def test_known_games_are_priced_first_and_one_igdb_error_ends_the_lookup(client, library, store, monkeypatch):
+    library(1, "Alpha", app_id=11)
+    store.items = {11: item(11, 500)}
+    run(client)
+    library(2, "Beta")
+    library(3, "Gamma")
+    asked_before_lookup = []
+
+    def down(db, ids, source):
+        asked_before_lookup.append(list(store.asked))
+        raise igdb.IGDBError("down")
+
+    monkeypatch.setattr(igdb, "EXTERNAL_BATCH_SIZE", 1)
+    monkeypatch.setattr(igdb, "store_ids_for_games", down)
+    store.asked.clear()
+    assert run(client)["updated"] == 1
+    assert asked_before_lookup == [[[11]]]
+
+
+def test_another_upcoming_error_does_not_stop_the_price_check(client, factory, library, store, monkeypatch):
+    library(1, "Alpha", app_id=11)
+    store.items = {11: item(11, 500)}
+
+    def broken(db):
+        raise TypeError("bad record")
+
+    monkeypatch.setattr(upcoming, "refresh_cache", broken)
+    with pytest.raises(TypeError):
+        client.post(REFRESH, headers=SECRET)
+    assert row(factory, 1).final_cents == 500
 
 
 def test_neither_half_of_the_refresh_stops_the_other(client, factory, library, store, monkeypatch):
