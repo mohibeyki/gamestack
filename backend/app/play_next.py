@@ -60,6 +60,7 @@ REISSUE_TYPES = {BUNDLE, REMASTER, PORT}
 STARTED_HOURS = 1.0
 EXPERIENCED_PROGRESS = 0.6
 START_QUALITY = 65.0
+SHORTEST_GAME_HOURS = 1
 PRIOR_RATING, PRIOR_VOTES = 70.0, 20
 BOOST = 0.1
 
@@ -392,18 +393,23 @@ class Planner:
         return days is not None and days <= STORY_PLAYED_DAYS
 
     def _never_offered(self, game: Game) -> bool:
-        return _multiplayer_only(game) or game.target == ENDLESS or game.quality < START_QUALITY
+        too_short = game.main_hours is not None and game.main_hours < SHORTEST_GAME_HOURS
+        return _multiplayer_only(game) or game.target == ENDLESS or too_short or game.quality < START_QUALITY
 
     def _is_another_edition(self, game: Game) -> bool:
         return any(_is_edition_of(game, other) for other in self.experienced if other is not game)
+
+    def _is_edition_of_a_started_game(self, game: Game) -> bool:
+        return any(other.started and _is_edition_of(game, other) for other in self.games if other is not game)
 
     def _can_start(self, game: Game) -> bool:
         return not (
             game.experienced
             or game.started
+            or self._never_offered(game)
             or game.early_access
-            or game.quality < START_QUALITY
             or self._is_another_edition(game)
+            or self._is_edition_of_a_started_game(game)
         )
 
     def _series_order(self) -> tuple[set[int], dict[int, Game]]:

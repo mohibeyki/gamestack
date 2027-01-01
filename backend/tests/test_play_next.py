@@ -196,6 +196,16 @@ def test_reissue_is_not_the_next_part(game_type):
     assert ("series", 2) not in reasons(games)
 
 
+def test_a_part_of_a_started_bundle_is_not_offered_as_new():
+    bundle = game(1, minutes=660, last_played=ago(400))
+    part_of_it = game(2, editions=frozenset({1}))
+    assert suggested([bundle, part_of_it, game(3)]) == {1, 3}
+
+
+def test_a_tech_demo_is_not_offered():
+    assert suggested([game(1, main_hours=0.4), game(2, main_hours=1.0)]) == {2}
+
+
 def test_not_started_is_not_said_when_a_store_has_no_playtime():
     owned_twice = game(1, unreported_playtime=True, total_rating=90.0, rating_count=1500)
     assert reasons([owned_twice])["gem", 1] == "IGDB players and critics rate it 90 of 100 (1,500 ratings)."
