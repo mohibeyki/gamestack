@@ -125,7 +125,7 @@ enum StoreCardLogic {
 
     private static let sourceLabels = [
         "purchased": "Purchased list", "played": "Played list", "trophies": "Trophy list", "achievements": "Achievements",
-        "wishlist": "Wishlist", "title details": "Xbox playtime and achievements",
+        "wishlist": "Wishlist", "title details": "Xbox playtime and achievements", "matching": "Title matching",
     ]
 
     static func runNotes(_ run: SyncRun) -> [(text: String, isWarning: Bool)] {

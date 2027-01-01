@@ -187,7 +187,8 @@ def keyset_phase(
             if not rows:
                 return True
             for row in ctx.each(rows, lambda row: getattr(row, key)):
-                work(ctx, row)
+                if work(ctx, row):
+                    return True
             if ctx.out_of_time:
                 return False
 

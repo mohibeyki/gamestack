@@ -399,3 +399,20 @@ def test_a_sync_in_one_item_steps_equals_an_unlimited_sync(client, factory, fake
         fake.products = [item for item in products if not changed or item["id"] not in (104, 106)]
 
     assert_resumed_sync_equals_one_run(factory, "gog", pid, set_store, GOGLibraryItem)
+
+
+def test_matching_stops_after_three_igdb_errors_in_a_row(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    gog_connect(client, h)
+    fake.products = [product(i, f"Game {i}") for i in range(1, 9)]
+    gog_fake_igdb(monkeypatch, {})
+    searched = []
+
+    def boom(db, title, *a, **k):
+        searched.append(title)
+        raise gog.IGDBError("down")
+
+    monkeypatch.setattr(matching, "search_games", boom)
+    status, summary, _ = gog_run_sync(client, factory, h)
+    assert status == "completed" and len(searched) == 3 and summary["unmatched"] == 8
+    assert summary["skipped_sources"] == [{"source": "matching", "error": "down"}]

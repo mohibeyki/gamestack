@@ -67,6 +67,8 @@ def _names(record: dict[str, Any]) -> set[str]:
     return names - {""}
 
 
+MAX_IGDB_ERRORS_IN_A_ROW = 3
+
 TitleMatcher = Callable[[Session, str, list[int] | None], tuple[IGDBGame | None, str]]
 
 
@@ -142,14 +144,20 @@ def match_titles_phase(
     match: TitleMatcher = match_by_title,
 ) -> Phase:
 
-    def match_row(ctx: StepContext, row: Any) -> None:
+    def match_row(ctx: StepContext, row: Any) -> bool:
         try:
             game, method = match(ctx.db, row.source_title, platforms(row) if platforms else None)
-        except IGDBError:
+        except IGDBError as exc:
             ctx.counts["igdb_lookup_errors"] += 1
-            return
+            ctx.data["igdb_errors_in_a_row"] = ctx.data.get("igdb_errors_in_a_row", 0) + 1
+            if ctx.data["igdb_errors_in_a_row"] < MAX_IGDB_ERRORS_IN_A_ROW:
+                return False
+            ctx.skipped.append({"source": "matching", "error": str(exc)})
+            return True
+        ctx.data["igdb_errors_in_a_row"] = 0
         if game and link_match(ctx, row, game, method, default_column(row)):
             ctx.counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
+        return False
 
     return keyset_phase(
         "match_titles",

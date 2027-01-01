@@ -304,7 +304,7 @@ function UnmatchedRow({ item, onMatched }: { item: UnmatchedItem; onMatched: () 
         : <p className="suggestions-empty">No suggestions</p>)}</>} /></article>;
 }
 
-const SOURCE_LABEL: Record<string, string> = { purchased: 'Purchased list', played: 'Played list', trophies: 'Trophy list', achievements: 'Achievements', wishlist: 'Wishlist', 'title details': 'Xbox playtime and achievements' };
+const SOURCE_LABEL: Record<string, string> = { purchased: 'Purchased list', played: 'Played list', trophies: 'Trophy list', achievements: 'Achievements', wishlist: 'Wishlist', 'title details': 'Xbox playtime and achievements', matching: 'Title matching' };
 
 type SummaryRow = [key: string, label: string, always: boolean];
 const SUMMARY_ROWS: Record<Store, SummaryRow[]> = {
