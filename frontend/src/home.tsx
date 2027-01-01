@@ -19,6 +19,7 @@ import './library.css';
 import './home.css';
 
 const HOME_PICKS = 3;
+const HOME_PLAYING = 6;
 const PSN_NOTICE_KEY = 'gamestack.homePsnNoticeDismissed';
 const psnNoticeDismissed = () => { try { return window.sessionStorage.getItem(PSN_NOTICE_KEY) === '1'; } catch { return false; } };
 
@@ -36,6 +37,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [menuFor, setMenuFor] = useState<number | null>(null);
+  const [allPlaying, setAllPlaying] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [toast, setToast] = useToast();
 
@@ -109,27 +111,30 @@ export default function HomePage() {
     catch (e) { setError(errorText(e, 'Could not update Up Next')); }
     finally { setSavingUpNext(false); }
   }
+  const nothingToShow = [playing, endless, upNextCards, playNextPicks, outNowCards, onSaleCards].every(list => list.length === 0);
   const open = (entry: Entry) => setDetailId(entry.card.id);
 
   const tile = (entry: Entry & { pinned: boolean }) => <Tile key={entry.card.id} entry={entry} columns={columns} compact={false} showLastPlayed pinned={entry.pinned} selecting={false} selected={false}
     menuOpen={menuFor === entry.card.id} onOpen={() => open(entry)} onToggleMenu={() => setMenuFor(menuFor === entry.card.id ? null : entry.card.id)} onMove={column => void moveCard(entry.card, column)} onHide={() => void hideCard(entry.card)} />;
 
-  if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Now playing</h1>
+  if (loading) return <main className="page library-page" aria-busy="true"><div className="library-head"><div><h1>Home</h1>
     <p className="subheading" role="status">Loading your games…</p></div></div><GridSkeleton /></main>;
   return <main className="page library-page">
-    <div className="library-head"><div><h1>Now playing</h1>
-      <p className="subheading">{[playing.length > 0 && `${playing.length} ${playing.length === 1 ? 'game' : 'games'}`, endless.length > 0 && `${endless.length} endless`].filter(Boolean).join(' · ') || 'Nothing right now'}</p></div></div>
+    <div className="library-head"><div><h1>Home</h1></div></div>
     <PsnNotice />
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
     <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} saving={savingUpNext} />
+    {playing.length > 0 && <section className="home-section">
+      <div className="home-section-head"><h2>Now playing</h2><p className="subheading">{[`${playing.length} ${playing.length === 1 ? 'game' : 'games'}`, endless.length > 0 && `${endless.length} endless`].filter(Boolean).join(' · ')}</p></div>
+      <div className="tile-grid" aria-label="Now playing">{(allPlaying ? playing : playing.slice(0, HOME_PLAYING)).map(tile)}</div>
+      {!allPlaying && playing.length > HOME_PLAYING && <button type="button" className="button button-secondary home-more" onClick={() => setAllPlaying(true)}>Show all ({playing.length})</button>}</section>}
     <PlayNextSection picks={playNextPicks} onOpen={card => setDetailId(card.id)} />
     <OutNowSection cards={outNowCards} onOpen={card => setDetailId(card.id)} />
     <OnSaleSection cards={onSaleCards} onOpen={card => setDetailId(card.id)} />
 
-    {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}
     {endless.length > 0 && <section className="home-section"><div className="home-section-head"><h2>Endless</h2><p className="subheading">Games you keep coming back to</p></div>
       <div className="tile-grid" aria-label="Endless">{endless.map(tile)}</div></section>}
-    {playing.length === 0 && endless.length === 0 && !error && <div className="library-empty"><Gamepad2 size={24} /><h2>Nothing is being played right now</h2>
+    {nothingToShow && !error && <div className="library-empty"><Gamepad2 size={24} /><h2>Nothing is being played right now</h2>
       <p>Games you play show up here for two weeks, and so do the ones you move to Playing. Nothing has been played lately.</p>
       <Link className="button button-primary" to="/library">Browse your library</Link></div>}
 

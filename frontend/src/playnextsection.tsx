@@ -12,6 +12,6 @@ export function PlayNextSection({ picks, onOpen }: { picks: { option: PlayNextOp
       <button className="up-next-open" onClick={() => onOpen(card)}><Cover game={card.game} small />
         <span className="playnext-pick"><span>{option.name}</span><small>{keepHours(option.reason)}</small></span></button>
     </li>)}</ul>
-    <Link className="playnext-link" to="/play-next">More options</Link>
+    <Link className="section-link" to="/play-next">More options</Link>
   </section>;
 }

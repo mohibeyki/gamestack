@@ -1,3 +1,4 @@
+import type { SteamPrice } from './api';
 export const STORE_NAME: Record<string, string> = { steam: 'Steam', psn: 'PlayStation', gog: 'GOG', nintendo: 'Nintendo', xbox: 'Xbox' };
 
 export function coverUrl(url: string | null | undefined, size = 'cover_big'): string | undefined {
@@ -11,6 +12,9 @@ export function errorText(error: unknown, fallback: string): string {
 export const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
 export const discountLabel = (percent: number) => `-${percent}%`;
+
+export const livePrice = (price: SteamPrice, now = Date.now()): SteamPrice => price.ends_at && Date.parse(price.ends_at) <= now
+  ? { ...price, original: null, discount_pct: 0, ends_at: null, on_sale: false, lowest_seen: false } : price;
 
 export function daysUntil(expiresAt: string | null | undefined, now = Date.now()): number | null {
   if (!expiresAt) return null;

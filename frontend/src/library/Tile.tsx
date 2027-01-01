@@ -3,7 +3,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { Bookmark, Check, Eye, EyeOff, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
 import { coverOf, Entry, NO_ACHIEVEMENTS_LABEL, hoursPlayed, distinctStores, hueOf, isWishlist, lastPlayed, playtimeUnknown, psnStores, storeLabel } from '../cards';
-import { discountLabel, timeAgo } from '../format';
+import { discountLabel, timeAgo, livePrice } from '../format';
 import { TARGET_LABEL } from '../completion';
 import { ProviderIcon } from '../providerIcons';
 
@@ -21,7 +21,8 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
   const unknown = playtimeUnknown(card);
   const cover = coverOf(card);
   const platinum = card.platinum === true;
-  const discount = card.price?.on_sale ? card.price.discount_pct : 0;
+  const price = card.price && livePrice(card.price);
+  const discount = price?.on_sale ? price.discount_pct : 0;
   const platinumLabel = card.no_achievements ? NO_ACHIEVEMENTS_LABEL : 'Platinum or 100% complete';
   const wishlist = isWishlist(column.name);
   const percent = card.achievement_percent;

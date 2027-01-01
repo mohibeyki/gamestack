@@ -3,5 +3,6 @@
 .tile-pin { display: inline-flex; flex: none; align-items: center; gap: 3px; color: #c9c2ff; font-size: 11px; opacity: .85; }
 
 .home-section + .home-section { margin-top: 40px; }
+.home-more { display: flex; margin: 16px auto 0; }
 .home-section-head h2 { margin: 0; font-size: 17px; }
 .home-section-head .subheading { margin: 4px 0 16px; font-size: 13px; }

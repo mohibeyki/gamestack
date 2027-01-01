@@ -8,5 +8,5 @@
 .on-sale-pick small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 12.5px; }
 .on-sale-pick b { padding: 2px 6px; border-radius: 6px; background: var(--sale); color: #10210a; font-size: 11.5px; }
 .playnext-pick small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
-.playnext-link { display: inline-block; margin-top: 12px; color: var(--purple); font-size: 13px; font-weight: 600; text-decoration: none; }
-.playnext-link:hover { text-decoration: underline; }
+.section-link { display: inline-block; margin-top: 12px; color: var(--purple); font-size: 13px; font-weight: 600; text-decoration: none; }
+.section-link:hover { text-decoration: underline; }

@@ -4,7 +4,7 @@ import { AchievementsSection } from './achievements';
 import { api, Card, CardTarget, Column, GameSummary, MatchRef, SteamPrice, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
-import { coverUrl, shortDay } from './format';
+import { coverUrl, shortDay, livePrice } from './format';
 import { useAction } from './hooks';
 import { hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, showsPlay, UP_NEXT_LIMIT } from './cards';
 import { queueUpNext } from './moves';
@@ -84,6 +84,7 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
   const [target, setTarget] = useState<CardTarget | null>(card.target ?? null);
   const [targetPrice, setTargetPrice] = useState(card.target_price_cents == null ? '' : (card.target_price_cents / 100).toFixed(2));
   const { busy: saving, error, run } = useAction();
+  const price = card.price && livePrice(card.price);
   const { busy: hiding, error: hideError, run: runHide } = useAction();
   const { busy: queuing, error: upNextError, run: runUpNext } = useAction();
   const [changing, setChanging] = useState(false);
@@ -135,11 +136,12 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
       <label className="field-label">Finish date<span className="date-row"><input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} />{finishDate && <button type="button" className="rating-clear" onClick={() => setFinishDate('')}>Clear</button>}</span></label>
       <label className="field-label">Notes<textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Your notes…" /></label>
     </div>
-    {card.price && <div className="detail-section"><h3>Steam price</h3>
-      <p className="price-line">{priceText(card.price)}</p>
-      {card.price.lowest_seen && <p>Lowest price seen</p>}
-      <p><a href={card.price.url} target="_blank" rel="noreferrer">Open in Steam</a></p>
-      <label className="field-label target-price">Tell me at or below<input type="number" inputMode="decimal" min="0" step="0.01" placeholder="No target price" value={targetPrice} onChange={e => setTargetPrice(e.target.value)} /></label></div>}
+    {price && <div className="detail-section"><h3>Steam price</h3>
+      <p className="price-line">{priceText(price)}</p>
+      {price.lowest_seen && <p>Lowest price seen</p>}
+      <p><a href={price.url} target="_blank" rel="noreferrer">Open in Steam</a></p>
+      <label className="field-label target-price">Target price<input type="number" inputMode="decimal" min="0" step="0.01" placeholder="No target price" aria-describedby="target-price-hint" value={targetPrice} onChange={e => setTargetPrice(e.target.value)} /></label>
+      <p id="target-price-hint" className="target-hint">With a target price, a sale counts only at or below it.</p></div>}
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>
       {card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
     {changing && <div className="detail-section"><h3>Change match</h3>

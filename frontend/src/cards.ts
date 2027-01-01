@@ -1,9 +1,9 @@
 import { Card, Column, IntegrationStatuses, SteamSource } from './api';
-import { coverUrl, daysUntil } from './format';
+import { coverUrl, daysUntil, livePrice } from './format';
 import { beatHours, isShort, SHORT_HOURS } from './timetobeat';
 
 export type SortKey = 'manual' | 'title' | 'played' | 'recent' | 'release' | 'rating' | 'beat';
-export type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'nintendo' | 'xbox' | 'platinum' | 'rated' | 'dlc';
+export type FilterKey = 'short' | 'unplayed' | 'steam' | 'psn' | 'gog' | 'nintendo' | 'xbox' | 'platinum' | 'rated' | 'dlc' | 'on-sale';
 export const DEFAULT_SORT: SortKey = 'recent';
 export const SORTS: { key: SortKey; label: string }[] = [
   { key: 'recent', label: 'Recently played' },
@@ -25,6 +25,7 @@ export const FILTERS: { key: FilterKey; label: string; test: (card: Card) => boo
   { key: 'platinum', label: 'Platinum / 100%', test: card => isCompleted(card) },
   { key: 'rated', label: 'Rated', test: card => card.user_rating != null },
   { key: 'dlc', label: 'Has DLC', test: card => card.dlc.length > 0 },
+  { key: 'on-sale', label: 'On sale', test: card => card.price != null && livePrice(card.price).on_sale },
 ];
 
 export const isWishlist = (columnName: string) => columnName.toLowerCase() === 'wishlist';

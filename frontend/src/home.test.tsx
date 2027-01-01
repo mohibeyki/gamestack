@@ -54,7 +54,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
 
 const names = (grid: HTMLElement) => within(grid).getAllByRole('article').map(tile => tile.querySelector('.tile-name')?.textContent);
-const home = async () => { render(<App />); return screen.findByLabelText('Now playing', { selector: '.tile-grid' }); };
+const firstPage = async () => { render(<App />); return screen.findByLabelText('Now playing', { selector: '.tile-grid' }); };
+const home = async () => { const grid = await firstPage(); const more = screen.queryByRole('button', { name: /^Show all/ }); if (more) fireEvent.click(more); return grid; };
 
 describe('Home', () => {
   it('lists Out now below Up Next, hides it when empty, and opens the game', async () => {
@@ -105,11 +106,14 @@ describe('Home', () => {
   });
 
   it('shows the union of the Playing status and games played in 14 days, once each, newest play first, then the rest of Playing', async () => {
-    const grid = await home();
-    expect(await screen.findByRole('heading', { name: 'Now playing', level: 1 })).toBeTruthy();
+    const grid = await firstPage();
+    expect(await screen.findByRole('heading', { name: 'Now playing', level: 2 })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Home', level: 1 })).toBeTruthy();
+    expect(names(grid)).toEqual(['Newest Game', 'Done Lately', 'Recent Owned', 'Halfway', 'Older Game', 'Just Inside']);
+    expect(screen.getByText('8 games')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all (8)' }));
     expect(names(grid)).toEqual(['Newest Game', 'Done Lately', 'Recent Owned', 'Halfway', 'Older Game', 'Just Inside', 'Stale Pinned', 'Never Played']);
     expect(new Set(names(grid)).size).toBe(8);
-    expect(screen.getByText('8 games')).toBeTruthy();
   });
 
   it('includes a game played 13.9 days ago and leaves out one played 14.1 days ago, in any status but Wishlist', async () => {
@@ -206,7 +210,7 @@ describe('Home', () => {
     expect(await screen.findByLabelText('Endless', { selector: '.tile-grid' })).toBeTruthy();
     expect(screen.queryByLabelText('Now playing', { selector: '.tile-grid' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Nothing is being played right now' })).toBeNull();
-    expect(screen.getByText('1 endless')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Now playing' })).toBeNull();
   });
 
   it('formats how long ago a game was played', () => {

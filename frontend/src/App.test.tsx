@@ -62,7 +62,7 @@ describe('Gamestack workspace', () => {
   it('lists Home first in the navigation, opens on it, and keeps the Library at /library', async () => {
     window.history.replaceState({}, '', '/');
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Now playing' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeTruthy();
     const links = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link');
     expect(links.map(link => link.textContent)).toEqual(['Home', 'Library', 'Upcoming', 'Play together', 'Settings']);
     expect(links[0].getAttribute('aria-current')).toBe('page');

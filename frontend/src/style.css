@@ -152,6 +152,7 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .detail-dlc { margin: 0; padding-left: 18px; }
 .detail-section .price-line { color: #e5eaf5; font-size: 14px; }
 .detail-section a { color: var(--purple); }
+.detail-section .target-hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
 .detail-section .target-price { max-width: 220px; margin: 14px 0 0; }
 .rating-control { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .rating-star { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ffffff0b; border-radius: 8px; background: #ffffff02; color: #748097; }

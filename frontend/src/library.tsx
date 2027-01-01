@@ -19,6 +19,7 @@ import './library.css';
 
 const ALL = 'all';
 const HIDDEN = 'hidden';
+const WISHLIST_TAB = 'wishlist';
 const PAGE_SIZE = 60;
 const SYNC_POLL_MS = 4000;
 
@@ -33,16 +34,17 @@ export default function LibraryPage() {
   const [board, setBoard] = useState<Board | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<string>(() => remembered(userKey('tab', userId)) ?? ALL);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const onSaleLink = searchParams.get('show') === 'on-sale';
+  const [tab, setTab] = useState<string>(() => onSaleLink ? WISHLIST_TAB : remembered(userKey('tab', userId)) ?? ALL);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortKey>(() => (SORTS.some(item => item.key === remembered('sort')) ? remembered('sort') as SortKey : DEFAULT_SORT));
-  const [filters, setFilters] = useState<Set<FilterKey>>(new Set());
+  const [filters, setFilters] = useState<Set<FilterKey>>(() => new Set(onSaleLink ? ['on-sale'] : []));
   const [compact, setCompact] = useState(() => remembered('density') === 'compact');
   const [showWishlist, setShowWishlist] = useState(() => remembered(userKey('wishlist', userId)) !== 'hidden');
   const [shown, setShown] = useState(PAGE_SIZE);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
-  const [searchParams, setSearchParams] = useSearchParams();
   const [managing, setManaging] = useState(searchParams.get('manage') === 'statuses');
   const [menuFor, setMenuFor] = useState<number | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -141,7 +143,8 @@ export default function LibraryPage() {
     return result;
   }, [filtered, allList, columns]);
 
-  const activeTab = tab === ALL || (tab === HIDDEN && hiddenEntries.length > 0) || columns.some(column => String(column.id) === tab) ? tab : ALL;
+  const wanted = tab === WISHLIST_TAB ? String(columns.find(column => isWishlist(column.name))?.id) : tab;
+  const activeTab = wanted === ALL || (wanted === HIDDEN && hiddenEntries.length > 0) || columns.some(column => String(column.id) === wanted) ? wanted : ALL;
   const inHidden = activeTab === HIDDEN;
   const activeColumn = columns.find(column => String(column.id) === activeTab);
   const list = useMemo(() => sortEntries(inHidden ? filteredHidden : activeTab === ALL ? allList : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, filteredHidden, allList, activeTab, inHidden, sort]);
