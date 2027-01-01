@@ -73,7 +73,7 @@ class Nintendo(Router):
         self.on("POST", "/api/session_token", {"session_token": SESSION})
         self.on("POST", "/api/token", self.token)
         self.on("GET", "users/me", lambda kw: {"id": self.sub, "nickname": self.nickname})
-        self.on("GET", "fetchOwnedDevices", {"ownedDevices": [{"deviceId": DEVICE}]})
+        self.on("GET", "/v3/actions/user/fetchOwnedDevices", {"ownedDevices": [{"deviceId": DEVICE}]})
         self.on("GET", "fetchDailySummaries", lambda kw: {"dailySummaries": self.daily})
         self.on(
             "GET",
@@ -83,7 +83,11 @@ class Nintendo(Router):
         self.on(
             "GET", "fetchMonthlySummary", lambda kw: self.months[(kw["params"]["year"], int(kw["params"]["month"]))]
         )
-        self.on("GET", "fetchParentalControlSetting", lambda kw: {"whitelistedApplicationList": self.known})
+        self.on(
+            "GET",
+            "/v3/actions/parentalControlSetting/fetchParentalControlSetting",
+            lambda kw: {"parentalControlSetting": {"whitelistedApplicationList": self.known}},
+        )
 
     def token(self, kwargs):
         if self.token_status != 200:

@@ -174,7 +174,7 @@ NO_CONSOLE = "no Switch is linked to this account in the Nintendo Switch Parenta
 
 def fetch_device_ids(id_token: str) -> list[str]:
     try:
-        body = api_get(id_token, "/v2/actions/user/fetchOwnedDevices")
+        body = api_get(id_token, "/v3/actions/user/fetchOwnedDevices")
     except NintendoError as exc:
         if "HTTP 404" in str(exc):
             raise NintendoError(NO_CONSOLE) from exc
@@ -205,8 +205,8 @@ def fetch_monthly_summaries(id_token: str, device_id: str) -> list[dict[str, Any
 
 
 def fetch_known_apps(id_token: str, device_id: str) -> list[dict[str, Any]]:
-    body = api_get(id_token, "/v2/actions/parentalControlSetting/fetchParentalControlSetting", deviceId=device_id)
-    return body.get("whitelistedApplicationList") or []
+    body = api_get(id_token, "/v3/actions/parentalControlSetting/fetchParentalControlSetting", deviceId=device_id)
+    return (body.get("parentalControlSetting") or {}).get("whitelistedApplicationList") or []
 
 
 def daily_minutes(

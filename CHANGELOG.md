@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Nintendo sync works again.** Nintendo retired two `v2` addresses; the sync now uses `v3`. It also reads the names and pictures of known games again.
+
 - **PlayStation stays connected.** The NPSSO is now stored encrypted and renews the sign-in, so you reconnect about every two months instead of every 10 days. It is removed on Disconnect. Reconnect PlayStation once to get this.
 
 - **Faster Xbox sync.** Six requests run at a time (about three titles) over reused connections, and the sync shows "n of m" titles. Each sync phase logs how long it took.

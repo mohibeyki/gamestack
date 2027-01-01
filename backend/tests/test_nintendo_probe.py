@@ -41,7 +41,11 @@ MONTH = {
     }
 }
 KNOWN = {
-    "whitelistedApplicationList": [{"applicationId": "01006F8002326000", "title": "Animal Crossing", "imageUri": "x"}]
+    "parentalControlSetting": {
+        "whitelistedApplicationList": [
+            {"applicationId": "01006F8002326000", "title": "Animal Crossing", "imageUri": "x"}
+        ]
+    }
 }
 
 
@@ -49,11 +53,15 @@ def nintendo_router(monkeypatch, token_status=200):
     r = Router(monkeypatch)
     r.on("POST", "/api/session_token", {"session_token": SESSION})
     r.on("POST", "/api/token", {"id_token": ID_TOKEN, "access_token": "ignored-token-dddd"}, status=token_status)
-    r.on("GET", "fetchOwnedDevices", {"ownedDevices": [{"deviceId": DEVICE, "nintendoAccountId": "ACCOUNT12345678"}]})
+    r.on(
+        "GET",
+        "/v3/actions/user/fetchOwnedDevices",
+        {"ownedDevices": [{"deviceId": DEVICE, "nintendoAccountId": "ACCOUNT12345678"}]},
+    )
     r.on("GET", "fetchDailySummaries", DAILY)
     r.on("GET", "fetchLatestMonthlySummary", MONTH_LIST)
     r.on("GET", "fetchMonthlySummary", MONTH)
-    r.on("GET", "fetchParentalControlSetting", KNOWN)
+    r.on("GET", "/v3/actions/parentalControlSetting/fetchParentalControlSetting", KNOWN)
     return r
 
 
@@ -135,6 +143,6 @@ def test_login_request_has_a_matching_challenge():
 
 def test_no_linked_console_is_explained(monkeypatch, capsys):
     router = nintendo_router(monkeypatch)
-    router.routes[2] = ("GET", "fetchOwnedDevices", ({"detail": "not found"}, 404))
+    router.routes[2] = ("GET", "/v3/actions/user/fetchOwnedDevices", ({"detail": "not found"}, 404))
     assert nintendo_probe.main([]) == 1
     assert "Parental Controls app; pair one there first" in capsys.readouterr().out
