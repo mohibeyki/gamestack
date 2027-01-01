@@ -640,13 +640,15 @@ def test_the_refresh_reads_new_release_dates_of_library_games(client, igdb_answe
         library_game(db, 2, "Came out long ago", [release((2020, 1, 1))])
         library_game(db, 3, "Gone from IGDB", [])
         library_game(db, 4, "Not on a board", [])
+        library_game(db, 5, "Quarter passed", [release((2026, 9, 30), fmt=5)])
+        library_game(db, 6, "Year long passed", [release((2024, 12, 31), fmt=2)])
         db.flush()
-        for igdb_id in (1, 2, 3):
+        for igdb_id in (1, 2, 3, 5, 6):
             db.add(BoardCard(profile_id=user.id, igdb_id=igdb_id, column_id=wishlist.id, position=igdb_id))
         db.execute(update(IGDBGame).values(fetched_at=utcnow() - timedelta(days=2)))
         db.commit()
     igdb_answer.records = [record(1, "No date yet", [release((2027, 1, 5))], hypes=0)]
-    assert client.post(REFRESH, headers=BEARER).json()["library_games"] == 2
+    assert client.post(REFRESH, headers=BEARER).json()["library_games"] == 3
     with session_factory() as db:
         assert db.get(IGDBGame, 1).release_date == date(2027, 1, 5)
     assert client.post(REFRESH, headers=BEARER).json()["library_games"] == 0

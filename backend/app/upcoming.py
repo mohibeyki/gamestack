@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import igdb
@@ -258,22 +258,31 @@ def _candidates(db: Session, on: date, refresh: bool = False) -> list[dict[str, 
     return igdb.upcoming_candidates(db, since, until, all_ids, refresh)
 
 
+def _date_may_change(release_date: date | None, release_dates: list[Any] | None) -> bool:
+    now = today()
+    if release_date is None or release_date >= now - timedelta(days=OUT_NOW_DAYS + 1):
+        return True
+    oldest = now - timedelta(days=igdb.IMPRECISE_LOOKBACK_DAYS)
+    return any(
+        _format_id(entry) in igdb.IMPRECISE_FORMATS and (when := _to_date(entry.get("date"))) and when >= oldest
+        for entry in release_dates or []
+        if isinstance(entry, dict)
+    )
+
+
 def _refresh_carded(db: Session) -> int:
-    ids = db.scalars(
-        select(IGDBGame.igdb_id)
+    rows = db.execute(
+        select(IGDBGame.igdb_id, IGDBGame.release_date, IGDBGame.raw_data["release_dates"])
         .where(
             IGDBGame.igdb_id.in_(select(BoardCard.igdb_id)),
-            or_(
-                IGDBGame.release_date.is_(None),
-                IGDBGame.release_date >= today() - timedelta(days=OUT_NOW_DAYS + 1),
-            ),
             IGDBGame.fetched_at < utcnow() - timedelta(days=CATALOG_REFRESH_DAYS),
         )
         .order_by(IGDBGame.fetched_at)
-        .limit(CARD_REFRESH_LIMIT)
     ).all()
+    ids = [igdb_id for igdb_id, released, release_dates in rows if _date_may_change(released, release_dates)]
+    ids = ids[:CARD_REFRESH_LIMIT]
     if ids:
-        igdb.refresh_games(db, list(ids))
+        igdb.refresh_games(db, ids)
     return len(ids)
 
 
