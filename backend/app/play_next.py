@@ -415,6 +415,9 @@ class Planner:
         too_short = game.main_hours is not None and game.main_hours < SHORTEST_GAME_HOURS
         return _multiplayer_only(game) or game.target == ENDLESS or too_short or game.quality < START_QUALITY
 
+    def _only_tried(self, game: Game) -> bool:
+        return self._never_offered(game) and game.igdb_id not in self.love
+
     def _is_another_edition(self, game: Game) -> bool:
         return any(_is_edition_of(game, other) for other in self.experienced if other is not game)
 
@@ -443,7 +446,7 @@ class Planner:
             if len(games) < 2:
                 continue
             games.sort(key=lambda g: (g.release_date, g.igdb_id))
-            last = next((g for g in reversed(games) if g.experienced), None)
+            last = next((g for g in reversed(games) if g.experienced and not self._only_tried(g)), None)
             waiting = [
                 g
                 for g in games

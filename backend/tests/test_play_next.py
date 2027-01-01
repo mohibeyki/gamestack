@@ -94,6 +94,22 @@ def test_series_offers_the_next_part_and_holds_back_the_later_one():
     }
 
 
+def test_a_tried_tech_demo_does_not_hide_the_next_part():
+    story = part(1, 2004, minutes=810, main_hours=15.0, status_name="Finished")
+    demo = part(2, 2005, minutes=18, main_hours=0.4)
+    offered = reasons([story, demo, part(3, 2006)])
+    assert ("series", 3) in offered
+    assert "Game 1" in offered["series", 3]
+
+
+@pytest.mark.parametrize("fields", [{"modes": frozenset({2})}, {"target": "endless"}], ids=["multiplayer", "endless"])
+def test_series_does_not_go_back_from_a_newer_part_the_person_played_a_lot(fields):
+    played = part(3, 2006, minutes=12000, user_rating=5, **fields)
+    offered = reasons([part(1, 2004, status_name="Finished"), part(2, 2005), played, part(4, 2008)])
+    assert "Game 3" in offered["series", 4]
+    assert ("series", 2) not in offered
+
+
 def test_series_does_not_send_a_person_back():
     games = [part(1, 2001), part(4, 2004, status_name="Finished"), part(5, 2005)]
     assert ("series", 5) in reasons(games)
