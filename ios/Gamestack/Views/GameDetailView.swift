@@ -23,7 +23,7 @@ struct GameDetailView: View {
     @State private var dlcNotice: String?
     @State private var confirmingRemove = false
     @State private var changingMatch = false
-    @State private var targetPrice = ""
+    @State private var targetPriceDraft: String?
     @FocusState private var editingTargetPrice: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -58,9 +58,6 @@ struct GameDetailView: View {
         .onChange(of: currentFinishDate) { _, day in
             hasFinishDate = day != nil
             finishDate = DateParsing.date(day) ?? .now
-        }
-        .onChange(of: currentTargetPrice) { _, cents in
-            if !editingTargetPrice { targetPrice = PriceText.field(cents) }
         }
         .onChange(of: editingTargetPrice) { _, editing in
             if !editing { saveTargetPrice() }
@@ -146,7 +143,7 @@ struct GameDetailView: View {
             if price.lowestSeen { Text("Lowest price seen").font(.footnote).foregroundStyle(.secondary) }
             if let url = URL(string: price.url) { Link("Open in Steam", destination: url).font(.subheadline) }
             Text("Tell me at or below").font(.footnote).foregroundStyle(.secondary).padding(.top, 4).accessibilityHidden(true)
-            TextField("No target price", text: $targetPrice)
+            TextField("No target price", text: Binding(get: { targetPriceDraft ?? PriceText.field(currentTargetPrice) }, set: { targetPriceDraft = $0 }))
                 .keyboardType(.decimalPad)
                 .focused($editingTargetPrice)
                 .padding(12)
@@ -165,10 +162,9 @@ struct GameDetailView: View {
     }
 
     private func saveTargetPrice() {
-        guard let cardId, currentPrice != nil else { return }
-        let cents = PriceText.cents(targetPrice)
-        targetPrice = PriceText.field(cents)
-        library.setTargetPrice(cardId: cardId, cents)
+        guard let cardId, let draft = targetPriceDraft else { return }
+        targetPriceDraft = nil
+        library.setTargetPrice(cardId: cardId, PriceText.cents(draft))
     }
 
     private func cardSection(_ cardId: Int) -> some View {
@@ -331,7 +327,6 @@ struct GameDetailView: View {
             let remoteNotes = card?.notes ?? loaded.card?.notes ?? ""
             notes = remoteNotes
             savedNotes = remoteNotes
-            if !editingTargetPrice { targetPrice = PriceText.field(card.map(\.targetPriceCents) ?? loaded.card?.targetPriceCents) }
             showSaved = false
             let finish = DateParsing.date(card?.finishDate ?? loaded.card?.finishDate)
             hasFinishDate = finish != nil
