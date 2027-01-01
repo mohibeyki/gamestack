@@ -11,6 +11,11 @@ final class HomeTests: GamestackUITestCase {
         expect(element("on-sale-1015"), "Tunic is on the Wishlist and 75% off")
         XCTAssertTrue(element("on-sale-1015").label.contains("-75%"), element("on-sale-1015").label)
         XCTAssertFalse(element("on-sale-1014").exists, "Hades II has a price but no discount")
+        element("on-sale-all").tap()
+        expect(app.navigationBars["Wishlist"].firstMatch)
+        expect(tile(1015), "Tunic is on sale")
+        XCTAssertFalse(tile(1014).exists, "Only games on sale are listed")
+        (isPad ? app.windows.firstMatch : app.tabBars.firstMatch).buttons["Home"].firstMatch.tap()
         element("on-sale-1015").tap()
         expect(app.navigationBars["Tunic"].firstMatch)
         XCTAssertTrue(expect(element("steam-price")).label.hasPrefix("$7.49, was $29.99, ends "), element("steam-price").label)
@@ -19,7 +24,7 @@ final class HomeTests: GamestackUITestCase {
         app.toolbars.buttons["Done"].firstMatch.tap()
         waitUntil { targetPrice() == 500 }
         app.navigationBars.buttons.firstMatch.tap()
-        expect(app.navigationBars["Now playing"].firstMatch)
+        expect(app.navigationBars["Home"].firstMatch)
         waitUntil(10, "The price is above the target") { !self.element("on-sale-1015").exists }
     }
 
@@ -29,7 +34,7 @@ final class HomeTests: GamestackUITestCase {
         let playing = try XCTUnwrap(Backend.column("Playing"))
         Backend.call("PATCH", "/cards/\(sekiro.id)/move", body: ["target_column_id": playing.id])
         launch(destination: "home")
-        expect(app.navigationBars["Now playing"].firstMatch)
+        expect(app.navigationBars["Home"].firstMatch)
         expect(tile(1001), "Hades was played yesterday")
         expect(tile(1001)).press(forDuration: 1.2)
         expect(visibleButton("Hide")).tap()
@@ -45,17 +50,18 @@ final class HomeTests: GamestackUITestCase {
         element("out-now-1015").tap()
         expect(app.navigationBars["Tunic"].firstMatch)
         app.navigationBars.buttons.firstMatch.tap()
-        expect(app.navigationBars["Now playing"].firstMatch)
+        expect(app.navigationBars["Home"].firstMatch)
 
         XCTAssertFalse(tile(1013).exists, "A Wishlist game is not played")
+        XCTAssertTrue(element("home-summary").label.contains("endless"), element("home-summary").label)
+        if element("show-all-playing").exists { element("show-all-playing").tap() }
+        reveal(tile(1016))
+        expect(tile(1016), "A game in Playing is pinned even when not played lately")
+        XCTAssertTrue(tile(1016).label.contains("pinned"), tile(1016).label)
         let endless = expect(app.staticTexts["Endless"].firstMatch, "Baldur's Gate 3 has an endless target")
         reveal(tile(1012))
         XCTAssertTrue(tile(1012).exists)
         XCTAssertTrue(endless.exists)
-        XCTAssertTrue(element("home-summary").label.contains("endless"), element("home-summary").label)
-        reveal(tile(1016))
-        expect(tile(1016), "A game in Playing is pinned even when not played lately")
-        XCTAssertTrue(tile(1016).label.contains("pinned"), tile(1016).label)
 
         let tabs = isPad ? app.windows.firstMatch : app.tabBars.firstMatch
         for label in ["Home", "Library", "Upcoming", "Play together", "Settings"] { XCTAssertTrue(tabs.buttons[label].exists, "No \(label) tab") }
@@ -64,7 +70,7 @@ final class HomeTests: GamestackUITestCase {
         tabs.buttons["Play together"].firstMatch.tap()
         expect(app.navigationBars["Play together"].firstMatch)
         tabs.buttons["Home"].firstMatch.tap()
-        expect(app.navigationBars["Now playing"].firstMatch)
+        expect(app.navigationBars["Home"].firstMatch)
         XCTAssertFalse(tabs.buttons["More"].exists, "Every tab has its own place in the tab bar")
         tabs.buttons["Settings"].firstMatch.tap()
         app.buttons["settings-stats"].firstMatch.tap()

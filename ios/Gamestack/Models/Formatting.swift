@@ -42,8 +42,14 @@ enum Format {
 
 enum PriceText {
     static func cents(_ text: String) -> Int? {
-        let number = Decimal(string: text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."), locale: Locale(identifier: "en_US_POSIX"))
-        guard let number, number > 0, number <= 1_000_000 else { return nil }
+        var digits = text.trimmingCharacters(in: .whitespaces)
+        if digits.wholeMatch(of: /\d{1,3}(,\d{3})+(\.\d*)?/) != nil {
+            digits.removeAll { $0 == "," }
+        } else {
+            digits = digits.replacingOccurrences(of: ",", with: ".")
+        }
+        guard digits.wholeMatch(of: /\d*\.?\d*/) != nil, let number = Decimal(string: digits, locale: Locale(identifier: "en_US_POSIX")),
+              number > 0, number <= 1_000_000 else { return nil }
         return NSDecimalNumber(decimal: number * 100).rounding(accordingToBehavior: nil).intValue
     }
 

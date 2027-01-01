@@ -3,6 +3,9 @@ import SwiftUI
 struct HomeView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
+    @State private var showingAllPlaying = false
+
+    private static let playingShown = 6
 
     private var rows: (main: [HomeEntry], endless: [HomeEntry]) {
         guard let board = library.board else { return ([], []) }
@@ -19,7 +22,7 @@ struct HomeView: View {
                 content
             }
         }
-        .navigationTitle("Now playing")
+        .navigationTitle("Home")
     }
 
     @ViewBuilder private var content: some View {
@@ -29,29 +32,41 @@ struct HomeView: View {
                 OfflineBanner()
                 ReconnectNotices(stores: [.psn]).padding(.top, 6)
                 UpNextSection()
+                if !main.isEmpty { nowPlaying(main, endless: endless.count) }
                 PlayNextSection()
                 OutNowSection()
                 OnSaleSection()
-                if main.isEmpty && endless.isEmpty {
-                    emptyState
-                } else {
-                    Text(summary(main.count, endless.count))
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .padding(.horizontal).padding(.top, 8)
-                        .accessibilityIdentifier("home-summary")
-                    if !main.isEmpty { grid(main).accessibilityLabel("Now playing") }
-                    if !endless.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Endless").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                            Text("Games you keep coming back to").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal).padding(.top, 16)
-                        grid(endless).accessibilityLabel("Endless")
+                if !endless.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Endless").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                        Text("Games you keep coming back to").font(.subheadline).foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal).padding(.top, 16)
+                    grid(endless).accessibilityLabel("Endless")
+                }
+                if main.isEmpty && endless.isEmpty && library.upNext.isEmpty && library.playNext.isEmpty && library.outNow.isEmpty && library.onSale.isEmpty {
+                    emptyState
                 }
             }
         }
         .refreshable { await library.load(.manual) }
+    }
+
+    @ViewBuilder private func nowPlaying(_ rows: [HomeEntry], endless: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Now playing").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text(summary(rows.count, endless))
+                .font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("home-summary")
+        }
+        .padding(.horizontal).padding(.top, 12)
+        grid(showingAllPlaying ? rows : Array(rows.prefix(Self.playingShown))).accessibilityLabel("Now playing")
+        if !showingAllPlaying && rows.count > Self.playingShown {
+            Button("Show all (\(rows.count))") { showingAllPlaying = true }
+                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("show-all-playing")
+        }
     }
 
     private func grid(_ rows: [HomeEntry]) -> some View {
@@ -63,7 +78,7 @@ struct HomeView: View {
     }
 
     private func summary(_ playing: Int, _ endless: Int) -> String {
-        [playing > 0 ? "\(playing) \(playing == 1 ? "game" : "games")" : nil, endless > 0 ? "\(endless) endless" : nil]
+        ["\(playing) \(playing == 1 ? "game" : "games")", endless > 0 ? "\(endless) endless" : nil]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -250,8 +265,10 @@ private struct OnSaleSection: View {
     @Environment(LibraryStore.self) private var library
     @Environment(WindowState.self) private var window
 
+    private static let shown = 3
+
     var body: some View {
-        let games = library.onSale
+        let games = Array(library.onSale.filter { FilterKey.onSale.matches($0.card) }.prefix(Self.shown))
         if !games.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -265,11 +282,21 @@ private struct OnSaleSection: View {
                     }
                 }
                 .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Button("See all") { showAll() }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.vertical, 4)
+                    .accessibilityIdentifier("on-sale-all")
             }
             .padding(.horizontal).padding(.top, 12)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("on-sale")
         }
+    }
+
+    private func showAll() {
+        window.search = ""
+        window.filters = [.onSale]
+        window.destination = .library(columnId: library.columns.first { $0.name.lowercased() == "wishlist" }?.id)
     }
 
     private func row(_ card: Card) -> some View {
@@ -278,7 +305,7 @@ private struct OnSaleSection: View {
                 CoverImage(url: card.coverURL, title: card.game.name, cornerRadius: 6).frame(width: 36)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(card.game.name).foregroundStyle(.primary).lineLimit(2)
-                    if let price = card.price {
+                    if let price = card.price?.current() {
                         ReflowStack(spacing: 8) {
                             if price.discountPct > 0 { Badge(text: PriceText.discount(price.discountPct), tint: .sale) }
                             Text(price.final)

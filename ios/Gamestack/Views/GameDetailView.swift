@@ -33,7 +33,7 @@ struct GameDetailView: View {
     private var isHidden: Bool { entry?.card.hidden ?? detail?.card?.hidden ?? false }
     private var currentRating: Int? { entry.map { $0.card.userRating } ?? detail?.card?.userRating }
     private var currentTarget: String? { entry.map { $0.card.target } ?? detail?.card?.target }
-    private var currentPrice: SteamPrice? { entry.map { $0.card.price } ?? detail?.card?.price }
+    private var currentPrice: SteamPrice? { (entry.map { $0.card.price } ?? detail?.card?.price)?.current() }
     private var currentTargetPrice: Int? { entry.map { $0.card.targetPriceCents } ?? detail?.card?.targetPriceCents }
     private var currentFinishDate: String? { entry.map { $0.card.finishDate } ?? detail?.card?.finishDate }
 
@@ -142,14 +142,15 @@ struct GameDetailView: View {
             Text(PriceText.summary(price)).accessibilityIdentifier("steam-price")
             if price.lowestSeen { Text("Lowest price seen").font(.footnote).foregroundStyle(.secondary) }
             if let url = URL(string: price.url) { Link("Open in Steam", destination: url).font(.subheadline) }
-            Text("Tell me at or below").font(.footnote).foregroundStyle(.secondary).padding(.top, 4).accessibilityHidden(true)
+            Text("Target price").font(.footnote).foregroundStyle(.secondary).padding(.top, 4).accessibilityHidden(true)
             TextField("No target price", text: Binding(get: { targetPriceDraft ?? PriceText.field(currentTargetPrice) }, set: { targetPriceDraft = $0 }))
                 .keyboardType(.decimalPad)
                 .focused($editingTargetPrice)
                 .padding(12)
                 .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityLabel("Tell me at or below")
+                .accessibilityLabel("Target price")
                 .accessibilityIdentifier("target-price")
+                .accessibilityHint(Self.targetPriceHint)
                 .toolbar {
                     ToolbarItemGroup(placement: .keyboard) {
                         if editingTargetPrice {
@@ -158,8 +159,11 @@ struct GameDetailView: View {
                         }
                     }
                 }
+            Text(Self.targetPriceHint).font(.footnote).foregroundStyle(.secondary)
         }
     }
+
+    private static let targetPriceHint = "With a target price, a sale counts only at or below it."
 
     private func saveTargetPrice() {
         guard let cardId, let draft = targetPriceDraft else { return }

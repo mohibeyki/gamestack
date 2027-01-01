@@ -626,6 +626,9 @@ struct LibraryStoreTests {
         #expect(PriceText.cents("") == nil)
         #expect(PriceText.cents("0") == nil)
         #expect(PriceText.cents("-3") == nil)
+        #expect(PriceText.cents("1,299") == 129_900)
+        #expect(PriceText.cents("1,299.50") == 129_950)
+        #expect(PriceText.cents("1.299,50") == nil)
         #expect(PriceText.field(624) == "6.24")
         #expect(PriceText.field(nil) == "")
     }
@@ -638,6 +641,16 @@ struct LibraryStoreTests {
         price.original = nil
         price.endsAt = nil
         #expect(PriceText.summary(price, timeZone: utc) == "$6.24")
+    }
+
+    @Test func aSaleThatEndedShowsNoDiscount() throws {
+        let price = SteamPrice(final: "$6.24", original: "$24.99", discountPct: 75, endsAt: "2027-01-04T18:00:00+00:00",
+                               onSale: true, lowestSeen: true, url: "https://store.steampowered.com/app/1/")
+        let end = try #require(DateParsing.date(price.endsAt))
+        #expect(price.current(at: end.addingTimeInterval(-1)) == price)
+        let ended = price.current(at: end)
+        #expect(ended.discountPct == 0 && ended.original == nil && ended.endsAt == nil)
+        #expect(!ended.onSale && !ended.lowestSeen)
     }
 
     @Test func clearingTheTargetPriceSendsNull() {

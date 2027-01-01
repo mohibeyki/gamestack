@@ -100,6 +100,17 @@ struct SteamPrice: Codable, Hashable, Sendable {
     var onSale: Bool
     var lowestSeen: Bool
     var url: String
+
+    func current(at now: Date = .now) -> SteamPrice {
+        guard let end = DateParsing.date(endsAt), end <= now else { return self }
+        var price = self
+        price.original = nil
+        price.discountPct = 0
+        price.endsAt = nil
+        price.onSale = false
+        price.lowestSeen = false
+        return price
+    }
 }
 
 struct Card: Codable, Hashable, Identifiable, Sendable {

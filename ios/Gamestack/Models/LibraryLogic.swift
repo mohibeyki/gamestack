@@ -18,7 +18,7 @@ enum SortKey: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum FilterKey: String, CaseIterable, Identifiable, Sendable {
-    case short, unplayed, steam, psn, gog, nintendo, xbox, platinum, rated, dlc
+    case short, unplayed, steam, psn, gog, nintendo, xbox, platinum, rated, dlc, onSale
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -32,6 +32,7 @@ enum FilterKey: String, CaseIterable, Identifiable, Sendable {
         case .platinum: "Platinum / 100%"
         case .rated: "Rated"
         case .dlc: "Has DLC"
+        case .onSale: "On sale"
         }
     }
 
@@ -47,6 +48,7 @@ enum FilterKey: String, CaseIterable, Identifiable, Sendable {
         case .platinum: card.isCompleted
         case .rated: card.userRating != nil
         case .dlc: !card.dlc.isEmpty
+        case .onSale: card.price?.current().onSale == true
         }
     }
 }
@@ -87,7 +89,7 @@ extension Card {
     var hasPlatinum: Bool { psnStores.contains { $0.platinum == true } }
     var showsCompletionMark: Bool { platinum ?? (hasPlatinum || isCompleted) }
     var hasPSPlus: Bool { psnStores.contains { $0.psPlus == true } }
-    var saleDiscount: Int? { price.flatMap { $0.onSale && $0.discountPct > 0 ? $0.discountPct : nil } }
+    var saleDiscount: Int? { price.map { $0.current() }.flatMap { $0.onSale && $0.discountPct > 0 ? $0.discountPct : nil } }
 
     var trophyProgress: Int? { stores.compactMap(\.trophyProgress).max() }
 
