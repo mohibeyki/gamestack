@@ -194,10 +194,11 @@ def test_read_tools_on_a_small_library(local, monkeypatch):
 
 def test_play_next_gives_each_game_a_reason(local):
     ok("move_games", {"igdb_ids": [CELESTE], "status": "Owned"})
+    rated = ok("play_next")
+    assert [(g["name"], g["reason"]) for g in rated["games"]] == [("Hades", "You played 2 h of about 22 h.")]
     ok("update_game", {"igdb_id": CELESTE, "clear": ["my_rating"]})
     result = ok("play_next")
     found = {game["name"]: game for game in result["games"]}
-    assert found["Hades"]["reason"] == "You played 2 h of about 22 h."
     assert found["Celeste"]["reason"] == "A random pick from 1 game you could start."
     assert found["Celeste"]["hours_played"] is None and result["has_more"] is False
     assert ok("play_next", {"max_hours": 1})["games"] == []
