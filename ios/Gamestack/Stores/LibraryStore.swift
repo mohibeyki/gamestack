@@ -444,10 +444,10 @@ final class LibraryStore {
             do {
                 var restoredColumn = true
                 let added: AddGameResponse
-                do { added = try await api.addGame(igdbId: item.igdbId, columnId: item.columnId) }
+                do { added = try await api.addGame(igdbId: item.igdbId, columnId: item.columnId, restore: true) }
                 catch APIError.server(400, _) {
                     restoredColumn = false
-                    added = try await api.addGame(igdbId: item.igdbId, columnId: nil)
+                    added = try await api.addGame(igdbId: item.igdbId, columnId: nil, restore: true)
                 }
                 guard let newId = added.cardId else { failed += 1; continue }
                 newIds[item.cardId] = newId

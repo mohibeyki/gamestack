@@ -40,6 +40,7 @@ enum ConnectionResult {
 
 struct DisconnectConfirmation: ViewModifier {
     @Environment(AppModel.self) private var app
+    @Environment(LibraryStore.self) private var library
     @Binding var store: UnmatchedItem.Store?
     let onResult: (ConnectionResult) async -> Void
 
@@ -50,13 +51,14 @@ struct DisconnectConfirmation: ViewModifier {
         ) { store in
             Button("Disconnect \(store.label)", role: .destructive) { Task { await disconnect(store) } }
         } message: { store in
-            Text("Your synced games stay in your library, but \(store.label) will stop syncing until you connect again.")
+            Text(StorePurge.message(store.label))
         }
     }
 
     private func disconnect(_ store: UnmatchedItem.Store) async {
         do {
             try await app.api?.disconnect(store)
+            await library.load(.background)
             await onResult(.done("\(store.label) disconnected."))
         } catch {
             app.handle(error)

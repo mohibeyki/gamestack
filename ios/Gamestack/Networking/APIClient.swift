@@ -248,8 +248,8 @@ struct APIClient: Sendable {
         return response.results
     }
 
-    func addGame(igdbId: Int, columnId: Int?) async throws -> AddGameResponse {
-        try await call("POST", "/api/v1/games", ["igdb_id": igdbId, "column_id": columnId])
+    func addGame(igdbId: Int, columnId: Int?, restore: Bool = false) async throws -> AddGameResponse {
+        try await call("POST", "/api/v1/games", ["igdb_id": igdbId, "column_id": columnId, "restore": restore])
     }
 
     func stats() async throws -> Stats { try await get("/api/v1/stats") }

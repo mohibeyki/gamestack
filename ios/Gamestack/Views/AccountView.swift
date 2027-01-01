@@ -4,6 +4,7 @@ struct AccountView: View {
     typealias Store = UnmatchedItem.Store
 
     @Environment(AppModel.self) private var app
+    @Environment(LibraryStore.self) private var library
     @Environment(\.webAuthenticationSession) private var webAuthentication
     @State private var integrations: IntegrationStatuses?
     @State private var available: [String] = []
@@ -56,7 +57,7 @@ struct AccountView: View {
         .confirmationDialog("Unlink \(unlinking.map(ProviderStyle.label) ?? "")?", isPresented: Binding(get: { unlinking != nil }, set: { if !$0 { unlinking = nil } }),
                             titleVisibility: .visible, presenting: unlinking) { provider in
             Button("Unlink \(ProviderStyle.label(provider))", role: .destructive) { Task { await unlink(provider) } }
-        } message: { _ in Text("You can link it again later.") }
+        } message: { provider in Text(provider == "discord" ? "You can link it again later." : StorePurge.message(ProviderStyle.label(provider))) }
         .disconnectConfirmation($disconnecting) { result in
             switch result {
             case .done(let message): notice = message; error = nil; await load(); await app.refreshSession()
@@ -226,6 +227,7 @@ struct AccountView: View {
         defer { busy = false }
         do {
             try await api.unlink(provider: provider)
+            await library.load(.background)
             await app.refreshSession()
             await load()
             notice = "\(ProviderStyle.label(provider)) unlinked."

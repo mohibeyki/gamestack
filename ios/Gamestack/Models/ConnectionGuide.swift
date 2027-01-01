@@ -69,3 +69,14 @@ struct ConnectionGuide {
         account.map { "Connected to \(title) as \($0)." } ?? "Connected to \(title)."
     }
 }
+
+enum StorePurge {
+    static func message(_ name: String) -> String {
+        "This deletes your synced \(name) games, playtime and achievements. It also removes library cards that no other store has and that you have not changed."
+            + (name == "Nintendo" ? " Nintendo playtime older than about 12 months cannot be restored." : "")
+    }
+
+    static func replaceHint(_ name: String) -> String {
+        "If you connect a different \(name) account, it replaces the old account's data."
+    }
+}

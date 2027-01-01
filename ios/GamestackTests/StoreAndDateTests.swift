@@ -563,6 +563,7 @@ struct LibraryStoreTests {
         await undo()
         let posts = StubProtocol.requests.indices.filter { StubProtocol.requests[$0] == "POST /api/v1/games" }
         #expect(posts.count == 3)
+        #expect(posts.allSatisfy { StubProtocol.bodies[$0].contains("\"restore\":true") })
         #expect(StubProtocol.bodies[posts[0]].contains("\"igdb_id\":3"))
         #expect(StubProtocol.bodies[posts[1]].contains("\"igdb_id\":3") && StubProtocol.bodies[posts[1]].contains("null"))
         #expect(StubProtocol.bodies[posts[2]].contains("\"igdb_id\":2"))

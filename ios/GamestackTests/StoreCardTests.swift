@@ -195,4 +195,9 @@ struct ConnectionGuideTests {
         #expect(ConnectionGuide.success("GOG", account: "ada") == "Connected to GOG as ada.")
         #expect(ConnectionGuide.success("GOG", account: nil) == "Connected to GOG.")
     }
+
+    @Test func onlyNintendoWarnsAboutPlaytimeThatCannotComeBack() {
+        #expect(StorePurge.message("Nintendo").hasSuffix("Nintendo playtime older than about 12 months cannot be restored."))
+        #expect(StorePurge.message("GOG").hasSuffix("that you have not changed."))
+    }
 }

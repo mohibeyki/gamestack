@@ -8,6 +8,7 @@ struct ConnectionSheet: View {
     let onSaved: (String) async -> Void
 
     @Environment(AppModel.self) private var app
+    @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var input = ""
     @State private var busy = false
@@ -40,7 +41,12 @@ struct ConnectionSheet: View {
                             .accessibilityIdentifier("connection-input")
                             .accessibilityLabel(guide.field)
                         PasteButton(payloadType: String.self) { input = $0.first ?? input }
-                    } header: { Text(guide.field) } footer: { Text(guide.note) }
+                    } header: { Text(guide.field) } footer: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(guide.note)
+                            if configured { Text(StorePurge.replaceHint(guide.title)) }
+                        }
+                    }
                     if configured && store != .steam {
                         Section {
                             Button("Disconnect", role: .destructive) { disconnecting = store }.disabled(busy)
@@ -81,6 +87,7 @@ struct ConnectionSheet: View {
         defer { busy = false }
         do {
             let account = try await api.connect(store, input: text)
+            await library.load(.background)
             await onSaved(ConnectionGuide.success(guide.title, account: account))
         } catch {
             app.handle(error)
