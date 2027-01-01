@@ -582,3 +582,15 @@ def test_a_newly_linked_account_does_not_use_the_old_cached_sign_in(alice, facto
     assert run(alice, factory)[0] == "completed"
     history = [url for _, url, _ in library.calls if "titlehistory" in url]
     assert f"xuid({library.xuid})" in history[-1]
+
+
+def test_a_mastered_game_not_yet_read_lands_in_completed(alice, factory, library, monkeypatch):
+    monkeypatch.setattr(xbox, "DETAIL_LIMIT", 0)
+    library.titles[1] = xbox_title(FABLE, "Fable II", devices=("Xbox360",), total=400, current=40)
+    run(alice, factory)
+    columns = {
+        card["game"]["name"]: column["name"]
+        for column in alice.get("/api/v1/board").json()["columns"]
+        for card in column["cards"]
+    }
+    assert columns == {"G11": "Owned", "G12": "Completed"}

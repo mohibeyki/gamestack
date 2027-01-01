@@ -409,6 +409,17 @@ def _offers_achievements(title: dict[str, Any]) -> bool:
     )
 
 
+def _full_score(title: dict[str, Any]) -> bool:
+    progress = title.get("achievement") or {}
+    return 0 < (progress.get("totalGamerscore") or 0) <= (progress.get("currentGamerscore") or 0)
+
+
+def _mastered(row: XboxLibraryItem) -> bool:
+    if row.achievements_total is None:
+        return bool((row.raw_data or {}).get("full_score"))
+    return all_earned(row)
+
+
 def _marker(title: dict[str, Any]) -> str:
     progress = title.get("achievement") or {}
     played = (title.get("titleHistory") or {}).get("lastTimePlayed")
@@ -450,6 +461,7 @@ def _store_rows(db: Session, profile_id: int, titles: list[dict[str, Any]]) -> l
             "devices": title.get("devices") or [],
             "legacy": is_legacy(title),
             "offers_achievements": _offers_achievements(title),
+            "full_score": _full_score(title),
             "latest": marker,
             "failed": bool(previous.get("failed")) and previous.get("latest") == marker,
         }
@@ -696,7 +708,7 @@ SYNC = SyncSpec(
         match_titles_phase(
             XboxLibraryItem,
             "title_id",
-            lambda row: "completed" if all_earned(row) else "owned",
+            lambda row: "completed" if _mastered(row) else "owned",
             platforms=igdb_platforms,
         ),
         count_rows_phase(XboxLibraryItem, {"unmatched": unmatched_games(XboxLibraryItem)}),
