@@ -88,6 +88,8 @@ final class LibraryStore {
 
     var hasHidden: Bool { board?.hidden?.isEmpty == false }
 
+    func hiddenCount(columnId: Int) -> Int { board?.hidden?.count { $0.columnId == columnId } ?? 0 }
+
     func card(igdbId: Int) -> Entry? {
         board.flatMap { board in
             LibraryLogic.entries(in: board, columnId: nil).first { $0.card.igdbId == igdbId }
@@ -552,8 +554,8 @@ final class LibraryStore {
     func renameStatus(id: Int, name: String) async { await manage { try await $0.renameColumn(id: id, name: name) } }
 
     func deleteStatus(_ column: Column) async {
-        guard column.cards.isEmpty else {
-            actionError = "Move the games out of \(column.name) before deleting it."
+        guard column.cards.isEmpty, hiddenCount(columnId: column.id) == 0 else {
+            actionError = "Move the games out of \(column.name), hidden ones too, before deleting it."
             return
         }
         await manage { try await $0.deleteColumn(id: column.id) }

@@ -73,6 +73,14 @@ describe('Hidden games in the Library', () => {
     expect(screen.getByText('Showing 1 of 1')).toBeTruthy();
   });
 
+  it('does not offer to delete a status that holds only hidden games', async () => {
+    columns = [{ ...columns[0], cards: [] }, columns[1]];
+    window.history.replaceState({}, '', '/library?manage=statuses');
+    render(<App />);
+    expect((await screen.findByRole('button', { name: 'Delete Playing' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('1 game, 1 hidden')).toBeTruthy();
+  });
+
   it('shows no Hidden tab while nothing is hidden', async () => {
     hidden = [];
     render(<App />);

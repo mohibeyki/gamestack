@@ -399,6 +399,6 @@ export default function LibraryPage() {
     </div>}
     {detail && <GameDetail card={detail} status={everyEntry.find(entry => entry.card.id === detail.id)?.column.name} onClose={() => setDetailId(null)} onSaved={refresh} onRemove={saveEdits => void removeCards([detail], saveEdits)} />}
     {adding && <AddGameModal initialColumnId={activeColumn?.id} columns={columns} onClose={() => setAdding(false)} onAdded={async () => { setAdding(false); await refresh(); }} />}
-    {managing && <StatusManager columns={columns} onClose={() => { setManaging(false); if (searchParams.has('manage')) setSearchParams({}, { replace: true }); }} onChanged={refresh} onError={setError} />}
+    {managing && <StatusManager columns={columns} hidden={board?.hidden ?? []} onClose={() => { setManaging(false); if (searchParams.has('manage')) setSearchParams({}, { replace: true }); }} onChanged={refresh} onError={setError} />}
   </main>;
 }

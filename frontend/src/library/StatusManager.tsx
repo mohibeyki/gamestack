@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { api, Column } from '../api';
+import { api, Board, Column } from '../api';
 import { errorText } from '../format';
 import { Modal } from '../modal';
 
-export function StatusManager({ columns, onClose, onChanged, onError }: { columns: Column[]; onClose: () => void; onChanged: () => Promise<void>; onError: (message: string) => void }) {
+export function StatusManager({ columns, hidden, onClose, onChanged, onError }: { columns: Column[]; hidden: NonNullable<Board['hidden']>; onClose: () => void; onChanged: () => Promise<void>; onError: (message: string) => void }) {
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,17 +31,21 @@ export function StatusManager({ columns, onClose, onChanged, onError }: { column
     <div className="eyebrow">LIBRARY</div><h2>Manage statuses</h2>
     <p className="modal-intro">Statuses are the tabs along the top. Rename them, change their order, or add your own.</p>
     <ul className="status-list">
-      {sorted.map((column, index) => <li key={column.id}>
+      {sorted.map((column, index) => {
+        const hiddenCount = hidden.filter(card => card.column_id === column.id).length;
+        const count = column.cards.length + hiddenCount;
+        return <li key={column.id}>
         {editing === column.id ? editor(() => api.renameColumn(column.id, name.trim())) : <>
-          <span className="status-name">{column.name}<small>{column.cards.length} {column.cards.length === 1 ? 'game' : 'games'}</small></span>
+          <span className="status-name">{column.name}<small>{count} {count === 1 ? 'game' : 'games'}{hiddenCount > 0 && `, ${hiddenCount} hidden`}</small></span>
           <button className="icon-button" aria-label={`Rename ${column.name}`} disabled={busy} onClick={() => { setName(column.name); setEditing(column.id); }}><Pencil size={14} /></button>
           <button className="icon-button" aria-label={`Move ${column.name} earlier`} disabled={busy || index === 0} onClick={() => void swap(index, -1)}><ArrowUp size={14} /></button>
           <button className="icon-button" aria-label={`Move ${column.name} later`} disabled={busy || index === sorted.length - 1} onClick={() => void swap(index, 1)}><ArrowDown size={14} /></button>
-          <button className="icon-button danger" aria-label={`Delete ${column.name}`} disabled={busy || column.cards.length > 0} 
-            title={column.cards.length ? 'Move its games to another status first' : 'Delete this empty status'} 
+          <button className="icon-button danger" aria-label={`Delete ${column.name}`} disabled={busy || count > 0} 
+            title={count ? 'Move its games to another status first' : 'Delete this empty status'} 
             onClick={() => { if (window.confirm(`Delete “${column.name}”?`)) void run(() => api.deleteColumn(column.id)); }}><Trash2 size={14} /></button>
         </>}
-      </li>)}
+      </li>;
+      })}
     </ul>
     {editing === 'new' ? editor(() => api.createColumn(name.trim())) : <button className="button button-secondary" onClick={() => { setName(''); setEditing('new'); }}>
       <Plus size={15} /> Add status</button>}

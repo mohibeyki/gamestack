@@ -16,7 +16,7 @@ struct StatusesView: View {
                     HStack {
                         Text(column.name)
                         Spacer()
-                        Text(column.cards.count, format: .number).foregroundStyle(.secondary).monospacedDigit()
+                        Text(countText(column)).foregroundStyle(.secondary).monospacedDigit()
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("status-row-\(column.name)")
@@ -35,7 +35,7 @@ struct StatusesView: View {
                     Task { await library.reorderStatuses(ids) }
                 }
             } footer: {
-                Text("Drag to reorder (Edit on iPhone). Swipe or use the context menu to rename or delete. A status must be empty to be deleted.")
+                Text("Drag to reorder (Edit on iPhone). Swipe or use the context menu to rename or delete. A status must be empty, hidden games included, to be deleted.")
             }
         }
         .navigationTitle("Statuses")
@@ -71,5 +71,11 @@ struct StatusesView: View {
                 if let column = pendingDelete { Task { await library.deleteStatus(column) } }
             }
         }
+    }
+
+    private func countText(_ column: Column) -> String {
+        let hidden = library.hiddenCount(columnId: column.id)
+        let total = (column.cards.count + hidden).formatted()
+        return hidden == 0 ? total : "\(total), \(hidden) hidden"
     }
 }
