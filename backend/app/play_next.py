@@ -602,8 +602,13 @@ class Planner:
             _theme_phrase(t) for t in sorted(game.themes - VAGUE_THEMES) if t in THEMES and _all_have(near, "themes", t)
         ]
         shared = [*genres, *themes][:2]
-        evidence = " and ".join(self._evidence(anchor) for anchor in near)
+        evidence, *rest = [self._evidence(anchor) for anchor in near]
+        if rest:
+            evidence += f" and {rest[0].removeprefix(evidence.split()[0] + ' ')}"
         return f"You {evidence}. This is similar" + (f": {', '.join(shared)}." if shared else ".")
+
+    def reason_states_time(self, method: str, game: Game) -> bool:
+        return method == "short" or (method == "almost_done" and game.igdb_id in self.story_ids)
 
     def reason(self, method: str, game: Game) -> str:
         rating = (
@@ -648,26 +653,26 @@ def _all_have(games: list[Game], kind: str, value: int) -> bool:
     return all(value in getattr(game, kind) for game in games)
 
 
-def details_of(game: Game) -> str:
+def details_of(game: Game, with_time: bool = True) -> str:
     parts = [game.status_name]
     if game.stores:
         parts.append(", ".join(STORES_BY_NAME[name].label for name in game.stores))
-    if not game.started and game.main_hours:
+    if with_time and not game.started and game.main_hours:
         parts.append(f"About {format_hours(game.main_hours)} h to beat")
-    elif game.started and game.hours and game.hours_left:
+    elif with_time and game.started and game.hours and game.hours_left:
         parts.append(f"About {format_hours(game.hours_left)} h left")
     if game.early_access:
         parts.append("Early Access")
     return " · ".join(parts)
 
 
-def _option(method: str, game: Game, reason: str) -> dict[str, Any]:
+def _option(planner: Planner, method: str, game: Game) -> dict[str, Any]:
     unknown_hours = game.minutes is None or (game.minutes == 0 and game.started)
     return {
         "method": method,
         "label": METHOD_LABELS[method],
-        "reason": reason,
-        "details": details_of(game),
+        "reason": planner.reason(method, game),
+        "details": details_of(game, with_time=not planner.reason_states_time(method, game)),
         "card_id": game.card_id,
         "igdb_id": game.igdb_id,
         "name": game.name,
@@ -844,7 +849,7 @@ def play_next(
         "stores": [{"key": s.name, "name": s.label} for s in STORES if s.name in owned],
         "playing_status": _status_ref(next((c for c in columns if status_meaning(c.name) == "playing"), None)),
         "skip_status": _status_ref(next((c for c in columns if c.name.strip().lower() == NOT_INTERESTED), None)),
-        "options": [_option(method, game, planner.reason(method, game)) for method, game in picks],
+        "options": [_option(planner, method, game) for method, game in picks],
     }
 
 

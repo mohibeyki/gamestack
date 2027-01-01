@@ -649,7 +649,7 @@ The order sent is the new order; cards left out are unpinned. Answers like `GET 
 | `wild` | Wild card | Chance. It is always last. |
 
 - `stores` lists the stores that hold a game of yours outside the Wishlist; the filters do not change it. `playing_status` is the first status that means "playing", `skip_status` the status named Not gonna bother; each is `null` when you have none.
-- `hours_played` and `hours_to_beat` are `null` when unknown. `reason` and `details` are ready to show.
+- `hours_played` and `hours_to_beat` are `null` when unknown. `reason` and `details` are ready to show; `details` leaves out the time when the reason says it.
 - Left out: the Wishlist, Playing, Up Next, games played in the last 14 days (Home shows these), Gave up, Not gonna bother, endless games, platinumed or mastered games, games rated 1 or 2, games set aside, games not out yet, offline or cancelled games, and multiplayer-only games. Finished games can only be "Almost done".
 - A series is offered in release order. A port or remaster of a game you already know is not offered as new; a remake is.
 - The same library gives the same answer all day. Nothing is stored. No game appears twice in the rounds of one day. `has_more` says whether the next round has something new.

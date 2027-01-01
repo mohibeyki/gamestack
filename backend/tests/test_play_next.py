@@ -133,6 +133,12 @@ def test_taste_names_the_games_it_is_like():
     found = reasons(games)
     assert found["taste", 4] == "You rated Witcher 5 of 5 and finished Skyrim. This is similar: role-playing, fantasy."
     assert ("taste", 5) not in found
+    both_finished = [
+        game(1, name="Skyrim", status_name="Finished", **liked),
+        game(2, status_name="Finished", **liked),
+        *games[2:],
+    ]
+    assert reasons(both_finished)["taste", 4].startswith("You finished Skyrim and Game 2. ")
 
 
 def test_unknown_playtime_is_never_called_not_started_or_zero():
