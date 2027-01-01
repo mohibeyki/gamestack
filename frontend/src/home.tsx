@@ -7,6 +7,7 @@ import { errorText } from './format';
 import { GameDetail } from './game';
 import { GridSkeleton } from './library/GridSkeleton';
 import { Tile } from './library/Tile';
+import { OnSaleSection } from './onsale';
 import { OutNowSection } from './outnow';
 import { PlayNextSection } from './playnextsection';
 import { UpNextSection } from './upnext';
@@ -40,6 +41,7 @@ export default function HomePage() {
 
   const [upNext, setUpNext] = useState<Card[]>([]);
   const [outNow, setOutNow] = useState<Card[]>([]);
+  const [onSale, setOnSale] = useState<Card[]>([]);
   const [playNext, setPlayNext] = useState<PlayNextOption[]>([]);
 
   const [savingUpNext, setSavingUpNext] = useState(false);
@@ -49,6 +51,7 @@ export default function HomePage() {
     const mine = ++latestRefresh.current;
     api.upNext().then(result => { if (mine === latestRefresh.current) setUpNext(result.cards ?? []); }, () => undefined);
     api.outNow().then(result => { if (mine === latestRefresh.current) setOutNow(result.cards ?? []); }, () => undefined);
+    api.onSale().then(result => { if (mine === latestRefresh.current) setOnSale(result.cards ?? []); }, () => undefined);
     api.playNext({}).then(result => { if (mine === latestRefresh.current) setPlayNext(result.options ?? []); }, () => { if (mine === latestRefresh.current) setPlayNext([]); });
     try { setBoard(await api.board()); setError(''); }
     catch (e) { setError(errorText(e, 'Could not load your games')); }
@@ -72,6 +75,7 @@ export default function HomePage() {
   const inBoard = (cards: Card[]) => cards.filter(card => entries.some(entry => entry.card.id === card.id));
   const upNextCards = inBoard(upNext);
   const outNowCards = inBoard(outNow);
+  const onSaleCards = inBoard(onSale);
   const playNextPicks = playNext.flatMap(option => {
     const card = entries.find(entry => entry.card.id === option.card_id)?.card;
     return card ? [{ option, card }] : [];
@@ -120,6 +124,7 @@ export default function HomePage() {
     <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} saving={savingUpNext} />
     <PlayNextSection picks={playNextPicks} onOpen={card => setDetailId(card.id)} />
     <OutNowSection cards={outNowCards} onOpen={card => setDetailId(card.id)} />
+    <OnSaleSection cards={onSaleCards} onOpen={card => setDetailId(card.id)} />
 
     {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}
     {endless.length > 0 && <section className="home-section"><div className="home-section-head"><h2>Endless</h2><p className="subheading">Games you keep coming back to</p></div>

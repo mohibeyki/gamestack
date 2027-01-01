@@ -38,6 +38,10 @@ export type SteamSource = {
   achievements_earned?: number | null; achievements_total?: number | null; perfect?: boolean;
 };
 export type CardTarget = 'beat' | 'complete' | 'endless';
+export type SteamPrice = {
+  final: string; original: string | null; discount_pct: number; ends_at: string | null;
+  on_sale: boolean; lowest_seen: boolean; url: string;
+};
 export type Card = {
   id: number;
   igdb_id: number;
@@ -46,6 +50,8 @@ export type Card = {
   user_rating?: number | null;
   finish_date?: string | null;
   target?: CardTarget | null;
+  target_price_cents?: number | null;
+  price?: SteamPrice | null;
   hidden?: boolean;
   up_next_position?: number | null;
   game: GameSummary;
@@ -160,7 +166,7 @@ export type AppChange = { id: number; app: string; summary: string; created_at: 
 export type ConnectedApps = { mcp_url: string; apps: ConnectedApp[]; changes: AppChange[] };
 export type GameDetailResponse = {
   game: GameSummary;
-  card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null; hidden?: boolean } | null;
+  card: { id: number; column_id: number; notes: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null; target_price_cents?: number | null; price?: SteamPrice | null; hidden?: boolean } | null;
   stores: SteamSource[];
   dlc: DLC[];
 };
@@ -293,9 +299,10 @@ export const api = {
   clearFinishDates: (card_ids: number[]) => request('/api/v1/cards/clear-finish-date', { method: 'POST', body: JSON.stringify({ card_ids }) }),
   deleteCard: (id: number) => request<void>(`/api/v1/cards/${id}`, { method: 'DELETE' }),
   deleteCards: (card_ids: number[]) => request<void>('/api/v1/cards/delete', { method: 'POST', body: JSON.stringify({ card_ids }) }),
-  updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
+  updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null; target_price_cents?: number | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   upNext: () => request<{ cards: Card[] }>('/api/v1/up-next'),
   outNow: () => request<{ cards: Card[] }>(`/api/v1/out-now?today=${localDate()}`),
+  onSale: () => request<{ cards: Card[] }>('/api/v1/on-sale'),
   playNext: ({ maxHours, store, round }: { maxHours?: number | null; store?: string | null; round?: number }) => request<PlayNext>(`/api/v1/play-next?today=${localDate()}${maxHours ? `&max_hours=${maxHours}` : ''}${store ? `&store=${store}` : ''}${round ? `&round=${round}` : ''}`),
   snooze: (cardId: number) => request<{ card_id: number; snoozed_until: string }>(`/api/v1/play-next/${cardId}/snooze?today=${localDate()}`, { method: 'PUT' }),
   unsnooze: (cardId: number) => request<void>(`/api/v1/play-next/${cardId}/snooze`, { method: 'DELETE' }),

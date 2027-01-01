@@ -4,6 +4,9 @@
 .up-next-open { display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; padding: 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .up-next-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .up-next-open .playnext-pick { display: flex; flex-direction: column; gap: 3px; min-width: 0; white-space: normal; }
+.up-next-open .on-sale-pick { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.on-sale-pick small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--muted); font-size: 12.5px; }
+.on-sale-pick b { padding: 2px 6px; border-radius: 6px; background: var(--sale); color: #10210a; font-size: 11.5px; }
 .playnext-pick small { color: var(--muted); font-size: 12.5px; line-height: 1.45; }
 .playnext-link { display: inline-block; margin-top: 12px; color: var(--purple); font-size: 13px; font-weight: 600; text-decoration: none; }
 .playnext-link:hover { text-decoration: underline; }

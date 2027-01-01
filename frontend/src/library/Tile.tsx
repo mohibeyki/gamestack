@@ -3,7 +3,7 @@ import { useDraggable } from '@dnd-kit/core';
 import { Bookmark, Check, Eye, EyeOff, Gamepad2, Layers, MoveRight, Pin, Star, Target, Trophy } from 'lucide-react';
 import { Column } from '../api';
 import { coverOf, Entry, NO_ACHIEVEMENTS_LABEL, hoursPlayed, distinctStores, hueOf, isWishlist, lastPlayed, playtimeUnknown, psnStores, storeLabel } from '../cards';
-import { timeAgo } from '../format';
+import { discountLabel, timeAgo } from '../format';
 import { TARGET_LABEL } from '../completion';
 import { ProviderIcon } from '../providerIcons';
 
@@ -21,6 +21,7 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
   const unknown = playtimeUnknown(card);
   const cover = coverOf(card);
   const platinum = card.platinum === true;
+  const discount = card.price?.on_sale ? card.price.discount_pct : 0;
   const platinumLabel = card.no_achievements ? NO_ACHIEVEMENTS_LABEL : 'Platinum or 100% complete';
   const wishlist = isWishlist(column.name);
   const percent = card.achievement_percent;
@@ -39,7 +40,8 @@ export function Tile({ entry, compact, showLastPlayed, pinned, menuOpen, columns
         <path className="ring-track" d={RING} pathLength={100} />
         <path className="ring-fill" d={RING} pathLength={100} strokeDasharray={`${percent} 100`} />
       </svg>}
-      {(manyStores || platinum || psPlus || card.target) && <span className="tile-badges">
+      {(discount > 0 || manyStores || platinum || psPlus || card.target) && <span className="tile-badges">
+        {discount > 0 && <span className="tile-badge is-sale" title="On sale on Steam">{discountLabel(discount)}</span>}
         {manyStores && <span className="tile-badge tile-stores" title={ownedOn}>{stores.map(store => <ProviderIcon key={store} provider={store.toLowerCase()} size={12} mono />)}</span>}
         {platinum && <span className="tile-badge is-platinum" role="img" title={platinumLabel} aria-label={platinumLabel}><Trophy size={11} aria-hidden="true" /></span>}
         {psPlus && <span className="tile-badge" title="PS Plus monthly game">PS Plus</span>}

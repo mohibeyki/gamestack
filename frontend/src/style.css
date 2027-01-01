@@ -19,6 +19,7 @@
   --mint: #6fe0bd;
   --red: #f27d7d;
   --yellow: #f0c46b;
+  --sale: #a4d07a;
   --sidebar: 232px;
 }
 
@@ -149,6 +150,9 @@ input::placeholder, textarea::placeholder { color: #778298; }
 .detail-section p, .detail-dlc { color: #9daac0; font-size: 12px; line-height: 1.7; }
 .detail-section p { margin: 4px 0; }
 .detail-dlc { margin: 0; padding-left: 18px; }
+.detail-section .price-line { color: #e5eaf5; font-size: 14px; }
+.detail-section a { color: var(--purple); }
+.detail-section .target-price { max-width: 220px; margin: 14px 0 0; }
 .rating-control { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .rating-star { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid #ffffff0b; border-radius: 8px; background: #ffffff02; color: #748097; }
 .rating-star.selected { color: var(--yellow); }

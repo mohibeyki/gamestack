@@ -8,6 +8,10 @@ export function errorText(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
 
+export const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+export const discountLabel = (percent: number) => `-${percent}%`;
+
 export function daysUntil(expiresAt: string | null | undefined, now = Date.now()): number | null {
   if (!expiresAt) return null;
   const days = Math.ceil((Date.parse(expiresAt) - now) / 86400000);

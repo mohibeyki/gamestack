@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { Check, Eye, EyeOff, Gamepad2, Plus, Search, Star, Target, Trash2, Trophy, X } from 'lucide-react';
 import { AchievementsSection } from './achievements';
-import { api, Card, CardTarget, Column, GameSummary, MatchRef, SteamSource } from './api';
+import { api, Card, CardTarget, Column, GameSummary, MatchRef, SteamPrice, SteamSource } from './api';
 import { PlaytimeHistory } from './activity';
 import { timeToBeatText } from './timetobeat';
-import { coverUrl } from './format';
+import { coverUrl, shortDay } from './format';
 import { useAction } from './hooks';
 import { hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, showsPlay, UP_NEXT_LIMIT } from './cards';
 import { queueUpNext } from './moves';
@@ -67,7 +67,14 @@ export function MatchPicker({ initialQuery, label, onChoose, actions, beforeResu
   </>;
 }
 
-const editableFields = (card: Card) => ({ notes: card.notes ?? '', user_rating: card.user_rating ?? null, finish_date: card.finish_date || null, target: card.target ?? null });
+const editableFields = (card: Card) => ({ notes: card.notes ?? '', user_rating: card.user_rating ?? null, finish_date: card.finish_date || null, target: card.target ?? null, target_price_cents: card.target_price_cents ?? null });
+
+const toCents = (text: string) => {
+  const cents = Math.round(Number(text) * 100);
+  return cents > 0 ? cents : null;
+};
+
+const priceText = (price: SteamPrice) => [price.final, price.original && `was ${price.original}`, price.ends_at && `ends ${shortDay(price.ends_at)}`].filter(Boolean).join(', ');
 
 export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove }: { card: Card; status?: string; onClose: () => void; onSaved: () => Promise<void>; onMatched?: (igdbId: number) => void; onRemove?: (saveEdits: () => Promise<void>) => void }) {
   const [opened] = useState(() => editableFields(card));
@@ -75,6 +82,7 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
   const [rating, setRating] = useState(card.user_rating == null ? '' : String(card.user_rating));
   const [finishDate, setFinishDate] = useState(card.finish_date ?? '');
   const [target, setTarget] = useState<CardTarget | null>(card.target ?? null);
+  const [targetPrice, setTargetPrice] = useState(card.target_price_cents == null ? '' : (card.target_price_cents / 100).toFixed(2));
   const { busy: saving, error, run } = useAction();
   const { busy: hiding, error: hideError, run: runHide } = useAction();
   const { busy: queuing, error: upNextError, run: runUpNext } = useAction();
@@ -88,7 +96,7 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
     await onSaved();
   }, 'Could not update Up Next');
   async function saveEdits() {
-    const fields: ReturnType<typeof editableFields> = { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target };
+    const fields: ReturnType<typeof editableFields> = { notes, user_rating: rating === '' ? null : Number(rating), finish_date: finishDate || null, target, target_price_cents: toCents(targetPrice) };
     const changed = Object.entries(fields).filter(([key, value]) => value !== opened[key as keyof typeof opened]);
     if (changed.length) await api.updateCard(card.id, Object.fromEntries(changed));
   }
@@ -127,6 +135,11 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
       <label className="field-label">Finish date<span className="date-row"><input type="date" value={finishDate} onChange={e => setFinishDate(e.target.value)} />{finishDate && <button type="button" className="rating-clear" onClick={() => setFinishDate('')}>Clear</button>}</span></label>
       <label className="field-label">Notes<textarea rows={3} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Your notes…" /></label>
     </div>
+    {card.price && <div className="detail-section"><h3>Steam price</h3>
+      <p className="price-line">{priceText(card.price)}</p>
+      {card.price.lowest_seen && <p>Lowest price seen</p>}
+      <p><a href={card.price.url} target="_blank" rel="noreferrer">Open in Steam</a></p>
+      <label className="field-label target-price">Tell me at or below<input type="number" inputMode="decimal" min="0" step="0.01" placeholder="No target price" value={targetPrice} onChange={e => setTargetPrice(e.target.value)} /></label></div>}
     {card.stores.length > 0 && <div className="detail-section"><h3>Stores</h3>
       {card.stores.map(item => <StoreLine key={`${item.platform}:${item.app_id}`} item={item} gameName={card.game.name} />)}</div>}
     {changing && <div className="detail-section"><h3>Change match</h3>
