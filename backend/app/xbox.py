@@ -28,6 +28,7 @@ from .runs import (
     SyncSpec,
     among,
     count_rows_phase,
+    hold_run,
     keyset_order,
     progress_stage,
     unmatched_games,
@@ -385,7 +386,9 @@ def _session(db: Session, profile_id: int) -> XboxSession:
     )
     cache_seconds = session.valid_seconds - SESSION_MARGIN_SECONDS
     if cache_seconds > 0:
+        hold_run(db)
         ephemeral.put(key, asdict(session), cache_seconds)
+        db.commit()
     return session
 
 

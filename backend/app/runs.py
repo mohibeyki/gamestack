@@ -4,13 +4,14 @@ import logging
 import secrets
 import time
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import ARRAY, String, and_, any_, bindparam, exists, func, or_, select, update
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import ARRAY, String, and_, any_, bindparam, event, exists, func, or_, select, update
+from sqlalchemy.orm import ORMExecuteState, Session, aliased
 
 from . import igdb
 from .achievements import delete_item
@@ -33,6 +34,30 @@ NO_PROGRESS = {"progress_stage": None, "progress_done": None, "progress_total": 
 
 
 class LeaseLost(BaseException): ...
+
+
+HELD_RUN = "sync_run_id"
+
+
+def hold_run(db: Session) -> None:
+    run_id = db.info.get(HELD_RUN)
+    if run_id is None:
+        return
+    held = select(SyncRun.id).where(SyncRun.id == run_id).with_for_update(read=True, key_share=True)
+    if db.connection().execute(held).first() is None:
+        raise LeaseLost
+
+
+@event.listens_for(Session, "before_flush")
+def _hold_run_before_flush(db: Session, *_: object) -> None:
+    hold_run(db)
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _hold_run_before_write(state: ORMExecuteState) -> None:
+    locks_rows = getattr(state.statement, "_for_update_arg", None) is not None
+    if state.is_insert or state.is_update or state.is_delete or locks_rows:
+        hold_run(state.session)
 
 
 def lease_deadline():
@@ -369,6 +394,7 @@ def advance(
         index = saved.get("phase", 0)
         reporter = Progress(db, run_id, token)
         reset = _progress.set(reporter)
+        db.info[HELD_RUN] = run_id
         while index < len(phases):
             phase = phases[index]
             ctx.label = phase.label
@@ -411,13 +437,18 @@ def advance(
     except LeaseLost:
         db.rollback()
     except Exception as exc:
-        logger.error("%s sync run %s failed\n%s", platform, run_id, format_exception_scrubbed())
+        trace = format_exception_scrubbed()
         db.rollback()
+        if db.scalar(select(SyncRun.id).where(SyncRun.id == run_id)) is None:
+            return
+        logger.error("%s sync run %s failed\n%s", platform, run_id, trace)
         message = (
             scrub_secrets(str(exc)) if spec is not None and isinstance(exc, spec.user_errors) else UNEXPECTED_MESSAGE
         )
-        _fail(db, run_id, token, message, _summary(counts, skipped))
+        with suppress(LeaseLost):
+            _fail(db, run_id, token, message, _summary(counts, skipped))
     finally:
+        db.info.pop(HELD_RUN, None)
         if reset is not None:
             _progress.reset(reset)
 
