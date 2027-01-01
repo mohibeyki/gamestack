@@ -113,8 +113,9 @@ private actor FakeReminderCenter: ReminderCenter {
 
 @MainActor
 struct ReleaseReminderSwitchTests {
-    private func make(allow: Bool) throws -> (ReleaseReminders, FakeReminderCenter) {
+    private func make(allow: Bool, saved: Bool = false) throws -> (ReleaseReminders, FakeReminderCenter) {
         let defaults = try #require(UserDefaults(suiteName: "reminders-\(UUID().uuidString)"))
+        defaults.set(saved, forKey: "releaseReminders")
         let app = AppModel(defaults: defaults)
         let center = FakeReminderCenter(answer: allow)
         return (ReleaseReminders(app: app, library: LibraryStore(app: app), center: center, defaults: defaults), center)
@@ -125,6 +126,13 @@ struct ReleaseReminderSwitchTests {
         await reminders.setEnabled(true)
         #expect(!reminders.isOn)
         #expect(reminders.permission == .denied)
+    }
+
+    @Test func aSavedSwitchWithoutPermissionShowsOff() async throws {
+        let (reminders, _) = try make(allow: true, saved: true)
+        await reminders.refreshPermission()
+        #expect(reminders.enabled)
+        #expect(!reminders.isOn)
     }
 
     @Test func turningOffRemovesEverything() async throws {

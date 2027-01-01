@@ -34,7 +34,7 @@ final class ReleaseReminders {
         enabled = defaults.bool(forKey: Self.enabledKey)
     }
 
-    var isOn: Bool { enabled && permission != .denied }
+    var isOn: Bool { enabled && permission == .allowed }
 
     private var source: String { BoardCache.key(server: app.serverURL, user: app.userId) }
 
