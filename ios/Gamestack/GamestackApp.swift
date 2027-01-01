@@ -38,7 +38,10 @@ struct GamestackApp: App {
                 guard case .ready = app.authState else { return }
                 if app.needsSessionRefresh { Task { await app.refreshSession() } }
                 Task { await library.load(.background) }
-                Task { await library.refreshOutNow() }
+                Task {
+                    await library.refreshOutNow()
+                    await library.refreshPlayNext()
+                }
                 activity.check()
             case .background: activity.stop()
             default: break

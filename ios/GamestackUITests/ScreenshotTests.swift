@@ -70,9 +70,9 @@ final class ScreenshotTests: GamestackUITestCase {
             self.app.swipeUp(velocity: .slow); self.app.swipeUp(velocity: .slow)
         }
         capture("upcoming", mode: mode, destination: "upcoming", dark: dark, textSize: textSize, ready: "Upcoming")
-        capture("pick", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
-            self.chooseFromMore("Pick for me")
-            self.expect(self.element("pick-title"))
+        capture("play-next", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
+            self.openPlayNext()
+            self.expect(self.element("length-any"))
         }
         capture("selection", mode: mode, dark: dark, textSize: textSize, ready: "tile-1013") {
             self.chooseFromMore("Select")

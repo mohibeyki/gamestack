@@ -23,6 +23,9 @@ final class LibraryStore {
     private(set) var outNow: [Entry] = []
     private(set) var savingUpNext = false
     @ObservationIgnored private var outNowIds: [Int] = []
+    private(set) var playNext: [PlayNext.Option] = []
+    private(set) var playNextVersion = 0
+    @ObservationIgnored private var playNextAnswer: [PlayNext.Option] = []
     private(set) var boardVersion = 0
     private(set) var phase: Phase = .idle
     private(set) var loadError: Error?
@@ -142,6 +145,7 @@ final class LibraryStore {
             Task.detached(priority: .utility) { BoardCache.save(data, key: key, in: directory) }
             if mode != .background {
                 await loadOutNow(api)
+                await loadPlayNext(api)
                 integrations = try? await api.integrations()
             }
         } catch is CancellationError {
@@ -203,17 +207,51 @@ final class LibraryStore {
         guard let board else {
             upNext = []
             outNow = []
+            playNext = []
             return
         }
         let entries = LibraryLogic.entries(in: board, columnId: nil)
         upNext = entries.filter { $0.card.upNextPosition != nil }.sorted { ($0.card.upNextPosition ?? 0) < ($1.card.upNextPosition ?? 0) }
         let byId = Dictionary(entries.map { ($0.card.id, $0) }, uniquingKeysWith: { first, _ in first })
         outNow = outNowIds.compactMap { byId[$0] }.filter(\.isWishlist)
+        playNext = Array(playNextAnswer.filter { byId[$0.cardId] != nil }.prefix(PlayNext.homeLimit))
     }
 
     func refreshOutNow() async {
         guard let api = app.api else { return }
         await loadOutNow(api)
+    }
+
+    func refreshPlayNext() async {
+        guard let api = app.api else { return }
+        await loadPlayNext(api)
+    }
+
+    private func loadPlayNext(_ api: APIClient) async {
+        playNextAnswer = (try? await api.playNext(PlayNext.Query()).options) ?? playNextAnswer
+        refreshHomeLists()
+    }
+
+    func snooze(_ card: Card) async {
+        await setSnoozed(card, true)
+    }
+
+    private func setSnoozed(_ card: Card, _ snoozed: Bool) async {
+        guard let api = app.api else { return }
+        do {
+            if snoozed { try await api.snooze(cardId: card.id) } else { try await api.unsnooze(cardId: card.id) }
+        } catch {
+            app.handle(error)
+            actionError = error.userMessage
+            return
+        }
+        playNextVersion += 1
+        if snoozed {
+            showToast("\(card.game.name) is set aside for 30 days") { [weak self] in
+                self?.dismissToast()
+                await self?.setSnoozed(card, false)
+            }
+        }
     }
 
     private func loadOutNow(_ api: APIClient) async {
@@ -232,22 +270,40 @@ final class LibraryStore {
     func toggleUpNext(_ card: Card) async {
         await saveUpNext { api in
             let current = try await api.upNext().cards.map(\.id)
-            let others = current.filter { $0 != card.id }
-            guard card.upNextPosition == nil else { return others }
-            guard others.count < LibraryStore.upNextLimit else { throw UpNextFull() }
-            return others + [card.id]
+            guard card.upNextPosition == nil else { return current.filter { $0 != card.id } }
+            return try LibraryStore.queue(card.id, after: current)
         }
     }
 
-    private func saveUpNext(_ chooseIds: (APIClient) async throws -> [Int]) async {
-        guard let api = app.api, !savingUpNext else { return }
+    func addToUpNext(_ card: Card) async {
+        var before: [Int] = []
+        let saved = await saveUpNext { api in
+            before = try await api.upNext().cards.map(\.id)
+            return try LibraryStore.queue(card.id, after: before)
+        }
+        guard saved else { return }
+        showToast("Added \(card.game.name) to Up Next") { [weak self] in
+            self?.dismissToast()
+            await self?.setUpNext(before)
+        }
+    }
+
+    private nonisolated static func queue(_ cardId: Int, after current: [Int]) throws -> [Int] {
+        let others = current.filter { $0 != cardId }
+        guard others.count < upNextLimit else { throw UpNextFull() }
+        return others + [cardId]
+    }
+
+    @discardableResult
+    private func saveUpNext(_ chooseIds: (APIClient) async throws -> [Int]) async -> Bool {
+        guard let api = app.api, !savingUpNext else { return false }
         savingUpNext = true
         defer { savingUpNext = false }
         let ids: [Int]
-        do { ids = try await chooseIds(api) } catch is CancellationError { return } catch {
+        do { ids = try await chooseIds(api) } catch is CancellationError { return false } catch {
             app.handle(error)
             actionError = error.userMessage
-            return
+            return false
         }
         if var board {
             for c in board.columns.indices {
@@ -257,13 +313,16 @@ final class LibraryStore {
             }
             self.board = board
         }
+        var saved = true
         do {
             try await api.setUpNext(ids: ids)
         } catch {
             app.handle(error)
             actionError = error.userMessage
+            saved = false
         }
         await load(.background)
+        return saved
     }
 
     @discardableResult
@@ -589,6 +648,7 @@ final class LibraryStore {
         editChain?.cancel()
         editChain = nil
         board = nil
+        playNextAnswer = []
         widgetFeed.clear()
         phase = .idle
         integrations = nil

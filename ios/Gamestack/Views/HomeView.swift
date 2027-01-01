@@ -29,6 +29,7 @@ struct HomeView: View {
                 OfflineBanner()
                 ReconnectNotices(stores: [.psn]).padding(.top, 6)
                 UpNextSection()
+                PlayNextSection()
                 OutNowSection()
                 if main.isEmpty && endless.isEmpty {
                     emptyState
@@ -151,6 +152,55 @@ private struct UpNextSection: View {
         var next = ids
         next.insert(next.remove(at: from), at: to)
         Task { await library.setUpNext(next) }
+    }
+}
+
+private struct PlayNextSection: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
+
+    var body: some View {
+        let options = library.playNext
+        if !options.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("What to play next").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text("From your library, each for a different reason").font(.subheadline).foregroundStyle(.secondary)
+                }
+                VStack(spacing: 0) {
+                    ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                        if index > 0 { Divider().padding(.leading, 72) }
+                        row(option)
+                    }
+                }
+                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Button("More options") { window.path.append(PlayNextRoute()) }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.vertical, 4)
+                    .accessibilityIdentifier("play-next-more")
+            }
+            .padding(.horizontal).padding(.top, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("play-next")
+        }
+    }
+
+    private func row(_ option: PlayNext.Option) -> some View {
+        Button { window.path.append(option.igdbId) } label: {
+            HStack(spacing: 12) {
+                CoverImage(url: library.card(igdbId: option.igdbId)?.card.coverURL, title: option.name, cornerRadius: 6).frame(width: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.name).foregroundStyle(.primary)
+                    Text(PlayNext.keepHours(option.reason)).font(.footnote).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("play-next-\(option.igdbId)")
     }
 }
 

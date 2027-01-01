@@ -73,6 +73,11 @@ class GamestackUITestCase: XCTestCase {
         expect(visibleButton(label)).tap()
     }
 
+    func openPlayNext() {
+        app.navigationBars.buttons["More"].tap()
+        expect(element("open-play-next")).tap()
+    }
+
     func showSidebar() {
         if element("sidebar-all").exists && element("sidebar-all").isHittable { return }
         let back = app.navigationBars.buttons.element(boundBy: 0)

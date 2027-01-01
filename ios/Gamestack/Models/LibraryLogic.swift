@@ -152,19 +152,6 @@ enum HomeLogic {
 }
 
 enum LibraryLogic {
-    static func pickCandidates(in columns: [Column]) -> (cards: [Card], source: String) {
-        func named(_ name: String) -> Column? { columns.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == name } }
-        let playlist = named("playlist")
-        let usePlaylist = !(playlist?.cards.isEmpty ?? true)
-        let pool = usePlaylist ? playlist!.cards : (named("owned")?.cards ?? [])
-        return (pool.filter { !$0.isCompleted && $0.target != "endless" }, usePlaylist ? "Playlist" : "Owned games")
-    }
-
-    static func pick(from pool: [Card], avoiding avoid: Int? = nil, using generator: inout some RandomNumberGenerator) -> Card? {
-        let others = pool.count > 1 ? pool.filter { $0.id != avoid } : pool
-        return others.randomElement(using: &generator)
-    }
-
     static func entries(in board: Board, columnId: Int?) -> [Entry] {
         board.columns
             .filter { columnId == nil || $0.id == columnId }

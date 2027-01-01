@@ -373,6 +373,21 @@ extension APIClient {
         do { try await send("POST", "/api/v1/cards/clear-finish-date", body: try json(["card_ids": ids])) } catch { throw Self.unsupportedIfMissing(error) }
     }
 
+    func playNext(_ query: PlayNext.Query, today: String = DateParsing.dayString(.now)) async throws -> PlayNext {
+        var items = [URLQueryItem(name: "today", value: today), URLQueryItem(name: "round", value: String(query.round))]
+        if let hours = query.maxHours { items.append(URLQueryItem(name: "max_hours", value: String(hours))) }
+        if let store = query.store { items.append(URLQueryItem(name: "store", value: store)) }
+        return try await get("/api/v1/play-next", query: items)
+    }
+
+    func snooze(cardId: Int, today: String = DateParsing.dayString(.now)) async throws {
+        try await send("PUT", "/api/v1/play-next/\(cardId)/snooze", query: [URLQueryItem(name: "today", value: today)])
+    }
+
+    func unsnooze(cardId: Int) async throws {
+        try await send("DELETE", "/api/v1/play-next/\(cardId)/snooze")
+    }
+
     func upNext() async throws -> CardList {
         try await get("/api/v1/up-next")
     }

@@ -9,7 +9,6 @@ struct LibraryView: View {
     @SceneStorage("librarySort") private var sortRaw = (Debug.sort ?? SortKey.standard).rawValue
     @State private var searchPresented = false
     @State private var showingAdd = false
-    @State private var showingPick = false
     @State private var confirmingRemoveSelected = false
     @State private var working = false
 
@@ -43,7 +42,6 @@ struct LibraryView: View {
         .searchable(text: $window.search, isPresented: $searchPresented, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search \(hidden ? "hidden games" : title.lowercased())")
         .toolbar { toolbar }
         .sheet(isPresented: $showingAdd) { AddGameView(columnId: columnId) }
-        .sheet(isPresented: $showingPick) { PickView() }
         .safeAreaInset(edge: .bottom, spacing: 0) { if window.selecting { selectionBar } }
         .removeConfirmation(of: "\(selectedCount) \(selectedCount == 1 ? "game" : "games")", several: true, isPresented: $confirmingRemoveSelected) {
             Task { await removeSelected() }
@@ -150,8 +148,9 @@ struct LibraryView: View {
                 }
                 Menu {
                     Button { window.selecting = true } label: { Label("Select", systemImage: "checkmark.circle") }
-                    Button { showingPick = true } label: { Label("Pick for me", systemImage: "dice") }
-                        .disabled(pickIsEmpty)
+                    Button { openPlayNext() } label: { Label("What to play next", systemImage: "dice") }
+                        .disabled(libraryIsEmpty)
+                        .accessibilityIdentifier("open-play-next")
                     Button { Task { await library.load(.manual) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 } label: { Label("More", systemImage: "ellipsis.circle") }
             }
@@ -162,7 +161,7 @@ struct LibraryView: View {
         Group {
             Button("Select games") { if !window.selecting { window.selecting = true } }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-            Button("Pick a game") { if !pickIsEmpty { showingPick = true } }
+            Button("What to play next") { if !libraryIsEmpty { openPlayNext() } }
                 .keyboardShortcut("p", modifiers: .command)
             Button("Refresh library") { Task { await library.load(.manual) } }
                 .keyboardShortcut("r", modifiers: .command)
@@ -172,7 +171,9 @@ struct LibraryView: View {
         .accessibilityHidden(true)
     }
 
-    private var pickIsEmpty: Bool { LibraryLogic.pickCandidates(in: library.columns).cards.isEmpty }
+    private var libraryIsEmpty: Bool { library.columns.allSatisfy(\.cards.isEmpty) }
+
+    private func openPlayNext() { window.path.append(PlayNextRoute()) }
 
     private var selectionBar: some View {
         ReflowStack(spacing: 12) {

@@ -1,0 +1,87 @@
+{
+ "round": 0,
+ "has_more": true,
+ "stores": [
+  {
+   "key": "steam",
+   "name": "Steam"
+  },
+  {
+   "key": "psn",
+   "name": "PlayStation"
+  },
+  {
+   "key": "gog",
+   "name": "GOG"
+  },
+  {
+   "key": "nintendo",
+   "name": "Nintendo"
+  },
+  {
+   "key": "xbox",
+   "name": "Xbox"
+  }
+ ],
+ "playing_status": {
+  "id": 3,
+  "name": "Playing"
+ },
+ "skip_status": {
+  "id": 8,
+  "name": "Not gonna bother"
+ },
+ "options": [
+  {
+   "method": "series",
+   "label": "Next in the series",
+   "reason": "You rated Mass Effect 5 of 5. This is the next one you own in the series.",
+   "details": "Owned \u00b7 Steam \u00b7 About 24 h to beat",
+   "card_id": 12,
+   "igdb_id": 2011,
+   "name": "Mass Effect 2",
+   "cover_url": "https://images.igdb.com/igdb/image/upload/t_cover_big/demo.jpg",
+   "status": "Owned",
+   "stores": [
+    "Steam"
+   ],
+   "hours_played": 0.0,
+   "hours_to_beat": 24.0,
+   "early_access": false
+  },
+  {
+   "method": "almost_done",
+   "label": "Almost done",
+   "reason": "You played 17 h of about 21 h. About 4 h left.",
+   "details": "Owned \u00b7 PlayStation",
+   "card_id": 8,
+   "igdb_id": 2007,
+   "name": "God of War",
+   "cover_url": "https://images.igdb.com/igdb/image/upload/t_cover_big/demo.jpg",
+   "status": "Owned",
+   "stores": [
+    "PlayStation"
+   ],
+   "hours_played": 17.0,
+   "hours_to_beat": 21.0,
+   "early_access": false
+  },
+  {
+   "method": "change",
+   "label": "Change of pace",
+   "reason": "You played mostly role-playing games in the last 30 days. This one is different: hack and slash.",
+   "details": "Owned \u00b7 PlayStation \u00b7 About 20 h to beat",
+   "card_id": 39,
+   "igdb_id": 2038,
+   "name": "Star Wars Jedi: Survivor",
+   "cover_url": "https://images.igdb.com/igdb/image/upload/t_cover_big/demo.jpg",
+   "status": "Owned",
+   "stores": [
+    "PlayStation"
+   ],
+   "hours_played": 0.0,
+   "hours_to_beat": 20.0,
+   "early_access": false
+  }
+ ]
+}

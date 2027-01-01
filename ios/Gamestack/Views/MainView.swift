@@ -140,6 +140,7 @@ private struct TabContent: View {
 private extension View {
     func gameDestinations() -> some View {
         navigationDestination(for: Int.self) { GameDetailView(igdbId: $0) }
+            .navigationDestination(for: PlayNextRoute.self) { _ in PlayNextView() }
     }
 }
 

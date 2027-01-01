@@ -2,8 +2,6 @@ import XCTest
 
 @MainActor
 final class FeatureTests: GamestackUITestCase {
-    private let playlistNames = ["Hades", "Hollow Knight", "Elden Ring", "Baldur's Gate 3", "Nier: Automata", "Persona 5 Royal"]
-
     private func position(_ igdbId: Int) -> (row: Int, column: Int) {
         let frame = tile(igdbId).frame
         return (Int((frame.minY / 20).rounded()), Int(frame.minX.rounded()))
@@ -14,7 +12,7 @@ final class FeatureTests: GamestackUITestCase {
         return p.row != q.row ? p.row < q.row : p.column < q.column
     }
 
-    func testPickForMeShortFilterAndSort() {
+    func testShortFilterAndSort() {
         launch()
         expect(tile(1013))
         app.buttons["Filter"].tap()
@@ -35,25 +33,19 @@ final class FeatureTests: GamestackUITestCase {
         expect(tile(1009))
         XCTAssertTrue(isBefore(1028, 1002), "5 h comes before 8 h")
         XCTAssertTrue(isBefore(1002, 1009), "equal times are ordered by title (Celeste before Portal 2)")
+    }
 
-        chooseFromMore("Pick for me")
-        let title = expect(element("pick-title"))
-        expect(app.staticTexts["FROM YOUR PLAYLIST"])
-        let first = title.label
-        XCTAssertTrue(playlistNames.contains(first), "\(first) is not an unfinished Playlist game")
-
-        element("pick-another").tap()
-        waitUntil(5, "Another should show a different game") { self.element("pick-title").label != first }
-
-        app.switches["pick-short"].tap()
-        expect(element("pick-empty"))
-        XCTAssertFalse(element("pick-open").isEnabled)
-        app.switches["pick-short"].tap()
-        let again = expect(element("pick-title")).label
-
-        element("pick-open").tap()
-        expect(app.navigationBars[again].firstMatch, "Open game should show \(again)")
-        XCTAssertFalse(element("pick-title").exists, "The sheet should be gone")
+    func testWhatToPlayNextNotNowAndUndo() {
+        launch()
+        expect(tile(1013))
+        openPlayNext()
+        expect(app.navigationBars["What to play next"])
+        let first = expect(app.descendants(matching: .any).matching(NSPredicate(format: "identifier MATCHES %@", "suggestion-[0-9]+")).firstMatch)
+        let id = first.identifier
+        app.buttons.matching(identifier: "suggestion-not-now").firstMatch.tap()
+        waitUntil(10, "Not now should set the game aside") { !self.element(id).exists }
+        app.buttons["toast-undo"].tap()
+        expect(element(id), "Undo should bring the game back")
     }
 
     func testSelectionBulkMoveUndoHideAndRemove() throws {

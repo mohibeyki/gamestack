@@ -282,27 +282,6 @@ struct TimeToBeatLogicTests {
         #expect(sorted == ["Alpha", "Beta", "Fallback", "Zed", "Unknown"])
     }
 
-    @Test func pickCandidatesPreferPlaylistAndSkipFinished() {
-        func column(_ id: Int, _ name: String, _ cards: [Card]) -> Column { Column(id: id, name: name, position: id, cards: cards) }
-        let a = entry(1, "A", long).card, b = entry(2, "B", short).card
-        let done = entry(3, "Done", long, completed: true).card
-        let columns = [column(1, "Owned", [a]), column(2, " Playlist ", [b, done])]
-        let picked = LibraryLogic.pickCandidates(in: columns)
-        #expect(picked.cards.map(\.id) == [2])
-        #expect(picked.source == "Playlist")
-        let fallback = LibraryLogic.pickCandidates(in: [column(1, "Owned", [a, done]), column(2, "Playlist", [])])
-        #expect(fallback.cards.map(\.id) == [1])
-        #expect(fallback.source == "Owned games")
-        #expect(LibraryLogic.pickCandidates(in: [column(1, "Wishlist", [a])]).cards.isEmpty)
-    }
-
-    @Test func pickAvoidsTheCurrentGameUnlessItIsTheOnlyOne() {
-        var generator = SystemRandomNumberGenerator()
-        let pool = [entry(1, "A", long).card, entry(2, "B", long).card]
-        for _ in 0..<20 { #expect(LibraryLogic.pick(from: pool, avoiding: 1, using: &generator)?.id == 2) }
-        #expect(LibraryLogic.pick(from: [pool[0]], avoiding: 1, using: &generator)?.id == 1)
-        #expect(LibraryLogic.pick(from: [], avoiding: nil, using: &generator) == nil)
-    }
 }
 
 struct BulkEditLogicTests {

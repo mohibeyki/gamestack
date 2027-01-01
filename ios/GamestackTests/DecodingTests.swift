@@ -27,7 +27,7 @@ private let fixtureTypes: [String: any (Decodable & Sendable).Type] = [
     "activity": Activity.self, "game_activity": GameActivity.self, "review": YearReview.self, "review_empty": YearReview.self,
     "upcoming": Upcoming.self, "bulk_move": BulkMoveResult.self, "achievements_steam": GameAchievements.self,
     "achievements_psn": GameAchievements.self, "achievements_recent": RecentUnlocks.self,
-    "connected_apps": ConnectedApps.self,
+    "connected_apps": ConnectedApps.self, "play_next": PlayNext.self,
     "completion": Completion.self, "completion_idle": Completion.self, "goals": Goals.self, "badges": BadgeList.self,
 ]
 
