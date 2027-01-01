@@ -20,7 +20,7 @@
 
 - **Release dates.** The 6-hour refresh now re-reads undated and recent or coming games on your boards, so a new or changed release date shows up. Upcoming lists a library game's new port even when the game first came out long ago.
 
-- **Library fixes.** Undo of a large removal now puts back every game, not only 60. The backlog line on Progress now goes down when you move a game to Finished or Completed. Goals on web and iOS use your local year around New Year. Gone cold, Quick wins and "Did you finish these?" leave out games in Wishlist, Finished, Completed, Gave up and Not gonna bother.
+- **Library fixes.** Undo of a large removal now puts back every game, not only 60. The backlog line on Progress now goes down when you move a game to Finished or Completed. Goals on web and iOS use your local year around New Year. Gone cold, Quick wins and "Did you finish these?" leave out games in Wishlist, Finished, Completed, Gave up and Not gonna bother. Saving after "Change match" on the web game page no longer writes the old game's notes to the new one.
 
 ## 0.3.0 — 2026-12-19
 
