@@ -447,7 +447,7 @@ A card can say what the player wants from the game: `"beat"` (finish its story),
 }
 ```
 
-- `year` is the current UTC year. `done` is the count in that year: `finished` counts cards by `finish_date`; `platinums` counts platinumed games (see "Completion") whose first platinum or mastered date is in this year, once per game.
+- Both methods take an optional `today=YYYY-MM-DD`, the client's local date, checked like in `GET /out-now`: it is clamped to within one day of the UTC date and a malformed value is a `422`. `year` is the year of that date, or of the UTC date without it. `done` is the count in that year: `finished` counts cards by `finish_date`; `platinums` counts platinumed games (see "Completion") whose first platinum or mastered date is in this year, once per game.
 - `expected_by_now = round(goal * day_of_year / days_in_year, 1)` and `on_track` is `done >= floor(expected_by_now)`. Without a goal both are `null`.
 
 ## Badges

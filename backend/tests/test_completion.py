@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 from sqlalchemy import select
 
-from app import progress
+from app import progress, upcoming
 from app.models import Achievement, BoardCard, BoardColumn, IGDBGame, Profile, PSNLibraryItem, SteamLibraryItem, utcnow
 from tests.helpers import add_game, new_profile, trophies, utc
 
@@ -281,6 +281,15 @@ def test_goals_null_set_and_validation(client, factory):
     ).json()
     assert saved["finished"]["goal"] == 12 and saved["platinums"] == empty
     assert client.get("/api/v1/goals", headers=headers).json() == saved
+
+
+def test_goals_use_the_clients_year_within_a_day_of_utc(client, factory, monkeypatch):
+    _, headers = new_profile(client)
+    monkeypatch.setattr(upcoming, "today", lambda: date(2027, 1, 1))
+    assert client.get("/api/v1/goals?today=2026-12-31", headers=headers).json()["year"] == 2026
+    assert client.get("/api/v1/goals?today=2020-01-01", headers=headers).json()["year"] == 2026
+    saved = client.put("/api/v1/goals?today=2027-01-01", json={}, headers=headers).json()
+    assert saved["year"] == 2027
 
 
 def test_goals_count_this_year_and_expected_by_now(client, factory):

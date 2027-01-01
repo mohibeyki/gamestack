@@ -8,7 +8,7 @@ import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
@@ -118,6 +118,8 @@ async def lifespan(_: FastAPI):
 
 
 settings = get_settings()
+ClientToday = Annotated[date | None, Query(description="The client's local date, YYYY-MM-DD")]
+
 app = FastAPI(
     title="Gamestack",
     version=__version__,
@@ -617,7 +619,7 @@ def get_review(
 
 @app.get("/api/v1/upcoming", dependencies=[Depends(ratelimit.IGDB)])
 def get_upcoming(
-    today: date | None = Query(None, description="The client's local date, YYYY-MM-DD"),
+    today: ClientToday = None,
     platforms: str | None = Query(None, description="Comma-separated platform keys; default: the connected stores'"),
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
@@ -657,7 +659,7 @@ def refresh_upcoming(request: Request, db: Session = Depends(get_db)):
 
 @app.get("/api/v1/out-now")
 def get_out_now(
-    today: date | None = Query(None, description="The client's local date, YYYY-MM-DD"),
+    today: ClientToday = None,
     profile: Profile = Depends(active_profile),
     db: Session = Depends(get_db),
 ):
@@ -686,16 +688,21 @@ def get_completion(profile: Profile = Depends(active_profile), db: Session = Dep
 
 
 @app.get("/api/v1/goals")
-def get_goals(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
-    return progress_data.goals(db, profile)
+def get_goals(today: ClientToday = None, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    return progress_data.goals(db, profile, upcoming_data.clamp_today(today))
 
 
 @app.put("/api/v1/goals")
-def set_goals(payload: GoalsUpdate, profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+def set_goals(
+    payload: GoalsUpdate,
+    today: ClientToday = None,
+    profile: Profile = Depends(active_profile),
+    db: Session = Depends(get_db),
+):
     profile.goal_finished_per_year = payload.goal_finished_per_year
     profile.goal_platinums_per_year = payload.goal_platinums_per_year
     db.commit()
-    return progress_data.goals(db, profile)
+    return progress_data.goals(db, profile, upcoming_data.clamp_today(today))
 
 
 @app.get("/api/v1/badges")

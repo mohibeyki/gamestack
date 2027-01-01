@@ -183,8 +183,8 @@ struct APIClient: Sendable {
         return try JSONSerialization.data(withJSONObject: cleaned)
     }
 
-    private func call<T: Decodable>(_ method: String, _ path: String, _ object: [String: Any?]) async throws -> T {
-        try Self.decode(T.self, from: try await send(method, path, body: try json(object)))
+    private func call<T: Decodable>(_ method: String, _ path: String, _ object: [String: Any?], query: [URLQueryItem] = []) async throws -> T {
+        try Self.decode(T.self, from: try await send(method, path, query: query, body: try json(object)))
     }
 
     @discardableResult
@@ -409,11 +409,14 @@ extension APIClient {
 
 extension APIClient {
     func completion() async throws -> Completion { try await get("/api/v1/completion") }
-    func goals() async throws -> Goals { try await get("/api/v1/goals") }
+    func goals(today: String = DateParsing.dayString(.now)) async throws -> Goals {
+        try await get("/api/v1/goals", query: [URLQueryItem(name: "today", value: today)])
+    }
     func badges() async throws -> BadgeList { try await get("/api/v1/badges") }
 
-    func setGoals(finished: Int?, platinums: Int?) async throws -> Goals {
-        try await call("PUT", "/api/v1/goals", ["goal_finished_per_year": finished, "goal_platinums_per_year": platinums])
+    func setGoals(finished: Int?, platinums: Int?, today: String = DateParsing.dayString(.now)) async throws -> Goals {
+        try await call("PUT", "/api/v1/goals", ["goal_finished_per_year": finished, "goal_platinums_per_year": platinums],
+                       query: [URLQueryItem(name: "today", value: today)])
     }
 }
 

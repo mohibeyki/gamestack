@@ -55,7 +55,7 @@ beforeEach(() => {
   goalsLoads = 0;
   failCompletion = false;
   vi.stubGlobal('fetch', vi.fn(withLocalSession(async (url: string, init?: RequestInit) => {
-    if (url === '/api/v1/goals' && init?.method === 'PUT') {
+    if (url.startsWith('/api/v1/goals?today=') && init?.method === 'PUT') {
       const body = JSON.parse(String(init.body));
       puts.push(body);
       const finished = body.goal_finished_per_year;
@@ -66,14 +66,15 @@ beforeEach(() => {
       bodies.completion = { ...bodies.completion, maybe_finished: [] };
       return json({ id: 99 });
     }
-    if (url === '/api/v1/goals') goalsLoads += 1;
+    if (url.startsWith('/api/v1/goals?today=')) goalsLoads += 1;
     if (url === '/api/v1/completion' && failCompletion) return new Response('{}', { status: 500 });
     const responses: Record<string, unknown> = {
       '/api/v1/completion': bodies.completion, '/api/v1/badges': bodies.badges, '/api/v1/goals': bodies.goals,
       '/api/v1/board': { columns: [] },
     };
-    if (!(url in responses)) throw new Error(`Unexpected request: ${url}`);
-    return json(responses[url]);
+    const path = url.split('?')[0];
+    if (!(path in responses)) throw new Error(`Unexpected request: ${url}`);
+    return json(responses[path]);
   })));
 });
 afterEach(() => { vi.useRealTimers(); cleanup(); window.localStorage.clear(); vi.unstubAllGlobals(); });
