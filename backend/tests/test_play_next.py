@@ -160,7 +160,7 @@ def test_almost_done_depends_on_how_hard_the_last_achievement_is():
 
     assert reasons([locked(2.0)])["almost_done", 1] == "9 of 10 achievements earned. 1 left."
     assert ("almost_done", 1) not in reasons([locked(1.0)])
-    story = game(2, minutes=16 * 60, main_hours=20.0, last_played=ago(100))
+    story = game(2, minutes=16 * 60, main_hours=20.0, last_played=ago(80))
     assert reasons([story])["almost_done", 2] == "You played 16 h of about 20 h. About 4 h left."
 
 
@@ -168,6 +168,52 @@ def test_without_playtime_only_rating_length_and_chance_remain():
     games = [game(i, minutes=None, total_rating=85.0, rating_count=100, main_hours=5.0) for i in range(1, 10)]
     assert {method for method, _ in reasons(games)} == {"gem", "short", "wild"}
     assert rounds([]) == [[]]
+
+
+@pytest.mark.parametrize("last_played", [None, ago(91)], ids=["unknown", "old"])
+def test_game_played_near_the_end_long_ago_counts_as_finished(last_played):
+    played = {"minutes": 18 * 60, "main_hours": 20.0, "last_played": last_played}
+    assert not [m for m, _ in reasons([game(1, **played)]) if m in ("almost_done", "resume")]
+    assert ("resume", 1) in reasons([game(1, user_rating=4, **played)])
+
+
+@pytest.mark.parametrize(
+    "fields", [{"modes": frozenset({2})}, {"target": "endless"}, {"total_rating": 40.0, "rating_count": 900}]
+)
+def test_series_part_that_is_never_offered_does_not_block_the_next_one(fields):
+    games = [part(1, 2001, status_name="Finished"), part(2, 2002, **fields), part(3, 2003)]
+    assert ("series", 3) in reasons(games)
+
+
+@pytest.mark.parametrize("fields", [{"user_rating": 5}, {"user_rating": 3}, {"minutes": 54, "main_hours": 1.0}])
+def test_game_the_person_played_is_not_offered_to_start(fields):
+    assert 2 not in suggested([game(1), game(2, total_rating=90.0, rating_count=900, **fields)])
+
+
+@pytest.mark.parametrize("game_type", [3, 9, 11], ids=["bundle", "remaster", "port"])
+def test_reissue_is_not_the_next_part(game_type):
+    games = [part(1, 2001, status_name="Finished"), part(2, 2002, game_type=game_type)]
+    assert ("series", 2) not in reasons(games)
+
+
+def test_not_started_is_not_said_when_a_store_has_no_playtime():
+    owned_twice = game(1, unreported_playtime=True, total_rating=90.0, rating_count=1500)
+    assert reasons([owned_twice])["gem", 1] == "IGDB players and critics rate it 90 of 100 (1,500 ratings)."
+
+
+def test_minutes_booked_late_are_not_called_recent():
+    rpg, puzzle = frozenset({12}), frozenset({9})
+    old = game(1, minutes=600, recent_minutes=600, genres=rpg, last_played=ago(60))
+    assert not [m for m, _ in reasons([old, game(2, genres=puzzle)]) if m == "change"]
+
+
+def test_games_that_score_alike_take_turns_by_day():
+    games = [game(i, total_rating=90.0, rating_count=900) for i in range(1, 6)]
+    picked = []
+    for day in range(5):
+        picks, _ = Planner(games, TODAY + timedelta(days=day), 1).round_picks(0)
+        picked.append(next(pick.igdb_id for method, pick in picks if method == "gem"))
+    assert sorted(picked) == [1, 2, 3, 4, 5]
 
 
 def big_library():
@@ -257,6 +303,23 @@ def test_endpoint_adds_playtime_over_stores_and_drops_hidden_and_removed_games(c
     assert set(offered(client, max_hours=8)) == {"Alpha"}
     assert client.get("/api/v1/play-next?store=epic").status_code == 422
     assert client.get("/api/v1/play-next?round=51").status_code == 422
+
+
+def test_stored_bundles_and_missing_playtime_are_read(client, session_factory):
+    profile_id = library(session_factory, client, ("Alpha", "Trilogy", "Beta"))
+    with session_factory() as db:
+        db.get(IGDBGame, 101).raw_data = {"bundles": [102]}
+        card(db, 101).finish_date = date(2024, 1, 1)
+        db.get(IGDBGame, 103).raw_data = {"total_rating": 90.0, "total_rating_count": 900}
+        db.add(
+            SteamLibraryItem(profile_id=profile_id, app_id="1", source_title="Beta", igdb_id=103, playtime_forever=0)
+        )
+        db.add(GOGLibraryItem(profile_id=profile_id, product_id="3", source_title="Beta", igdb_id=103))
+        db.commit()
+    found = offered(client)
+    assert set(found) == {"Beta"}
+    assert "not started" not in found["Beta"]["reason"]
+    assert found["Beta"]["hours_played"] is None
 
 
 def test_the_locked_platinum_does_not_block_almost_done(client, session_factory):

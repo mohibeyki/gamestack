@@ -656,7 +656,7 @@ The order sent is the new order; cards left out are unpinned. Answers like `GET 
 | `resume` | Pick it back up | You started it and stopped. |
 | `taste` | Your kind of game | It is like games you finished, rated high or played a lot. |
 | `series` | Next in the series | You played the part before it. |
-| `almost_done` | Almost done | At most 10 hours or 10 achievements are left. |
+| `almost_done` | Almost done | At most 10 hours (played in the last 90 days) or 10 achievements are left. |
 | `short` | Short one | You can beat it in 8 h or less. |
 | `change` | Change of pace | It is not the genre you played in the last 30 days. |
 | `gem` | Highly rated | IGDB rates it 80 or more, and you did not start it. |
@@ -665,8 +665,10 @@ The order sent is the new order; cards left out are unpinned. Answers like `GET 
 - `stores` lists the stores that hold a game of yours outside the Wishlist; the filters do not change it. `playing_status` is the first status that means "playing", `skip_status` the status named Not gonna bother; each is `null` when you have none.
 - `hours_played` and `hours_to_beat` are `null` when unknown. `reason` and `details` are ready to show; `details` leaves out the time when the reason says it.
 - Left out: the Wishlist, Playing, Up Next, games played in the last 14 days (Home shows these), Gave up, Not gonna bother, endless games, platinumed or mastered games, games rated 1 or 2, games set aside, games not out yet, offline or cancelled games, and multiplayer-only games. Finished games can only be "Almost done".
-- A series is offered in release order. A port or remaster of a game you already know is not offered as new; a remake is.
-- The same library gives the same answer all day. Nothing is stored. No game appears twice in the rounds of one day. `has_more` says whether the next round has something new.
+- A game you finished, rated or played 60% of is never offered as new. An unrated game at 60% or more that you last played over 90 days ago (or at an unknown time) counts as done: it is not "Pick it back up" and not "Almost done" by time.
+- "You have not started it" is said only when every store of the game reports playtime. "Change of pace" counts only games you played in the last 30 days.
+- A series is offered in release order. Bundles, remasters and ports are not parts of that order, and a part that can never be suggested (multiplayer only, endless, poorly rated) does not hold back the next one. A port, remaster or bundle of a game you already know is not offered as new; a remake is.
+- The same library gives the same answer all day. Games that score about the same take turns from day to day. Nothing is stored. No game appears twice in the rounds of one day. `has_more` says whether the next round has something new.
 - `PUT /play-next/{card_id}/snooze?today=` leaves a game out for 30 days and answers `{"card_id", "snoozed_until"}`. `DELETE` on the same path undoes it (`204`). Another account's card is `404`.
 - Early Access comes from the stored IGDB record. The scheduled refresh (see `POST /internal/refresh-upcoming`) reads such games again; without that schedule, as on a self-hosted server, the stored value does not change by itself.
 

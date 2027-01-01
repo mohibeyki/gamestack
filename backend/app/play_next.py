@@ -54,6 +54,8 @@ LIKED_RATING = 4
 UNAVAILABLE_GAME_STATUSES = {5, 6, 7}
 SINGLE_PLAYER_MODE = 1
 STANDALONE_EXPANSION, REMAKE = 4, 8
+BUNDLE, REMASTER, PORT = 3, 9, 11
+REISSUE_TYPES = {BUNDLE, REMASTER, PORT}
 
 STARTED_HOURS = 1.0
 EXPERIENCED_PROGRESS = 0.6
@@ -74,6 +76,7 @@ RESUME_SCORE = 0.35
 TASTE_SCORE = 0.35
 STORY_PROGRESS = 0.7
 STORY_HOURS_LEFT = 10.0
+STORY_PLAYED_DAYS = 90
 ACHIEVEMENTS_MINIMUM = 5
 ACHIEVEMENTS_SHARE = 0.8
 ACHIEVEMENTS_LEFT = 10
@@ -104,11 +107,12 @@ TRAIT_FIELDS = (
     "ports",
     "expanded_games",
     "version_parent",
+    "bundles",
     "parent_game",
     "total_rating",
     "total_rating_count",
 )
-EDITION_FIELDS = ("remasters", "ports", "expanded_games", "version_parent")
+EDITION_FIELDS = ("remasters", "ports", "expanded_games", "version_parent", "bundles")
 
 
 @dataclass(frozen=True)
@@ -136,6 +140,7 @@ class Game:
     status_name: str = "Owned"
     stores: tuple[str, ...] = ()
     minutes: int | None = None
+    unreported_playtime: bool = False
     last_played: datetime | None = None
     main_hours: float | None = None
     achievements: Achievements | None = None
@@ -190,7 +195,7 @@ class Game:
         return (
             self.finished
             or self.perfect
-            or (self.user_rating or 0) >= LIKED_RATING
+            or self.user_rating is not None
             or (self.progress or 0) >= EXPERIENCED_PROGRESS
         )
 
@@ -375,19 +380,26 @@ class Planner:
             or (game.snoozed_until is not None and game.snoozed_until > self.today)
             or (game.release_date is not None and game.release_date > self.today and not game.minutes)
             or game.game_status in UNAVAILABLE_GAME_STATUSES
-            or (bool(game.modes) and SINGLE_PLAYER_MODE not in game.modes)
+            or _multiplayer_only(game)
             or (self.store is not None and self.store not in game.stores)
         )
         if left_out:
             return False
         return self.max_hours is None or (game.hours_left is not None and game.hours_left <= self.max_hours)
 
+    def _played_lately(self, game: Game) -> bool:
+        days = self._days(game)
+        return days is not None and days <= STORY_PLAYED_DAYS
+
+    def _never_offered(self, game: Game) -> bool:
+        return _multiplayer_only(game) or game.target == ENDLESS or game.quality < START_QUALITY
+
     def _is_another_edition(self, game: Game) -> bool:
         return any(_is_edition_of(game, other) for other in self.experienced if other is not game)
 
     def _can_start(self, game: Game) -> bool:
         return not (
-            game.finished
+            game.experienced
             or game.started
             or game.early_access
             or game.quality < START_QUALITY
@@ -397,7 +409,7 @@ class Planner:
     def _series_order(self) -> tuple[set[int], dict[int, Game]]:
         members: dict[int, list[Game]] = defaultdict(list)
         for game in self.games:
-            if game.status != WISHLIST_STATUS and game.release_date:
+            if game.status != WISHLIST_STATUS and game.release_date and game.game_type not in REISSUE_TYPES:
                 for series in game.series:
                     members[series].append(game)
         blocked: set[int] = set()
@@ -414,6 +426,7 @@ class Planner:
                 and not g.experienced
                 and g.status not in REFUSED_STATUSES
                 and g.game_status not in UNAVAILABLE_GAME_STATUSES
+                and not self._never_offered(g)
                 and not self._is_another_edition(g)
             ]
             if not waiting:
@@ -432,6 +445,9 @@ class Planner:
         progress = game.progress
         if game.finished or not game.started or (progress is not None and progress >= 1):
             return None
+        nearly_done = progress is not None and progress >= EXPERIENCED_PROGRESS
+        if nearly_done and game.user_rating is None and not self._played_lately(game):
+            return None
         days = self._days(game)
         recency = 0.3 if days is None else math.exp(-max(days - RECENT_PLAY_DAYS, 0) / 365)
         if progress is not None:
@@ -448,8 +464,9 @@ class Planner:
             return None
         if not STORY_PROGRESS <= progress < 1 or game.hours_left > STORY_HOURS_LEFT:
             return None
-        days = self._days(game)
-        recency = 0.3 if days is None else math.exp(-max(days - RECENT_PLAY_DAYS, 0) / 365)
+        if not self._played_lately(game):
+            return None
+        recency = math.exp(-max(self._days(game) - RECENT_PLAY_DAYS, 0) / 365)
         return 0.5 * progress + 0.3 * recency + 0.2 * (1 - game.hours_left / STORY_HOURS_LEFT)
 
     def _achievement_score(self, game: Game) -> float | None:
@@ -478,6 +495,9 @@ class Planner:
         minutes: dict[int, int] = defaultdict(int)
         total = 0
         for game in self.games:
+            days = self._days(game)
+            if days is not None and days > CHANGE_DAYS:
+                continue
             total += game.recent_minutes
             for genre in game.genres - VAGUE_GENRES:
                 minutes[genre] += game.recent_minutes
@@ -537,11 +557,11 @@ class Planner:
         return {method: sorted(pool, key=lambda p: (-p[0], p[1].igdb_id)) for method, pool in pools.items()}
 
     def _draw(self, *parts: object) -> str:
-        text = ":".join(str(part) for part in (self.seed, self.today.isoformat(), *parts))
+        text = ":".join(str(part) for part in (self.seed, *parts))
         return hashlib.sha256(text.encode()).hexdigest()
 
     def round_picks(self, wanted: int) -> tuple[list[tuple[str, Game]], bool]:
-        order = [*FIXED_METHODS, *sorted(ROTATING_METHODS, key=lambda m: self._draw("method", m))]
+        order = [*FIXED_METHODS, *sorted(ROTATING_METHODS, key=lambda m: self._draw(self.today, "method", m))]
         used: set[int] = set()
         shown: dict[str, int] = defaultdict(int)
 
@@ -550,9 +570,11 @@ class Planner:
             if not free:
                 return None
             band = [game for score, game in free if score >= free[0][0] - BAND_WIDTH]
-            if method != "wild":
-                band = band[:BAND_SIZE]
-            game = min(band, key=lambda g: self._draw(method, g.igdb_id))
+            if method == "wild":
+                game = min(band, key=lambda g: self._draw(self.today, method, g.igdb_id))
+            else:
+                turns = sorted(band[:BAND_SIZE], key=lambda g: self._draw(method, g.igdb_id))
+                game = turns[self.today.toordinal() % len(turns)]
             used.add(game.igdb_id)
             shown[method] += 1
             return method, game
@@ -643,11 +665,15 @@ class Planner:
                     f"This one is different: {', '.join(genres)}."
                 )
             case "gem":
-                unplayed = " You have not started it." if game.minutes == 0 else ""
+                unplayed = " You have not started it." if game.minutes == 0 and not game.unreported_playtime else ""
                 return f"{rating} ({game.rating_count:,} ratings).{unplayed}"
             case _:
                 count = len(self.startable)
                 return f"A random pick from {count:,} {'game' if count == 1 else 'games'} you could start."
+
+
+def _multiplayer_only(game: Game) -> bool:
+    return bool(game.modes) and SINGLE_PLAYER_MODE not in game.modes
 
 
 def _all_have(games: list[Game], kind: str, value: int) -> bool:
@@ -668,7 +694,7 @@ def details_of(game: Game, with_time: bool = True) -> str:
 
 
 def _option(planner: Planner, method: str, game: Game) -> dict[str, Any]:
-    unknown_hours = game.minutes is None or (game.minutes == 0 and game.started)
+    unknown_hours = game.minutes is None or (game.minutes == 0 and (game.started or game.unreported_playtime))
     return {
         "method": method,
         "label": METHOD_LABELS[method],
@@ -698,8 +724,11 @@ def _store_facts(db: Session, profile_id: int) -> dict[int, dict[str, Any]]:
             model.profile_id == profile_id, model.igdb_id.is_not(None)
         )
         for row in db.execute(query):
-            facts = found.setdefault(row.igdb_id, {"stores": {}, "minutes": None, "last_played": None})
+            facts = found.setdefault(
+                row.igdb_id, {"stores": {}, "minutes": None, "unreported": False, "last_played": None}
+            )
             facts["stores"][store.name] = None
+            facts["unreported"] = facts["unreported"] or getattr(row, "playtime_forever", None) is None
             for name in fields:
                 value = getattr(row, name)
                 if value is None:
@@ -798,6 +827,7 @@ def load_games(db: Session, profile_id: int) -> list[Game]:
                 status_name=row.status_name,
                 stores=tuple(held.get("stores", ())),
                 minutes=held.get("minutes"),
+                unreported_playtime=held.get("unreported", False),
                 last_played=held.get("last_played"),
                 main_hours=seconds / 3600 if seconds else None,
                 **achievements.get(row.igdb_id, {}),
