@@ -285,3 +285,10 @@ def test_a_run_of_an_unknown_platform_fails(factory):
         runs.run_sync(db, run_id)
     with factory() as db:
         assert db.get(SyncRun, run_id).status == "failed"
+
+
+def test_a_sync_paused_for_most_of_a_day_is_still_resumed(factory):
+    run_id = queue_run(factory, started_at=utcnow() - timedelta(hours=23))
+    with factory() as db:
+        runs.fail_stale_runs(db)
+        assert db.get(SyncRun, run_id).status == "queued"
