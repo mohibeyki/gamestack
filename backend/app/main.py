@@ -88,7 +88,7 @@ from .schemas import (
 )
 from .security import CredentialError, validate_key
 from .service import igdb_unavailable_message, service_status
-from .steam import SteamError
+from .steam import SteamError, persona_name
 from .steam import test_connection as test_steam_connection
 from .stores import STORES, STORES_BY_NAME, Store
 from .util import IMAGE_HOSTS, format_exception_scrubbed
@@ -732,6 +732,12 @@ def set_steam_id(payload: SteamCredentials, profile: Profile = Depends(active_pr
     steam_id = (payload.steam_id or "").strip()
     if not steam_id:
         raise HTTPException(400, "Enter a SteamID64")
+    saved = credentials_for(db, profile.id, "steam")
+    if saved["steam_id"] and saved["steam_id"] != steam_id:
+        try:
+            persona_name(saved["api_key"], steam_id)
+        except SteamError as exc:
+            raise HTTPException(502, str(exc)) from exc
     library.lock_library(db, profile.id)
     purge.replace_account(db, profile.id, "steam", credentials_for(db, profile.id, "steam")["steam_id"], steam_id)
     merge_credentials(db, profile.id, "steam", {"steam_id": steam_id})

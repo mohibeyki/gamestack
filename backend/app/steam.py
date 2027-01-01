@@ -413,17 +413,23 @@ def test_connection(db: Session, profile_id: int) -> dict[str, Any]:
     creds = credentials_for(db, profile_id, "steam")
     if not creds.get("api_key") or not creds.get("steam_id"):
         raise SteamError("Link Steam on the Account page first; the server also needs STEAM_API_KEY")
+    return {"connected": True, "persona_name": persona_name(creds["api_key"], creds["steam_id"])}
+
+
+def persona_name(api_key: str, steam_id: str) -> str:
+    if not api_key:
+        raise SteamError("Link Steam on the Account page first; the server also needs STEAM_API_KEY")
     body = _steam_get(
         "ISteamUser/GetPlayerSummaries/v0002/",
         {
-            "key": creds["api_key"],
-            "steamids": creds["steam_id"],
+            "key": api_key,
+            "steamids": steam_id,
         },
     )
     players = body.get("response", {}).get("players", [])
     if not players:
         raise SteamError("Steam could not find that profile; check the SteamID and profile visibility")
-    return {"connected": True, "persona_name": players[0].get("personaname", "Steam user")}
+    return players[0].get("personaname", "Steam user")
 
 
 def _fetch_owned(creds: dict[str, str]) -> tuple[list[dict[str, Any]], int]:

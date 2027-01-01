@@ -7,6 +7,7 @@ from sqlalchemy import MetaData, Table, create_engine, insert, select
 
 from app import ephemeral, library, matching, purge, runs, xbox
 from app.board import ensure_card
+from app.config import get_settings
 from app.database import SessionLocal
 from app.integrations import credentials_for, save_credentials
 from app.models import (
