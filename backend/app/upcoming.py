@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import igdb
@@ -17,6 +17,7 @@ OUT_NOW_DAYS = 14
 YEARS_AHEAD = 2
 TBD_FORMAT = igdb.TBD_FORMAT
 CATALOG_REFRESH_DAYS = 1
+CARD_REFRESH_LIMIT = 3 * igdb.GAME_BATCH_SIZE
 
 FORMATS: dict[int, tuple[str, int | None]] = {
     0: ("day", None),
@@ -245,6 +246,25 @@ def _candidates(db: Session, on: date, refresh: bool = False) -> list[dict[str, 
     return igdb.upcoming_candidates(db, since, until, all_ids, refresh)
 
 
+def _refresh_carded(db: Session) -> int:
+    ids = db.scalars(
+        select(IGDBGame.igdb_id)
+        .where(
+            IGDBGame.igdb_id.in_(select(BoardCard.igdb_id)),
+            or_(
+                IGDBGame.release_date.is_(None),
+                IGDBGame.release_date >= today() - timedelta(days=OUT_NOW_DAYS + 1),
+            ),
+            IGDBGame.fetched_at < utcnow() - timedelta(days=CATALOG_REFRESH_DAYS),
+        )
+        .order_by(IGDBGame.fetched_at)
+        .limit(CARD_REFRESH_LIMIT)
+    ).all()
+    if ids:
+        igdb.refresh_games(db, list(ids))
+    return len(ids)
+
+
 def refresh_cache(db: Session) -> dict[str, int]:
     utc_today = today()
     days = {_window(on): on for on in (utc_today + timedelta(days=1), utc_today)}.values()
@@ -253,7 +273,7 @@ def refresh_cache(db: Session) -> dict[str, int]:
         candidates = _candidates(db, on, refresh=True)
         _refresh_catalog(db, candidates)
         games += len(candidates)
-    return {"windows": len(days), "games": games}
+    return {"windows": len(days), "games": games, "library_games": _refresh_carded(db)}
 
 
 def upcoming(

@@ -18,6 +18,8 @@
 
 - **Sync fixes.** A newly linked Xbox account now syncs at once, not the old account. PlayStation games with "Avatar", "Theme" or "Trial" in their name are no longer left out; migration `0038` lists the ones already dropped (run `just migrate`).
 
+- **Release dates.** The 6-hour refresh now re-reads undated and recent or coming games on your boards, so a new or changed release date shows up.
+
 ## 0.3.0 — 2026-12-19
 
 - **Dependency updates.** Vite 8, `@vitejs/plugin-react` 6, lucide-react 1, `@testing-library/jest-dom` 8, cryptography 51.0.1, uvicorn 0.58.0, SQLAlchemy 2.1.10, Node 26.14 in the image and `extractions/setup-just` 4 in CI.

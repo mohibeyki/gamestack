@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -262,6 +262,12 @@ def get_games_by_ids(db: Session, ids: list[int]) -> list[dict[str, Any]]:
     )
     result.extend(_fetch_games(db, sorted(related_ids - present - already_stored)))
     return result
+
+
+def refresh_games(db: Session, ids: list[int]) -> None:
+    upsert_igdb_games(db, _fetch_games(db, ids, ttl_hours=0))
+    db.execute(update(IGDBGame).where(IGDBGame.igdb_id.in_(ids)).values(fetched_at=utcnow()))
+    db.commit()
 
 
 UPCOMING_TTL_HOURS = 6

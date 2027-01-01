@@ -2,10 +2,19 @@ from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app import igdb, upcoming
-from app.models import BoardCard, BoardColumn, DismissedGame, IGDBGame, Profile, PSNLibraryItem, SteamLibraryItem
+from app.models import (
+    BoardCard,
+    BoardColumn,
+    DismissedGame,
+    IGDBGame,
+    Profile,
+    PSNLibraryItem,
+    SteamLibraryItem,
+    utcnow,
+)
 
 TODAY = date(2026, 12, 15)
 PC, PS5, PS4, XSX, SWITCH, SWITCH_2 = 6, 167, 48, 169, 130, 508
@@ -473,7 +482,7 @@ def library_game(db, igdb_id, name, releases, platforms=(PC,), hypes=3, fetched_
         IGDBGame(
             igdb_id=igdb_id,
             name=name,
-            release_date=min(date.fromtimestamp(r["date"]) for r in releases),
+            release_date=min((date.fromtimestamp(r["date"]) for r in releases), default=None),
             raw_data=stored,
             **({"fetched_at": fetched_at} if fetched_at else {}),
         )
@@ -621,3 +630,23 @@ def test_a_rejected_igdb_token_is_replaced_and_the_request_retried(client, monke
     with session_factory() as db:
         assert igdb._request(db, "fields id;") == []
     assert used == ["Bearer revoked", "Bearer fresh"]
+
+
+def test_the_refresh_reads_new_release_dates_of_library_games(client, igdb_answer, session_factory, settings_env):
+    settings_env(igdb_client_id="id", igdb_client_secret="secret", cron_secret="s3cret-s3cret-s3cret")
+    with session_factory() as db:
+        user, wishlist, _ = make_profile(db)
+        library_game(db, 1, "No date yet", [])
+        library_game(db, 2, "Came out long ago", [release((2020, 1, 1))])
+        library_game(db, 3, "Gone from IGDB", [])
+        library_game(db, 4, "Not on a board", [])
+        db.flush()
+        for igdb_id in (1, 2, 3):
+            db.add(BoardCard(profile_id=user.id, igdb_id=igdb_id, column_id=wishlist.id, position=igdb_id))
+        db.execute(update(IGDBGame).values(fetched_at=utcnow() - timedelta(days=2)))
+        db.commit()
+    igdb_answer.records = [record(1, "No date yet", [release((2027, 1, 5))], hypes=0)]
+    assert client.post(REFRESH, headers=BEARER).json()["library_games"] == 2
+    with session_factory() as db:
+        assert db.get(IGDBGame, 1).release_date == date(2027, 1, 5)
+    assert client.post(REFRESH, headers=BEARER).json()["library_games"] == 0
