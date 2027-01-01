@@ -5,7 +5,9 @@ struct HomeView: View {
     @Environment(WindowState.self) private var window
     @State private var showingAllPlaying = false
 
-    private static let playingShown = 6
+    @State private var columns = 2
+
+    private static let wideGrid = 4
 
     private var rows: (main: [HomeEntry], endless: [HomeEntry]) {
         guard let board = library.board else { return ([], []) }
@@ -60,8 +62,9 @@ struct HomeView: View {
                 .accessibilityIdentifier("home-summary")
         }
         .padding(.horizontal).padding(.top, 12)
-        grid(showingAllPlaying ? rows : Array(rows.prefix(Self.playingShown))).accessibilityLabel("Now playing")
-        if !showingAllPlaying && rows.count > Self.playingShown {
+        let firstRows = columns * (columns < Self.wideGrid ? 2 : 1)
+        grid(showingAllPlaying ? rows : Array(rows.prefix(firstRows))) { columns = $0 }.accessibilityLabel("Now playing")
+        if !showingAllPlaying && rows.count > firstRows {
             Button("Show all (\(rows.count))") { showingAllPlaying = true }
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity)
@@ -69,8 +72,8 @@ struct HomeView: View {
         }
     }
 
-    private func grid(_ rows: [HomeEntry]) -> some View {
-        TileGrid {
+    private func grid(_ rows: [HomeEntry], onColumns: @escaping (Int) -> Void = { _ in }) -> some View {
+        TileGrid(onColumns: onColumns) {
             ForEach(rows) { row in
                 GameTile(entry: row.entry, showStatus: false, reorders: false, home: HomeTile(pinned: row.pinned))
             }

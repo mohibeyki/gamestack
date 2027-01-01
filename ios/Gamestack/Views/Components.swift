@@ -156,10 +156,14 @@ extension View {
 
 struct TileGrid<Content: View>: View {
     @ScaledMetric(relativeTo: .body) private var tileMinimum: CGFloat = 120
+    var onColumns: (Int) -> Void = { _ in }
     @ViewBuilder let content: Content
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: min(tileMinimum, 170), maximum: 200), spacing: 14, alignment: .top)], spacing: 20) { content }
+        let minimum = min(tileMinimum, 170)
+        let spacing: CGFloat = 14
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum, maximum: 200), spacing: spacing, alignment: .top)], spacing: 20) { content }
+            .onGeometryChange(for: Int.self) { max(1, Int(($0.size.width + spacing) / (minimum + spacing))) } action: { onColumns($0) }
             .padding(.horizontal)
             .padding(.vertical, 12)
     }
