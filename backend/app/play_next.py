@@ -605,7 +605,8 @@ class Planner:
         evidence, *rest = [self._evidence(anchor) for anchor in near]
         if rest:
             evidence += f" and {rest[0].removeprefix(evidence.split()[0] + ' ')}"
-        return f"You {evidence}. This is similar" + (f": {', '.join(shared)}." if shared else ".")
+        similar = f"This is similar: {', '.join(shared)}." if shared else "This one is similar."
+        return f"You {evidence}. {similar}"
 
     def reason_states_time(self, method: str, game: Game) -> bool:
         return method == "short" or (method == "almost_done" and game.igdb_id in self.story_ids)
