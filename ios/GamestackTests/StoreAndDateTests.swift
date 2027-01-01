@@ -587,6 +587,34 @@ struct LibraryStoreTests {
     }
 }
 
+@Suite struct PriceTextTests {
+    @Test func targetPriceAcceptsEitherDecimalMarkAndNothingElse() {
+        #expect(PriceText.cents("6.24") == 624)
+        #expect(PriceText.cents(" 19,99 ") == 1999)
+        #expect(PriceText.cents("5") == 500)
+        #expect(PriceText.cents("") == nil)
+        #expect(PriceText.cents("0") == nil)
+        #expect(PriceText.cents("-3") == nil)
+        #expect(PriceText.field(624) == "6.24")
+        #expect(PriceText.field(nil) == "")
+    }
+
+    @Test func summaryNamesTheOldPriceAndTheEndDayOnlyWhenKnown() throws {
+        var price = SteamPrice(final: "$6.24", original: "$24.99", discountPct: 75, endsAt: "2027-01-04T18:00:00+00:00",
+                               onSale: true, lowestSeen: false, url: "https://store.steampowered.com/app/1/")
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        #expect(PriceText.summary(price, timeZone: utc) == "$6.24, was $24.99, ends Jan 4")
+        price.original = nil
+        price.endsAt = nil
+        #expect(PriceText.summary(price, timeZone: utc) == "$6.24")
+    }
+
+    @Test func clearingTheTargetPriceSendsNull() {
+        let body = APIClient.cardUpdateBody(targetPriceCents: .some(nil))
+        #expect(body.keys.sorted() == ["target_price_cents"])
+    }
+}
+
 @Suite struct CardUpdateBodyTests {
     @Test func clearingSendsNullAndUntouchedFieldsAreNotSent() throws {
         let body = APIClient.cardUpdateBody(userRating: .some(nil), finishDate: .some(nil))

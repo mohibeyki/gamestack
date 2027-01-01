@@ -23,6 +23,8 @@ struct GameDetailView: View {
     @State private var dlcNotice: String?
     @State private var confirmingRemove = false
     @State private var changingMatch = false
+    @State private var targetPrice = ""
+    @FocusState private var editingTargetPrice: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -31,6 +33,8 @@ struct GameDetailView: View {
     private var isHidden: Bool { entry?.card.hidden ?? detail?.card?.hidden ?? false }
     private var currentRating: Int? { entry.map { $0.card.userRating } ?? detail?.card?.userRating }
     private var currentTarget: String? { entry.map { $0.card.target } ?? detail?.card?.target }
+    private var currentPrice: SteamPrice? { entry.map { $0.card.price } ?? detail?.card?.price }
+    private var currentTargetPrice: Int? { entry.map { $0.card.targetPriceCents } ?? detail?.card?.targetPriceCents }
     private var currentFinishDate: String? { entry.map { $0.card.finishDate } ?? detail?.card?.finishDate }
 
     var body: some View {
@@ -55,10 +59,22 @@ struct GameDetailView: View {
             hasFinishDate = day != nil
             finishDate = DateParsing.date(day) ?? .now
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { Task { await saveNotes() } }
+        .onChange(of: currentTargetPrice) { _, cents in
+            if !editingTargetPrice { targetPrice = PriceText.field(cents) }
         }
-        .onDisappear { Task { await saveNotes() } }
+        .onChange(of: editingTargetPrice) { _, editing in
+            if !editing { saveTargetPrice() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                saveTargetPrice()
+                Task { await saveNotes() }
+            }
+        }
+        .onDisappear {
+            saveTargetPrice()
+            Task { await saveNotes() }
+        }
         .sheet(isPresented: $changingMatch, onDismiss: showChangedMatch) {
             IGDBGamePicker(navigationTitle: "Change match", subject: detail?.game.name ?? "This game",
                            detail: "Pick the IGDB game this entry should be. Your status, rating and notes stay.",
@@ -71,6 +87,7 @@ struct GameDetailView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header(detail)
                 if isHidden, let card = entry?.card { hiddenNote(card) }
+                if let price = currentPrice { priceSection(price) }
                 if !detail.stores.isEmpty { storesSection(detail.stores) }
                 PlaytimeHistorySection(igdbId: igdbId)
                 if let cardId { cardSection(cardId) } else { notInLibrary }
@@ -121,6 +138,37 @@ struct GameDetailView: View {
                 }
             }
         }
+    }
+
+    private func priceSection(_ price: SteamPrice) -> some View {
+        section("Steam price") {
+            Text(PriceText.summary(price)).accessibilityIdentifier("steam-price")
+            if price.lowestSeen { Text("Lowest price seen").font(.footnote).foregroundStyle(.secondary) }
+            if let url = URL(string: price.url) { Link("Open in Steam", destination: url).font(.subheadline) }
+            Text("Tell me at or below").font(.footnote).foregroundStyle(.secondary).padding(.top, 4).accessibilityHidden(true)
+            TextField("No target price", text: $targetPrice)
+                .keyboardType(.decimalPad)
+                .focused($editingTargetPrice)
+                .padding(12)
+                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityLabel("Tell me at or below")
+                .accessibilityIdentifier("target-price")
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        if editingTargetPrice {
+                            Spacer()
+                            Button("Done") { editingTargetPrice = false }
+                        }
+                    }
+                }
+        }
+    }
+
+    private func saveTargetPrice() {
+        guard let cardId, currentPrice != nil else { return }
+        let cents = PriceText.cents(targetPrice)
+        targetPrice = PriceText.field(cents)
+        library.setTargetPrice(cardId: cardId, cents)
     }
 
     private func cardSection(_ cardId: Int) -> some View {
@@ -283,6 +331,7 @@ struct GameDetailView: View {
             let remoteNotes = card?.notes ?? loaded.card?.notes ?? ""
             notes = remoteNotes
             savedNotes = remoteNotes
+            if !editingTargetPrice { targetPrice = PriceText.field(card.map(\.targetPriceCents) ?? loaded.card?.targetPriceCents) }
             showSaved = false
             let finish = DateParsing.date(card?.finishDate ?? loaded.card?.finishDate)
             hasFinishDate = finish != nil

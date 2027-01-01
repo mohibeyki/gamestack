@@ -39,7 +39,7 @@ struct GamestackApp: App {
                 if app.needsSessionRefresh { Task { await app.refreshSession() } }
                 Task { await library.load(.background) }
                 Task {
-                    await library.refreshOutNow()
+                    await library.refreshWishlistSections()
                     await library.refreshPlayNext()
                 }
                 activity.check()

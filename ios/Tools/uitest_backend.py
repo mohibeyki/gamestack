@@ -164,8 +164,22 @@ def seed_catalog(db, base: str, now: datetime) -> None:
         make_game(igdb_id, title, (6, 9, 14))
     make_game(9100, "Hades: Cosmetic Pack", None, game_type=1)
     db.flush()
+    seed_prices(db, now)
     db.add(GameRelationship(parent_igdb_id=1001, child_igdb_id=9100, kind="dlc"))
     replace_trophy_groups(db, "NPWR01008_00", [{"group_id": "default", "name": "Bloodborne"}, {"group_id": "001", "name": "The Old Hunters"}])
+
+
+def seed_prices(db, now: datetime) -> None:
+    from app.models import SteamPrice
+
+    for igdb_id, app_id, final, original, percent in ((1015, "553420", 749, 2999, 75), (1014, "1145350", 2999, None, 0)):
+        db.add(SteamPrice(
+            igdb_id=igdb_id, app_id=app_id, country="US", final_cents=final, original_cents=original,
+            discount_pct=percent, formatted_final=f"${final / 100:.2f}",
+            formatted_original=f"${original / 100:.2f}" if original else None,
+            discount_ends_at=now + timedelta(days=4) if percent else None, lowest_cents=final, lowest_at=now,
+            tracked_since=now - timedelta(days=40), checked_at=now,
+        ))
 
 
 def seed_library(db, profile, base: str, now: datetime) -> None:

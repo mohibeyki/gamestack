@@ -223,16 +223,17 @@ struct APIClient: Sendable {
         return try Self.decode(MoveResult.self, from: try await send("PATCH", "/api/v1/cards/\(id)/move", body: try json(body)))
     }
 
-    func updateCard(id: Int, notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) async throws -> CardUpdateResult {
-        try await call("PATCH", "/api/v1/cards/\(id)", Self.cardUpdateBody(notes: notes, userRating: userRating, finishDate: finishDate, target: target))
+    func updateCard(id: Int, notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil, targetPriceCents: Int?? = nil) async throws -> CardUpdateResult {
+        try await call("PATCH", "/api/v1/cards/\(id)", Self.cardUpdateBody(notes: notes, userRating: userRating, finishDate: finishDate, target: target, targetPriceCents: targetPriceCents))
     }
 
-    static func cardUpdateBody(notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) -> [String: Any?] {
+    static func cardUpdateBody(notes: String?? = nil, userRating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil, targetPriceCents: Int?? = nil) -> [String: Any?] {
         var body: [String: Any?] = [:]
         if let notes { body.updateValue(notes as Any?, forKey: "notes") }
         if let userRating { body.updateValue(userRating as Any?, forKey: "user_rating") }
         if let finishDate { body.updateValue(finishDate as Any?, forKey: "finish_date") }
         if let target { body.updateValue(target as Any?, forKey: "target") }
+        if let targetPriceCents { body.updateValue(targetPriceCents as Any?, forKey: "target_price_cents") }
         return body
     }
 
@@ -359,6 +360,10 @@ extension APIClient {
 
     func outNow(today: String = DateParsing.dayString(.now)) async throws -> CardList {
         try await get("/api/v1/out-now", query: [URLQueryItem(name: "today", value: today)])
+    }
+
+    func onSale() async throws -> CardList {
+        try await get("/api/v1/on-sale")
     }
 
     static let bulkLimit = 500

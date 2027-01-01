@@ -31,6 +31,7 @@ struct HomeView: View {
                 UpNextSection()
                 PlayNextSection()
                 OutNowSection()
+                OnSaleSection()
                 if main.isEmpty && endless.isEmpty {
                     emptyState
                 } else {
@@ -242,5 +243,57 @@ private struct OutNowSection: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("out-now-\(card.igdbId)")
+    }
+}
+
+private struct OnSaleSection: View {
+    @Environment(LibraryStore.self) private var library
+    @Environment(WindowState.self) private var window
+
+    var body: some View {
+        let games = library.onSale
+        if !games.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("On sale").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Wishlist games with a good price on Steam").font(.subheadline).foregroundStyle(.secondary)
+                }
+                VStack(spacing: 0) {
+                    ForEach(Array(games.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 { Divider().padding(.leading, 72) }
+                        row(entry.card)
+                    }
+                }
+                .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .padding(.horizontal).padding(.top, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("on-sale")
+        }
+    }
+
+    private func row(_ card: Card) -> some View {
+        Button { window.path.append(card.igdbId) } label: {
+            HStack(spacing: 12) {
+                CoverImage(url: card.coverURL, title: card.game.name, cornerRadius: 6).frame(width: 36)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(card.game.name).foregroundStyle(.primary).lineLimit(2)
+                    if let price = card.price {
+                        ReflowStack(spacing: 8) {
+                            if price.discountPct > 0 { Badge(text: PriceText.discount(price.discountPct), tint: .sale) }
+                            Text(price.final)
+                            if let day = PriceText.shortDay(price.endsAt) { Text("Ends \(day)") }
+                        }
+                        .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+            .padding(.horizontal, 12).padding(.vertical, 8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("on-sale-\(card.igdbId)")
     }
 }

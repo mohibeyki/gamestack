@@ -141,6 +141,7 @@ struct GameTile: View {
 
     @ViewBuilder private var badges: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if let percent = card.saleDiscount { Badge(text: PriceText.discount(percent), tint: .sale) }
             if card.distinctStores.count > 1 { StorePill(stores: card.distinctStores) }
             if card.showsCompletionMark { PlatinumMark(label: card.platinumLabel) }
             if card.hasPSPlus { Badge(text: "PS Plus", tint: .blue.opacity(0.9)) }
@@ -196,6 +197,7 @@ struct GameTile: View {
         if card.showsCompletionMark { parts.append(card.platinumLabel) }
         if entry.isWishlist, !showStatus { parts.append("wishlist") }
         if card.hasPSPlus { parts.append("PS Plus") }
+        if let percent = card.saleDiscount { parts.append("on sale, \(percent) percent off") }
         if home?.pinned == true { parts.append("pinned") }
         if isHidden { parts.append("hidden") }
         if let label = ProgressText.targetLabel(card.target) { parts.append("target: \(label)") }

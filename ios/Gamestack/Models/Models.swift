@@ -92,6 +92,16 @@ struct StoreSource: Codable, Hashable, Identifiable, Sendable {
     var id: String { "\(platform):\(appId)" }
 }
 
+struct SteamPrice: Codable, Hashable, Sendable {
+    var final: String
+    var original: String?
+    var discountPct: Int
+    var endsAt: String?
+    var onSale: Bool
+    var lowestSeen: Bool
+    var url: String
+}
+
 struct Card: Codable, Hashable, Identifiable, Sendable {
     let id: Int
     let igdbId: Int
@@ -100,6 +110,8 @@ struct Card: Codable, Hashable, Identifiable, Sendable {
     var userRating: Int?
     var finishDate: String?
     var target: String?
+    var targetPriceCents: Int?
+    var price: SteamPrice?
     var game: GameSummary
     var stores: [StoreSource]
     var platinum: Bool?
@@ -153,6 +165,8 @@ struct CardDetail: Codable, Hashable, Sendable {
     var userRating: Int?
     var finishDate: String?
     var target: String?
+    var targetPriceCents: Int?
+    var price: SteamPrice?
     var columnId: Int?
     var hidden: Bool?
 }
@@ -196,6 +210,8 @@ struct CardUpdateResult: Codable, Sendable {
     var notes: String
     var userRating: Int?
     var finishDate: String?
+    var targetPriceCents: Int?
+    var price: SteamPrice?
 }
 
 struct IGDBSearchResult: Codable, Hashable, Identifiable, Sendable {

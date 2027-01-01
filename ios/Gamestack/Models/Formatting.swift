@@ -40,6 +40,33 @@ enum Format {
     }
 }
 
+enum PriceText {
+    static func cents(_ text: String) -> Int? {
+        let number = Decimal(string: text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."), locale: Locale(identifier: "en_US_POSIX"))
+        guard let number, number > 0, number <= 1_000_000 else { return nil }
+        return NSDecimalNumber(decimal: number * 100).rounding(accordingToBehavior: nil).intValue
+    }
+
+    static func field(_ cents: Int?) -> String {
+        cents.map { String(format: "%d.%02d", $0 / 100, $0 % 100) } ?? ""
+    }
+
+    static func discount(_ percent: Int) -> String { "-\(percent)%" }
+
+    static func shortDay(_ iso: String?, timeZone: TimeZone = .current) -> String? {
+        DateParsing.date(iso).map { date in
+            var style = Date.FormatStyle.dateTime.month(.abbreviated).day().locale(Locale(identifier: "en_US"))
+            style.timeZone = timeZone
+            return date.formatted(style)
+        }
+    }
+
+    static func summary(_ price: SteamPrice, timeZone: TimeZone = .current) -> String {
+        [price.final, price.original.map { "was \($0)" }, shortDay(price.endsAt, timeZone: timeZone).map { "ends \($0)" }]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
 enum DateParsing {
     private static let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let plain = Date.ISO8601FormatStyle()

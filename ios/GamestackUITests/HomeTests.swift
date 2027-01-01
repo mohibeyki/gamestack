@@ -2,6 +2,27 @@ import XCTest
 
 @MainActor
 final class HomeTests: GamestackUITestCase {
+    func testAGameOnSaleShowsItsPriceAndTakesATargetPrice() throws {
+        func targetPrice() -> Int? {
+            let detail = Backend.call("GET", "/games/1015").json as? [String: Any]
+            return (detail?["card"] as? [String: Any])?["target_price_cents"] as? Int
+        }
+        launch(destination: "home")
+        expect(element("on-sale-1015"), "Tunic is on the Wishlist and 75% off")
+        XCTAssertTrue(element("on-sale-1015").label.contains("-75%"), element("on-sale-1015").label)
+        XCTAssertFalse(element("on-sale-1014").exists, "Hades II has a price but no discount")
+        element("on-sale-1015").tap()
+        expect(app.navigationBars["Tunic"].firstMatch)
+        XCTAssertTrue(expect(element("steam-price")).label.hasPrefix("$7.49, was $29.99, ends "), element("steam-price").label)
+        element("target-price").tap()
+        element("target-price").typeText("5")
+        app.toolbars.buttons["Done"].firstMatch.tap()
+        waitUntil { targetPrice() == 500 }
+        app.navigationBars.buttons.firstMatch.tap()
+        expect(app.navigationBars["Now playing"].firstMatch)
+        waitUntil(10, "The price is above the target") { !self.element("on-sale-1015").exists }
+    }
+
     func testHomeSectionsHideAndTabs() throws {
         let hades = try XCTUnwrap(Backend.card(1001))
         let sekiro = try XCTUnwrap(Backend.card(1016))

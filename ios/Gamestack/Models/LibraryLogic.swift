@@ -87,6 +87,7 @@ extension Card {
     var hasPlatinum: Bool { psnStores.contains { $0.platinum == true } }
     var showsCompletionMark: Bool { platinum ?? (hasPlatinum || isCompleted) }
     var hasPSPlus: Bool { psnStores.contains { $0.psPlus == true } }
+    var saleDiscount: Int? { price.flatMap { $0.onSale && $0.discountPct > 0 ? $0.discountPct : nil } }
 
     var trophyProgress: Int? { stores.compactMap(\.trophyProgress).max() }
 

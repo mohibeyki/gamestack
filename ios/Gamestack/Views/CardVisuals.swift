@@ -4,6 +4,7 @@ extension Color {
     static let platinum = Color(red: 0.81, green: 0.85, blue: 0.92)
     static let endless = Color(red: 0.25, green: 0.72, blue: 0.77)
     static let achievementRing = Color(red: 0.56, green: 0.51, blue: 1.0)
+    static let sale = Color(red: 0.18, green: 0.49, blue: 0.20)
     static let wishlistGold = Color(red: 0.79, green: 0.64, blue: 0.29)
 }
 

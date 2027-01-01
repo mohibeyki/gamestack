@@ -21,8 +21,10 @@ final class LibraryStore {
     }
     private(set) var upNext: [Entry] = []
     private(set) var outNow: [Entry] = []
+    private(set) var onSale: [Entry] = []
     private(set) var savingUpNext = false
     @ObservationIgnored private var outNowIds: [Int] = []
+    @ObservationIgnored private var onSaleIds: [Int] = []
     private(set) var playNext: [PlayNext.Option] = []
     private(set) var playNextVersion = 0
     @ObservationIgnored private var playNextAnswer: [PlayNext.Option] = []
@@ -144,7 +146,7 @@ final class LibraryStore {
             let directory = cacheDirectory
             Task.detached(priority: .utility) { BoardCache.save(data, key: key, in: directory) }
             if mode != .background {
-                await loadOutNow(api)
+                await loadWishlistSections(api)
                 await loadPlayNext(api)
                 integrations = try? await api.integrations()
             }
@@ -207,6 +209,7 @@ final class LibraryStore {
         guard let board else {
             upNext = []
             outNow = []
+            onSale = []
             playNext = []
             return
         }
@@ -214,12 +217,13 @@ final class LibraryStore {
         upNext = entries.filter { $0.card.upNextPosition != nil }.sorted { ($0.card.upNextPosition ?? 0) < ($1.card.upNextPosition ?? 0) }
         let byId = Dictionary(entries.map { ($0.card.id, $0) }, uniquingKeysWith: { first, _ in first })
         outNow = outNowIds.compactMap { byId[$0] }.filter(\.isWishlist)
+        onSale = onSaleIds.compactMap { byId[$0] }.filter(\.isWishlist)
         playNext = Array(playNextAnswer.filter { byId[$0.cardId] != nil }.prefix(PlayNext.homeLimit))
     }
 
-    func refreshOutNow() async {
+    func refreshWishlistSections() async {
         guard let api = app.api else { return }
-        await loadOutNow(api)
+        await loadWishlistSections(api)
     }
 
     func refreshPlayNext() async {
@@ -254,8 +258,9 @@ final class LibraryStore {
         }
     }
 
-    private func loadOutNow(_ api: APIClient) async {
+    private func loadWishlistSections(_ api: APIClient) async {
         outNowIds = (try? await api.outNow().cards.map(\.id)) ?? outNowIds
+        onSaleIds = (try? await api.onSale().cards.map(\.id)) ?? onSaleIds
         refreshHomeLists()
     }
 
@@ -532,6 +537,10 @@ final class LibraryStore {
     @discardableResult
     func setFinishDate(cardId: Int, _ day: String?) -> Task<Void, Never>? { edit(cardId, finishDate: .some(day)) }
     func setTarget(cardId: Int, _ target: String?) { edit(cardId, target: .some(target)) }
+    func setTargetPrice(cardId: Int, _ cents: Int?) {
+        guard let current = card(id: cardId), current.targetPriceCents != cents else { return }
+        edit(cardId, targetPriceCents: .some(cents))
+    }
 
     private func moveUnlessFollowerIsGone(_ cardId: Int, in columnId: Int, before follower: Int, api: APIClient) async throws {
         do { _ = try await api.moveCard(id: cardId, toColumn: columnId, before: follower, stampFinish: false) }
@@ -539,19 +548,24 @@ final class LibraryStore {
     }
 
     @discardableResult
-    private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil) -> Task<Void, Never>? {
+    private func edit(_ id: Int, rating: Int?? = nil, finishDate: String?? = nil, target: String?? = nil, targetPriceCents: Int?? = nil) -> Task<Void, Never>? {
         guard let api = app.api, let current = card(id: id) else { return nil }
-        let before = (rating: current.userRating, finishDate: current.finishDate, target: current.target)
+        let before = (rating: current.userRating, finishDate: current.finishDate, target: current.target, targetPriceCents: current.targetPriceCents)
         modify(id) {
             if let rating { $0.userRating = rating }
             if let finishDate { $0.finishDate = finishDate }
             if let target { $0.target = target }
+            if let targetPriceCents { $0.targetPriceCents = targetPriceCents }
         }
         let previous = editChain
         let task = Task { [weak self] in
             await previous?.value
             do {
-                _ = try await api.updateCard(id: id, userRating: rating, finishDate: finishDate, target: target)
+                let saved = try await api.updateCard(id: id, userRating: rating, finishDate: finishDate, target: target, targetPriceCents: targetPriceCents)
+                if targetPriceCents != nil, let self {
+                    modify(id) { $0.price = saved.price }
+                    await loadWishlistSections(api)
+                }
             } catch is CancellationError {
             } catch {
                 guard let self else { return }
@@ -560,6 +574,7 @@ final class LibraryStore {
                     if let rating, $0.userRating == rating { $0.userRating = before.rating }
                     if let finishDate, $0.finishDate == finishDate { $0.finishDate = before.finishDate }
                     if let target, $0.target == target { $0.target = before.target }
+                    if let targetPriceCents, $0.targetPriceCents == targetPriceCents { $0.targetPriceCents = before.targetPriceCents }
                 }
                 actionError = error.userMessage
             }
