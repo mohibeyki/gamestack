@@ -30,6 +30,7 @@ from app.runs import Phase, SyncSpec
 from app.stores import STORES, STORES_BY_NAME
 from tests.fakes import gog_connect, gog_fake_igdb, gog_run_sync, product
 from tests.helpers import alembic, new_profile, profile_of, queue_run, xbox_sign_in
+from tests.test_mcp import ok
 from tests.test_nintendo import Nintendo
 from tests.test_nintendo import connect as nintendo_connect
 

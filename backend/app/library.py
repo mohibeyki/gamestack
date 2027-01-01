@@ -144,10 +144,15 @@ def cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict
     return out
 
 
-def stamp_finish_date(cards: list[BoardCard], target: BoardColumn, stamp: bool, today: date | None) -> list[int]:
-    if not stamp or target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
+def finish_cards(cards: list[BoardCard], target: BoardColumn, stamp: bool, today: date | None) -> list[int]:
+    if target.name.strip().lower() not in progress_data.FINISHED_STATUSES:
         return []
-    stamped = [card for card in cards if card.finish_date is None and card.column_id != target.id]
+    arriving = [card for card in cards if card.column_id != target.id]
+    for card in arriving:
+        card.added_by_sync = False
+    if not stamp:
+        return []
+    stamped = [card for card in arriving if card.finish_date is None]
     for card in stamped:
         card.finish_date = upcoming_data.clamp_today(today)
     return [card.id for card in stamped]
@@ -193,7 +198,7 @@ def move_cards(
         .where(BoardCard.profile_id == profile_id, BoardCard.column_id == target.id, BoardCard.id.not_in(moving))
         .order_by(BoardCard.position, BoardCard.id)
     ).all()
-    finish_date_set = stamp_finish_date(cards, target, stamp, today)
+    finish_date_set = finish_cards(cards, target, stamp, today)
     for card in cards:
         card.column_id = target.id
     for index, card in enumerate([*rest, *cards], 1):

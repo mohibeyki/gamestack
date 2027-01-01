@@ -396,7 +396,7 @@ def move_card(
         target_cards.insert(before_index, card)
     else:
         target_cards.append(card)
-    finish_date_set = library.stamp_finish_date([card], target, payload.stamp_finish, payload.today)
+    finish_date_set = library.finish_cards([card], target, payload.stamp_finish, payload.today)
     card.column_id = target.id
     for index, item in enumerate(target_cards, 1):
         item.position = index * 1024
