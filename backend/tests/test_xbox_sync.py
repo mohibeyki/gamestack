@@ -594,3 +594,11 @@ def test_a_mastered_game_not_yet_read_lands_in_completed(alice, factory, library
         for card in column["cards"]
     }
     assert columns == {"G11": "Owned", "G12": "Completed"}
+
+
+def test_a_stats_answer_without_minutes_keeps_the_stored_playtime(alice, factory, library):
+    run(alice, factory)
+    library.titles[0]["titleHistory"]["lastTimePlayed"] = "2026-11-28T10:00:00.5Z"
+    del library.minutes[f"scid-{HALO}"]
+    run(alice, factory)
+    assert items(factory)[HALO].playtime_forever == 1220

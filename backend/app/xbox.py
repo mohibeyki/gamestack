@@ -535,7 +535,8 @@ def _read_title(db: Session, profile_id: int, row: XboxLibraryItem, read: TitleR
     refused = False
     if read.minutes:
         try:
-            row.playtime_forever = read.minutes.result()
+            if (minutes := read.minutes.result()) is not None:
+                row.playtime_forever = minutes
         except XboxRateLimited:
             raise
         except XboxError as exc:
