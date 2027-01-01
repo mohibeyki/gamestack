@@ -25,13 +25,13 @@ struct PlayNextView: View {
     }
 
     private var request: Request { Request(query: query, board: library.boardVersion, snoozes: library.playNextVersion) }
-    private var busy: Bool { acting || answered != request || library.isOffline }
+    private var busy: Bool { acting || answered?.query != query || answered?.snoozes != library.playNextVersion || library.isOffline }
     private var filtered: Bool { query.maxHours != nil || query.store != nil }
 
     private var suggestions: [Suggestion] {
         (result?.options ?? []).compactMap { option in
             library.card(igdbId: option.igdbId).flatMap { entry in
-                entry.card.id == option.cardId && entry.card.hidden != true ? Suggestion(option: option, card: entry.card) : nil
+                option.fits(entry) ? Suggestion(option: option, card: entry.card) : nil
             }
         }
     }

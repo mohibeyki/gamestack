@@ -175,6 +175,37 @@ struct LibraryStoreTests {
         #expect(store.counts(search: "", filters: []).all == 1)
     }
 
+    private static let suggestion = #"{"round":0,"has_more":false,"stores":[],"playing_status":null,"skip_status":null,"options":[{"method":"wild","label":"Wild card","reason":"r","details":"d","card_id":1,"igdb_id":1,"name":"G1","cover_url":null,"status":"A","stores":[],"hours_played":null,"hours_to_beat":null,"early_access":false}]}"#
+
+    @Test func homeDropsASuggestionThatWasMovedOrQueued() async throws {
+        let (store, _) = try makeStore()
+        store.install(board)
+        let suggestion = Self.suggestion
+        StubProtocol.handler = { _ in (200, suggestion) }
+        await store.refreshPlayNext()
+        #expect(store.playNext.map(\.cardId) == [1])
+        store.install(LibraryLogic.relocate(board, card: card(1), toColumn: 2, before: nil))
+        #expect(store.playNext.isEmpty)
+        var queued = card(1)
+        queued.upNextPosition = 1
+        store.install(Board(columns: [Column(id: 1, name: "A", position: 1, cards: [queued])], syncing: nil))
+        #expect(store.playNext.isEmpty)
+        store.install(board)
+        #expect(store.playNext.map(\.cardId) == [1])
+    }
+
+    @Test func undoOfNotNowAsksForHomeSuggestionsAgain() async throws {
+        let (store, _) = try makeStore()
+        store.install(board)
+        let suggestion = Self.suggestion
+        StubProtocol.requests = []
+        StubProtocol.handler = { request in request.httpMethod == "GET" ? (200, suggestion) : (204, "") }
+        await store.snooze(card(1))
+        await store.toast?.undo?()
+        #expect(StubProtocol.requests == ["PUT /api/v1/play-next/1/snooze", "GET /api/v1/play-next", "DELETE /api/v1/play-next/1/snooze", "GET /api/v1/play-next"])
+        #expect(store.playNext.map(\.cardId) == [1])
+    }
+
     @Test func moveUsesTheCardTheServerReturnsWithoutReloading() async throws {
         let (store, _) = try makeStore()
         store.install(board)

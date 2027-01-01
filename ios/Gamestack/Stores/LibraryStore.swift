@@ -218,7 +218,7 @@ final class LibraryStore {
         let byId = Dictionary(entries.map { ($0.card.id, $0) }, uniquingKeysWith: { first, _ in first })
         outNow = outNowIds.compactMap { byId[$0] }.filter(\.isWishlist)
         onSale = onSaleIds.compactMap { byId[$0] }.filter(\.isWishlist)
-        playNext = Array(playNextAnswer.filter { byId[$0.cardId] != nil }.prefix(PlayNext.homeLimit))
+        playNext = Array(playNextAnswer.filter { option in byId[option.cardId].map(option.fits) ?? false }.prefix(PlayNext.homeLimit))
     }
 
     func refreshWishlistSections() async {
@@ -256,6 +256,7 @@ final class LibraryStore {
                 await self?.setSnoozed(card, false)
             }
         }
+        await loadPlayNext(api)
     }
 
     private func loadWishlistSections(_ api: APIClient) async {

@@ -27,6 +27,10 @@ struct PlayNext: Codable, Sendable {
         var hoursToBeat: Double?
         let earlyAccess: Bool
         var id: Int { cardId }
+
+        func fits(_ entry: Entry) -> Bool {
+            entry.card.id == cardId && entry.card.hidden != true && entry.card.upNextPosition == nil && entry.columnName == status
+        }
     }
 
     struct Query: Hashable, Sendable {
