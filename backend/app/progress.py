@@ -345,7 +345,9 @@ def burndown(db: Session, profile_id: int, today: date | None = None) -> list[di
         (
             aware(created).strftime("%Y-%m"),
             finished.strftime("%Y-%m") if finished else None,
-            in_backlog(None, target, column_id, names),
+            in_backlog(
+                None, target, None if finished and names.get(column_id) in FINISHED_STATUSES else column_id, names
+            ),
         )
         for created, finished, target, column_id in rows
     ]

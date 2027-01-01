@@ -20,7 +20,7 @@
 
 - **Release dates.** The 6-hour refresh now re-reads undated and recent or coming games on your boards, so a new or changed release date shows up. Upcoming lists a library game's new port even when the game first came out long ago.
 
-- **Library fixes.** Undo of a large removal now puts back every game, not only 60.
+- **Library fixes.** Undo of a large removal now puts back every game, not only 60. The backlog line on Progress now goes down when you move a game to Finished or Completed.
 
 ## 0.3.0 — 2026-12-19
 

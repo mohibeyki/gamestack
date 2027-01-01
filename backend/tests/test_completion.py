@@ -261,6 +261,14 @@ def test_burndown_buckets_months_across_the_year_boundary(client, factory):
     )
 
 
+def test_burndown_goes_down_when_a_game_moves_to_finished(client, factory):
+    pid, _ = new_profile(client)
+    on_board(factory, pid, 1, created_at=utc(2025, 5, 1))
+    on_board(factory, pid, 2, status="Finished", created_at=utc(2025, 5, 1), finish_date=date(2026, 2, 1))
+    backlog = [row["backlog"] for row in progress.burndown(factory(), pid, today=date(2026, 2, 14))]
+    assert backlog[-3:] == [2, 2, 1]
+
+
 def test_goals_null_set_and_validation(client, factory):
     pid, headers = new_profile(client)
     year = utcnow().year
