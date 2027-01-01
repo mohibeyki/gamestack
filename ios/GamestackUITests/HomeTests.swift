@@ -41,6 +41,7 @@ final class HomeTests: GamestackUITestCase {
         waitUntil { Backend.hiddenIds().contains(hades.id) }
         waitUntil { !self.tile(1001).exists }
         expect(app.staticTexts["Hid Hades"])
+        if !isPad { XCTAssertLessThanOrEqual(element("toast").frame.maxY, app.tabBars.firstMatch.frame.minY, "The toast covers the tabs") }
         element("toast-undo").tap()
         waitUntil { !Backend.hiddenIds().contains(hades.id) }
         waitUntil { self.tile(1001).exists }

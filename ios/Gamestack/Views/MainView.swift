@@ -13,13 +13,13 @@ struct MainView: View {
             ForEach(AppTab.allCases) { tab in
                 Tab(tab.title, systemImage: tab.symbol, value: tab) {
                     TabContent(tab: tab)
+                        .overlay(alignment: .bottom) { if window.tab == tab { ToastView() } }
                 }
                 .accessibilityIdentifier("tab-\(tab.rawValue)")
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .modifier(SyncStatusAccessory())
-        .overlay(alignment: .bottom) { ToastView() }
         .environment(window)
         .task {
             if app.pendingGameId == nil { restoreDestination() }
