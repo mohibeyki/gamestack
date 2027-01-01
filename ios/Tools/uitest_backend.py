@@ -66,7 +66,7 @@ UPCOMING_STUB = [
 UNMATCHED_STEAM = {"990001": "Mystery Steam Game", "990002": "Another Mystery Game", "990003": "Third Mystery Game"}
 NOT_IN_LIBRARY = [(9001, "Sifu"), (9002, "Journey")]
 TARGETS = {1004: "beat", 1002: "complete", 1012: "endless"}
-COLD_DAYS = {1016: 90}
+COLD_DAYS = {1016: 90, 1026: 90}
 GOG_ITEMS = {1002: "1207666353", 1021: "1207665603"}
 
 STEAM_ACHIEVEMENTS = {
