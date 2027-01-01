@@ -181,7 +181,7 @@ def test_read_tools_on_a_small_library(local, monkeypatch):
     assert ok("out_now")["games"] == []
     assert ok("list_people")["people"][0]["me"]
     assert ok("play_together")["total"] == 3
-    assert ok("year_in_review", {"year": 2026})["added_count"] == 3
+    assert ok("year_in_review", {"year": utcnow().year})["added_count"] == 3
 
     monkeypatch.setattr(igdb, "is_configured", lambda: True)
     monkeypatch.setattr(igdb, "upcoming_candidates", lambda *_: [])
