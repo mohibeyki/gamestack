@@ -254,3 +254,8 @@ def together(context: Context, args) -> None:
         limit=args.limit,
     )
     _show(args, data, views.together)
+
+
+def suggest(context: Context, args) -> None:
+    data = context.mcp.call("play_next", today=_today(), max_hours=args.hours, store=args.store, round=args.more)
+    _show(args, data, views.suggestions)

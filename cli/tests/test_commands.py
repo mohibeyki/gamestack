@@ -258,6 +258,24 @@ def test_together_says_when_games_are_left_out(signed_in, capsys):
     assert "Showing 1 of 30 games. Use --limit to see more." in capsys.readouterr().out
 
 
+def test_suggest_shows_why_each_game_was_chosen(signed_in, capsys):
+    signed_in.suggested = [{"igdb_id": 7, "name": "Celeste", "label": "Short one", "reason": "About 8 h to beat."}]
+
+    assert main(["suggest"]) == 0
+
+    out = capsys.readouterr().out
+    assert all(text in out for text in ("WHY", "REASON", "Celeste", "Short one", "About 8 h to beat."))
+
+
+def test_suggest_sends_the_time_the_store_and_the_set(signed_in, capsys):
+    assert main(["suggest", "--hours", "5", "--store", "PSN", "--more", "2"]) == 0
+
+    name, arguments = signed_in.calls[0]
+    assert name == "play_next"
+    assert (arguments["max_hours"], arguments["store"], arguments["round"]) == (5, "psn", 2)
+    assert "Nothing to suggest." in capsys.readouterr().out
+
+
 def test_next_clear_empties_up_next(signed_in):
     assert main(["next", "clear", "--json"]) == 0
 

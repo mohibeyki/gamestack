@@ -19,6 +19,7 @@ class FakeServer:
         self.calls = []
         self.tool_error = None
         self.shared = None
+        self.suggested = []
         self.person = "Alex"
         self.statuses = ["Wishlist", "Owned", "Playing", "Paused", "Finished"]
         self.valid_access = {"access-1"}
@@ -99,6 +100,8 @@ class FakeServer:
                 self.up_next = arguments["igdb_ids"]
             named = {item["igdb_id"]: item for item in self.games}
             data = {"games": [named.get(i) or game(i, f"Game {i}") for i in self.up_next]}
+        elif params["name"] == "play_next":
+            data = {"round": arguments.get("round", 0), "has_more": False, "games": self.suggested}
         elif params["name"] == "play_together":
             data = self.shared
         elif params["name"] == "library_overview":

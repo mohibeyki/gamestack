@@ -10,9 +10,12 @@ from .config import chosen_server, is_loopback
 from .resolve import AmbiguousGame
 from .store import open_store
 
+STORES = ["steam", "psn", "gog", "nintendo", "xbox"]
 SORTS = ["name", "rating", "critic_score", "time_to_beat", "playtime", "release_date", "added"]
 MAX_LIMIT = 200
 MAX_PORT = 65535
+MAX_SUGGEST_HOURS = 100
+MAX_SUGGEST_ROUND = 50
 
 
 def _limit(maximum: int | None = None):
@@ -98,6 +101,11 @@ def build_parser() -> argparse.ArgumentParser:
     queue.add_argument("--first", action="store_true", help="put it at the top")
     takes_game(command("remove", commands.next_remove, "Remove one game from Up Next", readable, actions))
     command("clear", commands.next_clear, "Empty Up Next", readable, actions)
+
+    suggest = command("suggest", commands.suggest, "Suggest what to play next", readable)
+    suggest.add_argument("--hours", type=_limit(MAX_SUGGEST_HOURS), help="only games with at most this many hours left")
+    suggest.add_argument("--store", type=str.lower, choices=STORES, help="only games owned in this store")
+    suggest.add_argument("--more", type=_limit(MAX_SUGGEST_ROUND), metavar="N", help="show the Nth other set")
 
     upcoming = command("upcoming", commands.upcoming, "Show coming releases", readable)
     upcoming.add_argument("--limit", type=_limit(MAX_LIMIT))

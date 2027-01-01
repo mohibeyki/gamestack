@@ -162,6 +162,16 @@ def upcoming(data: dict) -> None:
     _cut_off(data, "Use --limit to see more.")
 
 
+def suggestions(data: dict) -> None:
+    if not data["games"]:
+        print("Nothing to suggest.")
+        return
+    output.table(
+        ["ID", "NAME", "WHY", "REASON"],
+        [[str(item["igdb_id"]), item["name"], item["label"], item["reason"]] for item in data["games"]],
+    )
+
+
 def together(data: dict) -> None:
     if not data["games"]:
         print("No games found.")

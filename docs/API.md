@@ -81,6 +81,7 @@ Games are named by `igdb_id`, statuses by name (any case). Playtime is in hours 
 | `library_overview` | The signed-in person, status names with their meaning and counts, Up Next, goals, totals, rating average, connected stores. |
 | `list_games` | Filtered and sorted games (50 by default, at most 100) and the total. A name search ignores case, accents and punctuation (`half life` finds Half-Life). Notes are cut to 200 characters. |
 | `get_game` | One game with full notes, description, genres, themes, modes, hours to beat, store playtime, achievements and DLC. |
+| `play_next` | Games to play next, each with a reason (see "What to play next"). Optional `today`, `max_hours`, `store`, `round`. |
 | `get_up_next`, `out_now` | The Up Next list; wishlisted games that just came out. |
 | `upcoming_games`, `search_igdb` | Coming releases; an IGDB name search. |
 | `list_people`, `play_together`, `year_in_review` | As on the web pages of the same name. |

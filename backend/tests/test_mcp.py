@@ -32,6 +32,7 @@ READ_TOOLS = {
     "list_games",
     "get_game",
     "get_up_next",
+    "play_next",
     "upcoming_games",
     "out_now",
     "list_people",
@@ -165,7 +166,8 @@ def test_both_protocol_generations_list_read_and_write(local, mode):
             assert (client.protocol_version == "2026-07-28") == (mode == "auto")
             return await client.get_prompt("what_to_play_next", {"mood": "cosy"})
 
-    assert "cosy" in asyncio.run(prompt()).messages[0].content.text
+    text = asyncio.run(prompt()).messages[0].content.text
+    assert "cosy" in text and "play_next" in text
 
 
 def test_read_tools_on_a_small_library(local, monkeypatch):
@@ -188,6 +190,16 @@ def test_read_tools_on_a_small_library(local, monkeypatch):
     monkeypatch.setattr(library, "search_games", lambda db, q: [{"id": HADES, "name": "Hades"}])
     assert ok("upcoming_games")["total"] == 0
     assert ok("search_igdb", {"query": "hades"})["results"][0]["status"] == "Owned"
+
+
+def test_play_next_gives_each_game_a_reason(local):
+    ok("move_games", {"igdb_ids": [CELESTE], "status": "Owned"})
+    result = ok("play_next")
+    found = {game["name"]: game for game in result["games"]}
+    assert found["Hades"]["reason"] == "You played 2 h of about 22 h."
+    assert found["Celeste"]["reason"] == "A random pick from 1 game you could start."
+    assert found["Celeste"]["hours_played"] is None and result["has_more"] is False
+    assert ok("play_next", {"max_hours": 1})["games"] == []
 
 
 @pytest.mark.parametrize(
@@ -370,6 +382,7 @@ def test_a_token_reaches_only_its_own_library(people, factory):
 @pytest.mark.parametrize("mode", ERAS)
 def test_a_read_only_grant_cannot_see_or_call_write_tools(people, factory, mode):
     assert tool_names(token="reader-token", mode=mode) == READ_TOOLS
+    assert ok("play_next", token="reader-token", mode=mode)["round"] == 0
     message = refused("move_games", {"igdb_ids": [HADES], "status": "Playing"}, token="reader-token", mode=mode)
     assert "read-only" in message
     assert changes(factory) == []
