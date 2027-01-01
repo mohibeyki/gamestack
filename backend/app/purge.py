@@ -64,6 +64,7 @@ def _delete_untouched_cards(db: Session, profile_id: int, released: set[int]) ->
             BoardCard.user_rating.is_(None),
             BoardCard.finish_date.is_(None),
             BoardCard.target.is_(None),
+            BoardCard.target_price_cents.is_(None),
             BoardCard.up_next_position.is_(None),
             BoardCard.hidden.is_(False),
         )

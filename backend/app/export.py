@@ -182,6 +182,7 @@ def build_export(db: Session, profile: Profile) -> dict[str, Any]:
             "rating": card.user_rating,
             "finish_date": _iso(card.finish_date),
             "target": card.target,
+            "target_price_cents": card.target_price_cents,
             "hidden": card.hidden,
             "notes": card.notes,
             "added": _iso(card.created_at),

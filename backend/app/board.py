@@ -122,7 +122,7 @@ def ensure_card(
     )
     if dismissed is not None:
         card.notes, card.user_rating, card.finish_date = dismissed.notes, dismissed.user_rating, dismissed.finish_date
-        card.target = dismissed.target
+        card.target, card.target_price_cents = dismissed.target, dismissed.target_price_cents
         card.added_by_sync = restore and dismissed.added_by_sync
         if dismissed.added_at is not None:
             card.created_at = dismissed.added_at

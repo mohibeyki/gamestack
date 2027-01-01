@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     igdb_base_url: str = "https://api.igdb.com/v4"
     twitch_token_url: str = "https://id.twitch.tv/oauth2/token"
     steam_api_url: str = "https://api.steampowered.com"
+    store_country: str = "US"
 
     psn_auth_url: str = "https://ca.account.sony.com"
     psn_api_url: str = "https://m.np.playstation.com"
@@ -95,6 +96,14 @@ class Settings(BaseSettings):
     def _migrate_with_the_main_url_by_default(self):
         self.migration_database_url = self.migration_database_url or self.database_url
         return self
+
+    @field_validator("store_country")
+    @classmethod
+    def _country_code(cls, value: str) -> str:
+        value = value.strip().upper() or "US"
+        if len(value) != 2 or not value.isascii() or not value.isalpha():
+            raise ValueError("STORE_COUNTRY must be a two-letter country code such as US or DE")
+        return value
 
     @field_validator("cors_origins")
     @classmethod

@@ -25,7 +25,7 @@ from . import achievements as achievement_data
 from . import activity as activity_data
 from . import auth as auth_module
 from . import badges as badge_data
-from . import gog, housekeeping, igdb, library, nintendo, oauth_server, psn, purge, ratelimit, runs
+from . import deals, gog, housekeeping, igdb, library, nintendo, oauth_server, psn, purge, ratelimit, runs
 from . import play_next as play_next_data
 from . import progress as progress_data
 from . import review as review_data
@@ -200,6 +200,7 @@ def _run_out(run: SyncRun) -> dict[str, Any]:
 
 
 AUTO_SYNC_CHECK_EVERY = 300
+REFRESH_DEADLINE_SECONDS = 240
 _auto_sync_checked: dict[int, float] = {}
 _throttle_lock = threading.Lock()
 
@@ -453,7 +454,7 @@ def _remove_cards(db: Session, profile_id: int, cards: list[BoardCard]) -> None:
             dismissed = DismissedGame(profile_id=profile_id, igdb_id=card.igdb_id)
             db.add(dismissed)
         dismissed.notes, dismissed.user_rating, dismissed.finish_date = card.notes, card.user_rating, card.finish_date
-        dismissed.target = card.target
+        dismissed.target, dismissed.target_price_cents = card.target, card.target_price_cents
         dismissed.dismissed_at = datetime.now(timezone.utc)
         dismissed.added_at = card.created_at
         dismissed.added_by_sync = card.added_by_sync
@@ -521,7 +522,7 @@ def update_card(
     card = library.owned_or_404(db, BoardCard, card_id, profile, "Card")
     library.update_card(card, {field: getattr(payload, field) for field in payload.model_fields_set})
     db.commit()
-    return {"id": card.id, **library.card_fields(card)}
+    return library.card_state(db, card)
 
 
 @app.get("/api/v1/up-next")
@@ -649,11 +650,22 @@ def refresh_upcoming(request: Request, db: Session = Depends(get_db)):
     if not igdb.is_configured():
         raise HTTPException(503, "IGDB is not set up")
     started = time.monotonic()
+    upcoming_error = None
+    counts: dict[str, Any] = {}
     try:
         counts = upcoming_data.refresh_cache(db)
     except IGDBError as exc:
+        db.rollback()
         logger.warning("Upcoming refresh failed: %s", exc)
-        raise HTTPException(502, str(exc)) from exc
+        upcoming_error = exc
+    try:
+        counts["prices"] = deals.refresh(db, started + REFRESH_DEADLINE_SECONDS)
+    except Exception:
+        db.rollback()
+        logger.error("Price refresh failed\n%s", format_exception_scrubbed())
+        counts["prices"] = None
+    if upcoming_error:
+        raise HTTPException(502, str(upcoming_error)) from upcoming_error
     counts["seconds"] = round(time.monotonic() - started, 1)
     logger.info("Upcoming refreshed: %s", counts)
     return counts
@@ -666,6 +678,11 @@ def get_out_now(
     db: Session = Depends(get_db),
 ):
     return {"cards": library.out_now_cards(db, profile.id, today)}
+
+
+@app.get("/api/v1/on-sale")
+def get_on_sale(profile: Profile = Depends(active_profile), db: Session = Depends(get_db)):
+    return {"cards": library.on_sale_cards(db, profile.id)}
 
 
 @app.get("/api/v1/play-next")

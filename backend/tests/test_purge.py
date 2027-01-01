@@ -173,6 +173,7 @@ def test_disconnect_deletes_that_store_of_that_user_only(alice, bob, factory, st
         {"user_rating": 3},
         {"finish_date": date(2026, 1, 1)},
         {"target": "100"},
+        {"target_price_cents": 999},
         {"up_next_position": 1},
         {"hidden": True},
         {"status": "Playing"},

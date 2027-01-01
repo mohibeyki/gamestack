@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from . import ephemeral
 from .config import get_settings
 from .models import GameRelationship, IGDBGame, IGDBQueryCache, utcnow
-from .util import clip, from_timestamp, https_url
+from .util import clip, from_timestamp, https_url, ref_id
 
 logger = logging.getLogger(__name__)
 
@@ -418,8 +418,8 @@ EXTERNAL_PLAYSTATION_STORE_US = 36
 def external_game_map(db: Session, uids: list[str], source: int) -> dict[str, int]:
     candidates: dict[str, set[int]] = {}
 
-    for start in range(0, len(uids), 40):
-        batch = uids[start : start + 40]
+    for start in range(0, len(uids), EXTERNAL_BATCH_SIZE):
+        batch = uids[start : start + EXTERNAL_BATCH_SIZE]
         escaped = ",".join('"' + uid.replace("\\", "").replace('"', "") + '"' for uid in batch)
         query = (
             f"fields uid,game,external_game_source; where uid = ({escaped}) & external_game_source = {int(source)};"
@@ -431,6 +431,22 @@ def external_game_map(db: Session, uids: list[str], source: int) -> dict[str, in
                 candidates.setdefault(str(uid), set()).add(int(game))
 
     return {uid: next(iter(ids)) for uid, ids in candidates.items() if len(ids) == 1}
+
+
+EXTERNAL_BATCH_SIZE = 40
+
+
+def store_ids_for_games(db: Session, igdb_ids: list[int], source: int) -> dict[int, set[str]]:
+    query = (
+        f"fields uid,game,external_game_source; where game = ({','.join(map(str, igdb_ids))})"
+        f" & external_game_source = {int(source)}; limit 500;"
+    )
+    found: dict[int, set[str]] = {}
+    for external in _request(db, query, endpoint="external_games"):
+        uid, game = external.get("uid"), ref_id(external.get("game"))
+        if uid is not None and game is not None:
+            found.setdefault(game, set()).add(str(uid))
+    return found
 
 
 def games_for_store_ids(db: Session, uids: list[str], source: int) -> dict[str, IGDBGame]:

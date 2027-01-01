@@ -25,7 +25,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
 from . import completion as completion_data
-from . import library, oauth_server, ratelimit, review, together, upcoming
+from . import deals, library, oauth_server, ratelimit, review, together, upcoming
 from . import play_next as play_next_data
 from . import progress as progress_data
 from .auth import current_profile
@@ -115,6 +115,20 @@ class Overview(BaseModel):
     connected_stores: list[str]
 
 
+class SteamPrice(BaseModel):
+    final: str = Field(description="Price in the Steam store now")
+    original: str | None = Field(description="Price before the discount")
+    discount_pct: int
+    ends_at: datetime | None = Field(description="When the discount ends, if Steam says")
+    on_sale: bool = Field(description="Discounted, or at or under the target price; never above the target price")
+    lowest_seen: bool = Field(description="Lowest price since tracking began, not an all-time low")
+    url: str
+
+
+PRICE_NOTE = "Set only for games in a wishlist status with a known Steam price"
+TARGET_PRICE_NOTE = "The price in cents at or below which the person wants to buy"
+
+
 class GameRow(BaseModel):
     igdb_id: int
     name: str
@@ -131,6 +145,8 @@ class GameRow(BaseModel):
     up_next_position: int | None
     hidden: bool
     notes: str
+    steam_price: SteamPrice | None = Field(description=PRICE_NOTE)
+    target_price_cents: int | None = Field(description=TARGET_PRICE_NOTE)
 
 
 class GameList(BaseModel):
@@ -178,6 +194,8 @@ class GameDetail(BaseModel):
     stores: list[StorePlay]
     achievements: list[AchievementProgress]
     dlc: list[str]
+    steam_price: SteamPrice | None = Field(description=PRICE_NOTE)
+    target_price_cents: int | None = Field(description=TARGET_PRICE_NOTE)
 
 
 class UpcomingGame(BaseModel):
@@ -385,6 +403,7 @@ def _library(db: Session, profile_id: int, *where: Any) -> list[tuple[BoardCard,
         .options(defer(IGDBGame.raw_data))
     ).all()
     stores, minutes = _store_play(db, profile_id)
+    prices = deals.prices_by_card(db, profile_id, [card for card, _, _ in records])
     return [
         (
             card,
@@ -405,6 +424,8 @@ def _library(db: Session, profile_id: int, *where: Any) -> list[tuple[BoardCard,
                 up_next_position=card.up_next_position,
                 hidden=card.hidden,
                 notes=_preview(card.notes or ""),
+                steam_price=prices.get(card.id),
+                target_price_cents=card.target_price_cents,
             ),
         )
         for card, game, genres in records
@@ -631,7 +652,8 @@ SORTS: dict[str, tuple[Callable[[GameRow, date | None, datetime], Any], bool]] =
     "playtime means unknown. Games in a wishlist status are not owned (see library_overview). 'total' is the "
     "number of matches before limit and offset. Sorting: name A-Z; time_to_beat shortest first; rating, "
     "critic_score, playtime, release_date and added put the highest or newest first; unknown values go last. "
-    "Use filters to narrow the list; do not page through everything. Use get_game for full notes and details."
+    "Use filters to narrow the list; do not page through everything. Use get_game for full notes and details. "
+    "Wishlist rows carry the Steam price; for the wishlist games that are on sale, set on_sale."
 )
 def list_games(
     db: Session,
@@ -652,6 +674,7 @@ def list_games(
     min_rating: Annotated[int | None, Field(ge=1, le=5)] = None,
     finished_year: int | None = None,
     include_hidden: bool = False,
+    on_sale: Annotated[bool, Field(description="Only wishlist games that are on sale on Steam")] = False,
     sort: Literal["name", "rating", "critic_score", "time_to_beat", "playtime", "release_date", "added"] = "name",
     limit: Annotated[int, Field(ge=1, le=LIST_LIMIT)] = 50,
     offset: Offset = 0,
@@ -685,6 +708,7 @@ def list_games(
                 and not progress_data.in_backlog(card.finish_date, card.target, card.column_id, column_names)
             )
             or (min_rating is not None and (row.my_rating or 0) < min_rating)
+            or (on_sale and not (row.steam_price and row.steam_price.on_sale))
             or (finished_year is not None and (row.finish_date is None or row.finish_date.year != finished_year))
         ):
             continue
@@ -744,6 +768,8 @@ def get_game(db: Session, profile: Profile, igdb_id: IgdbId) -> GameDetail:
         ],
         achievements=achievements,
         dlc=[item["name"] for item in detail["dlc"]],
+        steam_price=card["price"] if card else None,
+        target_price_cents=card["target_price_cents"] if card else None,
     )
 
 

@@ -204,6 +204,7 @@ class BoardCard(Base):
     user_rating: Mapped[int | None] = mapped_column(Integer)
     finish_date: Mapped[date | None] = mapped_column(Date)
     target: Mapped[str | None] = mapped_column(String(10))
+    target_price_cents: Mapped[int | None] = mapped_column(Integer)
 
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     up_next_position: Mapped[int | None] = mapped_column(Integer)
@@ -225,6 +226,7 @@ class DismissedGame(Base):
     user_rating: Mapped[int | None] = mapped_column(Integer)
     finish_date: Mapped[date | None] = mapped_column(Date)
     target: Mapped[str | None] = mapped_column(String(10))
+    target_price_cents: Mapped[int | None] = mapped_column(Integer)
     dismissed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -279,6 +281,26 @@ class SteamWishlistItem(Base):
     date_added: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SteamPrice(Base):
+    __tablename__ = "steam_prices"
+
+    igdb_id: Mapped[int] = mapped_column(
+        ForeignKey("igdb_games.igdb_id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    app_id: Mapped[str | None] = mapped_column(String(32))
+    country: Mapped[str] = mapped_column(String(2))
+    final_cents: Mapped[int | None] = mapped_column(Integer)
+    original_cents: Mapped[int | None] = mapped_column(Integer)
+    discount_pct: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    formatted_final: Mapped[str | None] = mapped_column(String(40))
+    formatted_original: Mapped[str | None] = mapped_column(String(40))
+    discount_ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lowest_cents: Mapped[int | None] = mapped_column(Integer)
+    lowest_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tracked_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PSNLibraryItem(Base):

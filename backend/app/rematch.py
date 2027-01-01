@@ -10,7 +10,7 @@ from .board import ensure_card, link_item
 from .models import BoardCard, BoardColumn, DismissedGame, IGDBGame
 from .stores import STORES
 
-PERSONAL_FIELDS = ("user_rating", "finish_date", "target")
+PERSONAL_FIELDS = ("user_rating", "finish_date", "target", "target_price_cents")
 
 
 def _card_of(db: Session, profile_id: int, igdb_id: int) -> BoardCard | None:
@@ -60,6 +60,7 @@ def _dismiss(
     if like is not None:
         record.notes, record.user_rating, record.finish_date = like.notes, like.user_rating, like.finish_date
         record.target, record.added_at = like.target, like.added_at
+        record.target_price_cents = like.target_price_cents
         record.added_by_sync = like.added_by_sync
     db.add(record)
 

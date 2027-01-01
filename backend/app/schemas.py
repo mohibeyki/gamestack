@@ -54,6 +54,7 @@ class CardUpdate(BaseModel):
     user_rating: int | None = Field(default=None, ge=1, le=5)
     finish_date: date | None = None
     target: Literal["beat", "complete", "endless"] | None = None
+    target_price_cents: int | None = Field(default=None, ge=1, le=100_000_000)
     hidden: bool = False
 
 

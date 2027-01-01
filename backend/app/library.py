@@ -5,11 +5,12 @@ from datetime import date
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, defer, joinedload
 
 from . import achievements as achievement_data
 from . import completion as completion_data
+from . import deals
 from . import progress as progress_data
 from . import upcoming as upcoming_data
 from .board import ensure_card, is_dlc, lock_library, reindex
@@ -86,9 +87,15 @@ def card_fields(card: BoardCard) -> dict[str, Any]:
         "user_rating": card.user_rating,
         "finish_date": card.finish_date.isoformat() if card.finish_date else None,
         "target": card.target,
+        "target_price_cents": card.target_price_cents,
         "hidden": card.hidden,
         "up_next_position": card.up_next_position,
     }
+
+
+def card_state(db: Session, card: BoardCard) -> dict[str, Any]:
+    price = deals.prices_by_card(db, card.profile_id, [card]).get(card.id)
+    return {"id": card.id, **card_fields(card), "price": price}
 
 
 def cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict[str, Any] | None]:
@@ -114,6 +121,7 @@ def cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict
     lists: dict[int, list[dict[str, Any]]] = {}
     for summary in completion_data.list_summaries(db, profile_id, card_game_ids, include_hidden=True):
         lists.setdefault(summary["igdb_id"], []).append(summary)
+    prices = deals.prices_by_card(db, profile_id, cards)
     out: list[dict[str, Any] | None] = []
     for card in cards:
         game = card.game
@@ -126,6 +134,7 @@ def cards_out(db: Session, profile_id: int, cards: list[BoardCard]) -> list[dict
                 "igdb_id": game.igdb_id,
                 "position": card.position,
                 **card_fields(card),
+                "price": prices.get(card.id),
                 "game": game_summary(game),
                 "stores": by_game.get(game.igdb_id, []),
                 "platinum": any(s["kind"] for s in lists.get(game.igdb_id, [])),
@@ -310,7 +319,7 @@ def game_detail(db: Session, profile_id: int, igdb_id: int) -> dict[str, Any]:
     return {
         "game": game_summary(game),
         "igdb_data": game.raw_data,
-        "card": {"id": card.id, **card_fields(card), "column_id": card.column_id} if card else None,
+        "card": {**card_state(db, card), "column_id": card.column_id} if card else None,
         "stores": [
             store.board_out(item, detailed=True)
             for store in STORES
@@ -448,6 +457,24 @@ def out_now_cards(db: Session, profile_id: int, today: date | None) -> list[dict
         )
     }
     return [out for out in cards_out(db, profile_id, [cards[i] for i in ids]) if out]
+
+
+ON_SALE_LIMIT = 10
+
+
+def on_sale_cards(db: Session, profile_id: int) -> list[dict[str, Any]]:
+    cards = db.scalars(
+        select(BoardCard)
+        .join(BoardColumn, BoardColumn.id == BoardCard.column_id)
+        .where(visible_cards(profile_id), func.lower(BoardColumn.name) == "wishlist")
+        .options(joinedload(BoardCard.game).options(defer(IGDBGame.raw_data)))
+    ).all()
+    prices = deals.prices_by_card(db, profile_id, cards)
+    on_sale = sorted(
+        (card for card in cards if card.id in prices and prices[card.id]["on_sale"]),
+        key=lambda card: (-prices[card.id]["discount_pct"], card.game.name.casefold(), card.id),
+    )
+    return [out for out in cards_out(db, profile_id, on_sale[:ON_SALE_LIMIT]) if out]
 
 
 def columns_of(db: Session, profile_id: int) -> list[BoardColumn]:
