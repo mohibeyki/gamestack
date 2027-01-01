@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .board import ensure_card, link_item
-from .igdb import IGDBError, add_game_by_id, games_for_store_ids, search_games
+from .igdb import IGDBError, IGDBRejected, add_game_by_id, games_for_store_ids, search_games
 from .models import IGDBGame
 from .runs import Phase, StepContext, among, keyset_order, keyset_phase, planned_phase
 from .util import from_timestamp, https_url
@@ -147,6 +147,9 @@ def match_titles_phase(
     def match_row(ctx: StepContext, row: Any) -> bool:
         try:
             game, method = match(ctx.db, row.source_title, platforms(row) if platforms else None)
+        except IGDBRejected:
+            ctx.counts["igdb_lookup_errors"] += 1
+            return False
         except IGDBError as exc:
             ctx.counts["igdb_lookup_errors"] += 1
             ctx.data["igdb_errors_in_a_row"] = ctx.data.get("igdb_errors_in_a_row", 0) + 1

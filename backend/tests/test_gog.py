@@ -416,3 +416,22 @@ def test_matching_stops_after_three_igdb_errors_in_a_row(client, factory, fake, 
     status, summary, _ = gog_run_sync(client, factory, h)
     assert status == "completed" and len(searched) == 3 and summary["unmatched"] == 8
     assert summary["skipped_sources"] == [{"source": "matching", "error": "down"}]
+
+
+def test_titles_igdb_rejects_do_not_stop_matching(client, factory, fake, monkeypatch):
+    pid, h = new_profile(client)
+    gog_connect(client, h)
+    fake.products = [product(i, f"Game {i}") for i in range(1, 6)]
+    gog_fake_igdb(monkeypatch, {})
+    searched = []
+
+    def search(db, title, *a, **k):
+        searched.append(title)
+        if title in ("Game 1", "Game 2", "Game 3"):
+            raise igdb_module.IGDBRejected("IGDB returned HTTP 400")
+        return []
+
+    monkeypatch.setattr(matching, "search_games", search)
+    status, summary, _ = gog_run_sync(client, factory, h)
+    assert status == "completed" and {"Game 4", "Game 5"} <= set(searched)
+    assert summary["igdb_lookup_errors"] == 3 and summary["skipped_sources"] == []

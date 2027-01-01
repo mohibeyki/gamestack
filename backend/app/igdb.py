@@ -25,6 +25,9 @@ class IGDBError(RuntimeError):
     pass
 
 
+class IGDBRejected(IGDBError): ...
+
+
 TOKEN_SAFETY_SECONDS = 60
 _token_cache: dict[str, tuple[str, float]] = {}
 _token_lock = threading.Lock()
@@ -169,6 +172,8 @@ def _fetch(
             client_id, token = _token()
             token_renewed = True
             continue
+        if response.status_code == 400:
+            raise IGDBRejected("IGDB returned HTTP 400")
         if response.status_code != 200:
             raise IGDBError(f"IGDB returned HTTP {response.status_code}")
         try:

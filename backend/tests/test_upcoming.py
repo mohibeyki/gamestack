@@ -663,3 +663,9 @@ def test_a_new_port_of_an_old_library_game_is_listed_for_its_platform(client, ig
     body = client.get("/api/v1/upcoming", params={"platforms": "ps5"}).json()
     assert titles_by_group(body) == {"next-3-months": ["Old game, new port"]}
     assert client.get("/api/v1/upcoming", params={"platforms": "pc"}).json()["count"] == 0
+
+
+def test_a_400_from_igdb_is_a_rejected_query(client, counted_igdb, monkeypatch, session_factory):
+    monkeypatch.setattr(igdb.httpx, "post", lambda url, **_: httpx.Response(400, request=httpx.Request("POST", url)))
+    with session_factory() as db, pytest.raises(igdb.IGDBRejected):
+        igdb.search_games(db, "anything")
