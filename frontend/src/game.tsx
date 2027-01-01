@@ -7,6 +7,7 @@ import { timeToBeatText } from './timetobeat';
 import { coverUrl } from './format';
 import { useAction } from './hooks';
 import { hoursPlayed, PLAYTIME_UNKNOWN, playtimeUnknown, showsPlay, UP_NEXT_LIMIT } from './cards';
+import { queueUpNext } from './moves';
 import { TARGET_LABEL } from './completion';
 import { Modal } from './modal';
 import { Notice } from './ui';
@@ -83,10 +84,7 @@ export function GameDetail({ card, status, onClose, onSaved, onMatched, onRemove
   const queueFull = card.up_next_position == null && upNextCount >= UP_NEXT_LIMIT;
   const toggleHidden = () => runHide(async () => { await api.hideCard(card.id, !card.hidden); await onSaved(); }, card.hidden ? 'Could not unhide the game' : 'Could not hide the game');
   const toggleUpNext = () => runUpNext(async () => {
-    const { cards } = await api.upNext();
-    const ids = cards.map(item => item.id).filter(id => id !== card.id);
-    if (card.up_next_position == null && ids.length >= UP_NEXT_LIMIT) throw new Error(`Up Next is full (${UP_NEXT_LIMIT} games)`);
-    await api.setUpNext(card.up_next_position == null ? [...ids, card.id] : ids);
+    await queueUpNext(card.id, card.up_next_position == null);
     await onSaved();
   }, 'Could not update Up Next');
   async function saveEdits() {

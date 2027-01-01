@@ -14,6 +14,7 @@ import StatsPage from './stats';
 import ReviewPage from './review';
 import UpcomingPage from './upcoming';
 import TogetherPage from './together';
+import PlayNextPage from './playnext';
 import SettingsPage from './settings';
 import SyncPage from './sync';
 import AccountPage from './account';
@@ -28,11 +29,12 @@ const SETTINGS_PATHS = ['/settings', '/stats', '/achievements', '/progress', '/s
 function Navigation() {
   const location = useLocation().pathname;
   const { running } = useSyncActivity();
+  const atHome = location === '/' || location === '/play-next';
   const inSettings = SETTINGS_PATHS.some(path => location.startsWith(path));
   return <header className="app-header">
     <Link to="/" className="brand"><span className="brand-mark"><Gamepad2 size={20} /></span><span className="brand-name">gamestack</span></Link>
     <nav aria-label="Main navigation">
-      <Link className={location === '/' ? 'active' : ''} aria-current={location === '/' ? 'page' : undefined} to="/"><House size={18} /><span className="nav-label">Home</span></Link>
+      <Link className={atHome ? 'active' : ''} aria-current={atHome ? 'page' : undefined} to="/"><House size={18} /><span className="nav-label">Home</span></Link>
       <Link className={location.startsWith('/library') ? 'active' : ''} aria-current={location.startsWith('/library') ? 'page' : undefined} to="/library"><Library size={18} /><span className="nav-label">Library</span></Link>
       <Link className={location.startsWith('/upcoming') ? 'active' : ''} aria-current={location.startsWith('/upcoming') ? 'page' : undefined} to="/upcoming"><CalendarClock size={18} /><span className="nav-label">Upcoming</span></Link>
       <Link className={location.startsWith('/together') ? 'active' : ''} aria-current={location.startsWith('/together') ? 'page' : undefined} to="/together"><Users size={18} /><span className="nav-label">Play together</span></Link>
@@ -55,7 +57,7 @@ function Workspace() {
 }
 
 function MainPages() {
-  return <SyncActivityProvider><Navigation /><MilestoneToast /><Routes><Route path="/" element={<HomePage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} /><Route path="/together" element={<TogetherPage />} />
+  return <SyncActivityProvider><Navigation /><MilestoneToast /><Routes><Route path="/" element={<HomePage />} /><Route path="/library" element={<LibraryPage />} /><Route path="/upcoming" element={<UpcomingPage />} /><Route path="/together" element={<TogetherPage />} /><Route path="/play-next" element={<PlayNextPage />} />
     <Route path="/settings" element={<SettingsPage />} /><Route path="/stats" element={<StatsPage />} /><Route path="/stats/review" element={<ReviewPage />} /><Route path="/stats/review/:year" element={<ReviewPage />} />
     <Route path="/achievements" element={<AchievementsPage />} /><Route path="/progress" element={<ProgressPage />} /><Route path="/sync" element={<SyncPage />} /><Route path="/account" element={<AccountPage />} /><Route path="/connected-apps" element={<ConnectedAppsPage />} /><Route path="/invite/:token" element={<Navigate to="/" replace />} /><Route path="/games/:id" element={<DetailRoute />} />
     <Route path="*" element={<NotFound />} /></Routes></SyncActivityProvider>;

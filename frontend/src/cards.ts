@@ -105,13 +105,6 @@ export function sortEntries(entries: Entry[], sort: SortKey): Entry[] {
   };
   return sort === 'manual' ? entries : [...entries].sort(by[sort]);
 }
-export function pickCandidates(columns: Column[]): { cards: Card[]; source: string } {
-  const named = (name: string) => columns.find(column => column.name.trim().toLowerCase() === name);
-  const playlist = named('playlist')?.cards ?? [];
-  const fromPlaylist = playlist.length > 0;
-  const pool = fromPlaylist ? playlist : named('owned')?.cards ?? [];
-  return { cards: pool.filter(card => !isCompleted(card) && card.target !== 'endless'), source: fromPlaylist ? 'Playlist' : 'Owned games' };
-}
 export const NOW_PLAYING_DAYS = 14;
 export function nowPlaying(entries: Entry[], now = Date.now()): (Entry & { pinned: boolean })[] {
   const since = now - NOW_PLAYING_DAYS * 86400000;

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 import type { CardTarget } from './api';
-import { pickCandidates } from './cards';
 
 const game = { igdb_id: 5, name: 'Hades', slug: 'hades', cover_url: null, release_date: '2020-09-17' };
 let target: CardTarget | null;
@@ -90,9 +89,4 @@ describe('Targets', () => {
     expect(mark.querySelector('svg')).toBeNull();
   });
 
-  it('leaves endless games out of Pick for me', () => {
-    const card = (id: number, target: CardTarget | null) => ({ id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, target, game, stores: [], dlc: [] });
-    const columns = [{ id: 1, name: 'Owned', position: 1, cards: [card(1, 'endless'), card(2, 'beat'), card(3, null)] }];
-    expect(pickCandidates(columns).cards.map(c => c.id)).toEqual([2, 3]);
-  });
 });

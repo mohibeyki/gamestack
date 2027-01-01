@@ -1,0 +1,28 @@
+.playnext-page { max-width: 860px; }
+.playnext-page h1:focus { outline: none; }
+.playnext-filters { display: grid; gap: 10px; margin-bottom: 20px; }
+.playnext-filters .chips { margin: 0; }
+.playnext-loading { color: var(--muted); font-size: 13px; }
+.playnext-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.playnext-list[aria-busy="true"] { opacity: 0.6; transition: opacity 140ms 200ms; }
+.playnext-item { display: grid; grid-template-columns: 96px minmax(0, 1fr); grid-template-areas: "cover body" "cover actions"; grid-template-rows: auto 1fr; column-gap: 18px; row-gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.playnext-cover { grid-area: cover; align-self: start; width: 100%; aspect-ratio: 3 / 4; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: var(--panel2); cursor: pointer; }
+.playnext-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.playnext-cover-fallback { display: grid; place-items: center; width: 100%; height: 100%; color: #8f82ff; }
+.playnext-body { grid-area: body; min-width: 0; }
+.playnext-label { color: #a99ff0; font-size: 10.5px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; }
+.playnext-body h2 { margin: 4px 0 6px; font-size: 17px; line-height: 1.3; }
+.playnext-name { padding: 0; border: 0; background: none; color: #f4f4fb; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.playnext-name:hover { text-decoration: underline; }
+.playnext-reason { margin: 0 0 6px; color: #e4e8f3; font-size: 14px; line-height: 1.5; }
+.playnext-details { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.playnext-actions { grid-area: actions; align-self: end; display: flex; flex-wrap: wrap; gap: 8px; }
+.playnext-actions .button { min-height: 34px; padding: 6px 12px; font-size: 12.5px; }
+.playnext-more { margin-top: 18px; }
+
+@media (max-width: 560px) {
+  .playnext-item { grid-template-columns: 72px minmax(0, 1fr); grid-template-areas: "cover body" "actions actions"; column-gap: 12px; padding: 12px; }
+  .playnext-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .playnext-actions .button { min-height: 40px; }
+  .playnext-more { width: 100%; }
+}

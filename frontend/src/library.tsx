@@ -3,7 +3,7 @@ import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, MouseSensor, Tou
 import { CheckSquare, ChevronDown, Dices, Eye, EyeOff, Gamepad2, LoaderCircle, MoveRight, Plus, Search, Settings2, Trash2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api, ApiError, Board, BulkPrevious, Card, Column } from './api';
-import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, pickCandidates, reconnectNotice, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
+import { DEFAULT_SORT, Entry, FILTERS, FilterKey, gogReconnectNotice, isWishlist, joinList, reconnectNotice, remember, remembered, sortEntries, SORTS, SortKey } from './cards';
 import { useAuth } from './auth';
 import { errorText, STORE_NAME, userKey } from './format';
 import { useLoad } from './hooks';
@@ -11,7 +11,6 @@ import { useSyncActivity } from './syncactivity';
 import { BULK_BATCH, chunks, putBack, undoMoves } from './moves';
 import { Toast, useToast } from './toast';
 import { AddGameModal, GameDetail } from './game';
-import { PickModal } from './library/PickModal';
 import { GridSkeleton } from './library/GridSkeleton';
 import { StatusManager } from './library/StatusManager';
 import { Tile } from './library/Tile';
@@ -46,7 +45,6 @@ export default function LibraryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [managing, setManaging] = useState(searchParams.get('manage') === 'statuses');
   const [menuFor, setMenuFor] = useState<number | null>(null);
-  const [picking, setPicking] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [bulkMenu, setBulkMenu] = useState(false);
@@ -90,7 +88,7 @@ export default function LibraryPage() {
     { key: 'gog', text: gogReconnectNotice(integrations?.gog), label: 'Dismiss GOG reconnect notice' },
   ].filter(item => item.text && !dismissed.includes(item.key));
 
-  const modalOpen = detailId != null || adding || managing || picking;
+  const modalOpen = detailId != null || adding || managing;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (modalOpen) return;
@@ -149,7 +147,6 @@ export default function LibraryPage() {
   const list = useMemo(() => sortEntries(inHidden ? filteredHidden : activeTab === ALL ? allList : filtered.filter(entry => String(entry.column.id) === activeTab), sort), [filtered, filteredHidden, allList, activeTab, inHidden, sort]);
   const visible = list.slice(0, shown);
   const selectedCount = everyEntry.reduce((n, entry) => n + (selected.has(entry.card.id) ? 1 : 0), 0);
-  const pick = useMemo(() => pickCandidates(columns), [columns]);
   const detail = detailId == null ? null : everyEntry.find(entry => entry.card.id === detailId)?.card ?? null;
 
   const selectTab = (id: string) => { setTab(id); remember(userKey('tab', userId), id); setShown(PAGE_SIZE); setMenuFor(null); };
@@ -312,8 +309,8 @@ export default function LibraryPage() {
       <div><h1>Library</h1><p className="subheading">
         {total === 0 ? 'Nothing here yet' : `${total} ${total === 1 ? 'game' : 'games'} across ${columns.length} statuses`}{syncing.length > 0 && <span className="sync-pill" role="status">
           <LoaderCircle className="spin" size={13} aria-hidden="true" />Updating from {joinList(syncing)}…</span>}</p></div>
-      <div className="page-actions">{pick.cards.length > 0 && <button className="button button-secondary" onClick={() => setPicking(true)} title="Pick a game to play next">
-        <Dices size={16} /> Pick for me</button>}<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
+      <div className="page-actions">{total > 0 && <Link className="button button-secondary" to="/play-next">
+        <Dices size={16} /> What to play next</Link>}<button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add game</button></div>
     </div>
 
     <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
@@ -372,7 +369,6 @@ export default function LibraryPage() {
           </p><button className="button button-primary" onClick={() => setAdding(true)}><Plus size={16} /> Add a game</button></div>)}
     {left > 0 && <div className="load-more"><button className="button button-secondary" onClick={() => setShown(count => count + PAGE_SIZE)}>Show {Math.min(left, PAGE_SIZE)} more</button></div>}
 
-    {picking && pick.cards.length > 0 && <PickModal candidates={pick.cards} source={pick.source} onClose={() => setPicking(false)} onOpen={card => { setPicking(false); setDetailId(card.id); }} />}
     {(toast || selecting) && <div className="float-stack">
       {toast && <Toast toast={toast} onClose={() => setToast(null)} />}
       {selecting && <div className="select-bar" role="region" aria-label="Selection">

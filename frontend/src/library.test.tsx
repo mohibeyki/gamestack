@@ -3,8 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from './App';
 import type { Card, Column } from './api';
 import { beatHours, isShort, timeToBeatText } from './timetobeat';
-import { hoursPlayed, pickCandidates, sortEntries, SORTS } from './cards';
-import { PickModal } from './library/PickModal';
+import { hoursPlayed, sortEntries, SORTS } from './cards';
 
 function card(id: number, name: string, extra: Partial<Card> = {}): Card {
   return { id, igdb_id: id, position: id, notes: '', user_rating: null, finish_date: null, game: { igdb_id: id, name, cover_url: null, release_date: '2020-01-01' }, stores: [], dlc: [], ...extra };
@@ -262,7 +261,7 @@ describe('Cover marks', () => {
   });
 });
 
-describe('Keyboard, picking and undo', () => {
+describe('Keyboard and undo', () => {
   const played = (iso: string | null) => [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 120, last_played_at: iso }];
 
   it('focuses the search box on / and ignores it while typing', async () => {
@@ -316,14 +315,6 @@ describe('Keyboard, picking and undo', () => {
     await waitFor(() => expect(calls.filter(call => call.url === '/api/v1/board').length).toBe(before + 1));
     expect(await screen.findByText('Nope')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /^Playing\s*1$/ })).toBeTruthy();
-  });
-
-  it('picks a game from the Playlist, else Owned, skipping finished ones', () => {
-    const col = (name: string, cards: Card[]): Column => ({ id: name.length, name, position: 1, cards });
-    const done = card(3, 'Done', { stores: [{ platform: 'Steam', app_id: 'x', title: 'x', playtime_forever: 1, last_played_at: null, perfect: true }] });
-    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [card(2, 'B'), done])]).cards.map(c => c.game.name)).toEqual(['B']);
-    expect(pickCandidates([col('Owned', [card(1, 'A')]), col('Playlist', [])]).cards.map(c => c.game.name)).toEqual(['A']);
-    expect(pickCandidates([col('Wishlist', [card(1, 'A')])]).cards).toEqual([]);
   });
 
   it('moves focus into the game dialog, keeps Tab inside and returns focus on close', async () => {
@@ -393,48 +384,9 @@ describe('Time to beat', () => {
     expect(order()).toEqual(['Tiny', 'Short']);
   });
 
-  it('can limit Pick for me to short games', async () => {
-    columns = [{ id: 1, name: 'Playlist', position: 1, cards: [withBeat(1, 'Long', long), withBeat(2, 'Short', short), withBeat(3, 'Unknown', null)] }];
-    render(<App />);
-    await screen.findByRole('button', { name: 'Long' });
-    fireEvent.click(screen.getByRole('button', { name: /Pick for me/ }));
-    const dialog = screen.getByRole('dialog', { name: 'What should I play next?' });
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
-    for (let i = 0; i < 5; i++) {
-      expect(within(dialog).getByText('Short')).toBeTruthy();
-      expect((within(dialog).getByRole('button', { name: /Another/ }) as HTMLButtonElement).disabled).toBe(true);
-    }
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Open game' }));
-    expect(screen.getByRole('dialog', { name: 'Short' })).toBeTruthy();
-  });
-
-  it('says so when no short game is known', async () => {
-    columns = [{ id: 1, name: 'Playlist', position: 1, cards: [withBeat(1, 'Long', long)] }];
-    render(<App />);
-    await screen.findByRole('button', { name: 'Long' });
-    fireEvent.click(screen.getByRole('button', { name: /Pick for me/ }));
-    const dialog = screen.getByRole('dialog', { name: 'What should I play next?' });
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
-    expect(within(dialog).getByText(/No short games here yet/)).toBeTruthy();
-    expect((within(dialog).getByRole('button', { name: 'Open game' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: /Short games only/ }));
-    expect(within(dialog).getByText('Long')).toBeTruthy();
-  });
 });
 
-describe('Pick for me', () => {
-  it('keeps the drawn game when the board refreshes with new card objects', () => {
-    const cards = [card(1, 'One'), card(2, 'Two'), card(3, 'Three')];
-    const props = { source: 'Owned games', onClose: () => {}, onOpen: () => {} };
-    const { rerender } = render(<PickModal candidates={cards} {...props} />);
-    const shown = ['One', 'Two', 'Three'].find(name => screen.queryByText(name));
-    const random = vi.spyOn(Math, 'random');
-    rerender(<PickModal candidates={cards.map(c => ({ ...c, game: { ...c.game } }))} {...props} />);
-    expect(random).not.toHaveBeenCalled();
-    expect(screen.getByText(shown!)).toBeTruthy();
-    random.mockRestore();
-  });
-
+describe('Library controls', () => {
   describe('Show wishlist switch', () => {
     const withWishlist = () => { columns = [{ id: 9, name: 'wishlist', position: 0, cards: [card(900, 'Hollow Knight'), card(901, 'Tunic')] }, ...columns]; };
     const toggle = () => screen.getByRole('switch', { name: 'Show wishlist' });

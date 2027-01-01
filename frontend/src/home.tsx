@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Gamepad2 } from 'lucide-react';
-import { api, Board, BulkPrevious, Card, Column } from './api';
+import { api, Board, Card, Column, PlayNextOption } from './api';
 import { Entry, nowPlaying, reconnectNotice, splitEndless } from './cards';
 import { errorText } from './format';
 import { GameDetail } from './game';
 import { GridSkeleton } from './library/GridSkeleton';
 import { Tile } from './library/Tile';
 import { OutNowSection } from './outnow';
+import { PlayNextSection } from './playnextsection';
 import { UpNextSection } from './upnext';
 import { useLoad } from './hooks';
-import { undoMoves } from './moves';
+import { moveCardWithUndo } from './moves';
 import { Toast, useToast } from './toast';
 import { Notice } from './ui';
 import './library.css';
 import './home.css';
 
+const HOME_PICKS = 3;
 const PSN_NOTICE_KEY = 'gamestack.homePsnNoticeDismissed';
 const psnNoticeDismissed = () => { try { return window.sessionStorage.getItem(PSN_NOTICE_KEY) === '1'; } catch { return false; } };
 
@@ -38,6 +40,7 @@ export default function HomePage() {
 
   const [upNext, setUpNext] = useState<Card[]>([]);
   const [outNow, setOutNow] = useState<Card[]>([]);
+  const [playNext, setPlayNext] = useState<PlayNextOption[]>([]);
 
   const [savingUpNext, setSavingUpNext] = useState(false);
   const latestRefresh = useRef(0);
@@ -46,6 +49,7 @@ export default function HomePage() {
     const mine = ++latestRefresh.current;
     api.upNext().then(result => { if (mine === latestRefresh.current) setUpNext(result.cards ?? []); }, () => undefined);
     api.outNow().then(result => { if (mine === latestRefresh.current) setOutNow(result.cards ?? []); }, () => undefined);
+    api.playNext({}).then(result => { if (mine === latestRefresh.current) setPlayNext(result.options ?? []); }, () => { if (mine === latestRefresh.current) setPlayNext([]); });
     try { setBoard(await api.board()); setError(''); }
     catch (e) { setError(errorText(e, 'Could not load your games')); }
     finally { setLoading(false); }
@@ -68,22 +72,23 @@ export default function HomePage() {
   const inBoard = (cards: Card[]) => cards.filter(card => entries.some(entry => entry.card.id === card.id));
   const upNextCards = inBoard(upNext);
   const outNowCards = inBoard(outNow);
+  const playNextPicks = playNext.flatMap(option => {
+    const card = entries.find(entry => entry.card.id === option.card_id)?.card;
+    return card ? [{ option, card }] : [];
+  }).slice(0, HOME_PICKS);
 
   async function moveCard(card: Card, target: Column) {
     setMenuFor(null);
-    const origin = board?.columns.find(column => column.cards.some(item => item.id === card.id));
-    const index = origin ? origin.cards.findIndex(item => item.id === card.id) : -1;
-    const previous: BulkPrevious | null = origin ? { card_id: card.id, column_id: origin.id, position: index, before_card_id: origin.cards[index + 1]?.id ?? null } : null;
     try {
-      const { finish_date_set } = await api.moveCard(card.id, target.id, null); setError('');
-      if (previous && previous.column_id !== target.id) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void undoMove(previous, finish_date_set); } });
+      const undo = await moveCardWithUndo(board?.columns ?? [], card.id, target.id); setError('');
+      if (undo) setToast({ message: `Moved ${card.game.name} to ${target.name}`, undo: () => { setToast(null); void undoMove(undo); } });
     }
     catch (e) { setError(errorText(e, 'Could not move game')); }
     await refresh();
   }
-  async function undoMove(previous: BulkPrevious, stampedIds: number[]) {
+  async function undoMove(undo: () => Promise<void>) {
     let failure = '';
-    try { await undoMoves([[previous]], stampedIds); }
+    try { await undo(); }
     catch (e) { failure = errorText(e, 'Could not undo the move'); }
     await refresh();
     if (failure) setError(failure);
@@ -113,6 +118,7 @@ export default function HomePage() {
     <PsnNotice />
     {error && <Notice kind="error" onDismiss={() => setError('')}>{error}</Notice>}
     <UpNextSection cards={upNextCards} onOpen={card => setDetailId(card.id)} onChange={ids => void reorderUpNext(ids)} saving={savingUpNext} />
+    <PlayNextSection picks={playNextPicks} onOpen={card => setDetailId(card.id)} />
     <OutNowSection cards={outNowCards} onOpen={card => setDetailId(card.id)} />
 
     {playing.length > 0 && <section className="home-section"><div className="tile-grid" aria-label="Now playing">{playing.map(tile)}</div></section>}

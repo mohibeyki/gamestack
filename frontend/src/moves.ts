@@ -1,4 +1,5 @@
-import { api, ApiError, BulkPrevious } from './api';
+import { api, ApiError, BulkPrevious, Column } from './api';
+import { UP_NEXT_LIMIT } from './cards';
 
 export const BULK_BATCH = 500;
 
@@ -49,4 +50,21 @@ export async function undoMoves(batches: BulkPrevious[][], stampedIds: number[])
   } catch (e) { stop ??= e; }
   if (stop) throw stop;
   if (failed > 0) throw new Error(`${failed} of ${total} ${total === 1 ? 'game' : 'games'} couldn't be put back.`);
+}
+
+export async function moveCardWithUndo(columns: Column[], cardId: number, targetId: number): Promise<(() => Promise<void>) | undefined> {
+  const origin = columns.find(column => column.cards.some(item => item.id === cardId));
+  const index = origin ? origin.cards.findIndex(item => item.id === cardId) : -1;
+  const { finish_date_set } = await api.moveCard(cardId, targetId, null);
+  if (!origin || origin.id === targetId) return undefined;
+  const previous: BulkPrevious = { card_id: cardId, column_id: origin.id, position: index, before_card_id: origin.cards[index + 1]?.id ?? null };
+  return () => undoMoves([[previous]], finish_date_set);
+}
+
+export async function queueUpNext(cardId: number, add: boolean): Promise<number[]> {
+  const before = (await api.upNext()).cards.map(card => card.id);
+  const others = before.filter(id => id !== cardId);
+  if (add && others.length >= UP_NEXT_LIMIT) throw new Error(`Up Next is full (${UP_NEXT_LIMIT} games)`);
+  await api.setUpNext(add ? [...others, cardId] : others);
+  return before;
 }

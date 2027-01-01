@@ -17,6 +17,7 @@ let columns: Column[];
 let calls: { url: string; init?: RequestInit }[];
 let queue: number[];
 let outNow: number[];
+let playNext: number[] | null;
 let psn: { configured: boolean; online_id: string | null; expires_at: string | null; needs_reconnect?: boolean };
 
 beforeEach(() => {
@@ -25,6 +26,7 @@ beforeEach(() => {
   calls = [];
   queue = [];
   outNow = [];
+  playNext = [];
   psn = { configured: true, online_id: 'sam_ps', expires_at: new Date(Date.now() + 40 * DAY).toISOString() };
   columns = [
     { id: 0, name: 'Wishlist', position: 0, cards: [card(20, 'Wished And Played', 2)] },
@@ -41,6 +43,8 @@ beforeEach(() => {
       const all = columns.flatMap(column => column.cards);
       return new Response(JSON.stringify({ cards: queue.map(id => all.find(item => item.id === id)) }), { status: 200 });
     }
+    if (url.startsWith('/api/v1/play-next')) return playNext == null ? new Response('{}', { status: 500 })
+      : new Response(JSON.stringify({ options: playNext.map(id => ({ card_id: id, name: `Pick ${id}`, reason: `Reason ${id}.` })) }), { status: 200 });
     if (url.startsWith('/api/v1/out-now')) return new Response(JSON.stringify({ cards: columns.flatMap(column => column.cards).filter(item => outNow.includes(item.id)) }), { status: 200 });
     if (url === '/api/v1/integrations') return new Response(JSON.stringify({ igdb: { configured: true }, steam: { configured: false }, psn }), { status: 200 });
     if (url.endsWith('/move')) return new Response(JSON.stringify({ finish_date_set: [] }), { status: 200 });
@@ -65,6 +69,22 @@ describe('Home', () => {
     expect(calls.some(call => /^\/api\/v1\/out-now\?today=\d{4}-\d{2}-\d{2}$/.test(call.url))).toBe(true);
     fireEvent.click(within(section).getByText('Wished And Played'));
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('shows three suggestions and hides the section when there are none or the request fails', async () => {
+    for (const none of [[], null]) {
+      playNext = none;
+      await home();
+      expect(screen.queryByRole('region', { name: 'What to play next' })).toBeNull();
+      cleanup();
+    }
+    playNext = [1, 999, 2, 3, 8];
+    await home();
+    const section = await screen.findByRole('region', { name: 'What to play next' });
+    expect(within(section).getAllByRole('listitem').map(row => row.textContent)).toEqual(['Pick 1Reason 1.', 'Pick 2Reason 2.', 'Pick 3Reason 3.']);
+    expect(within(section).getByRole('link', { name: 'More options' }).getAttribute('href')).toBe('/play-next');
+    fireEvent.click(within(section).getByText('Reason 1.'));
+    expect(await screen.findByRole('dialog', { name: 'Recent Owned' })).toBeTruthy();
   });
 
   it('hides Up Next when empty and reorders and unpins from the section', async () => {

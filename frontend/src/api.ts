@@ -190,6 +190,16 @@ export function detailMessage(detail: unknown): string {
   return JSON.stringify(detail);
 }
 
+export type PlayNextStatus = { id: number; name: string };
+export type PlayNextOption = {
+  method: string; label: string; reason: string; details: string; card_id: number; igdb_id: number; name: string;
+  cover_url: string | null; status: string; stores: string[]; hours_played: number | null; hours_to_beat: number | null; early_access: boolean;
+};
+export type PlayNext = {
+  round: number; has_more: boolean; stores: { key: string; name: string }[];
+  playing_status: PlayNextStatus | null; skip_status: PlayNextStatus | null; options: PlayNextOption[];
+};
+
 export function localDate(now = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -286,6 +296,9 @@ export const api = {
   updateCard: (id: number, fields: { notes?: string; user_rating?: number | null; finish_date?: string | null; target?: CardTarget | null }) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify(fields) }),
   upNext: () => request<{ cards: Card[] }>('/api/v1/up-next'),
   outNow: () => request<{ cards: Card[] }>(`/api/v1/out-now?today=${localDate()}`),
+  playNext: ({ maxHours, store, round }: { maxHours?: number | null; store?: string | null; round?: number }) => request<PlayNext>(`/api/v1/play-next?today=${localDate()}${maxHours ? `&max_hours=${maxHours}` : ''}${store ? `&store=${store}` : ''}${round ? `&round=${round}` : ''}`),
+  snooze: (cardId: number) => request<{ card_id: number; snoozed_until: string }>(`/api/v1/play-next/${cardId}/snooze?today=${localDate()}`, { method: 'PUT' }),
+  unsnooze: (cardId: number) => request<void>(`/api/v1/play-next/${cardId}/snooze`, { method: 'DELETE' }),
   setUpNext: (card_ids: number[]) => request<{ cards: Card[] }>('/api/v1/up-next', { method: 'PUT', body: JSON.stringify({ card_ids }) }),
   hideCard: (id: number, hidden: boolean) => request(`/api/v1/cards/${id}`, { method: 'PATCH', body: JSON.stringify({ hidden }) }),
   hideCards: (card_ids: number[], hidden: boolean) => request<{ ok: boolean; hidden: boolean; card_ids: number[] }>('/api/v1/cards/hidden', { method: 'POST', body: JSON.stringify({ card_ids, hidden }) }),
