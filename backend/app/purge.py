@@ -24,13 +24,13 @@ STATUSES_SET_BY_SYNC = ("wishlist", "owned", "completed")
 def purge_store(db: Session, profile_id: int, name: str) -> None:
     from .stores import STORES_BY_NAME
 
+    db.execute(delete(SyncRun).where(SyncRun.profile_id == profile_id, SyncRun.platform == name))
     if name != "steam":
         db.execute(
             delete(IntegrationCredential).where(
                 IntegrationCredential.profile_id == profile_id, IntegrationCredential.platform == name
             )
         )
-    db.execute(delete(SyncRun).where(SyncRun.profile_id == profile_id, SyncRun.platform == name))
     if name == "xbox":
         xbox.forget_session(profile_id)
     items = [STORES_BY_NAME[name].model, *([SteamWishlistItem] if name == "steam" else [])]
