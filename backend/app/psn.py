@@ -1084,8 +1084,7 @@ def _link_store_id_match(ctx: StepContext, planned: list[Any]) -> None:
     title_id, igdb_id = planned
     row = ctx.db.get(PSNLibraryItem, (ctx.profile_id, title_id))
     game = ctx.db.get(IGDBGame, igdb_id)
-    if row is not None and game is not None and row.igdb_id is None:
-        link_match(ctx, row, game, "store_id", _default_column(row))
+    if row is not None and game is not None and link_match(ctx, row, game, "store_id", _default_column(row)):
         ctx.counts["matched_by_store_id"] += 1
 
 

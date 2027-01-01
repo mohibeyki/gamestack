@@ -1,9 +1,11 @@
+from types import SimpleNamespace
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import igdb as igdb_module
-from app import library, rematch
-from app.models import BoardCard, BoardColumn, DismissedGame, GOGLibraryItem, IGDBGame
+from app import library, matching, rematch
+from app.models import BoardCard, BoardColumn, DismissedGame, GOGLibraryItem, IGDBGame, Profile
 from tests.fakes import gog_connect, gog_fake_igdb, gog_run_sync, product
 from tests.helpers import new_profile
 
@@ -286,3 +288,25 @@ def test_merging_a_match_keeps_the_up_next_pin(client, factory, fake, monkeypatc
     client.put("/api/v1/up-next", json={"card_ids": [old]})
     client.post("/api/v1/games/1/match", json={"igdb_id": 2})
     assert [c["id"] for c in client.get("/api/v1/up-next").json()["cards"]] == [kept]
+
+
+@pytest.mark.parametrize("change", [{"app_type": "other"}, {"igdb_id": 2}])
+def test_a_sync_keeps_a_choice_made_after_it_loaded_the_title(session_factory, change):
+    with session_factory() as db:
+        profile = Profile()
+        db.add(profile)
+        db.flush()
+        profile_id = profile.id
+        db.add_all([IGDBGame(igdb_id=1, name="One"), IGDBGame(igdb_id=2, name="Two")])
+        db.add(GOGLibraryItem(profile_id=profile_id, product_id="7", source_title="One"))
+        db.commit()
+    with session_factory() as db:
+        row = db.get(GOGLibraryItem, (profile_id, "7"))
+        with session_factory() as other:
+            for name, value in change.items():
+                setattr(other.get(GOGLibraryItem, (profile_id, "7")), name, value)
+            other.commit()
+        ctx = SimpleNamespace(db=db, profile_id=profile_id)
+        assert matching.link_match(ctx, row, db.get(IGDBGame, 1), "exact_title", "owned") is False
+        assert row.igdb_id != 1
+        assert db.scalar(select(func.count()).select_from(BoardCard)) == 0

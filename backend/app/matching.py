@@ -94,10 +94,14 @@ def unmatched_present(ctx: StepContext, model: Any, key: str, where: tuple[Any, 
     ]
 
 
-def link_match(ctx: StepContext, row: Any, game: IGDBGame, method: str, default_column: str) -> None:
-    link_item(ctx.db, row, game, method)
-    ensure_card(ctx.db, ctx.profile_id, game, default_column=default_column, promote_wishlist=True)
+def link_match(ctx: StepContext, row: Any, game: IGDBGame, method: str, default_column: str) -> bool:
+    ctx.db.refresh(row, with_for_update=True)
+    still_open = row.igdb_id is None and row.app_type != "other"
+    if still_open:
+        link_item(ctx.db, row, game, method)
+        ensure_card(ctx.db, ctx.profile_id, game, default_column=default_column, promote_wishlist=True)
     ctx.db.commit()
+    return still_open
 
 
 def match_ids_phase(
@@ -122,8 +126,7 @@ def match_ids_phase(
         item_key, igdb_id = planned
         row = ctx.db.scalar(select(model).where(model.profile_id == ctx.profile_id, getattr(model, key) == item_key))
         game = ctx.db.get(IGDBGame, igdb_id)
-        if row is not None and game is not None and row.igdb_id is None:
-            link_match(ctx, row, game, method, default_column(row))
+        if row is not None and game is not None and link_match(ctx, row, game, method, default_column(row)):
             ctx.counts[count_key] += 1
 
     return planned_phase("match_ids", "Matching games by store id", plan, link)
@@ -144,8 +147,7 @@ def match_titles_phase(
         except IGDBError:
             ctx.counts["igdb_lookup_errors"] += 1
             return
-        if game:
-            link_match(ctx, row, game, method, default_column(row))
+        if game and link_match(ctx, row, game, method, default_column(row)):
             ctx.counts["matched_by_platform_search" if method == "platform_search" else "matched_by_title"] += 1
 
     return keyset_phase(
