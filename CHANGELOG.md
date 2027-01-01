@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Home.** The page is now titled Home, with Up Next, Now playing, What to play next, Out now and On sale in that order. Now playing shows 6 games until you choose Show all.
+- **Home.** The page is now titled Home, with Up Next, Now playing, What to play next, Out now and On sale in that order. Now playing shows full rows only (one on a wide screen, two on a phone) until you choose Show all.
 
 - **Wishlist deals.** Wishlist games show their Steam price. Home has an **On sale** section with a link to all of them, Library has an **On sale** filter, covers show the discount, and on the game page you can set a **Target price**. Prices are read by the 6-hour scheduled job, so they appear after its next run. Set `STORE_COUNTRY` for a country other than the US. Also in the MCP server (`list_games` with `on_sale`). Migration `0041` (run `just migrate`).
 
