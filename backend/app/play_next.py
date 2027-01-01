@@ -255,6 +255,11 @@ def _days_since_play(game: Game, today: date) -> int | None:
     return max((today - game.last_played.date()).days, 0) if game.last_played else None
 
 
+def _set_aside(game: Game, day: date) -> bool:
+    until = game.snoozed_until
+    return until is not None and until - timedelta(days=SNOOZE_DAYS) <= day < until
+
+
 def _home_first(picks: list[tuple[str, Game]], homes: Sequence[set[int]]) -> list[tuple[str, Game]]:
     def staleness(pick: tuple[str, Game]) -> tuple[bool, bool, bool]:
         method, game = pick
@@ -393,7 +398,6 @@ class Planner:
             or game.target == ENDLESS
             or game.perfect
             or (game.user_rating is not None and game.user_rating <= DISLIKED_RATING)
-            or (game.snoozed_until is not None and game.snoozed_until > self.today)
             or (game.release_date is not None and game.release_date > self.today and not game.minutes)
             or game.game_status in UNAVAILABLE_GAME_STATUSES
             or _multiplayer_only(game)
@@ -585,7 +589,11 @@ class Planner:
         picks, used = self._picks_of(self.today, wanted)
         if wanted == 0:
             picks = self._fresh_on_home()
-        unseen = any(game.igdb_id not in used for pool in self.pools.values() for _, game in pool)
+        unseen = any(
+            game.igdb_id not in used and not _set_aside(game, self.today)
+            for pool in self.pools.values()
+            for _, game in pool
+        )
         return picks, unseen and wanted < LAST_ROUND
 
     def _fresh_on_home(self) -> list[tuple[str, Game]]:
@@ -603,7 +611,11 @@ class Planner:
         shown: dict[str, int] = defaultdict(int)
 
         def take(method: str) -> tuple[str, Game] | None:
-            free = [(score, game) for score, game in self.pools[method] if game.igdb_id not in used]
+            free = [
+                (score, game)
+                for score, game in self.pools[method]
+                if game.igdb_id not in used and not _set_aside(game, day)
+            ]
             if not free:
                 return None
             band = [game for score, game in free if score >= free[0][0] - BAND_WIDTH]
@@ -704,7 +716,7 @@ class Planner:
                 unplayed = " You have not started it." if game.minutes == 0 and not game.unreported_playtime else ""
                 return f"{rating} ({game.rating_count:,} ratings).{unplayed}"
             case _:
-                count = len(self.startable)
+                count = sum(not _set_aside(g, self.today) for g in self.startable)
                 return f"A random pick from {count:,} {'game' if count == 1 else 'games'} you could start."
 
 

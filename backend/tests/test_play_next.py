@@ -241,6 +241,18 @@ def test_home_shows_a_game_on_at_most_three_days_in_a_week_and_not_two_days_runn
     assert sum(len(set(a) & set(b)) for a, b in zip(shown, shown[1:], strict=False)) <= 8
 
 
+def test_not_now_today_does_not_rewrite_what_home_showed_before():
+    games = [game(i, total_rating=90, rating_count=900, main_hours=4.0) for i in range(1, 7)]
+    planner = Planner(games, TODAY, 1)
+    first = planner.round_picks(0)[0][0][1].igdb_id
+    games[first - 1] = game(
+        first, total_rating=90, rating_count=900, main_hours=4.0, snoozed_until=TODAY + timedelta(days=30)
+    )
+    yesterday = TODAY - timedelta(days=1)
+    assert Planner(games, TODAY, 1)._picks_of(yesterday, 0)[0] == planner._picks_of(yesterday, 0)[0]
+    assert first not in suggested(games)
+
+
 def test_a_small_library_still_fills_home_the_same_way_all_day():
     games = [game(1), game(2)]
     assert [sorted(day) for day in homes(games, days=3)] == [[1, 2]] * 3
