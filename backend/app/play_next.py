@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections import defaultdict
-from collections.abc import Iterable
+from collections import defaultdict, deque
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import cached_property
@@ -42,6 +42,10 @@ SMALLEST_ROUND = 3
 LAST_ROUND = 50
 BAND_WIDTH = 0.15
 BAND_SIZE = 8
+HOME_SIZE = 3
+HOME_WINDOW_DAYS = 7
+MOST_HOME_DAYS_PER_WINDOW = 3
+HISTORY_BLOCK_DAYS = 28
 
 SNOOZE_DAYS = 30
 RECENT_PLAY_DAYS = 14
@@ -249,6 +253,17 @@ def love_of(game: Game, today: date) -> float:
 
 def _days_since_play(game: Game, today: date) -> int | None:
     return max((today - game.last_played.date()).days, 0) if game.last_played else None
+
+
+def _home_first(picks: list[tuple[str, Game]], homes: Sequence[set[int]]) -> list[tuple[str, Game]]:
+    def staleness(pick: tuple[str, Game]) -> tuple[bool, bool, bool]:
+        method, game = pick
+        days = sum(game.igdb_id in home for home in homes)
+        yesterday = bool(homes) and game.igdb_id in homes[-1]
+        return days >= MOST_HOME_DAYS_PER_WINDOW, yesterday, method == "wild"
+
+    home = sorted(picks, key=staleness)[:HOME_SIZE]
+    return [*home, *(pick for pick in picks if pick not in home)]
 
 
 def _is_edition_of(game: Game, other: Game) -> bool:
@@ -567,7 +582,23 @@ class Planner:
         return hashlib.sha256(text.encode()).hexdigest()
 
     def round_picks(self, wanted: int) -> tuple[list[tuple[str, Game]], bool]:
-        order = [*FIXED_METHODS, *sorted(ROTATING_METHODS, key=lambda m: self._draw(self.today, "method", m))]
+        picks, used = self._picks_of(self.today, wanted)
+        if wanted == 0:
+            picks = self._fresh_on_home()
+        unseen = any(game.igdb_id not in used for pool in self.pools.values() for _, game in pool)
+        return picks, unseen and wanted < LAST_ROUND
+
+    def _fresh_on_home(self) -> list[tuple[str, Game]]:
+        today = self.today.toordinal()
+        first = today - today % HISTORY_BLOCK_DAYS - HOME_WINDOW_DAYS
+        homes: deque[set[int]] = deque(maxlen=HOME_WINDOW_DAYS - 1)
+        for ordinal in range(first, today + 1):
+            picks = _home_first(self._picks_of(date.fromordinal(ordinal), 0)[0], homes)
+            homes.append({game.igdb_id for _, game in picks[:HOME_SIZE]})
+        return picks
+
+    def _picks_of(self, day: date, wanted: int) -> tuple[list[tuple[str, Game]], set[int]]:
+        order = [*FIXED_METHODS, *sorted(ROTATING_METHODS, key=lambda m: self._draw(day, "method", m))]
         used: set[int] = set()
         shown: dict[str, int] = defaultdict(int)
 
@@ -577,10 +608,10 @@ class Planner:
                 return None
             band = [game for score, game in free if score >= free[0][0] - BAND_WIDTH]
             if method == "wild":
-                game = min(band, key=lambda g: self._draw(self.today, method, g.igdb_id))
+                game = min(band, key=lambda g: self._draw(day, method, g.igdb_id))
             else:
                 turns = sorted(band[:BAND_SIZE], key=lambda g: self._draw(method, g.igdb_id))
-                game = turns[self.today.toordinal() % len(turns)]
+                game = turns[day.toordinal() % len(turns)]
             used.add(game.igdb_id)
             shown[method] += 1
             return method, game
@@ -593,13 +624,12 @@ class Planner:
                     picks.append(pick)
             picks.sort(key=lambda p: order.index(p[0]))
             if picks:
-                turn = self.today.toordinal() % len(picks)
+                turn = day.toordinal() % len(picks)
                 picks = picks[turn:] + picks[:turn]
             size = max(len(picks) + 1, SMALLEST_ROUND)
             while len(picks) < size and (pick := take("wild")):
                 picks.append(pick)
-        unseen = any(game.igdb_id not in used for pool in self.pools.values() for _, game in pool)
-        return picks, unseen and wanted < LAST_ROUND
+        return picks, used
 
     def _evidence(self, game: Game) -> str:
         if (game.user_rating or 0) >= LIKED_RATING:

@@ -226,6 +226,27 @@ def test_games_that_score_alike_take_turns_by_day():
     assert sorted(picked) == [1, 2, 3, 4, 5]
 
 
+def homes(games, days=56):
+    return [[pick.igdb_id for _, pick, _ in rounds(games, today=TODAY + timedelta(days=d))[0]][:3] for d in range(days)]
+
+
+def test_home_shows_a_game_on_at_most_three_days_in_a_week_and_not_two_days_running():
+    started = game(1, minutes=2400, main_hours=100.0, last_played=ago(20))
+    others = [game(i, main_hours=4.0 if i < 14 else 40.0, total_rating=90, rating_count=900) for i in range(2, 26)]
+    done = part(30, 2001, status_name="Finished")
+    sequel = part(31, 2004, total_rating=90, rating_count=900)
+    shown = homes([started, done, sequel, *others])
+    assert all(len(day) == 3 for day in shown)
+    assert max(sum(1 in day for day in shown[i : i + 7]) for i in range(50)) <= 3
+    assert sum(len(set(a) & set(b)) for a, b in zip(shown, shown[1:], strict=False)) <= 8
+
+
+def test_a_small_library_still_fills_home_the_same_way_all_day():
+    games = [game(1), game(2)]
+    assert [sorted(day) for day in homes(games, days=3)] == [[1, 2]] * 3
+    assert rounds(games) == rounds(games)
+
+
 def big_library():
     games = [
         game(i, genres=frozenset({i % 5 + 2}), main_hours=float(i % 12 + 2), total_rating=85.0, rating_count=100)
