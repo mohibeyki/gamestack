@@ -420,6 +420,17 @@ def _store_rows(
         row.last_played_at = _day_start(max(merged))
         row.last_seen_at = now
     db.flush()
+    unnamed = db.scalars(
+        select(NintendoLibraryItem).where(
+            NintendoLibraryItem.profile_id == profile_id,
+            NintendoLibraryItem.source_title == NintendoLibraryItem.title_id,
+        )
+    )
+    for row in unnamed:
+        if names.get(row.title_id):
+            row.source_title = names[row.title_id][:500]
+            row.image_url = https_url(images.get(row.title_id)) or row.image_url
+    db.flush()
 
 
 def has_name(row: NintendoLibraryItem) -> bool:

@@ -314,6 +314,7 @@ def test_a_day_that_grows_is_updated_not_added(client, factory, library):
 
 def test_a_name_that_shows_up_later_is_matched_on_the_next_sync(client, factory, library):
     run(client, factory)
+    library.months.pop((2026, 10))
     library.known.append({"applicationId": UNNAMED, "title": "Mario Kart 8 Deluxe"})
     status, summary, _ = run(client, factory)
     assert status == "completed" and summary["unnamed"] == 0

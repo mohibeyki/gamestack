@@ -16,7 +16,7 @@
 
 - **App sign-in.** Gamestack is now an OAuth 2.1 server for its `/mcp` address: apps register themselves, you approve them in the browser with read only or read and change access, and you can revoke them under Connected apps. New tables come with migration `0037` (run `just migrate`). Deleting an account removes its app access.
 
-- **Sync fixes.** A newly linked Xbox account now syncs at once, not the old account. PlayStation games with "Avatar", "Theme" or "Trial" in their name are no longer left out; migration `0038` lists the ones already dropped (run `just migrate`). A match or "Not a game / hide" made while a sync runs is no longer undone by it. Titles in Japanese, Chinese and other non-Latin scripts are no longer treated as the same title. A 100% Xbox game whose achievements are not read yet now lands in Completed. An Xbox answer without playtime no longer erases the stored playtime.
+- **Sync fixes.** A newly linked Xbox account now syncs at once, not the old account. PlayStation games with "Avatar", "Theme" or "Trial" in their name are no longer left out; migration `0038` lists the ones already dropped (run `just migrate`). A match or "Not a game / hide" made while a sync runs is no longer undone by it. Titles in Japanese, Chinese and other non-Latin scripts are no longer treated as the same title. A 100% Xbox game whose achievements are not read yet now lands in Completed. An Xbox answer without playtime no longer erases the stored playtime. Nintendo titles listed as a raw id get their name even without new play.
 
 - **Release dates.** The 6-hour refresh now re-reads undated and recent or coming games on your boards, so a new or changed release date shows up.
 
