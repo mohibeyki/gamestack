@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -15,7 +16,7 @@ from .util import from_timestamp, https_url
 
 
 def normalized_title(title: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "", title.casefold())
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", title).casefold())
 
 
 _SYMBOLS = re.compile(r"[™®©]")
@@ -47,10 +48,10 @@ def title_variants(title: str) -> list[str]:
 
 
 def match_exact_title(db: Session, title: str) -> IGDBGame | None:
-    if not title:
+    wanted = normalized_title(title)
+    if not wanted:
         return None
     results = search_games(db, title, limit=10)
-    wanted = normalized_title(title)
     exact = [item for item in results if item.get("id") and normalized_title(str(item.get("name", ""))) == wanted]
     unique = {int(item["id"]): item for item in exact}
     if len(unique) != 1:

@@ -941,6 +941,7 @@ def attach_trophies(
     by_name: dict[str, list[str]] = {}
     for key, entry in merged.items():
         by_name.setdefault(normalized_title(clean_title(entry["title"])), []).append(key)
+    by_name.pop("", None)
     attached = 0
     for trophy in trophy_titles:
         np_id = str(trophy.get("npCommunicationId") or "").strip()

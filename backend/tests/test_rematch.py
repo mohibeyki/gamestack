@@ -310,3 +310,8 @@ def test_a_sync_keeps_a_choice_made_after_it_loaded_the_title(session_factory, c
         assert matching.link_match(ctx, row, db.get(IGDBGame, 1), "exact_title", "owned") is False
         assert row.igdb_id != 1
         assert db.scalar(select(func.count()).select_from(BoardCard)) == 0
+
+
+def test_titles_without_latin_letters_stay_different():
+    assert matching.normalized_title("三国志") != matching.normalized_title("信長の野望")
+    assert matching.normalized_title("Hades™ II") == matching.normalized_title("hades ii")
